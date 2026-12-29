@@ -6,6 +6,8 @@
 //                the Windows DLL. AI-assisted via Anthropic Claude Code.
 //   2026-11-06 - J.J. Boyd (KG4VCF), hot keys plan Task 12: what the hold ledger says,
 //                for the state feed and the RC-28's stay-on. AI-assisted via Anthropic Claude Code.
+//   2026-12-26 - J.J. Boyd (KG4VCF), a transmit press that waited while the window
+//                was held up counts only while it is held. AI-assisted via Anthropic Claude Code.
 // no-port-check: NereusSDR-original.
 // The only code that runs a hot key action. Keyboard, MIDI, knobs and deck
 // plugins all call it. It finds the slice, applies refusals, limits bursts and
@@ -57,6 +59,33 @@ public:
 
     bool enabled() const;                           // the off switch
 
+    // Old presses (JJ, 2026-12-26). `mayBeOld` says the program was held up for
+    // longer than kOldPressLimit and has not caught up yet, so a press handled now
+    // may be one made then (HeldLoopWatch). Until it has:
+    //   - a hold (hold to talk, the CW keys) keys only if it is still held kOldHoldMs
+    //     later, when its release would have come;
+    //   - a toggle or a message runs only if it turns something off;
+    //   - MOX, TUNE, two-tone, a hold and a voice message still end a running
+    //     PA gain calibration, and key nothing;
+    //   - a release and everything that does not transmit are as ever.
+    // With none set, no press is old.
+    void setOldPressCheck(std::function<bool()> mayBeOld) { m_mayBeOld = std::move(mayBeOld); }
+    bool pressMayBeOld() const { return m_mayBeOld && m_mayBeOld(); }
+    static constexpr int kOldHoldMs = 50;
+
+    // For a button that decides for itself whether to press (a front panel, the
+    // RC-28 with its key set to stay on): its press ends a running PA gain
+    // calibration. True when it did, and the press is used up.
+    bool endCalibration() { return m_targets->endCalibration(); }
+    // For a button in the window that keys the radio, as `id` does where that
+    // is a hot key action. True when its press may be an old one: it ended a PA
+    // gain calibration, or it does nothing. False when the button is to have
+    // it: the press is new, or `turnsOff` (or the action says) it turns off.
+    bool takesOldPress(const QString& id, bool turnsOff = false);
+    // Such a button that only goes on with something: the calibration's own Go,
+    // the answer to a question. It ends no calibration.
+    static constexpr char kGoesOn[] = "goes.on";
+
     // A hold is keying the radio: the light for tx.hold.
     bool transmitHoldOn() const { return !m_holdSources.isEmpty() && m_holdKeyed; }
     // This source's press is in the ledger, whether or not it keyed.
@@ -70,6 +99,8 @@ public slots:
     void onTransmitWentOff();                       // clears the ledger's claim
     void flushTune();                               // the timer's slot; public for tests
     void checkForSleep();                           // the timer's slot; public for tests
+    void onOldHoldTimer();                          // the timer's slot; public for tests
+    void dropOldHolds();                            // Stop All TX: they key nothing now
 
 signals:
     // After the holds dropped. Whoever pairs presses with releases forgets its keys.
@@ -94,6 +125,10 @@ private:
         QString id;
         HotKeySource source;
     };
+    struct OldHold {
+        const HotKeyAction* action;
+        HotKeySource source;
+    };
 
     bool admit(const HotKeyAction& action, QChar pin, SliceModel*& slice);
     void execute(const HotKeyAction& action, SliceModel* slice);
@@ -105,6 +140,8 @@ private:
     bool tuneStillAllowed(const SliceModel* slice) const;
     void armFlushTimer();
 
+    // True when the press was an old one, and dealt with here.
+    bool handleOldPress(const HotKeyAction& action, const HotKeySource& source);
     void startHold(const HotKeyAction& action, const HotKeySource& source);
     void endTransmitHold(const HotKeySource& source);
     void endCwKey(const QString& id, const HotKeySource& source);
@@ -124,6 +161,11 @@ private:
     bool m_holdKeyed{false};
     bool m_transmitHoldOn{false};   // the last transmitHoldChanged
     QList<CwKeyHold> m_cwKeysDown;
+
+    // Holds that keyed nothing yet, because their press may be over already.
+    std::function<bool()> m_mayBeOld;
+    QList<OldHold> m_oldHolds;
+    QTimer m_oldHoldTimer;
 
     QTimer m_sleepTimer;
     ClockMs m_wallClock;

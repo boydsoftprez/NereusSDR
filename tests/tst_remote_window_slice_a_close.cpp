@@ -24,25 +24,43 @@
 //                                    flag sits on the pan its pan key
 //                                    names. AI-assisted via Anthropic
 //                                    Claude Code.
+//   2026-12-28  J.J. Boyd / KG4VCF  A pan whose slice on another band
+//                                    closes goes to the slice that is
+//                                    left. AI-assisted via Anthropic
+//                                    Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
 
 #include <QAction>
+#include <QApplication>
+#include <QDialog>
 #include <QLoggingCategory>
 #include <QMenu>
 #include <QPointer>
 #include <QPushButton>
+#include <QScopeGuard>
+#include <QSignalSpy>
+#include <QTimer>
 
+#include <cmath>
+#include <memory>
+
+#include "core/MoxController.h"
 #include "core/SliceOwnership.h"
+#include "core/TxAnalyzer.h"
 #include "core/session/DeviceSessionRegistry.h"
 #include "core/session/SliceAccessMirror.h"
 #include "core/session/StationClient.h"
 #include "fakes/RemoteWindowHarness.h"
 #include "gui/MainWindow.h"
+#include "gui/MoxDisplayController.h"
 #include "gui/PanadapterApplet.h"
 #include "gui/PanadapterStack.h"
 #include "gui/SpectrumWidget.h"
+#include "gui/applets/RxApplet.h"
+#include "gui/containers/ContainerManager.h"
+#include "gui/containers/ContainerWidget.h"
 #include "gui/widgets/VfoWidget.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
@@ -237,6 +255,51 @@ void newSliceAPaintsOnItsPan(RemoteWindowHarness& h)
     QVERIFY(!newSliceA->locked());
 }
 
+bool shows(const SpectrumWidget* pan, double hz)
+{
+    return std::abs(hz - pan->receiveCenterFrequency()) < pan->receiveBandwidth() / 2.0;
+}
+
+// Slice A on 14.240 MHz alone on one display, then Slice B beside it from
+// the display's menu, tuned to bHz. Slice A stays the display's own.
+void addSliceBAt(RemoteWindowHarness& h, bool clickTune, double bHz)
+{
+    h.station().sliceById(0)->setFrequency(14'240'000.0);
+    QVERIFY(h.start());
+    QVERIFY(connectSharing(h));
+    RadioModel* remote = h.remoteModel();
+    QTRY_VERIFY(remote->sliceById(0) && remote->sliceById(0)->frequency() == 14'240'000.0);
+    SpectrumWidget* pan = h.panSpectrum(QStringLiteral("pan-0"));
+    QVERIFY(pan);
+    QTRY_VERIFY(shows(pan, 14'240'000.0));
+    pan->applyRemoteCtunState(true, clickTune);
+    h.menuAction(QStringLiteral("&View"), QStringLiteral("&Add slice on active pan"))->trigger();
+    QTRY_VERIFY(flagFor(h, 1));
+    QTRY_COMPARE(remote->sliceById(1)->panKey(), QStringLiteral("pan-0"));
+    remote->sliceById(1)->setFrequency(bHz);
+    QTRY_COMPARE(h.station().sliceById(1)->frequency(), bHz);
+    QTRY_VERIFY(shows(pan, bHz));
+}
+
+// A click on the slice's letter in the RX panel.
+void clickSliceLetter(RemoteWindowHarness& h, int sliceId)
+{
+    auto* applet = h.window()->findChild<RxApplet*>();
+    QVERIFY(applet);
+    emit applet->sliceActivationRequested(sliceId);
+    QTRY_COMPARE(panApplet(h, QStringLiteral("pan-0"))->activeSliceIndex(), sliceId);
+    QTRY_VERIFY(shows(h.panSpectrum(QStringLiteral("pan-0")),
+                      h.remoteModel()->sliceById(sliceId)->frequency()));
+    QTest::qWait(100);
+}
+
+RemoteWindowHarness::Options oneSliceOnePan()
+{
+    RemoteWindowHarness::Options options;
+    options.sliceAccess = true;
+    return options;
+}
+
 RemoteWindowHarness::Options twoSlicesTwoPans()
 {
     RemoteWindowHarness::Options options;
@@ -289,6 +352,40 @@ private slots:
         newSliceAPaintsOnItsPan(h);
     }
 
+    // A new container starts on a slice the window has: with Slice A gone,
+    // on Slice B, the active one.
+    void aNewContainerStartsOnTheActiveSliceOfTheWindow()
+    {
+        RemoteWindowHarness h(twoSlicesTwoPans());
+        QString sliceAPan;
+        closeSliceAFromItsFlag(h, sliceAPan);
+        if (QTest::currentTestFailed()) { return; }
+        QTRY_VERIFY(h.remoteModel()->activeSlice());
+        QCOMPARE(h.remoteModel()->activeSlice()->sliceIndex(), 1);
+
+        auto* manager = h.window()->findChild<ContainerManager*>();
+        QVERIFY(manager);
+        const QList<ContainerWidget*> before = manager->allContainers();
+        QAction* add = h.menuAction(QStringLiteral("Contai&ners"), QStringLiteral("&New Container..."));
+        QVERIFY(add);
+        int source = 0;
+        // Container Settings opens on the new container; Cancel takes it away.
+        QTimer poll;
+        poll.setInterval(20);
+        connect(&poll, &QTimer::timeout, this, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog) { return; }
+            for (ContainerWidget* container : manager->allContainers()) {
+                if (!before.contains(container)) { source = container->rxSource(); }
+            }
+            dialog->reject();
+        });
+        poll.start();
+        add->trigger();
+        poll.stop();
+        QCOMPARE(source, 2);
+    }
+
     // The fix round's case: Slice A closed, the other pan made active, and
     // Slice A made again from its own empty pan. The window is sent the
     // slice before its pan key, so it is docked on the active pan first;
@@ -330,6 +427,262 @@ private slots:
         QTRY_VERIFY(remote->sliceById(0) != nullptr);
         QTRY_COMPARE(remote->sliceById(0)->panKey(), sliceAPan);
         newSliceAPaintsOnItsPan(h);
+    }
+
+    // A second slice on the same display, on another band, is closed. The
+    // display goes back to the slice that is left, as in a local window; it
+    // stayed on the closed slice's band, where that slice's receiver has no
+    // signals. Closed from this window, or on the Core as a phone or another
+    // window does it.
+    void closingASliceOnAnotherBandShowsTheOneThatIsLeft_data()
+    {
+        QTest::addColumn<bool>("fromFlag");
+        QTest::addColumn<bool>("pinned");
+        QTest::addColumn<bool>("twoPans");
+        QTest::addColumn<bool>("selected");
+        QTest::addColumn<double>("closedHz");
+        QTest::newRow("from its flag") << true << false << false << true << 7'200'000.0;
+        QTest::newRow("by another device") << false << false << false << true << 7'200'000.0;
+        QTest::newRow("CTUN, off the receiver's center") << true << true << false << true << 7'200'000.0;
+        QTest::newRow("two displays") << true << false << true << true << 7'200'000.0;
+        QTest::newRow("never the selected slice") << true << false << false << false << 7'200'000.0;
+        QTest::newRow("the same band") << true << false << false << true << 14'250'000.0;
+    }
+    void closingASliceOnAnotherBandShowsTheOneThatIsLeft()
+    {
+        QFETCH(bool, fromFlag);
+        QFETCH(bool, pinned);
+        QFETCH(bool, twoPans);
+        QFETCH(bool, selected);
+        QFETCH(double, closedHz);
+        constexpr double kLeftHz = 14'240'000.0;
+        constexpr double kOtherHz = 21'250'000.0;
+        RemoteWindowHarness::Options options;
+        options.stationSlices = twoPans ? 2 : 1;
+        options.panLayout = twoPans ? QStringLiteral("2v") : QStringLiteral("1");
+        options.sliceAccess = true;
+        RemoteWindowHarness h(options);
+        SliceModel* coreLeft = h.station().sliceById(0);
+        coreLeft->setFrequency(kLeftHz);
+        if (twoPans) { h.station().sliceById(1)->setFrequency(kOtherHz); }
+        QVERIFY(h.start());
+        QVERIFY(connectSharing(h));
+        RadioModel* remote = h.remoteModel();
+        QTRY_VERIFY(remote->sliceById(0) && remote->sliceById(0)->frequency() == kLeftHz);
+        const QString panId = QStringLiteral("pan-0");
+        SpectrumWidget* pan = h.panSpectrum(panId);
+        QVERIFY(pan);
+        QTRY_VERIFY(shows(pan, kLeftHz));
+        SpectrumWidget* other = twoPans ? h.panSpectrum(QStringLiteral("pan-1")) : nullptr;
+        if (other) { QTRY_VERIFY(shows(other, kOtherHz)); }
+        if (pinned) {
+            // The receiver stays put and the slice is tuned off its center.
+            QVERIFY(h.station().requestStreamCtunPinned(0, true));
+            coreLeft->setFrequency(kLeftHz + 20'000.0);
+            QTRY_COMPARE(remote->sliceById(0)->frequency(), kLeftHz + 20'000.0);
+            QTRY_COMPARE(remote->sliceById(0)->shiftOffsetHz(), 20'000.0);
+        }
+        const double leftHz = coreLeft->frequency();
+        // Without CTUN the view is on the tuned slice, the other one in it.
+        const bool sameBand = std::abs(closedHz - kLeftHz) < 50'000.0;
+        if (sameBand) { pan->applyRemoteCtunState(true, false); }
+
+        // +RX on this display, then its slice goes to 40 m.
+        QMenu* menu = panApplet(h, panId)->buildContextMenuForTesting();
+        QAction* add = nullptr;
+        for (QAction* action : menu->actions()) {
+            if (action->text() == QStringLiteral("Add slice on this pan")) { add = action; }
+        }
+        QVERIFY(add);
+        add->trigger();
+        const int closing = twoPans ? 2 : 1;
+        QTRY_VERIFY(flagFor(h, closing));
+        QTRY_COMPARE(remote->sliceById(closing)->panKey(), panId);
+        if (selected) {
+            QVERIFY(remote->setActiveSliceById(closing));
+            QTRY_COMPARE(panApplet(h, panId)->activeSliceIndex(), closing);
+        }
+        remote->sliceById(closing)->setFrequency(closedHz);
+        QTRY_COMPARE(h.station().sliceById(closing)->frequency(), closedHz);
+        QTRY_VERIFY(shows(pan, closedHz));
+        if (sameBand) { QCOMPARE(pan->receiveCenterFrequency(), closedHz); }
+        QCOMPARE(shows(pan, leftHz), sameBand);
+
+        QSignalSpy leftTuned(coreLeft, &SliceModel::frequencyChanged);
+        const double otherCenter = other ? other->receiveCenterFrequency() : 0.0;
+        if (fromFlag) {
+            QPushButton* close = flagFor(h, closing)->closeButtonForTest();
+            QVERIFY(close);
+            close->click();
+        } else {
+            h.station().removeSlice(closing);
+        }
+        QTRY_VERIFY(!remote->sliceById(closing));
+
+        QTRY_VERIFY2(shows(pan, leftHz), qPrintable(QString::number(pan->receiveCenterFrequency(), 'f', 0)));
+        // On the receiver of the slice that is left, which has the signals.
+        QTRY_COMPARE(pan->receiveCenterFrequency(),
+                     remote->sliceById(0)->frequency() - remote->sliceById(0)->shiftOffsetHz());
+        QCOMPARE(pan->vfoFrequencyForTest(), leftHz);
+        QCOMPARE(pan->filterLowForTest(), remote->sliceById(0)->filterLow());
+        QCOMPARE(panApplet(h, panId)->activeSliceIndex(), 0);
+        QVERIFY(flagFor(h, 0) && flagFor(h, 0)->parentWidget() == pan);
+        QTRY_VERIFY(flagFor(h, 0)->isVisible());
+        QTest::qWait(100); // Anything the move would have asked of the Core.
+        QCOMPARE(leftTuned.count(), 0);
+        QCOMPARE(coreLeft->frequency(), leftHz);
+        if (other) {
+            QCOMPARE(other->receiveCenterFrequency(), otherCenter);
+            QCOMPARE(h.station().sliceById(1)->frequency(), kOtherHz);
+        }
+    }
+
+    // The closed slice was not the one the display showed: nothing moves.
+    void closingASliceTheDisplayDoesNotShowLeavesItsView()
+    {
+        RemoteWindowHarness::Options options;
+        options.sliceAccess = true;
+        RemoteWindowHarness h(options);
+        h.station().sliceById(0)->setFrequency(14'240'000.0);
+        QVERIFY(h.start());
+        QVERIFY(connectSharing(h));
+        RadioModel* remote = h.remoteModel();
+        SpectrumWidget* pan = h.panSpectrum(QStringLiteral("pan-0"));
+        QVERIFY(pan);
+        h.menuAction(QStringLiteral("&View"), QStringLiteral("&Add slice on active pan"))->trigger();
+        QTRY_VERIFY(flagFor(h, 1));
+        QVERIFY(remote->setActiveSliceById(1));
+        QTRY_COMPARE(panApplet(h, QStringLiteral("pan-0"))->activeSliceIndex(), 1);
+        remote->sliceById(1)->setFrequency(7'200'000.0);
+        QTRY_COMPARE(h.station().sliceById(1)->frequency(), 7'200'000.0);
+        QTRY_VERIFY(shows(pan, 7'200'000.0));
+        // Back to slice A; its display follows.
+        QVERIFY(remote->setActiveSliceById(0));
+        QTRY_COMPARE(panApplet(h, QStringLiteral("pan-0"))->activeSliceIndex(), 0);
+        QTRY_VERIFY(shows(pan, 14'240'000.0));
+        const double center = pan->receiveCenterFrequency();
+        h.station().removeSlice(1);
+        QTRY_VERIFY(!remote->sliceById(1));
+        QTest::qWait(100);
+        QCOMPARE(pan->receiveCenterFrequency(), center);
+        QCOMPARE(h.station().sliceById(0)->frequency(), 14'240'000.0);
+    }
+
+    // The view was last put on Slice B by tuning it, then on Slice A by a
+    // click, then dragged off Slice A. Dragged, it stays; Slice A closed, the
+    // display goes to Slice B's band.
+    void closingTheOwnSliceAfterADragShowsTheOneThatIsLeft()
+    {
+        constexpr double kLeftHz = 7'200'000.0;
+        RemoteWindowHarness h(oneSliceOnePan());
+        addSliceBAt(h, true, kLeftHz);
+        if (QTest::currentTestFailed()) { return; }
+        clickSliceLetter(h, 0);
+        if (QTest::currentTestFailed()) { return; }
+        SpectrumWidget* pan = h.panSpectrum(QStringLiteral("pan-0"));
+        const double dragged = 14'240'000.0 + pan->bandwidth();
+        pan->setDisplayWindowPreservingHistory(dragged, pan->bandwidth());
+        QTest::qWait(100);
+        QCOMPARE(pan->receiveCenterFrequency(), dragged);
+        h.station().removeSlice(0);
+        QTRY_VERIFY(!h.remoteModel()->sliceById(0));
+        QTRY_VERIFY2(shows(pan, kLeftHz), qPrintable(QString::number(pan->receiveCenterFrequency(), 'f', 0)));
+        QCOMPARE(pan->vfoFrequencyForTest(), kLeftHz);
+        QCOMPARE(h.station().sliceById(1)->frequency(), kLeftHz);
+    }
+
+    // The display's own slice is Slice A, and the operator dragged the view
+    // off it, onto Slice B. Slice B closes: the view stays where it is.
+    void closingAnotherSliceLeavesADraggedView()
+    {
+        RemoteWindowHarness h(oneSliceOnePan());
+        // In the view Slice A has, so tuning Slice B does not move it.
+        constexpr double kClosedHz = 14'250'000.0;
+        addSliceBAt(h, true, kClosedHz);
+        if (QTest::currentTestFailed()) { return; }
+        clickSliceLetter(h, 0);
+        if (QTest::currentTestFailed()) { return; }
+        SpectrumWidget* pan = h.panSpectrum(QStringLiteral("pan-0"));
+        const double dragged = kClosedHz + pan->bandwidth() / 2.0 - 5'000.0;
+        pan->setDisplayWindowPreservingHistory(dragged, pan->bandwidth());
+        QTest::qWait(100);
+        QVERIFY(!shows(pan, 14'240'000.0) && shows(pan, kClosedHz));
+        h.station().removeSlice(1);
+        QTRY_VERIFY(!h.remoteModel()->sliceById(1));
+        QTest::qWait(100);
+        QCOMPARE(pan->receiveCenterFrequency(), dragged);
+    }
+
+    // Slice B closes while the Core transmits on Slice A, on the same
+    // display. Nothing the window sends touches Slice A's frequency or
+    // antennas or the key, and the display is on Slice A after the unkey.
+    void closingASliceWhileKeyedAsksNothingOfTheTransmitter()
+    {
+        const auto analyzer = std::make_unique<TxAnalyzer>(TxAnalyzer::kTxDispId);
+        RemoteWindowHarness h(oneSliceOnePan());
+        h.station().setTxAnalyzer(analyzer.get());
+        MoxController* mox = h.station().moxController();
+        QVERIFY(mox);
+        const auto unkey = qScopeGuard([&h, mox] {
+            mox->setMox(false);
+            h.station().setTxAnalyzer(nullptr);
+        });
+        SliceModel* coreA = h.station().sliceById(0);
+        coreA->setTxSlice(true);
+        addSliceBAt(h, false, 7'200'000.0);
+        if (QTest::currentTestFailed()) { return; }
+        clickSliceLetter(h, 1);
+        if (QTest::currentTestFailed()) { return; }
+        SpectrumWidget* pan = h.panSpectrum(QStringLiteral("pan-0"));
+        auto* display = h.window()->findChild<MoxDisplayController*>();
+        QVERIFY(display);
+        QSignalSpy keyed(mox, &MoxController::moxStateChanged);
+        mox->setMoxCheck({});
+        mox->setMox(true);
+        QTRY_VERIFY(display->isKeyed());
+        // Sent once, at the end of the key's timed steps.
+        QTRY_COMPARE(keyed.count(), 1);
+        QVERIFY(keyed.first().first().toBool());
+
+        QSignalSpy tuned(coreA, &SliceModel::frequencyChanged);
+        QSignalSpy rxAntenna(coreA, &SliceModel::rxAntennaChanged);
+        QSignalSpy txAntenna(coreA, &SliceModel::txAntennaChanged);
+        const QList<int> txCommands = h.txSliceCommands();
+        QStringList sent;
+        QObject recorder; // Stops recording before sent goes.
+        connect(h.coreLink(), &SessionTransport::textReceived, &recorder,
+                [&sent](const QByteArray& wire) { sent << QString::fromUtf8(wire); });
+        QPushButton* close = flagFor(h, 1)->closeButtonForTest();
+        QVERIFY(close);
+        close->click();
+        QTRY_VERIFY(!h.remoteModel()->sliceById(1));
+        QTRY_VERIFY(shows(pan, 14'240'000.0));
+        QTest::qWait(200);
+        QVERIFY(h.station().mox());
+        QCOMPARE(tuned.count(), 0);
+        QCOMPARE(rxAntenna.count(), 0);
+        QCOMPARE(txAntenna.count(), 0);
+        QCOMPARE(keyed.count(), 1);
+        QCOMPARE(h.txSliceCommands(), txCommands);
+        QVERIFY(!sent.isEmpty());
+        for (const QString& wire : std::as_const(sent)) {
+            // The Core saves the closed slice's own settings. It shares this
+            // process's settings, so the window's proxy passes them on.
+            if (wire.contains(QStringLiteral("\"type\":\"settings.write\""))
+                && wire.contains(QStringLiteral("\"key\":\"Slice1/"))) {
+                continue;
+            }
+            QVERIFY2(!wire.contains(QStringLiteral("frequency"), Qt::CaseInsensitive)
+                         && !wire.contains(QStringLiteral("antenna"), Qt::CaseInsensitive)
+                         && !wire.contains(QStringLiteral("mox"), Qt::CaseInsensitive)
+                         && !wire.contains(QStringLiteral("tx."), Qt::CaseInsensitive),
+                     qPrintable(wire));
+        }
+
+        mox->setMox(false);
+        QTRY_VERIFY(!display->isKeyed());
+        QTRY_VERIFY(shows(pan, 14'240'000.0));
+        QCOMPARE(coreA->frequency(), 14'240'000.0);
     }
 };
 

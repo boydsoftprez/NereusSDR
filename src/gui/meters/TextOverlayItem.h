@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - The fill of a new "Text box" (kTextBoxFill).
+//                 Idea by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -428,5 +431,10 @@ inline constexpr TextOverlayItemThetisDefaults kTextOverlayThetisDefaults{
     0.1f,                 // _padding = 0.1f (:20176)
     TextOverlayItem::LineMode::RxTxSwap,  // renderTextOverlay (:34135-34290)
 };
+
+// NereusSDR's own: the fill of a new "Text box" (ContainerContentRegistry).
+// Its own value, so the workspace look can give it a colour that stands out
+// from the panel (ItemColourLook).
+inline constexpr QRgb kTextBoxFill = qRgb(36, 56, 76);
 
 } // namespace NereusSDR

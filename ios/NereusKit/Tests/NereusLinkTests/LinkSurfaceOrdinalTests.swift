@@ -21,12 +21,36 @@
 // 2026-11-16: Recordings: recordingsVersion at 120, after bandStackVersion and
 //   before txSsbModMonitorVersion (now 121), which goes after every other entry;
 //   coreBuildInfo at 122. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-23: The slice's APF type, bandwidth and gain pinned at 173 to 175.
+// Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
 // 2026-11-22: Receive leveler: the slice's RXL properties pinned at 156 to 162.
 //   J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-12-07: Zero beat: zeroBeatVersion at 122, after txSsbModMonitorVersion;
 //   coreBuildInfo at 123. Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
 // 2026-12-18: Pin RADE receive selection after the receive leveler.
 //   J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+// 2026-12-27: Joined with the release: logbookVersion at 136, after
+//   outputPinsVersion; coreBuildInfo at 137, 138 entries.
+//   J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-25: The output pins joined after pulsed TUNE: outputPinsVersion at
+//   135, coreBuildInfo at 136, 137 entries.
+//   J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-25: Pulsed TUNE: pulsedTuneVersion at 134, coreBuildInfo at 135, and
+//   the entry count brought up to date.
+//   J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-25: Power limits: powerLimitsVersion at 131, coreBuildInfo at 132.
+//   J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-25: PA gain calibration: paGainCalibrationVersion at 130,
+//   coreBuildInfo at 131. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-25: The watt meter correction: wattMeterCorrectionVersion at 129,
+//   coreBuildInfo at 130. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-25: The CW peak filter: apfShapeVersion at 128, coreBuildInfo at 129.
+//   J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-25: The automatic notch: anfTuningVersion at 127, coreBuildInfo at 128,
+//   and the slice's five ANF properties pinned at 168 to 172.
+//   J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-22: Station logbook: logbookVersion at 127, after manualRadioModel;
+//   coreBuildInfo at 128. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 import Foundation
 import LinkTestSupport
@@ -44,7 +68,7 @@ import Testing
 
     @Test func newestCapabilitiesSitWhereTheSurfacePinsThem() throws {
         let capabilities = try #require(try Self.surface()["capabilities"] as? [[String: Any]])
-        #expect(capabilities.count == 128)
+        #expect(capabilities.count == 139)
         #expect(capabilities[69]["value"] == nil, "The loopback capture cannot advertise a live TX watch value")
         // The merged b44d638 surface inserts diversityControlVersion after
         // diversityPatternVersion. Capture b20ad1186 also includes the existing
@@ -122,7 +146,20 @@ import Testing
             (124, "audioToolsVersion", "i64"),
             (125, "usbBcdVersion", "i64"),
             (126, "manualRadioModel", "bool"),
-            (127, "coreBuildInfo", "utf8"),
+            (127, "anfTuningVersion", "i64"),
+            (128, "apfShapeVersion", "i64"),
+            (129, "wattMeterCorrectionVersion", "i64"),
+            (130, "paGainCalibrationVersion", "i64"),
+            (131, "powerLimitsVersion", "i64"),
+            (132, "waveNodeUsbVersion", "i64"),
+            (133, "hfAutoControlVersion", "i64"),
+            (134, "pulsedTuneVersion", "i64"),
+            (135, "outputPinsVersion", "i64"),
+            // Receive plugins (feature `rxPlugins` 1) go after those, before the logbook and the
+            // build info, which moves to 138.
+            (136, "rxPluginsVersion", "i64"),
+            (137, "logbookVersion", "i64"),
+            (138, "coreBuildInfo", "utf8"),
         ]
         // Core trunk b26112687: sliceAccessVersion reads 3 (the Core's own
         // slice can be taken); nothing moved.
@@ -135,14 +172,18 @@ import Testing
         #expect((capabilities[117]["value"] as? NSNumber)?.intValue == 2)
         #expect((capabilities[118]["value"] as? NSNumber)?.intValue == 1)
         #expect((capabilities[119]["value"] as? NSNumber)?.intValue == 1)
-        #expect((capabilities[120]["value"] as? NSNumber)?.intValue == 4)
+        #expect((capabilities[120]["value"] as? NSNumber)?.intValue == 5)
         #expect((capabilities[121]["value"] as? NSNumber)?.intValue == 1)
         #expect((capabilities[122]["value"] as? NSNumber)?.intValue == 1)
         #expect((capabilities[123]["value"] as? NSNumber)?.intValue == 1)
         #expect((capabilities[124]["value"] as? NSNumber)?.intValue == 1)
         #expect((capabilities[125]["value"] as? NSNumber)?.intValue == 1)
         #expect(capabilities[126]["value"] as? Bool == true)
-        #expect(Set(capabilities.compactMap { $0["name"] as? String }).count == 128)
+        for index in 127...136 {
+            #expect((capabilities[index]["value"] as? NSNumber)?.intValue == 1)
+        }
+        #expect((capabilities[137]["value"] as? NSNumber)?.intValue == 2)
+        #expect(Set(capabilities.compactMap { $0["name"] as? String }).count == 139)
         for entry in expected {
             try #require(capabilities.count > entry.index)
             #expect(capabilities[entry.index]["name"] as? String == entry.name, "\(entry.name)")
@@ -206,8 +247,20 @@ import Testing
         let classes = try #require(try Self.surface()["mirrorClasses"] as? [String: Any])
         let radio = try #require(classes["RadioModel"] as? [String: Any])
         let properties = try #require(radio["properties"] as? [[String: Any]])
-        #expect(properties.count == 49)
-        #expect(properties.compactMap { ($0["ordinal"] as? NSNumber)?.intValue }.sorted() == Array(0..<49))
+        #expect(properties.count == 53)
+        #expect(properties.compactMap { ($0["ordinal"] as? NSNumber)?.intValue }.sorted() == Array(0..<53))
+        // The AMP button's two, which the phone reads, after the DX output byte, which it does not.
+        for (ordinal, name) in [(51, "outputAmpInUse"), (52, "outputAmpOn")] {
+            let property = try #require(properties.first { $0["name"] as? String == name })
+            #expect((property["ordinal"] as? NSNumber)?.intValue == ordinal, "\(name)")
+            #expect(property["kind"] as? String == "bool", "\(name)")
+            #expect(property["direction"] as? String == "outbound", "\(name)")
+        }
+        // The PA gain calibration's state, which the phone does not read.
+        let calibration = try #require(properties.first { $0["name"] as? String == "paGainCalibration" })
+        #expect(calibration["kind"] as? String == "utf8")
+        #expect(calibration["direction"] as? String == "outbound")
+        #expect((calibration["ordinal"] as? NSNumber)?.intValue == 49)
         let diversity = try #require(properties.first { $0["name"] as? String == "diversityState" })
         #expect(diversity["kind"] as? String == "utf8")
         #expect(diversity["direction"] as? String == "outbound")
@@ -392,7 +445,8 @@ import Testing
     /// The receive leveler's six settings and its live gain are appended
     /// after the NNR warning, 156 to 162, so no earlier ordinal moves.
     /// The RADE version hint and Auto fields follow it at 163 to 165.
-    /// The two CW model availability flags are appended at 166 and 167.
+    /// The two CW model availability flags are appended at 166 and 167,
+    /// and the automatic notch's five settings at 168 to 172.
     @Test func sliceReceiveLevelerAndRadePropertiesFollowNnrWarning() throws {
         let classes = try #require(try Self.surface()["mirrorClasses"] as? [String: Any])
         let slice = try #require(classes["SliceModel"] as? [String: Any])
@@ -410,6 +464,11 @@ import Testing
             ("radeDetectedMode", 165, "utf8", "outbound"),
             ("nnrModel2Available", 166, "bool", "outbound"),
             ("nnrModel3Available", 167, "bool", "outbound"),
+            ("anfTaps", 168, "i64", "bidirectional"),
+            ("anfDelay", 169, "i64", "bidirectional"),
+            ("anfGain", 170, "f64", "bidirectional"),
+            ("anfLeakage", 171, "f64", "bidirectional"),
+            ("anfPosition", 172, "enum", "bidirectional"),
         ]
         for (name, ordinal, kind, direction) in expected {
             let entry = try #require(properties.first { $0["name"] as? String == name }, "\(name)")
@@ -417,9 +476,23 @@ import Testing
             #expect(entry["kind"] as? String == kind, "\(name)")
             #expect(entry["direction"] as? String == direction, "\(name)")
         }
+    }
+
+    /// The CW peak filter's type, bandwidth and gain are appended after the
+    /// automatic notch, 173 to 175, so no earlier ordinal moves.
+    @Test func slicePeakFilterPropertiesAreAppendedLast() throws {
+        let classes = try #require(try Self.surface()["mirrorClasses"] as? [String: Any])
+        let slice = try #require(classes["SliceModel"] as? [String: Any])
+        let properties = try #require(slice["properties"] as? [[String: Any]])
+        for (name, ordinal) in [("apfType", 173), ("apfBandwidthHz", 174), ("apfGain", 175)] {
+            let entry = try #require(properties.first { $0["name"] as? String == name }, "\(name)")
+            #expect((entry["ordinal"] as? NSNumber)?.intValue == ordinal, "\(name)")
+            #expect(entry["kind"] as? String == "i64", "\(name)")
+            #expect(entry["direction"] as? String == "bidirectional", "\(name)")
+        }
         let ordinals = properties.compactMap { ($0["ordinal"] as? NSNumber)?.intValue }
-        #expect(properties.count == 168)
-        #expect(ordinals.sorted() == Array(0...167))
+        #expect(properties.count == 176)
+        #expect(ordinals.sorted() == Array(0...175))
     }
 
     /// The CFC profile the band editor reads (`cfcProfile` 1): the Core's

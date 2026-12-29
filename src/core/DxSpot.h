@@ -31,6 +31,9 @@
 //                                    spot it serves (-1 for any other),
 //                                    for the Spot Hub's Bearing column.
 //                                    AI-assisted via Anthropic Claude Code.
+//   2026-12-28  J.J. Boyd / KG4VCF  mode, for a WSJT-X decode, whose text
+//                                    does not name it. AI-assisted via
+//                                    Anthropic Claude Code.
 
 #pragma once
 
@@ -57,6 +60,7 @@ struct DxSpot {
     // sources. Never 0 for "not known".
     double  bearingDeg{-1.0};
     QString reportedSideband; // FreeDV self-report, empty when unknown
+    QString mode;            // NereusSDR addition: what the source itself says, "FT8"; empty when it does not
 };
 
 }  // namespace NereusSDR

@@ -210,8 +210,8 @@ public:
     // invalid QVariant if the key isn't present. Thread-safe.
     QVariant value(const QString& key) const;
 
-    // Read a variable by its raw name (no guid prefix). Internally
-    // prepends the guid and delegates to value().
+    // Read a variable by its raw name (no guid prefix). A name saved
+    // before 2026.12.3 with an XML payload's outer tag reads the same value.
     QVariant valueForName(const QString& variableName) const;
 
     // Last time a value was written for this variable. Used for the
@@ -237,6 +237,9 @@ private:
     // variable name. Returns the key unchanged if the prefix is
     // absent.
     QString stripGuidPrefix(const QString& key) const;
+    // The key `variableName` is stored under: its own, else its old name's.
+    // Call with m_lock held.
+    QString storedKey(const QString& variableName) const;
 
     QUuid    m_guid;
     QString  m_name;

@@ -92,6 +92,13 @@ public:
     /// recorded at registration is re-added internally.
     void setNaturalWidth(QWidget* widget, int px);
 
+    /// Report every item's present width at once, for a change that no one
+    /// item's caller knows of: the look restyles the bar after the items were
+    /// measured. `except` keeps its reported width (the RX row, which is
+    /// charged less than its size hint). Call it from the bar's LayoutRequest,
+    /// never from relayout().
+    void remeasure(const QWidget* except);
+
     /// Report whether a registered item is currently applicable at all,
     /// independent of width. An item is visible only when available AND
     /// not folded. No-op if widget was never registered. Idempotent (a

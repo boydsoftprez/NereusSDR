@@ -152,6 +152,29 @@ private slots:
         QCOMPARE(s.demodulatedRxFrequency(), 14030100.0);
     }
 
+    // The channel starts with the slice's peak filter (Gaussian, 150 Hz, 0 dB)
+    // and follows it. 600 Hz, radio.cs's field, must never reach WDSP.
+    void apfTypeBandwidthAndGainReachTheChannel()
+    {
+        Rig rig;
+        rig.model.wdspEngine()->m_initialized = true;   // friend access
+        QVERIFY(rig.build());
+        QVERIFY(laneIdle(rig.model));
+        QCOMPARE(rig.chB->apfSelection(), 2);
+        QCOMPARE(rig.chB->apfBandwidthHz(), 150.0);
+        QCOMPARE(rig.chB->apfGainLinear(), 1.0);
+        QCOMPARE(rig.chB->apfFreqHz(), 600.0);
+        rig.b->setApfType(3);
+        rig.b->setApfBandwidthHz(50);
+        rig.b->setApfGain(100);   // Thetis's slider at the top: 10 dB
+        QCOMPARE(rig.chB->apfSelection(), 3);
+        QCOMPARE(rig.chB->apfBandwidthHz(), 50.0);
+        QCOMPARE(rig.chB->apfGainLinear(), std::pow(10.0, 0.5));
+        // The other slice's filter is its own.
+        QCOMPARE(rig.chA->apfSelection(), 2);
+        QCOMPARE(rig.chA->apfBandwidthHz(), 150.0);
+    }
+
     // R-CW-24 (D5): passbandOriginHz = dial - pitch in CWU, + pitch in CWL,
     // the dial otherwise; cwShiftHz is the signed term alone; the pitch is
     // the station key.

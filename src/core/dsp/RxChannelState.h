@@ -4,6 +4,8 @@
 
 #include "models/SliceModel.h"   // for Mode enum (alias of DSPMode)
 #include "NnrSettings.h"
+#include "core/ControlRanges.h"
+#include "core/WdspTypes.h"
 
 namespace NereusSDR {
 
@@ -44,6 +46,20 @@ struct RxChannelState {
     // channel keeps the step the Core took. Never persisted.
     int    nnrLimit                 = 0;
     bool   anfEnabled               = false;
+    // The automatic notch's tuning, in WDSP's units (RxChannel::AnfTuning).
+    int    anfTaps                  = static_cast<int>(ControlRanges::kAnfTaps.defaultValue);
+    int    anfDelay                 = static_cast<int>(ControlRanges::kAnfDelay.defaultValue);
+    double anfGain                  = ControlRanges::kAnfGain.defaultValue;
+    double anfLeakage               = ControlRanges::kAnfLeak.defaultValue;
+    NrPosition anfPosition          = static_cast<NrPosition>(ControlRanges::kAnfPositionDefault);
+    // The CW peak filter, in WDSP's units (RxChannel::setApfSelection and the
+    // setters beside it). apfSelection -1 means nothing was set on the
+    // channel yet, so there is nothing to put back.
+    bool   apfEnabled               = false;
+    int    apfSelection             = -1;
+    double apfFreqHz                = 0.0;
+    double apfBandwidthHz           = 0.0;
+    double apfGainLinear            = 0.0;
     bool   snbEnabled               = false;  // Requested, including while RADE bypasses SNB.
 
     // EQ

@@ -74,8 +74,10 @@ struct DsrStripPlace: Equatable {
 
     /// The gap kept above the band's own controls at the waterfall's foot.
     static let controlsGap: CGFloat = 6
-    /// The strip never gets shorter than this to keep clear of them.
-    static let shortest: CGFloat = 120
+    /// The strip never gets shorter than this to keep clear of them: LIVE,
+    /// SAVE and the clock fit, and zoom's plus shows above the knob on the
+    /// smallest iPhone and on an iPad mini held upright.
+    static let shortest: CGFloat = 96
 
     /// `avoid`: the band's own controls (zoom, the dial, PTT); the strip
     /// and the map end above any that sit under them.
@@ -156,6 +158,8 @@ struct DsrStripLayer: View {
     var panelEdge: RoundtablePanelEdge?
     @State private var dragStart: Double?
     @State private var mapFinger: CGFloat?
+    /// The finger on each of SAVE's two handles.
+    @State private var handleFingers = [FingerPlace<Double>(), FingerPlace<Double>()]
     /// What the drag on the strip is: not yet known, time, or the edge's.
     @State private var stripDrag = StripDrag.undecided
     /// A drag on the strip is under way; a cancelled one ends here without its onEnded.
@@ -247,7 +251,7 @@ struct DsrStripLayer: View {
         // drags. Live it redraws once a waterfall point, so its times move
         // with the waterfall's lines without drawing 60 times a second, to
         // keep the phone cool (stripRedrawSeconds).
-        TimelineView(.animation(minimumInterval: model.stripRedrawSeconds)) { _ in
+        TimelineView(.animation(minimumInterval: UITestCalm.on ? 1 : model.stripRedrawSeconds)) { _ in
             let top = model.top
             Canvas { context, size in
                 Self.drawStrip(context, size: size, model: model, top: top)
@@ -439,7 +443,15 @@ struct DsrStripLayer: View {
                         .contentShape(Circle())
                         .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named(DsrStripLayer.space))
                             .onChanged { value in
-                                model.moveHandle(which, toPointsDown: value.location.y - place.waterfall.minY)
+                                let down = Double(value.location.y - place.waterfall.minY)
+                                _ = handleFingers[which].move(to: down)
+                                model.moveHandle(which, toPointsDown: down)
+                            }
+                            .onEnded { value in
+                                // A lift can come with no move before it.
+                                if let down = handleFingers[which].lift(at: Double(value.location.y - place.waterfall.minY)) {
+                                    model.moveHandle(which, toPointsDown: down)
+                                }
                             })
                         .accessibilityElement()
                         .accessibilityIdentifier("dsr.handle\(which)")

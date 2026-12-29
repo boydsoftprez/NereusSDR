@@ -7,6 +7,13 @@
 // (see https://github.com/ten9876/AetherSDR/blob/main/LICENSE).
 //
 // Modification history (NereusSDR):
+//   2026-12-27  J.J. Boyd / KG4VCF  With a profile, the log file is the
+//                                  profile's own. AI-assisted transformation
+//                                  via Anthropic Claude Code.
+//   2026-12-23  J.J. Boyd / KG4VCF  The app's log no longer has the
+//                                    callsigns or comments of spots, as it
+//                                    goes into support bundles. AI tooling:
+//                                    Anthropic Claude Code.
 //   2026-05-10  J.J. Boyd / KG4VCF  Phase 3J-2 Task B3. Initial port.
 //                                    See DxClusterClient.h for full
 //                                    attribution notes. NereusSDR
@@ -35,10 +42,10 @@
 //                                    Claude Code.
 
 #include "DxClusterClient.h"
+#include "AppSettings.h"
 #include "LogCategories.h"
 
 #include <QRegularExpression>
-#include <QStandardPaths>
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
@@ -81,10 +88,11 @@ DxClusterClient::~DxClusterClient()
 // "AetherSDR/...". This keeps the file co-located with the rest of
 // NereusSDR's per-user state, mirroring the SpotCollectorClient (B1)
 // and PotaClient (B2) ports.
+// 2026-12-27: with a profile the file is the profile's own
+// (AppSettings::profileFilePath), so it is not another profile's to empty.
 QString DxClusterClient::logFilePath() const
 {
-    return QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)
-           + "/" + m_logFileName;
+    return AppSettings::profileFilePath(m_logFileName);
 }
 
 // From AetherSDR src/core/DxClusterClient.cpp:42-67 [@0cd4559]
@@ -103,7 +111,7 @@ void DxClusterClient::connectToCluster(const QString& host, quint16 port, const 
     m_readBuffer.clear();
 
     qCInfo(lcSpots) << "DxClusterClient: connecting to" << host << ":" << port
-                    << "callsign=" << callsign;
+                    << (callsign.isEmpty() ? "without a callsign" : "with a callsign");
     m_socket->connectToHost(host, port);
 
     // Connection timeout
@@ -134,7 +142,8 @@ void DxClusterClient::sendCommand(const QString& cmd)
     if (!m_connected) {
         return;
     }
-    qCDebug(lcSpots) << "DxClusterClient TX:" << cmd;
+    // Not the command: a spot has a callsign and a comment in it.
+    qCDebug(lcSpots) << "DxClusterClient TX:" << cmd.size() << "characters";
     if (m_logFile.isOpen()) {
         m_logFile.write(("> " + cmd + "\n").toUtf8());
         m_logFile.flush();
@@ -251,14 +260,13 @@ void DxClusterClient::onReadyRead()
             if (!m_loggedIn) {
                 QString partial = QString::fromLatin1(m_readBuffer).trimmed();
                 qCInfo(lcSpots) << "DxClusterClient: partial buffer (no newline yet)"
-                                << "len=" << partial.length()
-                                << "tail=" << partial.right(40);
+                                << "len=" << partial.length();
                 if (isLoginPrompt(partial)) {
-                    qCInfo(lcSpots) << "DxClusterClient: login prompt detected (no newline):" << partial;
+                    qCInfo(lcSpots) << "DxClusterClient: login prompt detected (no newline)";
                     m_readBuffer.clear();
                     m_socket->write((m_callsign + "\r\n").toLatin1());
                     m_loggedIn = true;
-                    qCInfo(lcSpots) << "DxClusterClient: sent callsign" << m_callsign;
+                    qCInfo(lcSpots) << "DxClusterClient: sent the callsign";
                 }
             }
             break;
@@ -287,18 +295,17 @@ void DxClusterClient::handleLine(const QString& line)
 {
     // Login prompt detection (line-based)
     if (!m_loggedIn && isLoginPrompt(line)) {
-        qCInfo(lcSpots) << "DxClusterClient: login prompt (line):" << line;
+        qCInfo(lcSpots) << "DxClusterClient: login prompt (line)";
         m_socket->write((m_callsign + "\r\n").toLatin1());
         m_loggedIn = true;
-        qCInfo(lcSpots) << "DxClusterClient: sent callsign" << m_callsign;
+        qCInfo(lcSpots) << "DxClusterClient: sent the callsign";
         return;
     }
 
     // Try to parse as a DX spot
     DxSpot spot;
     if (parseDxSpotLine(line, spot)) {
-        qCDebug(lcSpots) << "DxClusterClient: spot" << spot.dxCall
-                 << spot.freqMhz << "MHz de" << spot.spotterCall;
+        qCDebug(lcSpots) << "DxClusterClient: spot on" << spot.freqMhz << "MHz";
         emit spotReceived(spot);
     }
 }

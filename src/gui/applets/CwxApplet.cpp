@@ -14,6 +14,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - Checked by software instead of a press, Send no longer
+//                 lights without sending. J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code.
+//   2026-12-26 - A click made while the window was held up does not key
+//                 (TransmitButtonGuard). J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-10-27: Add approved remote CW hold/activity integration for
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-04-18 — Ported/adapted in C++20/Qt6 for NereusSDR by
@@ -37,6 +43,7 @@
 #include "core/CwxSender.h"
 #include "core/session/RemoteTransmitClient.h"
 #include "gui/StyleConstants.h"
+#include "gui/hotkeys/TransmitButtonGuard.h"
 #include "models/RadioModel.h"
 #include "models/TransmitModel.h"
 
@@ -152,6 +159,7 @@ void CwxApplet::buildUI()
         row->setSpacing(2);
         m_sendBtn = greenToggle(QStringLiteral("Send"));
         m_sendBtn->setObjectName(QStringLiteral("cwxSend"));
+        TransmitButtonGuard::mark(m_sendBtn, QStringLiteral("cwx.send"));
         m_sendBtn->setCheckable(true);
         row->addWidget(m_sendBtn, 2);
         m_stopBtn = styledButton(QStringLiteral("Stop"));
@@ -160,6 +168,8 @@ void CwxApplet::buildUI()
         row->addWidget(m_stopBtn, 1);
         m_keyBtn = greenToggle(QStringLiteral("Key"));
         m_keyBtn->setObjectName(QStringLiteral("cwxKey"));
+        TransmitButtonGuard::mark(m_keyBtn, QStringLiteral("cwx.key"),
+                                  TransmitButtonGuard::Keys::Press);
         m_keyBtn->setCheckable(true);
         row->addWidget(m_keyBtn, 1);
         vbox->addLayout(row);
@@ -183,6 +193,7 @@ void CwxApplet::buildUI()
             const int idx = row * 4 + col;
             m_memBtn[idx] = styledButton(QStringLiteral("M%1").arg(idx + 1));
             m_memBtn[idx]->setObjectName(QStringLiteral("cwxMemory%1").arg(idx + 1));
+            TransmitButtonGuard::mark(m_memBtn[idx], QStringLiteral("cw.msg%1").arg(idx + 1));
             m_memBtn[idx]->setContextMenuPolicy(Qt::CustomContextMenu);
             hrow->addWidget(m_memBtn[idx]);
         }
@@ -225,6 +236,12 @@ void CwxApplet::buildUI()
     vbox->addStretch();
     root->addWidget(body);
 
+    // The button's lit state is the sender's: only a press sends, and a
+    // toggle by software changes nothing.
+    connect(m_sendBtn, &QPushButton::toggled, this, [this](bool) {
+        const QSignalBlocker block(m_sendBtn);
+        m_sendBtn->setChecked(m_sending && !m_kbCwBtn->isChecked());
+    });
     connect(m_sendBtn, &QPushButton::clicked, this, [this]() { send(); });
     connect(m_stopBtn, &QPushButton::clicked, this, [this]() { stopSending(); });
     connect(m_textEdit, &QTextEdit::textChanged, this, [this]() { onTextChanged(); });

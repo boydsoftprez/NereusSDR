@@ -16,8 +16,15 @@
 //              a TX during a stop's walk is refused with no reply, as Thetis
 //              answers a TX set; the stall warning gives the time held.
 //              J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-26 - A request while this computer calibrates PA gain ends the
+//              calibration and transmits nothing. J.J. Boyd (KG4VCF),
+//              AI-assisted via Anthropic Claude Code.
+// 2026-12-26 - A TX held for the end of a release is dropped when the whole
+//              program had stopped. J.J. Boyd (KG4VCF), AI-assisted via
+//              Anthropic Claude Code.
 #include "CatTxCoordinator.h"
 #include "core/LogCategories.h"
+#include "core/PaGainCalibrationService.h"
 #include "core/TwoToneController.h"
 #include "core/TxSliceArbiter.h"
 #include "core/session/SliceAccessPolicy.h"
@@ -69,6 +76,7 @@ CatTxCoordinator::CatTxCoordinator(RadioModel& model) : QObject(&model), m_model
     // phase (TxToRxFlush) or at Rx before the replay runs; it still drops
     // a held TX.
     connect(&model, &RadioModel::stopAllTxRequested, this, [this] { dropHeld("Stop All TX"); });
+    connect(&model, &RadioModel::sendGapWhileUnkeyed, this, [this] { dropHeld("the program had stopped"); });
     connect(model.moxController(), &MoxController::requestAccepted, this,
         [this](const KeyerIdentity& requester, quint64 generation, bool requestedOn) {
             // Another keyer took transmit while a TX was held: it keeps it.
@@ -176,9 +184,29 @@ void CatTxCoordinator::runHeld(quint64 serial)
     const auto replaying = qScopeGuard([lifetime] { if (lifetime) { lifetime->m_replaying = false; } });
     if (replay) { replay(); }
 }
+bool CatTxCoordinator::endsCalibration(quint64 id, int sliceId)
+{
+    // This computer's own PA gain calibration: a CAT TX, TUNE or two-tone
+    // ends it and transmits nothing, as the buttons do. Asked first: the
+    // calibration's carrier, its walk back to receive or a move of the TX
+    // slice would otherwise refuse, hold or key the request. A device's
+    // calibration is left to the holder's rules.
+    if (!id || m_tag || m_requestInFlight || m_releasing || !m_model) { return false; }
+    const PaGainCalibrationService* const calibration = m_model->paGainCalibrationServiceOrNull();
+    if (!calibration || !calibration->holdsTuneSettings() || !calibration->starter().isStation()
+        || !SliceAccessPolicy::mayTransmitOn(*m_model->sliceOwnership(),
+            SliceOwnership::stationDevice(), sliceId)) { return false; }
+    return m_model->moxController()->interceptKey();
+}
 bool CatTxCoordinator::requestTransmit(quint64 id, int sliceId, CatTransmitKind kind,
     std::function<void()> replayAtRx)
 {
+    const QPointer<CatTxCoordinator> lifetime(this);
+    if (endsCalibration(id, sliceId)) {
+        if (lifetime) { dropHeld("the request stopped a PA gain calibration"); }
+        return false;
+    }
+    if (!lifetime) { return false; }
     if (id && kind == CatTransmitKind::Ptt && replayAtRx && mayHold()) {
         // One held request: a newer one, from any session, replaces it. The
         // walk's bound runs from the first one held.
@@ -205,6 +233,10 @@ bool CatTxCoordinator::requestTransmit(quint64 id, int sliceId, CatTransmitKind 
 {
     // A newer transmit request wins over a held one.
     if (!m_replaying) { dropHeld("a newer request"); }
+    {
+        const QPointer<CatTxCoordinator> self(this);
+        if (endsCalibration(id, sliceId) || !self) { return false; }
+    }
     if (!id || m_requestInFlight || m_releasing || !m_model) { return false; }
     if (m_tag) {
         if (m_kind != kind || m_target.sliceId != sliceId || !targetValid()

@@ -182,6 +182,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: PA gain calibration for a device, and every way it ends.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-21: Receive plugins phase 2: peerGetsRxPlugins. Brian Sutton
+//               (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-12-07: Zero beat: zeroBeatVersion 1 and the zeroBeat gate
 //               (peerGetsZeroBeat). Simo (IU3QEZ), AI-assisted via
 //               Anthropic Claude Code.
@@ -709,6 +713,8 @@ class StateMirror;
 class StationOpeningGate;
 class StationCatalog;
 class PaProfilesFacade;
+class LogbookFacade;
+class WavelogUploads;
 class SetupDescription;
 using SetupDescriptionService = SetupDescription;
 class StationRadios;
@@ -961,6 +967,8 @@ public:
     /// iPhone app Task 13 (R-IOS-08): the mirrored `devices` object and the
     /// device administration verbs behind it.
     StationDevicesFacade* devicesFacade() const;
+    /// The `logbook` object: the state of the Core's station log.
+    LogbookFacade* logbookFacade() const { return m_logbook.get(); }
     /// The phone's direct addresses: what reads the addresses a device can
     /// dial this Core at into devices' coreAddresses. It follows the
     /// listener (listeningChanged); a test starts it on a listener and
@@ -1852,6 +1860,11 @@ private:
     /// remove of a key on isTransmitSettingKeyAcceptedOffAir's list on a
     /// receive-only Core; empty when the key may be applied now.
     QString transmitSettingOnAirRefusal(const QString& key) const;
+    /// Why a tick under Amp pins, or the Anvelina's DX output choice or hand
+    /// switch, waits (a PA gain calibration holds the pins), empty for any
+    /// other key or when it need not. Said ahead of who
+    /// has the transmitter.
+    QString ampPinHoldRefusal(const QString& key) const;
     // R-R3-49 / R-IOS-27 (JJ's ruling, follow Thetis): a raw PA profile
     // key on the air (RadioModel::paSettingOnAirRefusal), for this peer:
     // taken only for the active profile's transmitting band, from the
@@ -2183,6 +2196,18 @@ private:
     /// Band stack plan Task 4: bandStackVersion 1 reaches `transport` (minor 11,
     /// a Core that runs the stack, and bandStack 1 declared).
     bool peerGetsBandStack(SessionTransport* transport) const;
+    /// logbookVersion 2 and the `logbook` object reach `transport`, and its
+    /// logbook.exchange.v2 is taken: a paired device signed in with its own
+    /// key at minor 11 that declared logbook 2, on a Core that has a log.
+    bool peerGetsLogbook(SessionTransport* transport) const;
+    /// The log's state follows the Core's log, once there is one.
+    void followLogbook();
+    WavelogUploads* wavelogUploads() const;
+    /// logbook.exchange.v1 and .v2. `allowed` is the check of who asks.
+    void handleLogbookExchange(SessionTransport* transport, const SessionMessage& message, bool allowed);
+    /// The answer, to the session that asked if it is still there.
+    void answerLogbook(const QPointer<SessionTransport>& transport, quint64 sessionId, const QByteArray& verb,
+                       quint32 commandId, bool accepted, const QString& batch, bool nothingCarried);
     /// Recording plan Task 5: recordingsVersion 1 reaches `transport` (minor
     /// 11, a Core that runs its own radio and its recordings, and recordings
     /// 1 declared).
@@ -2190,6 +2215,12 @@ private:
     /// Zero beat: zeroBeatVersion 1 reaches `transport` (minor 11, a Core
     /// that runs its own radio, and zeroBeat 1 declared).
     bool peerGetsZeroBeat(SessionTransport* transport) const;
+    /// Receive plugins phase 2: rxPluginsVersion 1 reaches `transport`
+    /// (minor 11, a Core that runs its own radio, and rxPlugins 1 declared).
+    bool peerGetsRxPlugins(SessionTransport* transport) const;
+    /// Tells the plugin choosers whether an app without rxPlugins is
+    /// connected: a plugin starting may cost it the link.
+    void noteOlderApps();
     /// The signed-in sessions of the device whose listener id is `who`.
     QList<SessionTransport*> recordingsListenerSessions(const QString& who) const;
     /// RecordingService::playbackChanged and playbackRefused, to that device.
@@ -2431,6 +2462,18 @@ private:
     static constexpr int kUnstartedTakeRecheckMs = 50;
     // Task 37: the watchdog follows who is keyed (RadioModel::keyedBy).
     void followKeyedForWatchdog();
+    /// PA gain calibration (paGainCalibrationVersion 1).
+    /// The start, or an answer, from `requester`'s session `owner`.
+    TxRefusal paGainCalibrationCommand(const QByteArray& requester, const QString& owner,
+                                       const QVector<Band>& bands, const QByteArray& action);
+    /// The device whose run is watched for a quiet link follows the run.
+    void followPaGainCalibration();
+    /// A run ends when its starter may no longer transmit, or another device
+    /// holds transmit.
+    void checkPaGainCalibrationAccess();
+    /// `deviceId`'s run ends with `reason`, its device being gone.
+    void abandonPaGainCalibrationOf(const QByteArray& deviceId, const QString& reason);
+    QByteArray m_watchedCalibrationDevice;
     // Remote transmit cut off the main thread: a keepalive the watchdog
     // counted for `deviceId`, `ageUs` after its receipt, also moves the
     // guard's last-heard when the guard is armed for that device.
@@ -3071,6 +3114,23 @@ private:
     std::unique_ptr<StationCatalog> m_catalog;
     // R-R3-49 / R-IOS-18: the Core's PA Gain profiles (`paProfiles`).
     std::unique_ptr<PaProfilesFacade> m_paProfiles;
+    // logbookVersion 2: the state of the Core's log (`logbook`).
+    std::unique_ptr<LogbookFacade> m_logbook;
+    // What each session has asked of the log and not been answered yet, and
+    // the name under which its version 1 contacts have their one backup.
+    struct LogbookSession {
+        using Asked = std::pair<QByteArray, QString>; // The verb and the request.
+        QHash<quint32, Asked> running;
+        QUuid group = QUuid::createUuid();
+    };
+    // What a paired device waits for, however many sessions asked. `removed`
+    // is read on the log's thread.
+    struct LogbookDevice {
+        int waiting = 0;
+        std::atomic<bool> removed{false};
+    };
+    QHash<QByteArray, std::shared_ptr<LogbookDevice>> m_logbookDevices;
+    QHash<quint64, LogbookSession> m_logbookSessions;
     std::unique_ptr<SetupDescriptionService> m_setupDescription;
     // Parity Task 19 (R-IOS-25): the record streams by name, the id of the
     // last console line, and the send that follows a change.

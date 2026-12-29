@@ -1,4 +1,7 @@
 // Modification history (NereusSDR):
+//   2026-12-26 - ProgramStopWatch, so a press from a stop of the whole
+//                 program keys nothing. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-07 - The macOS native-siblings switch uses Q_OS_MAC, as the rest
 //                 of this file does. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
@@ -18,6 +21,7 @@
 #include "core/CoreInit.h"
 #include "core/LogCategories.h"
 #include "core/MacMicPermission.h"
+#include "core/ProgramStopWatch.h"
 #include "core/audio/CaptureStandby.h"
 #include "core/audio/MacMicMode.h"
 #include "core/audio/RealtimeAudioPriority.h"
@@ -154,6 +158,9 @@ int main(int argc, char* argv[])
 #endif
     NereusSDR::GuiApplication app(argc, argv);
     NereusSDR::DeviceInput::allowRealDevices();
+    // Before anything that can key, and gone after it.
+    NereusSDR::ProgramStopWatch programStopWatch;
+    programStopWatch.start();
 #if defined(Q_OS_MAC)
     QString accessibilityRejection;
     if (!installQtCocoaAccessibilityOwnershipGuard(&accessibilityRejection)) {
@@ -419,6 +426,12 @@ int main(int argc, char* argv[])
     // above: before any pan reads it, the window's keys only, its own
     // marker key.
     NereusSDR::AppSettings::forgetOldDefaultGridTextColor(
+        NereusSDR::AppSettings::instance());
+
+    // The speaker volume to start at while none is saved: half on a first
+    // run, full for someone upgrading who never moved it. Here, before the
+    // header's volume slider reads it.
+    NereusSDR::AppSettings::keepSpeakerStartVolume(
         NereusSDR::AppSettings::instance());
 
     qDebug() << "Starting NereusSDR" << app.applicationVersion();

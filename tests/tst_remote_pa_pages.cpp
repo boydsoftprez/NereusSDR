@@ -45,6 +45,7 @@
 #include <QCoreApplication>
 #include <QDoubleSpinBox>
 #include <QFile>
+#include <QGroupBox>
 #include <QLabel>
 #include <QListWidget>
 #include <QPushButton>
@@ -435,8 +436,8 @@ void TstRemotePaPages::paKeysRefusedOnTheAirForAWindowThatDoesNotTransmit()
 
 // B5.15: PA Gain in a remote window shows the Core's bank and changes it;
 // the Core's own change shows on the page; on the air a change is refused
-// and the page goes back to the Core's value; auto-calibrate keeps the
-// remote transmit reason.
+// and the page goes back to the Core's value; the PA gain calibration
+// needs the transmit permission.
 void TstRemotePaPages::remotePaGainPageShowsAndChangesTheCoresBank()
 {
     Session s(m_securityDir.path(), this, /*coreUsesProcessSettings=*/false);
@@ -451,22 +452,27 @@ void TstRemotePaPages::remotePaGainPageShowsAndChangesTheCoresBank()
     QComboBox* combo = page.profileComboForTest();
     QDoubleSpinBox* gain20 = page.gainSpinForTest(Band::Band20m);
     QDoubleSpinBox* max20 = page.maxPowerSpinForTest(Band::Band20m);
-    QCheckBox* autoCal = page.autoCalibrateCheckForTest();
+    QGroupBox* autoCal = page.calibrationPanelForTest();
     QVERIFY(combo && gain20 && max20 && autoCal);
+    // The calibration panel is there; this page pushed no transmit gate.
+    QVERIFY(autoCal->isVisibleTo(&page));
 
     // Closed until the dialog pushes the version 6 gate, with its reason.
     QVERIFY(!gain20->isEnabled());
     QCOMPARE(gain20->toolTip(), IStationLink::transmitSettingsUnavailableReason());
     page.setTransmitSettingsPermittedAt(6, true, QString());
     page.setTransmitPermitted(false, kTransmitReason);
-    QVERIFY(gain20->isEnabled() && combo->isEnabled() && max20->isEnabled());
+    QVERIFY(gain20->isEnabled() && combo->isEnabled() && !max20->isEnabled());
     QVERIFY(page.newButtonForTest()->isEnabled());
-    // The sweep keys the radio: it keeps the remote transmit reason.
-    QVERIFY(!autoCal->isEnabled());
-    QCOMPARE(autoCal->toolTip(), kTransmitReason);
-    // A capability pass does not reopen it.
+    // Without the transmit permission the calibration says so.
     page.applyCapabilityVisibility(s.window.boardCapabilities());
-    QVERIFY(!autoCal->isEnabled());
+    QVERIFY(autoCal->isVisibleTo(&page));
+    QTRY_COMPARE(s.window.paGainCalibrationUnavailableReason(), QString());
+    QVERIFY(!page.calStartButtonForTest()->isEnabled());
+    QCOMPARE(page.calStartButtonForTest()->toolTip(), kTransmitReason);
+    page.setTransmitPermitted(true, QString());
+    QVERIFY(page.calStartButtonForTest()->isEnabled());
+    page.setTransmitPermitted(false, kTransmitReason);
     QVERIFY(gain20->isEnabled());
 
     // The Core's values.
@@ -480,6 +486,25 @@ void TstRemotePaPages::remotePaGainPageShowsAndChangesTheCoresBank()
     // The Core's own change shows on the page.
     PaProfile coreEdit;
     QVERIFY(coreEdit.dataFromString(s.settings.value(paKey(QStringLiteral("Bench"))).toString()));
+    coreEdit.setGainForBand(Band::Band20m, 49.0f);
+    s.settings.setValue(paKey(QStringLiteral("Bench")), coreEdit.dataToString());
+    QTRY_COMPARE(gain20->value(), 49.0);
+    // It leaves a number being typed alone.
+    QDoubleSpinBox* const gain80 = page.gainSpinForTest(Band::Band80m);
+    const float stored80 = coreEdit.getGainForBand(Band::Band80m, -1);
+    page.show();
+    page.activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(&page));
+    gain80->setFocus();
+    gain80->selectAll();
+    QTest::keyClicks(gain80, QStringLiteral("45"));
+    coreEdit.setGainForBand(Band::Band20m, 48.0f);
+    s.settings.setValue(paKey(QStringLiteral("Bench")), coreEdit.dataToString());
+    QTRY_COMPARE(gain20->value(), 48.0);
+    QCOMPARE(gain80->text(), QStringLiteral("45"));
+    gain80->clear();                 // nothing entered
+    gain80->clearFocus();
+    QCOMPARE(float(gain80->value()), stored80);
     coreEdit.setGainForBand(Band::Band20m, 49.0f);
     s.settings.setValue(paKey(QStringLiteral("Bench")), coreEdit.dataToString());
     QTRY_COMPARE(gain20->value(), 49.0);

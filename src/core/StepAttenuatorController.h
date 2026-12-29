@@ -289,9 +289,11 @@ public:
     // ADC-linked state (both RX share the same ADC).
     bool adcLinked() const noexcept { return m_adcLinked; }
 
-    // RX1 (second ADC) preamp on dual-ADC P2 boards (OrionMKII family).
+    // RX1's switchable preamp on a P2 board that has one
+    // (BoardCapabilities::rx1PreampSwitchable; none today, and
+    // StepAttenuatorFacade refuses it elsewhere).
     // Held here so the Core can apply it for a remote window; the local RX
-    // applet still drives P2RadioConnection::setRx1Preamp directly and
+    // applet drives P2RadioConnection::setPreamp directly and
     // never calls this.  Not persisted, like the local toggle.
     bool rx1Preamp() const noexcept { return m_rx1Preamp; }
     void setRx1Preamp(bool on);
@@ -905,7 +907,7 @@ private:
     // Internal tick timer.
     QTimer m_tickTimer;
 
-    // RX1 (second ADC) preamp; see rx1Preamp().
+    // RX1's switchable preamp; see rx1Preamp().
     bool m_rx1Preamp{false};
 
     // Opt-in debounced save; see setDebouncedSaveEnabled().

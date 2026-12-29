@@ -97,6 +97,8 @@ public final class RecordingsClient {
     /// The Digital Spectrum Recorder: rewind, the past picture, saving a
     /// stretch, its settings and erasing what it keeps.
     nonisolated public static let dsrVersion: Int64 = 4
+    /// The recording levels (`receiveLevelDb`, `myVoiceLevelDb`).
+    nonisolated public static let levelsVersion: Int64 = 5
     /// V9: every control a Core too old for it leaves greyed shows this.
     nonisolated public static let updateReason = "This Core needs an update for recordings."
     /// A file moves this many bytes at a time each way, as the Core's
@@ -121,6 +123,10 @@ public final class RecordingsClient {
     public private(set) var playbackRefusal: String?
     /// The Core's voice keyer sends this device's message, or waits to repeat it.
     public private(set) var voiceMessageSending = false
+    /// This device's message is going out now, not waiting to repeat.
+    public var voiceMessageOnAir: Bool {
+        voiceMessageSending && voiceKeyer?.sending?.waiting == false
+    }
     /// How many times the link has been lost. A screen that keeps
     /// something for this session (a LIVE owed, the past it drew) compares
     /// it to tell a reconnect or another Core from the same session.
@@ -377,10 +383,11 @@ public final class RecordingsClient {
     }
 
     /// Changes the recording settings, which live on the Core. The on-air
-    /// switches need version 2 and the recorder's settings version 4. A
-    /// change that sets nothing sends nothing.
+    /// switches need version 2, the recorder's settings version 4 and the
+    /// recording levels version 5. A change that sets nothing sends nothing.
     public func setSettings(_ change: RecordingsSettingsChange) async throws {
-        let needs = change.setsDsr ? Self.dsrVersion
+        let needs = change.setsLevels ? Self.levelsVersion
+            : change.setsDsr ? Self.dsrVersion
             : change.setsOnAirSwitches ? Self.onAirVersion : Self.recordingsVersion
         try admit(needs: needs)
         guard !change.isEmpty else {

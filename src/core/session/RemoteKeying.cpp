@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: PA gain calibration: its refusals and TUNE for its device.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-09-25: original implementation for NereusSDR by J.J. Boyd
 //               (KG4VCF), iPhone app plan Task 35 (R-IOS-13), with
 //               AI-assisted implementation via Anthropic Claude Code.
@@ -52,12 +54,20 @@
 //               keyer hears a device's tx.key admitted while the radio is
 //               already keyed for it. J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
+//   2026-12-26: Old presses: a key read after the Core was held up waits
+//               for its release first (handleOldPress). J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
+//   2026-12-28: A key pressed after a release still keys when both were read
+//               after a cut (keepWaitingKeysDuring). J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "core/session/RemoteKeying.h"
 
+#include "core/HeldLoopWatch.h"
 #include "core/LogCategories.h"
 #include "core/MoxController.h"
+#include "core/PaGainCalibrationService.h"
 #include "core/TgxlConnection.h"
 #include "core/TwoToneController.h"
 #include "core/safety/TransmitHolder.h"
@@ -146,7 +156,35 @@ RemoteKeying::RemoteKeying(RadioModel* model, TransmitHolder* holder, QObject* p
     : QObject(parent)
     , m_model(model)
     , m_holder(holder)
+    , m_oldPressTimer(this)
 {
+    m_oldPressTimer.setSingleShot(true);
+    m_oldPressTimer.setInterval(kOldPressMs);
+    connect(&m_oldPressTimer, &QTimer::timeout, this, &RemoteKeying::onOldPressTimer);
+    if (m_model != nullptr) {
+        // A key that waits never keys after a stop: Stop All TX and every
+        // stop that goes through it (the time-out, a lost link, the
+        // watchdog), also with nothing keyed; the emergency stop; and a
+        // radio that is gone. Not the stops a change of holder makes when
+        // the last holder's key is slow to come off: the waiting key may be
+        // the new holder's. Nor a cut's catch-up after the key's release
+        // (keepWaitingKeysDuring).
+        connect(m_model, &RadioModel::stopAllTxRequested, this, [this]() {
+            if (m_keepWaitingKeys) { return; }
+            if (!m_holder || !m_holder->isStoppingForTransfer()) { dropWaitingKeys(); }
+        });
+        connect(m_model, &RadioModel::transmitStopBegan, this, [this]() {
+            if (m_keepWaitingKeys) { return; }
+            // During a transfer this is the unkey gate's, or follows a
+            // stopAllTxRequested that has said whose stop it is.
+            if (!m_holder || m_holder->state() != TransmitHolder::State::Transferring) {
+                dropWaitingKeys();
+            }
+        });
+        connect(m_model, &RadioModel::connectionStateChanged, this, [this](ConnectionState state) {
+            if (state != ConnectionState::Connected) { dropWaitingKeys(); }
+        });
+    }
     if (m_model != nullptr && m_model->moxController() != nullptr) {
         connect(m_model->moxController(), &MoxController::stateChanged, this,
                 [this](MoxState) { publishKeyedBy(); });
@@ -265,6 +303,9 @@ void RemoteKeying::handle(const Command& command, Reply reply)
         reply(*copy);
         return;
     }
+    if (handleOldPress(command, reply)) {
+        return;
+    }
     for (auto* scope = m_generatedReplies; scope != nullptr; scope = scope->previous) {
         const Command& earlier = scope->command;
         if (scope->joinable && !scope->forgotten && earlier.session == command.session
@@ -286,6 +327,21 @@ void RemoteKeying::handle(const Command& command, Reply reply)
         remember(command, result);
         reply(result);
         return;
+    }
+    // PA gain calibration: its TUNE is this device's own key, so a press
+    // would be answered as the key already on. It ends the calibration. (At
+    // a prompt nothing is keyed, and MoxController sees the press.)
+    if ((startsSynchronousKey || (command.verb == Verb::TunerTune && command.on))
+        && moxKeyedFor(command.deviceId)) {
+        const QPointer<RemoteKeying> self(this);
+        MoxController* const mox = m_model->moxController();
+        if (mox->interceptKey()) {
+            if (!self) { return; }
+            const Result result = refused(mox->lastRefusal());
+            remember(command, result);
+            reply(result);
+            return;
+        }
     }
     // Task 77 fix wave, I3: while this device's Tuner Genius autotune waits
     // for the amplifier's standby, its own key, TUNE and two-tone are
@@ -434,6 +490,183 @@ void RemoteKeying::handle(const Command& command, Reply reply)
     }
 }
 
+bool RemoteKeying::handleOldPress(const Command& command, Reply& reply)
+{
+    const bool starts = command.verb == Verb::Key || (command.verb != Verb::Unkey && command.on);
+    if (const auto held = m_oldPresses.find(command.deviceId); held != m_oldPresses.end()) {
+        if (held->command.session == command.session && held->command.verb == command.verb
+            && held->command.commandId == command.commandId) {
+            held->replies.append(std::move(reply));
+            return true;
+        }
+        if (starts) {
+            const Result result = refused(TxRefusals::changingHands());
+            remember(command, result);
+            reply(result);
+            return true;
+        }
+        // As ever, TUNE off also ends the tuner's, and a release any key.
+        if (held->command.session == command.session
+            && (held->command.verb == command.verb || command.verb == Verb::Unkey
+                || (command.verb == Verb::Tune && held->command.verb == Verb::TunerTune))) {
+            qCInfo(lcDsp) << "Key from" << command.deviceId.toHex().constData()
+                          << "not run: the Core was held up, and the press is over";
+            const QPointer<RemoteKeying> self(this);
+            answerOldPress(command.deviceId, refused(TxRefusals::keyEnded()));
+            if (!self) {
+                return true;
+            }
+        }
+        // The release or off is answered as ever.
+        return false;
+    }
+    if (!starts || command.trigger == kProgramTrigger || moxKeyedFor(command.deviceId)
+        || !pressMayBeOld()) {
+        return false;
+    }
+    if (m_stoppedWhileOld) {
+        // Made before the Core caught up, so perhaps before the stop.
+        const Result result = refused(TxRefusals::keyEnded());
+        remember(command, result);
+        reply(result);
+        return true;
+    }
+    // A press that ends a PA gain calibration ends it, however old, and
+    // here rather than through the key: taking transmit for the key ends the
+    // run first, and the press then keys. At the run's keep question a press
+    // ends nothing, and waits as any other.
+    const PaGainCalibrationService* const calibration = m_model->paGainCalibrationServiceOrNull();
+    if (calibration != nullptr && calibration->holdsTuneSettings()) {
+        if (!(m_sessionGate ? m_sessionGate(command) : TxRefusal{}).isEmpty()
+            || !m_holder->keyRefusalFor(command.deviceId).isEmpty()) {
+            return false;   // may not key: refused as ever, ending nothing
+        }
+        const QPointer<RemoteKeying> self(this);
+        MoxController* const mox = m_model->moxController();
+        if (mox->interceptKey()) {
+            if (self) {
+                const Result result = refused(mox->lastRefusal());
+                remember(command, result);
+                reply(result);
+            }
+            return true;
+        }
+    }
+    OldPress press;
+    press.command = command;
+    press.replies.append(std::move(reply));
+    m_oldPresses.insert(command.deviceId, std::move(press));
+    m_oldPressTimer.start();
+    return true;
+}
+
+void RemoteKeying::onOldPressTimer()
+{
+    if (pressMayBeOld()) {
+        // Still catching up: a release may be waiting behind this.
+        m_oldPressTimer.start();
+        return;
+    }
+    m_stoppedWhileOld = false;
+    const QPointer<RemoteKeying> self(this);
+    // One at a time: what one of them sets off (a session that ends, a
+    // stop) still finds the others here.
+    const QList<QByteArray> devices = m_oldPresses.keys();
+    for (const QByteArray& deviceId : devices) {
+        if (!m_oldPresses.contains(deviceId)) {
+            continue;
+        }
+        const OldPress press = m_oldPresses.take(deviceId);
+        const QList<Reply> replies = press.replies;
+        handle(press.command, [replies](const Result& result) {
+            for (const Reply& reply : replies) {
+                if (reply) {
+                    reply(result);
+                }
+            }
+        });
+        if (!self) {
+            return;
+        }
+    }
+}
+
+bool RemoteKeying::pressMayBeOld() const
+{
+    return m_mayBeOld ? m_mayBeOld() : HeldLoopWatch::programPressMayBeOld();
+}
+
+void RemoteKeying::keepWaitingKeysDuring(const std::function<void()>& catchUp)
+{
+    const QPointer<RemoteKeying> self(this);
+    const bool before = std::exchange(m_keepWaitingKeys, true);
+    catchUp();
+    if (self) { m_keepWaitingKeys = before; }
+}
+
+void RemoteKeying::dropWaitingKeys()
+{
+    // One read later in the same hold-up may be from before the stop too.
+    m_stoppedWhileOld = pressMayBeOld();
+    if (m_stoppedWhileOld) {
+        m_oldPressTimer.start();
+    } else {
+        m_oldPressTimer.stop();
+    }
+    // Those that wait for their microphone.
+    for (auto it = m_waiting.begin(); it != m_waiting.end(); ++it) {
+        if (it->generation != 0) {
+            it->generation = 0;   // its microphone's answer finds nothing
+            qCInfo(lcDsp) << "Key from" << it.key().toHex().constData()
+                          << "not run: transmit was stopped while it waited for its microphone";
+            QMetaObject::invokeMethod(this, [this, deviceId = it.key()]() {
+                const auto waiting = m_waiting.constFind(deviceId);
+                if (waiting != m_waiting.cend() && waiting->generation == 0) {
+                    finishWait(deviceId, refused(TxRefusals::keyEnded()));
+                }
+            }, Qt::QueuedConnection);
+        }
+    }
+    const QHash<QByteArray, OldPress> dropped = std::exchange(m_oldPresses, {});
+    if (dropped.isEmpty()) {
+        return;
+    }
+    const Result result = refused(TxRefusals::keyEnded());
+    for (const OldPress& press : dropped) {
+        qCInfo(lcDsp) << "Key from" << press.command.deviceId.toHex().constData()
+                      << "not run: transmit was stopped while it waited";
+        remember(press.command, result);
+    }
+    // Answered once the stop is done.
+    QMetaObject::invokeMethod(this, [this, dropped, result]() {
+        const QPointer<RemoteKeying> self(this);
+        for (const OldPress& press : dropped) {
+            for (const Reply& reply : press.replies) {
+                if (!self || !m_sessions.contains(press.command.session)) {
+                    break;
+                }
+                if (reply) {
+                    reply(result);
+                }
+            }
+            if (!self) {
+                return;
+            }
+        }
+    }, Qt::QueuedConnection);
+}
+
+void RemoteKeying::answerOldPress(const QByteArray& deviceId, const Result& result)
+{
+    const OldPress press = m_oldPresses.take(deviceId);
+    remember(press.command, result);
+    for (const Reply& reply : press.replies) {
+        if (reply) {
+            reply(result);
+        }
+    }
+}
+
 void RemoteKeying::endAutotuneFor(const QByteArray& deviceId)
 {
     if (!autotuneRunningFor(deviceId)) {
@@ -448,6 +681,45 @@ void RemoteKeying::endAutotuneFor(const QByteArray& deviceId)
     qCInfo(lcDsp) << "Tuner autotune of" << deviceId.toHex().constData() << "ended: transmit is being taken";
 }
 
+TxRefusal RemoteKeying::calibrationRefusal(const KeyerIdentity& keyer) const
+{
+    if (m_model.isNull() || m_model->moxController() == nullptr || m_holder.isNull()) {
+        return TxRefusals::notReady();
+    }
+    Command command;
+    command.verb = Verb::Tune;
+    command.deviceId = keyer.deviceId;
+    command.session = keyer.session;
+    if (m_sessionGate) {
+        if (const TxRefusal refusal = m_sessionGate(command); !refusal.isEmpty()) {
+            return refusal;
+        }
+    }
+    if (const TxRefusal refusal = m_holder->keyRefusalFor(keyer.deviceId); !refusal.isEmpty()) {
+        return refusal;
+    }
+    if (m_synchronousAdmission || m_pending.has_value() || m_waiting.contains(keyer.deviceId)) {
+        return TxRefusals::changingHands();
+    }
+    return {};
+}
+
+QString RemoteKeying::tuneForCalibration(const KeyerIdentity& keyer)
+{
+    if (const TxRefusal refusal = calibrationRefusal(keyer); !refusal.isEmpty()) {
+        return refusal.text;
+    }
+    Command command;
+    command.verb = Verb::Tune;
+    command.deviceId = keyer.deviceId;
+    command.session = keyer.session;
+    const Result result = tune(command);
+    if (result.accepted) {
+        return {};
+    }
+    return result.refusal.isEmpty() ? result.reason : result.refusal.text;
+}
+
 void RemoteKeying::forgetSession(const QString& session)
 {
     for (auto* scope = m_generatedReplies; scope != nullptr; scope = scope->previous) {
@@ -458,6 +730,8 @@ void RemoteKeying::forgetSession(const QString& session)
         }
     }
     m_sessions.remove(session);
+    // Nobody is left to hold an old press either.
+    m_oldPresses.removeIf([&session](const auto& press) { return press.value().command.session == session; });
     // Task 36: a key of this session still waiting never keys, and nobody
     // is left to answer.
     QList<QByteArray> devices;

@@ -185,6 +185,21 @@ struct DescribedControl: View {
         case .integer?, .decimal?:
             if control.readout != nil && !state.editable {
                 valueRow(effectiveText ?? Self.unavailableText)
+            } else if let number = state.value?.number, let range = drawn.range,
+                      let units = SetupShownUnits(control, range: range, scale: dispatcher.catalogueScale) {
+                SetupNumberRow(title: title, value: units.shown(number), range: units.range, step: 1, unit: "",
+                               enabled: state.editable, id: control.id,
+                               enter: { typed in await enter(numberValue(units.value(typed))) },
+                               enterWithLate: { typed, late in
+                                   await enter(numberValue(units.value(typed)), onLateOutcome: late)
+                               },
+                               onOutcome: { outcome in
+                                   if let edit = typedEdit { outcomeOwner.receive(outcome, edit: edit) }
+                               }, readCurrent: {
+                                   dispatcher.state(of: control, in: category).value?.number.map(units.shown)
+                               }) { shown in
+                    request(numberValue(units.value(shown)))
+                }
             } else if let number = state.value?.number, let range = drawn.range {
                 SetupNumberRow(title: title, value: number, range: range.minimum...range.maximum,
                                step: range.step, unit: control.unit ?? "", decimals: decimals,
@@ -318,6 +333,10 @@ struct DescribedControl: View {
                     if !editing, let draft {
                         let chosen = options[min(max(Int(draft.rounded()), 0), options.count - 1)]
                         self.draft = nil
+                        // Grayed out under the finger: nothing goes.
+                        guard state.editable, state.value != nil else {
+                            return
+                        }
                         request(.integer(chosen.value))
                     }
                 }
@@ -337,6 +356,9 @@ struct DescribedControl: View {
                             identifier: control.id) { editing in
                     if !editing, let draft {
                         self.draft = nil
+                        guard state.editable else {
+                            return
+                        }
                         request(wholeRange ? .integer(Int64(draft.rounded())) : .decimal(draft))
                     }
                 }

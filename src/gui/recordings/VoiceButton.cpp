@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - A click made while the window was held up does not key
+//                 (TransmitButtonGuard). J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-11-16 - New for NereusSDR by J.J. Boyd (KG4VCF), with AI-assisted
 //                 implementation via Anthropic Claude Code. Recording plan
 //                 Task 12.
@@ -47,6 +50,7 @@
 
 #include "core/AppSettings.h"
 #include "gui/StyleConstants.h"
+#include "gui/hotkeys/TransmitButtonGuard.h"
 #include "gui/applets/TxKeyingSection.h"
 #include "models/recordings/RecordingsAccess.h"
 
@@ -422,6 +426,7 @@ void VoiceButton::buildBox()
         m_tileLengths[static_cast<size_t>(i)] = length;
         m_tileProgress[static_cast<size_t>(i)] = progress;
         grid->addWidget(tile, i / 2, i % 2);
+        TransmitButtonGuard::mark(tile, QStringLiteral("voice.msg%1").arg(n));
         connect(tile, &QPushButton::clicked, this, [this, n]() { onTileClicked(n); });
     }
     box->addLayout(grid);

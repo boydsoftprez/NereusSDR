@@ -4,7 +4,7 @@ Section: hamradio
 Priority: optional
 Architecture: @ARCH@
 Maintainer: JJ Boyd <kg4vcf@gmail.com>
-Depends: @DEPENDS@
+Depends: @DEPENDS@, libqt6sql6-sqlite
 Description: NereusSDR headless station daemon
  Runs a radio station as a systemd service when configured by the operator.
  The package leaves the service disabled and does not start it on install.

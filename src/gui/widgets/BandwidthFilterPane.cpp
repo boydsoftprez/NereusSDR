@@ -119,6 +119,8 @@
 // =================================================================
 
 // Modification history (NereusSDR):
+//   2026-12-26 - J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code:
+//                 no drawing on a lost graphics device (GraphicsDeviceLoss.h).
 //   2026-12-23 - The passband, its handles and its WDSP response are
 //                 drawn from the CW receive shift (R-CW-24).
 //                 Simo (IU3QEZ), AI-assisted via Anthropic Claude
@@ -143,6 +145,7 @@
 //                 visible, and the reparent workaround is gone. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 
+#include "gui/GraphicsDeviceLoss.h"
 #include "gui/styles/WorkspacePreview.h"
 #include "core/RxChannel.h"
 #include "gui/widgets/BandwidthFilterPane.h"
@@ -1931,6 +1934,12 @@ BandwidthFilterPane::GpuSurface::GpuSurface(BandwidthFilterPane* pane)
 #endif
     setAttribute(Qt::WA_TransparentForMouseEvents);
     setFocusPolicy(Qt::NoFocus);
+}
+
+void BandwidthFilterPane::GpuSurface::paintEvent(QPaintEvent* event)
+{
+    if (skipPaintOnLostGraphicsDevice(this)) { return; }
+    QRhiWidget::paintEvent(event);
 }
 
 void BandwidthFilterPane::GpuSurface::initialize(QRhiCommandBuffer* cb)

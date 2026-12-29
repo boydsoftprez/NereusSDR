@@ -55,6 +55,7 @@ mw0lge@grange-lane.co.uk
 //============================================================================================//
 
 #include <QByteArray>
+#include <QChar>
 #include <QHash>
 #include <QString>
 #include <QUuid>
@@ -82,8 +83,14 @@ namespace FormatParser {
 // skipped. From Thetis MeterManager.cs:41325-41402.
 QHash<QString, QVariant> parseJson(const QByteArray& payload, const QUuid& endpointGuid);
 
-// XML element walk. Element text content and attributes become keys.
-// From Thetis MeterManager.cs:41404-41422.
+// Starts the variable name of a value also stored under the name it had
+// before 2026.12.3 (XML names with the outer tag). No tag name can hold it.
+inline constexpr QChar kOldNameMark{u'\x1F'};
+
+// XML element walk. Element text content and attributes become keys, named
+// without the outer tag; each is also stored under its old name, with the
+// outer tag, behind kOldNameMark.
+// From Thetis MeterManager.cs:41404-41422, 43336-43353 [v2.10.3.15].
 QHash<QString, QVariant> parseXml(const QByteArray& payload, const QUuid& endpointGuid);
 
 // RAW colon-delimited key:value pairs. Values are stored as QString.

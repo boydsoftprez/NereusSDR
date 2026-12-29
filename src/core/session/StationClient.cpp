@@ -9,6 +9,30 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27: A stop the Core made of this window's key is told in its
+//               words. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//               Code.
+//   2026-12-25: Pulsed TUNE on the Core (pulsedTuneVersion 1).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25: PA gain calibration run by the Core for this window.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25: Power limits for each band, set on the Core.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - The watt meter correction for each band: declares
+//                wattMeterCorrection. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
+//   2026-12-25 - The CW peak filter's shape: declares apfShape, and keeps it
+//                home on a Core without apfShapeVersion 1. J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - The automatic notch's tuning: declares anfTuning, and
+//                keeps it home on a Core without anfTuningVersion 1. J.J.
+//                Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-22: no transmit press is sent while the Core starts a plugin.
+//               Brian Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-21: Receive plugins phase 2: rxPlugins declared, its mirror and
+//               commands; a Core that is loading a plugin is waited for, not
+//               given up. Brian Sutton (W4KZO), AI-assisted via Anthropic
+//               Claude Code.
 //   2026-12-17 - Live FreeDV QSY requests. J.J. Boyd (KG4VCF), with OpenAI Codex.
 //   2026-12-07: Zero beat: declares zeroBeat; zeroBeatAvailable and
 //               requestZeroBeat (verb zeroBeat, zeroBeatVersion 1). Simo
@@ -658,6 +682,9 @@
 //   2026-11-05: hot keys plan Task 4: this window's MOX key ending reaches
 //               the model. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //               Claude Code.
+//   2026-12-28: The Core names typed CW's sender in hexadecimal; it is
+//               compared in the form of this window's own id. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 // 2026-10-01: Authenticated Core address inventory and reconnect learning.
@@ -717,8 +744,11 @@
 #include "models/RoundtableModel.h"
 #include "core/roundtable/RoundtableState.h"
 #include "core/session/BandStackFacade.h"
+#include "core/session/LogbookFacade.h"
 #include "core/accessories/UsbBcdOutput.h"
+#include "core/accessories/WaveNodeUsb.h"
 #include "core/session/RecordingsFacade.h"
+#include "core/session/RxPluginsFacade.h"
 #include "models/recordings/RemoteRecordingsAccess.h"
 #include "core/session/RecordStream.h"
 
@@ -736,6 +766,7 @@
 #include "core/SpotSourceHost.h"
 #include "models/RadioModel.h"
 #include "core/accessories/HfAutoMonitor.h"
+#include "core/accessories/HfAutoControl.h"
 #include "models/AudioTools.h"
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
@@ -755,10 +786,25 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 
 namespace NereusSDR {
 
 namespace {
+
+// A device id the Core writes in hexadecimal (`txState`'s remoteCwDeviceId) in
+// the form thisDeviceWireId() has, as StationServer::wireIdOf writes ids. Empty
+// for text that is not exactly hexadecimal bytes.
+QString wireIdFromHex(const QString& hex)
+{
+    const QByteArray text = hex.toLatin1();
+    const QByteArray raw = QByteArray::fromHex(text);
+    if (raw.isEmpty() || raw.toHex() != text) {
+        return {};
+    }
+    return raw.startsWith("token:") ? QString::fromLatin1(raw) : StationIdentity::toBase64Url(raw);
+}
+
 Q_LOGGING_CATEGORY(lcStationClient, "nereus.stationclient")
 
 constexpr const char* kRadioKey = "radio";
@@ -999,6 +1045,7 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     : QObject(parent)
     , m_sessionPurpose(purpose)
     , m_radioModel(radioModel)
+    , m_stationLogbook(new LogbookFacade(this))
     , m_settingsProxy(settingsProxy)
     , m_supportedMajors(supportedMajors.isEmpty() ? LinkVersion::supportedMajors()
                                                   : supportedMajors)
@@ -1113,12 +1160,18 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     // Band stack plan Task 4: this window shows the Core's band stack (the
     // `bandStack` object and the bandStack.* verbs; bandStackVersion 1).
     m_declaredFeatures.insert(QByteArrayLiteral("bandStack"), 1);
+    // The Core's station log (`logbook` and logbook.exchange.v2;
+    // logbookVersion 2).
+    m_declaredFeatures.insert(QByteArrayLiteral("logbook"), LogbookFacade::kVersion);
     // Recording plan Task 5: this window shows and uses the Core's recordings
     // (the `recordings` object and the recordings.* verbs; recordingsVersion 1).
     m_declaredFeatures.insert(QByteArrayLiteral("recordings"), 1);
     // Zero beat: this window asks the Core to zero beat its slices (the
     // zeroBeat verb; zeroBeatVersion 1).
     m_declaredFeatures.insert(QByteArrayLiteral("zeroBeat"), 1);
+    // Receive plugins phase 2: this window's FX shows and controls the
+    // Core's plugins (the `rxPlugins` object and the rxPlugins.* verbs).
+    m_declaredFeatures.insert(QByteArrayLiteral("rxPlugins"), 1);
     // R-R3-46 / R-R3-11: this window shows and sets the other ADC's own
     // attenuator for the slices on it (stepAtt rx2AttenuationDb,
     // rx2SliceMask; adcAttenuatorVersion 1).
@@ -1134,6 +1187,27 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     // RX meter stamps: the window holds each slice's RX meter readings until
     // their audio plays, on the spectrum's map (rxMeterStampsVersion 1).
     m_declaredFeatures.insert(QByteArrayLiteral("rxMeterStamps"), 1);
+    // Setup > DSP > NR/ANF shows and sets each slice's automatic notch
+    // tuning (anfTuningVersion 1).
+    m_declaredFeatures.insert(QByteArrayLiteral("anfTuning"), 1);
+    // Setup > DSP > CW and the VFO flag show and set each slice's CW peak
+    // filter type, bandwidth and gain (apfShapeVersion 1).
+    m_declaredFeatures.insert(QByteArrayLiteral("apfShape"), 1);
+    // Setup > PA > Watt Meter shows and sets the watt meter correction for
+    // each band (wattMeterCorrectionVersion 1).
+    m_declaredFeatures.insert(QByteArrayLiteral("wattMeterCorrection"), 1);
+    // Setup > PA > PA Gain starts and answers the Core's PA gain
+    // calibration (paGainCalibrationVersion 1).
+    m_declaredFeatures.insert(QByteArrayLiteral("paGainCalibration"), 1);
+    // The RF Power and Tune sliders and Setup > Transmit > Power show and
+    // set the Core's limit for each band (powerLimitsVersion 1).
+    m_declaredFeatures.insert(QByteArrayLiteral("powerLimits"), 1);
+    // Setup > Transmit > Power sets the Core's pulsed TUNE, and the TUNE
+    // button shows it (pulsedTuneVersion 1).
+    m_declaredFeatures.insert(QByteArrayLiteral("pulsedTune"), 1);
+    // Setup > OC Outputs sets the Core's Anvelina outputs by band and shows
+    // their lamps, and AMP switches its amp pins (outputPinsVersion 1).
+    m_declaredFeatures.insert(QByteArrayLiteral("outputPins"), 1);
     m_declaredFeatures.insert(QByteArrayLiteral("hfAuto"), 1);
     if (auto* input = radioModel ? radioModel->findChild<HfAutoMonitor*>() : nullptr) {
         connect(input, &HfAutoMonitor::readCore, this, [this, input] {
@@ -1183,6 +1257,32 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
             if (!m_nextCommandId) { ++m_nextCommandId; }
             if (!output->beginRequest(id, editing)) { return; }
             send(SessionMessages::commandInvoke("usbBcd.adapter", id,
+                {{0, "request", MirrorWireKind::Utf8, request}}));
+        });
+    }
+    // Tools > HF-Auto works the Core's tuner (hfAutoControlVersion 1).
+    m_declaredFeatures.insert(QByteArrayLiteral("hfAutoControl"), 1);
+    if (auto* input = radioModel ? radioModel->findChild<HfAutoMonitor*>() : nullptr) {
+        auto* tuner = input->control();
+        connect(tuner, &HfAutoControl::requestCore, this, [this, tuner](const QString& request) {
+            if (!m_handshakeComplete || m_capabilities.hfAutoControlVersion != 1) { return; }
+            const quint32 id = m_nextCommandId++;
+            if (!m_nextCommandId) { ++m_nextCommandId; }
+            if (!tuner->beginRequest(id)) { return; }
+            send(SessionMessages::commandInvoke("hfAuto.control", id,
+                {{0, "request", MirrorWireKind::Utf8, request}}));
+        });
+    }
+    // Tools > WaveNode picks the meter plugged into the Core
+    // (waveNodeUsbVersion 1).
+    if (auto* meter = radioModel ? radioModel->findChild<WaveNodeUsb*>() : nullptr) {
+        m_declaredFeatures.insert(QByteArrayLiteral("waveNodeUsb"), 1);
+        connect(meter, &WaveNodeUsb::requestCore, this, [this, meter](const QString& request) {
+            if (!m_handshakeComplete || m_capabilities.waveNodeUsbVersion != 1) { return; }
+            const quint32 id = m_nextCommandId++;
+            if (!m_nextCommandId) { ++m_nextCommandId; }
+            if (!meter->beginRequest(id)) { return; }
+            send(SessionMessages::commandInvoke("waveNode.meter", id,
                 {{0, "request", MirrorWireKind::Utf8, request}}));
         });
     }
@@ -1329,7 +1429,7 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     connect(m_transmitState, &TransmitState::remoteCwChanged, this, [this]() {
         QMetaObject::invokeMethod(this, [this]() {
         const QString self = thisDeviceWireId();
-        if (m_transmitState->remoteCwDeviceId() == self) {
+        if (!self.isEmpty() && wireIdFromHex(m_transmitState->remoteCwDeviceId()) == self) {
             m_remoteTransmit->setRemoteCwActivity(quint32(m_transmitState->remoteCwEpoch()),
                                                   m_transmitState->remoteCwActive());
         } else if (m_transmitState->remoteCwActive()
@@ -1375,6 +1475,12 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     if (radioModel != nullptr) {
         connect(radioModel, &RadioModel::transmittingChanged, m_remoteTransmit,
                 &RemoteTransmitClient::setCoreTransmitting);
+        // Receive plugins: a Core starting a plugin would act on a key only
+        // when it is done, so the press is refused here, at once.
+        m_remoteTransmit->setStartHold([model = QPointer<RadioModel>(radioModel)]() {
+            return model && model->rxPluginsFacade()->coreIsLoading()
+                ? TxRefusals::pluginStarting().text : QString();
+        });
         // Task 37: VOX armed (the Core's, mirrored) keeps the keepalive
         // going while the window streams unkeyed.
         // Fix wave M7: a stop the Core records ends this window's key on,
@@ -1389,6 +1495,13 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
                     static_cast<quint32>(m_transmitState->stopEpoch()));
             },
             Qt::QueuedConnection);
+        // Its words too, once the whole update is in. A stop that came with
+        // the connect snapshot is an old one.
+        connect(m_transmitState, &TransmitState::stopChanged, this, [this]() {
+            QMetaObject::invokeMethod(
+                this, [this, live = isHandshakeComplete()]() { tellCoreStop(live); },
+                Qt::QueuedConnection);
+        });
         // Fix wave M6: only VOX this window armed (its own write, not the
         // Core's value for another device's).
         connect(&radioModel->transmitModel(), &TransmitModel::voxEnabledChanged, this,
@@ -1407,6 +1520,8 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
         // the Core's watchdog does not cut it (a dead window still is).
         connect(radioModel->recordingsFacade(), &RecordingsFacade::changed, this,
                 [this]() { followVoiceMessageSending(); });
+        connect(radioModel, &RadioModel::paGainCalStateChanged, this,
+                [this]() { followPaGainCalibration(); });
         // A refused press is shown in the Core's words, where a local
         // refusal shows (MainWindow's toast; the buttons follow the Core).
         const QPointer<RadioModel> model(radioModel);
@@ -1450,6 +1565,17 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
                     slice != nullptr && slice->isReadOnlyListener()) {
                     return;
                 }
+                // An older Core has no automatic notch tuning and no CW peak
+                // filter shape to write.
+                const auto heldFromOlderCore = [this, &className](const QByteArray& name) {
+                    const MirrorPolicy::FeatureGate* gate =
+                        MirrorPolicy::featureGateFor(className, name);
+                    if (gate == nullptr) { return false; }
+                    return (qstrcmp(gate->feature, "anfTuning") == 0
+                            && m_capabilities.anfTuningVersion < gate->minVersion)
+                        || (qstrcmp(gate->feature, "apfShape") == 0
+                            && m_capabilities.apfShapeVersion < gate->minVersion);
+                };
                 for (const MirrorUpdate& update : updates) {
                     // OUTBOUND is MirrorPolicy-gated: this is the exact
                     // direction that table describes, so a property the
@@ -1457,7 +1583,8 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
                     // sent and argued about.
                     if (!MirrorPolicy::inboundAllowed(className, update.name)
                         || (className == "SliceModel" && update.name == "radeReceivePolicy"
-                            && m_capabilities.radeStatusVersion < 3)) {
+                            && m_capabilities.radeStatusVersion < 3)
+                        || heldFromOlderCore(update.name)) {
                         continue;
                     }
                     m_outboundCoalescer.update(objectKey, update);
@@ -2466,6 +2593,13 @@ void StationClient::attachTransport(SessionTransport* transport, const QString& 
     m_capabilities.remotePs3DisplaySubscribed = false;
     m_capabilitiesThisSession = false;
     m_capabilities.radeStatusVersion = 0;
+    m_capabilities.anfTuningVersion = 0;
+    m_capabilities.apfShapeVersion = 0;
+    m_capabilities.wattMeterCorrectionVersion = 0;
+    m_capabilities.paGainCalibrationVersion = 0;
+    m_capabilities.powerLimitsVersion = 0;
+    m_capabilities.pulsedTuneVersion = 0;
+    m_capabilities.outputPinsVersion = 0;
     if (m_radioModel) {
         m_radioModel->setStationRadeAutoEnabled(false);
         m_radioModel->setStationRadeV2Enabled(false);
@@ -2660,6 +2794,12 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
     if (auto* output = m_radioModel ? m_radioModel->findChild<UsbBcdOutput*>() : nullptr) {
         output->setSession({}, false);
     }
+    if (auto* meter = m_radioModel ? m_radioModel->findChild<WaveNodeUsb*>() : nullptr) {
+        meter->offerCore(false);
+    }
+    if (auto* input = m_radioModel ? m_radioModel->findChild<HfAutoMonitor*>() : nullptr) {
+        input->control()->offerCore(false);
+    }
     m_authenticated = false;
     m_cancelledSettingsBackupBegin.reset();
     const QPointer<StationClient> watchSelf(this);
@@ -2698,6 +2838,13 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
     m_voiceKeyerSelfWireId.clear();
     m_capabilitiesThisSession = false;
     m_capabilities.radeStatusVersion = 0;
+    m_capabilities.anfTuningVersion = 0;
+    m_capabilities.apfShapeVersion = 0;
+    m_capabilities.wattMeterCorrectionVersion = 0;
+    m_capabilities.paGainCalibrationVersion = 0;
+    m_capabilities.powerLimitsVersion = 0;
+    m_capabilities.pulsedTuneVersion = 0;
+    m_capabilities.outputPinsVersion = 0;
     if (m_radioModel) {
         m_radioModel->setStationRadeAutoEnabled(false);
         m_radioModel->setStationRadeV2Enabled(false);
@@ -2859,9 +3006,12 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
             }
             // Band stack plan Task 4: so does the Core's band stack.
             m_radioModel->bandStackFacade()->clearStationValues();
+            m_stationLogbook->clearStationValues();
             // Recording plan Task 5: and its recordings. The Core keeps
             // recording; the next snapshot shows it again (section 7).
             m_radioModel->recordingsFacade()->clearStationValues();
+            // Receive plugins phase 2: and its plugins, which keep running.
+            m_radioModel->rxPluginsFacade()->clearStationValues();
         }
     }
     m_roundtableStreams.clear();
@@ -2922,6 +3072,9 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
         m_radioModel->clearStationBandOutputs();
         m_radioModel->clearStationAlexLpf();
         m_radioModel->clearStationLevelCal();
+        m_radioModel->clearStationPaGainCalibration();
+        m_radioModel->setStationPowerLimitsVersion(-1);
+        m_radioModel->setStationPulsedTuneVersion(-1);
         m_radioModel->clearStationRadioSpeaker();
         m_radioModel->clearStationCoreSpeaker();
         for (SliceModel* slice : m_radioModel->slices()) {
@@ -3083,6 +3236,16 @@ void StationClient::onHeartbeatTick()
     // ends a connect that stalls. The ping is still sent; only a pong
     // counts once the session is up (StationServer.h, heartbeat section).
     if (!m_handshakeComplete && m_handshakeDeadlineTimer->isActive()) {
+        m_transport->ping();
+        return;
+    }
+    // Receive plugins phase 2: the Core said it is loading a plugin, which
+    // holds the thread that answers (Clear: 10 to 27 s on Windows). A relayed
+    // path would give it up in 4 to 6 s. Missed pongs do not count until the
+    // Core speaks again, for RxPluginsFacade::kLoadingGraceMs at most.
+    if (m_radioModel != nullptr && m_radioModel->role() == RadioModel::Role::Remote
+        && m_radioModel->rxPluginsFacade()->coreIsLoading()) {
+        m_pingsAwaitingPong = 0;
         m_transport->ping();
         return;
     }
@@ -3276,6 +3439,28 @@ void StationClient::onTransportText(const QByteArray& wire)
         }
         return;
     }
+    if (message.kind == SessionMessageKind::CommandResult && message.commandVerb == "hfAuto.control") {
+        if (m_handshakeComplete && m_capabilities.hfAutoControlVersion == 1 && m_radioModel) {
+            const auto& values = message.updates;
+            const bool ok = message.accepted && values.size() == 1 && values.front().name == "tuner"
+                && values.front().kind == MirrorWireKind::Utf8 && values.front().ordinal == 0;
+            if (auto* input = m_radioModel->findChild<HfAutoMonitor*>()) {
+                input->control()->acceptReply(message.commandId, ok ? values.front().value.toString() : QString());
+            }
+        }
+        return;
+    }
+    if (message.kind == SessionMessageKind::CommandResult && message.commandVerb == "waveNode.meter") {
+        if (m_handshakeComplete && m_capabilities.waveNodeUsbVersion == 1 && m_radioModel) {
+            const auto& values = message.updates;
+            const bool ok = message.accepted && values.size() == 1 && values.front().name == "meter"
+                && values.front().kind == MirrorWireKind::Utf8 && values.front().ordinal == 0;
+            if (auto* meter = m_radioModel->findChild<WaveNodeUsb*>()) {
+                meter->acceptReply(message.commandId, ok ? values.front().value.toString() : QString());
+            }
+        }
+        return;
+    }
     if (message.kind == SessionMessageKind::CommandResult
         && ((m_settingsBackupExport
              && message.commandId == m_settingsBackupExport->expectedCommandId)
@@ -3373,6 +3558,10 @@ void StationClient::onTransportText(const QByteArray& wire)
         }
         if (auto* input = m_radioModel ? m_radioModel->findChild<HfAutoMonitor*>() : nullptr) {
             input->offerCore(m_capabilitiesThisSession && m_capabilities.hfAutoVersion == 1);
+            input->control()->offerCore(m_capabilitiesThisSession && m_capabilities.hfAutoControlVersion == 1);
+        }
+        if (auto* meter = m_radioModel ? m_radioModel->findChild<WaveNodeUsb*>() : nullptr) {
+            meter->offerCore(m_capabilitiesThisSession && m_capabilities.waveNodeUsbVersion == 1);
         }
         // R-R3-16/17: the connect sequence finished inside its deadline.
         m_handshakeDeadlineTimer->stop();
@@ -4153,6 +4342,10 @@ void StationClient::handleCapabilities(const SessionMessage& message)
     if (auto* input = m_radioModel ? m_radioModel->findChild<HfAutoMonitor*>() : nullptr) {
         input->offerCore(m_handshakeComplete && m_capabilities.hfAutoVersion == 1);
         if (!self || m_sessionEpoch != epoch) { return; }
+        input->control()->offerCore(m_handshakeComplete && m_capabilities.hfAutoControlVersion == 1);
+    }
+    if (auto* meter = m_radioModel ? m_radioModel->findChild<WaveNodeUsb*>() : nullptr) {
+        meter->offerCore(m_handshakeComplete && m_capabilities.waveNodeUsbVersion == 1);
     }
     if (m_handshakeComplete && m_radioModel) {
         if (auto* output = m_radioModel->findChild<UsbBcdOutput*>()) {
@@ -4502,6 +4695,15 @@ void StationClient::handleCapabilities(const SessionMessage& message)
         }
     }
 
+    // logbookVersion 2: the state of the Core's log, read only. Against a Core
+    // that does not offer it the key is not held.
+    if (logbookVersion() >= 2) {
+        m_objects.insert(QByteArrayLiteral("logbook"), m_stationLogbook);
+    } else {
+        m_objects.remove(QByteArrayLiteral("logbook"));
+        m_stationLogbook->clearStationValues();
+    }
+
     // Recording plan Task 5 (recordingsVersion 1): the Core's recordings,
     // read only; never written back. Against a Core that does not offer them
     // the key is not held.
@@ -4512,6 +4714,21 @@ void StationClient::handleCapabilities(const SessionMessage& message)
         } else {
             m_objects.remove(QByteArrayLiteral("recordings"));
             recordings->clearStationValues();
+        }
+    }
+
+    // Receive plugins phase 2 (rxPluginsVersion 1): the Core's plugins, read
+    // only; never written back. Against a Core that does not offer them the
+    // key is not held.
+    if (m_radioModel->role() == RadioModel::Role::Remote) {
+        RxPluginsFacade* plugins = m_radioModel->rxPluginsFacade();
+        if (m_agreedMinor >= kRadioIdentitySessionProtocolMinor
+            && m_capabilities.rxPluginsVersion >= 1) {
+            m_objects.insert(QByteArrayLiteral("rxPlugins"), plugins);
+            plugins->noteAvailabilityChanged();
+        } else {
+            m_objects.remove(QByteArrayLiteral("rxPlugins"));
+            plugins->clearStationValues();
         }
     }
 
@@ -4755,6 +4972,17 @@ void StationClient::compareSchema(const QByteArray& className,
         localNames.insert(prop.name);
     }
 
+    // The Core's version of a feature whose properties an older Core leaves
+    // out; the largest number for any other, which is never older.
+    const auto olderCoreVersion = [this](const char* feature) {
+        const QByteArray asked(feature);
+        if (asked == "powerLimits") { return m_capabilities.powerLimitsVersion; }
+        if (asked == "pulsedTune") { return m_capabilities.pulsedTuneVersion; }
+        if (asked == "outputPins") { return m_capabilities.outputPinsVersion; }
+        if (asked == "paGainCalibration") { return m_capabilities.paGainCalibrationVersion; }
+        return std::numeric_limits<int>::max();
+    };
+
     int onlyStation = 0;
     int onlyLocal = 0;
     for (const QByteArray& name : stationNames) {
@@ -4784,6 +5012,29 @@ void StationClient::compareSchema(const QByteArray& className,
             // Older Cores omit newer RADE properties by design.
             if (gate && qstrcmp(gate->feature, "radeStatus") == 0
                 && m_capabilities.radeStatusVersion < gate->minVersion) {
+                continue;
+            }
+            // An older Core has no automatic notch tuning; the window
+            // disables the controls (anfTuningVersion).
+            if (gate != nullptr && qstrcmp(gate->feature, "anfTuning") == 0
+                && m_capabilities.anfTuningVersion < gate->minVersion) {
+                continue;
+            }
+            // Nor the CW peak filter's shape (apfShapeVersion).
+            if (gate != nullptr && qstrcmp(gate->feature, "apfShape") == 0
+                && m_capabilities.apfShapeVersion < gate->minVersion) {
+                continue;
+            }
+            // Nor the power limits, pulsed TUNE, the output pins that follow
+            // the band and the PA gain calibration, each of which the window
+            // disables with the reason on that Core.
+            if (gate != nullptr && gate->minVersion > olderCoreVersion(gate->feature)) {
+                continue;
+            }
+            // An older Core has two NNR models; the extra slots have no
+            // version of their own, and stay as unavailable as they start.
+            if (className == "SliceModel"
+                && (name == "nnrModel2Available" || name == "nnrModel3Available")) {
                 continue;
             }
             // The Core speaker's properties come only from a Core that has
@@ -5043,6 +5294,27 @@ void StationClient::handleObjectCreate(const SessionMessage& message)
         if (m_capabilities.radeStatusVersion < 2) {
             slice->setRadeVersionHint({});
         }
+    }
+    // Likewise the automatic notch's tuning: an older Core runs the values
+    // WDSP starts with, so a reused slice shows those.
+    if (auto* slice = qobject_cast<SliceModel*>(target);
+        slice && m_capabilities.anfTuningVersion < 1) {
+        InboundGuard guard(m_applyingInbound);
+        slice->setAnfTaps(static_cast<int>(ControlRanges::kAnfTaps.defaultValue));
+        slice->setAnfDelay(static_cast<int>(ControlRanges::kAnfDelay.defaultValue));
+        slice->setAnfGain(ControlRanges::kAnfGain.defaultValue);
+        slice->setAnfLeakage(ControlRanges::kAnfLeak.defaultValue);
+        slice->setAnfPosition(static_cast<NrPosition>(ControlRanges::kAnfPositionDefault));
+    }
+    // And the CW peak filter's shape: an older Core runs the bi-quad at no
+    // gain. Its fixed 600 Hz is past this control's range, so the width
+    // shows the widest.
+    if (auto* slice = qobject_cast<SliceModel*>(target);
+        slice && m_capabilities.apfShapeVersion < 1) {
+        InboundGuard guard(m_applyingInbound);
+        slice->setApfType(ControlRanges::kApfTypeBiQuad);
+        slice->setApfBandwidthHz(ControlRanges::kApfBandwidthMaxHz);
+        slice->setApfGain(ControlRanges::kApfGainMin);
     }
     applyUpdates(target, message.objectKey, message.updates);
 }
@@ -5755,6 +6027,9 @@ bool StationClient::applyClientOnlyProperty(QObject* target, const QByteArray& c
         if (m_radioModel->applyStationLevelCalValue(propertyName, native)) {
             return true;
         }
+        if (propertyName == "paGainCalibration") {
+            return m_radioModel->applyStationPaGainCalibration(native.toString());
+        }
         // Radio speaker (radioSpeakerVersion 1): the two reports, read-only
         // on the wire, set as the Core sent them.
         if (m_radioModel->applyStationRadioSpeakerValue(propertyName, native)) {
@@ -5872,11 +6147,21 @@ bool StationClient::applyClientOnlyProperty(QObject* target, const QByteArray& c
         auto* bandStack = qobject_cast<BandStackFacade*>(target);
         return bandStack != nullptr && bandStack->applyStationValue(propertyName, native);
     }
+    // logbookVersion 2: a plain state apply; logbook.exchange.v2 changes the
+    // log.
+    if (className == "LogbookFacade") {
+        auto* logbook = qobject_cast<LogbookFacade*>(target);
+        return logbook != nullptr && logbook->applyStationValue(propertyName, native);
+    }
     // Recording plan Task 5: a plain state apply; changes only by the
     // recordings.* verbs.
     if (className == "RecordingsFacade") {
         auto* recordings = qobject_cast<RecordingsFacade*>(target);
         return recordings != nullptr && recordings->applyStationValue(propertyName, native);
+    }
+    if (className == "RxPluginsFacade") {
+        auto* plugins = qobject_cast<RxPluginsFacade*>(target);
+        return plugins != nullptr && plugins->applyStationValue(propertyName, native);
     }
     if (className != "SliceModel") {
         return false;
@@ -6373,6 +6658,19 @@ StationClient::CommandOutcome StationClient::requestSelectBand(int sliceId, int 
     return sendCommand("slice.selectBand", sliceId,
                        { intArgument("sliceId", sliceId), intArgument("band", band) },
                        QStringLiteral("the band change"));
+}
+
+int StationClient::logbookVersion() const
+{
+    return m_agreedMinor >= kRadioIdentitySessionProtocolMinor ? m_capabilities.logbookVersion : 0;
+}
+
+quint32 StationClient::requestLogbook(const QString& batch)
+{
+    if (!stationLinkReady() || logbookVersion() < 2) {
+        return 0;
+    }
+    return invokeCommand(QByteArrayLiteral("logbook.exchange.v2"), {{0, "batch", MirrorWireKind::Utf8, batch}});
 }
 
 int StationClient::recordingsVersion() const
@@ -6904,6 +7202,41 @@ StationClient::CommandOutcome StationClient::requestZeroBeat(int sliceId)
                        QStringLiteral("the zero beat"));
 }
 
+bool StationClient::rxPluginsAvailable() const
+{
+    // The Core sends rxPluginsVersion only to a window that declared rxPlugins.
+    return stationLinkReady() && m_agreedMinor >= kRadioIdentitySessionProtocolMinor
+        && m_capabilities.rxPluginsVersion >= 1;
+}
+
+StationClient::CommandOutcome StationClient::sendRxPluginsCommand(const QString& verb,
+                                                                  const QJsonObject& arguments)
+{
+    if (!rxPluginsAvailable()) {
+        return IStationLink::sendRxPluginsCommand(verb, arguments);
+    }
+    QList<MirrorUpdate> wire;
+    int sliceId = -1;
+    for (auto it = arguments.constBegin(); it != arguments.constEnd(); ++it) {
+        const QByteArray name = it.key().toUtf8();
+        const QJsonValue value = it.value();
+        if (name == "value") {
+            wire.append(doubleArgument(name, value.toDouble()));
+        } else if (value.isString()) {
+            wire.append(stringArgument(name, value.toString()));
+        } else if (value.isBool()) {
+            wire.append(boolArgument(name, value.toBool()));
+        } else {
+            wire.append(MirrorUpdate{0, name, MirrorWireKind::Int64,
+                                     QVariant(static_cast<qlonglong>(value.toInteger()))});
+            if (name == "sliceId") {
+                sliceId = value.toInt(-1);
+            }
+        }
+    }
+    return sendCommand(verb.toUtf8(), sliceId, wire, QStringLiteral("the plugin change"));
+}
+
 StationClient::CommandOutcome StationClient::requestCancelLevelCalibration()
 {
     if (!levelCalibrationRunAvailable()) {
@@ -6911,6 +7244,64 @@ StationClient::CommandOutcome StationClient::requestCancelLevelCalibration()
     }
     return sendCommand("cancelLevelCalibration", -1, {},
                        QStringLiteral("the level calibration cancel"));
+}
+
+bool StationClient::paGainCalibrationAvailable() const
+{
+    return stationLinkReady() && m_agreedMinor >= kRadioIdentitySessionProtocolMinor
+        && m_capabilities.paGainCalibrationVersion >= 1;
+}
+
+StationClient::CommandOutcome StationClient::requestStartPaGainCalibration(const QString& bands)
+{
+    if (!paGainCalibrationAvailable()) {
+        return IStationLink::requestStartPaGainCalibration(bands);
+    }
+    return sendCommand("startPaGainCalibration", -1, { stringArgument("bands", bands) },
+                       QStringLiteral("the PA gain calibration"));
+}
+
+bool StationClient::outputPinsAvailable() const
+{
+    return stationLinkReady() && m_agreedMinor >= kRadioIdentitySessionProtocolMinor
+        && m_capabilities.outputPinsVersion >= 1;
+}
+
+StationClient::CommandOutcome StationClient::requestOutputAmp(bool on)
+{
+    if (!outputPinsAvailable()) {
+        return IStationLink::requestOutputAmp(on);
+    }
+    return sendCommand("setOutputAmp", -1, { boolArgument("on", on) },
+                       QStringLiteral("the amplifier pins"));
+}
+
+bool StationClient::powerLimitsAvailable() const
+{
+    return stationLinkReady() && m_agreedMinor >= kRadioIdentitySessionProtocolMinor
+        && m_capabilities.powerLimitsVersion >= 1;
+}
+
+StationClient::CommandOutcome StationClient::requestPowerLimit(bool tune, const QString& band,
+                                                               int watts)
+{
+    if (!powerLimitsAvailable()) {
+        return IStationLink::requestPowerLimit(tune, band, watts);
+    }
+    return sendCommand("setPowerLimit", -1,
+                       { stringArgument("slider", tune ? QStringLiteral("tune")
+                                                       : QStringLiteral("rfPower")),
+                         stringArgument("band", band), intArgument("watts", watts) },
+                       QStringLiteral("the power limit"));
+}
+
+StationClient::CommandOutcome StationClient::requestPaGainCalibrationAction(const QString& action)
+{
+    if (!paGainCalibrationAvailable()) {
+        return IStationLink::requestPaGainCalibrationAction(action);
+    }
+    return sendCommand("paGainCalibration", -1, { stringArgument("action", action) },
+                       QStringLiteral("the PA gain calibration"));
 }
 
 bool StationClient::dspInfoAvailable() const
@@ -10014,6 +10405,16 @@ QObject* StationClient::mirroredObject(const QByteArray& objectKey) const
     return m_objects.value(objectKey).data();
 }
 
+void StationClient::followPaGainCalibration()
+{
+    // The Core keys the radio as this window for the whole calibration,
+    // prompts and pauses included, and ends it when the window goes quiet.
+    if (m_remoteTransmit != nullptr) {
+        m_remoteTransmit->setCalibrationRunning(
+            m_radioModel != nullptr && m_radioModel->paGainCalibrationMine());
+    }
+}
+
 void StationClient::followVoiceMessageSending()
 {
     // Recording plan Task 11: the Core's voice keyer keys the radio as this
@@ -10114,6 +10515,23 @@ bool StationClient::knowsTransmitHolder() const
     return m_transmitState != nullptr && isHandshakeComplete()
         && capabilities().txStateVersion >= 2 && remoteTransmitAvailable()
         && capabilities().txRefusalCode != QString::fromLatin1(TxRefusals::kStationReceiveOnly);
+}
+
+void StationClient::tellCoreStop(bool live)
+{
+    if (m_transmitState->stopSerial() == m_toldStopSerial) {
+        return;
+    }
+    m_toldStopSerial = m_transmitState->stopSerial();
+    const QString text = m_transmitState->stopText();
+    // A stop with no reason of its own says nothing at the radio either, and
+    // a take of transmit has its own notice.
+    if (!live || m_radioModel.isNull() || !holdsTransmitHere() || text.isEmpty()
+        || text == TransmitState::stationText()
+        || m_transmitState->stopReason() == QLatin1String(TransmitState::kStopTakenOver)) {
+        return;
+    }
+    m_radioModel->reportRemoteTransmitRefused(text);
 }
 
 bool StationClient::holdsTransmitHere() const

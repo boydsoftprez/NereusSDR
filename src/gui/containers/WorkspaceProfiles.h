@@ -174,8 +174,14 @@ signals:
     void profileError(const QString& error);
 
 private:
-    Result commitWithScale(WorkspaceProfilesState next, quint64 expectedRevision,
-                           const QString& workspaceId, const QString& scale);
+    // The Roundtable inspector's zoom and height, as saved; empty for none.
+    struct InspectorSize {
+        QString scale;
+        QString height;
+    };
+    InspectorSize inspectorSize(const QString& workspaceId) const;
+    Result commitWithInspectorSize(WorkspaceProfilesState next, quint64 expectedRevision,
+                                   const QString& workspaceId, const InspectorSize& size);
     Result fail(Status status, const QString& error);
     bool captureLive(WorkspaceDocument& workspace, QJsonObject& screens, QString* error) const;
     Result applyLive(const WorkspaceProfile& target);

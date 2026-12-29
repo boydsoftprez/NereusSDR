@@ -6,6 +6,25 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: Pulsed TUNE: transmit's six properties, gated on pulsedTune.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25: PA gain calibration: radio's paGainCalibration.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25: Power limits: transmit's limitPowerByBandJson and
+//               limitTunePowerByBandJson.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25: The CW peak filter's type, bandwidth and gain gated on
+//               apfShape (apfShapeVersion 1). J.J. Boyd (KG4VCF), AI-assisted
+//               via Anthropic Claude Code.
+//   2026-12-25: The automatic notch: SliceModel anfTaps, anfDelay, anfGain,
+//               anfLeakage and anfPosition Bidirectional, gated on anfTuning
+//               (anfTuningVersion 1). J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
+//   2026-12-23 - APF type, bandwidth and gain. Simo (IU3QEZ), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-12-21: Receive plugins phase 2: the read-only rxPlugins object
+//               (RxPluginsFacade). Brian Sutton (W4KZO), AI-assisted via
+//               Anthropic Claude Code.
 //   2026-11-22: Receive leveler: rxLevelerMaxCutDb in place of the pause
 //               hold, and rxLevelerGainDb Outbound (the live gain). J.J.
 //               Boyd (KG4VCF), AI-assisted via Claude Code.
@@ -457,6 +476,11 @@ const MirrorPolicy::Entry kEntries[] = {
     { "SliceModel", "mnrGsmooth", MirrorDirection::Bidirectional },
     { "SliceModel", "snbEnabled", MirrorDirection::Bidirectional },
     { "SliceModel", "anfEnabled", MirrorDirection::Bidirectional },
+    { "SliceModel", "anfTaps", MirrorDirection::Bidirectional },
+    { "SliceModel", "anfDelay", MirrorDirection::Bidirectional },
+    { "SliceModel", "anfGain", MirrorDirection::Bidirectional },
+    { "SliceModel", "anfLeakage", MirrorDirection::Bidirectional },
+    { "SliceModel", "anfPosition", MirrorDirection::Bidirectional },
     { "SliceModel", "rxLevelerMode", MirrorDirection::Bidirectional },
     { "SliceModel", "rxLevelerTargetDb", MirrorDirection::Bidirectional },
     { "SliceModel", "rxLevelerMaxBoostDb", MirrorDirection::Bidirectional },
@@ -475,6 +499,9 @@ const MirrorPolicy::Entry kEntries[] = {
     { "SliceModel", "snbOutputBandwidthHz", MirrorDirection::Bidirectional },
     { "SliceModel", "apfEnabled", MirrorDirection::Bidirectional },
     { "SliceModel", "apfTuneHz", MirrorDirection::Bidirectional },
+    { "SliceModel", "apfType", MirrorDirection::Bidirectional },
+    { "SliceModel", "apfBandwidthHz", MirrorDirection::Bidirectional },
+    { "SliceModel", "apfGain", MirrorDirection::Bidirectional },
     { "SliceModel", "binauralEnabled", MirrorDirection::Bidirectional },
     { "SliceModel", "fmCtcssMode", MirrorDirection::Bidirectional },
     { "SliceModel", "fmCtcssValueHz", MirrorDirection::Bidirectional },
@@ -706,6 +733,21 @@ const MirrorPolicy::Entry kEntries[] = {
     // alone (its keyer controller sets it); only to a peer that declared
     // cwSettings 1 (StationServer kPeerOnlyProperties).
     { "TransmitModel", "cwQskUnavailableReason", MirrorDirection::Outbound },
+    // Power limits (powerLimitsVersion 1): each band's RF Power and Tune
+    // limit; a window sets one with setPowerLimit. Only to a peer that
+    // declared powerLimits (StationServer kPeerOnlyProperties).
+    { "TransmitModel", "limitPowerByBandJson", MirrorDirection::Outbound },
+    { "TransmitModel", "limitTunePowerByBandJson", MirrorDirection::Outbound },
+    // Pulsed TUNE (pulsedTuneVersion 1): the option and its three numbers,
+    // set from either side, and whether TUNE is pulsing now, the Core's
+    // alone. Only to a peer that declared pulsedTune (StationServer
+    // kPeerOnlyProperties).
+    { "TransmitModel", "pulsedTune", MirrorDirection::Bidirectional },
+    { "TransmitModel", "pulsedTuneRate", MirrorDirection::Bidirectional },
+    { "TransmitModel", "pulsedTuneOnPercent", MirrorDirection::Bidirectional },
+    { "TransmitModel", "pulsedTuneRampMs", MirrorDirection::Bidirectional },
+    { "TransmitModel", "tunePulsing", MirrorDirection::Outbound },
+    { "TransmitModel", "pulsedTuneMinOnMs", MirrorDirection::Outbound },
 
     // ---- TunerModel (21 entries) ----
     { "TunerModel", "relayC1", MirrorDirection::Outbound },
@@ -1136,10 +1178,19 @@ const MirrorPolicy::Entry kEntries[] = {
     // read-only; the bandStack.* verbs change it.
     { "BandStackFacade", "json", MirrorDirection::Outbound },
     { "BandStackFacade", "revision", MirrorDirection::Outbound },
+    // logbookVersion 2: the state of the Core's station log, read-only;
+    // logbook.exchange.v2 changes the log.
+    { "LogbookFacade", "json", MirrorDirection::Outbound },
+    { "LogbookFacade", "revision", MirrorDirection::Outbound },
     // Recording plan Task 5 (recordingsVersion 1): the Core's recordings,
     // read-only; the recordings.* verbs change them.
     { "RecordingsFacade", "json", MirrorDirection::Outbound },
     { "RecordingsFacade", "revision", MirrorDirection::Outbound },
+    // Receive plugins phase 2 (rxPluginsVersion 1): the Core's plugins,
+    // read-only; the rxPlugins.* verbs change them.
+    { "RxPluginsFacade", "catalog", MirrorDirection::Outbound },
+    { "RxPluginsFacade", "slices", MirrorDirection::Outbound },
+    { "RxPluginsFacade", "revision", MirrorDirection::Outbound },
 
     // R-IOS-25 / R-R3-49 (parity Task 19, recordStreamVersion 1): the Core's
     // spot sources, read-only. They change only through spots.connect,
@@ -1357,6 +1408,16 @@ const MirrorPolicy::Entry kEntries[] = {
     { "RadioModel", "levelCalPercent", MirrorDirection::Outbound },
     { "RadioModel", "levelCalMessage", MirrorDirection::Outbound },
     { "RadioModel", "levelCalSucceeded", MirrorDirection::Outbound },
+    // PA gain calibration (paGainCalibrationVersion 1): the Core's run as it
+    // goes, Core to window only; only to a peer that declared
+    // paGainCalibration (StationServer::fitPeerOnlyProperties).
+    { "RadioModel", "paGainCalibration", MirrorDirection::Outbound },
+    // The Anvelina's DX outputs as sent (outputPinsVersion 1), Core to
+    // window only; only to a peer that declared outputPins.
+    { "RadioModel", "dxOutputsByte", MirrorDirection::Outbound },
+    // And its AMP button; a window switches it with setOutputAmp.
+    { "RadioModel", "outputAmpInUse", MirrorDirection::Outbound },
+    { "RadioModel", "outputAmpOn", MirrorDirection::Outbound },
     // Shared-input filters, ruling (d) (rxFilterLowPassVersion 1): why the
     // receive low-pass on chain 0's input is held, and the slice holding
     // it, Core to window only; only to a peer that declared rxFilterLowPass
@@ -1491,6 +1552,18 @@ const QList<MirrorPolicy::FeatureGate>& MirrorPolicy::featureGates()
         // meter readings were measured, to a peer that declared
         // rxMeterStamps 1 (StationServer::fitPeerOnlyProperties).
         {"SliceModel", "meterReadingNs", "rxMeterStamps", 1},
+        // The automatic notch's tuning (anfTuningVersion 1), to a peer that
+        // declared anfTuning 1 (StationServer::fitPeerOnlyProperties).
+        {"SliceModel", "anfTaps", "anfTuning", 1},
+        {"SliceModel", "anfDelay", "anfTuning", 1},
+        {"SliceModel", "anfGain", "anfTuning", 1},
+        {"SliceModel", "anfLeakage", "anfTuning", 1},
+        {"SliceModel", "anfPosition", "anfTuning", 1},
+        // The CW peak filter's shape (apfShapeVersion 1), to a peer that
+        // declared apfShape 1 (StationServer::fitPeerOnlyProperties).
+        {"SliceModel", "apfType", "apfShape", 1},
+        {"SliceModel", "apfBandwidthHz", "apfShape", 1},
+        {"SliceModel", "apfGain", "apfShape", 1},
         // radioHardwareVersion 10: radio's Alex-1 low-pass in use, to a peer
         // that declared alexLpf 1 (StationServer::fitPeerOnlyProperties).
         {"RadioModel", "alexLpfBits", "alexLpf", 1},
@@ -1500,6 +1573,26 @@ const QList<MirrorPolicy::FeatureGate>& MirrorPolicy::featureGates()
         {"RadioModel", "levelCalPercent", "levelCalibration", 1},
         {"RadioModel", "levelCalMessage", "levelCalibration", 1},
         {"RadioModel", "levelCalSucceeded", "levelCalibration", 1},
+        // paGainCalibrationVersion 1: the Core's PA gain calibration, to a
+        // peer that declared paGainCalibration 1.
+        {"RadioModel", "paGainCalibration", "paGainCalibration", 1},
+        // outputPinsVersion 1: the Anvelina's DX outputs and the AMP
+        // button, to a peer that declared outputPins 1.
+        {"RadioModel", "dxOutputsByte", "outputPins", 1},
+        {"RadioModel", "outputAmpInUse", "outputPins", 1},
+        {"RadioModel", "outputAmpOn", "outputPins", 1},
+        // powerLimitsVersion 1: each band's RF Power and Tune limit, to a
+        // peer that declared powerLimits 1.
+        {"TransmitModel", "limitPowerByBandJson", "powerLimits", 1},
+        {"TransmitModel", "limitTunePowerByBandJson", "powerLimits", 1},
+        // pulsedTuneVersion 1: pulsed TUNE, to a peer that declared
+        // pulsedTune 1.
+        {"TransmitModel", "pulsedTune", "pulsedTune", 1},
+        {"TransmitModel", "pulsedTuneRate", "pulsedTune", 1},
+        {"TransmitModel", "pulsedTuneOnPercent", "pulsedTune", 1},
+        {"TransmitModel", "pulsedTuneRampMs", "pulsedTune", 1},
+        {"TransmitModel", "tunePulsing", "pulsedTune", 1},
+        {"TransmitModel", "pulsedTuneMinOnMs", "pulsedTune", 1},
         // Shared-input filters, ruling (d) (rxFilterLowPassVersion 1): the
         // receive low-pass reason and the slice holding it, to a peer that
         // declared rxFilterLowPass 1.

@@ -57,12 +57,19 @@ enum ModesChrome {
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// A row's label, 62 points wide as the board's `.lbl`.
+    /// A row's label, 62 points wide as the board's `.lbl`, or as wide as
+    /// its group's `panelLabelWidth`.
     static func label(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 11))
-            .foregroundStyle(ChromeColours.textDim)
-            .frame(width: 62, alignment: .leading)
+        ModesRowLabel(text: text)
+    }
+
+    /// The label column that holds every word of `labels` whole, at least
+    /// the board's 62 points: a label may take two lines, a word may not.
+    static func labelWidth(for labels: [String]) -> CGFloat {
+        let font = UIFont.systemFont(ofSize: ModesRowLabel.size)
+        let words = labels.flatMap { $0.split(whereSeparator: \.isWhitespace) }
+        let widest = words.map { (String($0) as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+        return max(62, widest.rounded(.up) + 2)
     }
 
     /// Buttons in equal columns.
@@ -103,5 +110,19 @@ enum ModesChrome {
             return "\u{2212}\(-hz) Hz"
         }
         return signed ? "+\(hz) Hz" : "\(hz) Hz"
+    }
+}
+
+/// A Modes row's label in its group's label column.
+private struct ModesRowLabel: View {
+    static let size: CGFloat = 11
+    let text: String
+    @Environment(\.panelLabelWidth) private var width
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: Self.size))
+            .foregroundStyle(ChromeColours.textDim)
+            .frame(width: width, alignment: .leading)
     }
 }

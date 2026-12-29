@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code:
+//                 no drawing on a lost graphics device (GraphicsDeviceLoss.h).
 //   2026-12-13 - Animate ANAN needles between measured readings.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-16 - G2e supply fallback for the stock ANAN voltage needle.
@@ -169,6 +171,7 @@ mw0lge@grange-lane.co.uk
 
 #include "core/ControlRanges.h"
 #include "MeterWidget.h"
+#include "gui/GraphicsDeviceLoss.h"
 #include "gui/containers/ContentFade.h"
 #include "gui/styles/WorkspacePreview.h"
 #include "gui/containers/ContainerContentRegistry.h"
@@ -799,6 +802,7 @@ void MeterWidget::paintEvent(QPaintEvent* event)
     // GPU path: delegate to QRhiWidget base class.
     // Set before QRhiWidget::paintEvent builds the color texture. A resize
     // and the first Show both paint through here.
+    if (skipPaintOnLostGraphicsDevice(this)) { return; }
     applyMeterColorBufferSize();
     QElapsedTimer meterPaintTimer;
     meterPaintTimer.start();

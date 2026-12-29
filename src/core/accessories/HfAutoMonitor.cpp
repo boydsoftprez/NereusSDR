@@ -3,9 +3,10 @@
 // 2026-12-12 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 #include "HfAutoMonitor.h"
 
+#include "HfAutoControl.h"
+#include "models/RadioModel.h"
+
 #include <QFile>
-#include <QSaveFile>
-#include <QTimer>
 #include <utility>
 #ifdef HAVE_SERIALPORT
 #include <QSerialPort>
@@ -23,13 +24,10 @@ constexpr int kFrameSize = 12;
 constexpr int kBaud = 4800;
 #endif
 
-// NereusSDR capture and polling limits. Keep even malformed inputs bounded.
-constexpr qint64 kMaxFile = 1024 * 1024;
-constexpr qint64 kMaxDurationMs = 10 * 60 * 1000;
+// NereusSDR polling limits.
 constexpr qint64 kPollMs = 250;
 constexpr qint64 kRequestMs = 1000;
-constexpr char kSignature[] = "Nereus-HF-AUTO-1\n";
-constexpr qint64 kSignatureSize = sizeof(kSignature) - 1;
+const QByteArray kSignature = QByteArrayLiteral("Nereus-HF-AUTO-1\n");
 
 bool validHex(const QByteArray& text)
 {
@@ -75,7 +73,8 @@ std::optional<HfAutoReport> HfAutoStream::report(qint64 nowMs) const
     }
     // Device byte positions, not radio settings. See tuner.py:12-43
     // [@cdbca19] and tuner.js:10-25,172-196 [@bce6829]. Startup and
-    // setup reuse operating fields. Palstar cautions about bypass readings.
+    // setup reuse operating fields. Palstar cautions about bypass readings,
+    // so bypass gives only the frequency and antenna.
     HfAutoReport result;
     using Mode = HfAutoReport::Mode;
     const auto byte = [this](int index) { return static_cast<quint8>(m_frame.at(index)); };
@@ -83,12 +82,13 @@ std::optional<HfAutoReport> HfAutoStream::report(qint64 nowMs) const
     case 0: result.mode = Mode::Startup; return result;
     case 1: result.mode = Mode::Auto; break;
     case 2: result.mode = Mode::Manual; break;
-    case 3: result.mode = Mode::Bypass; return result;
+    case 3: result.mode = Mode::Bypass; break;
     case 4: result.mode = Mode::Setup; return result;
     default: return result;
     }
     result.frequencyKhz = 256 * byte(2) + byte(3);
     result.antenna = (byte(5) >> 2) & 3;
+    if (result.mode == Mode::Bypass) { return result; }
     // hexnoctal reads only byte 8. WB0Z includes the low 5 bits of byte 7
     // and masks flags on byte 9. Show only readings for which both agree.
     // A zero-power SWR can be the tuner's last held reading (Palstar
@@ -103,7 +103,8 @@ std::optional<HfAutoReport> HfAutoStream::report(qint64 nowMs) const
     return result;
 }
 
-HfAutoMonitor::HfAutoMonitor(QObject* parent) : QObject(parent)
+HfAutoMonitor::HfAutoMonitor(QObject* parent)
+    : QObject(parent), m_control(new HfAutoControl(this, qobject_cast<RadioModel*>(parent)))
 {
     m_clock.start();
 }
@@ -148,17 +149,23 @@ bool HfAutoMonitor::attachSerial(const QString& name)
 {
     auto* serial = new QSerialPort(this);
     serial->setPortName(name);
-    // 4800 8N2, rs232.py:13-20 [@cdbca19]. No commands or output path.
+    // 4800 8N2, rs232.py:13-20 [@cdbca19]. Read only until the operator
+    // turns on Allow control for this port.
+    const bool control = HfAutoControl::allowsPort(name);
     if (!serial->setBaudRate(kBaud) || !serial->setDataBits(QSerialPort::Data8)
         || !serial->setParity(QSerialPort::NoParity) || !serial->setStopBits(QSerialPort::TwoStop)
-        || !serial->setFlowControl(QSerialPort::NoFlowControl) || !serial->open(QIODevice::ReadOnly)) {
-        m_error = tr("Could not open %1. %2").arg(name, serial->errorString());
+        || !serial->setFlowControl(QSerialPort::NoFlowControl) || !serial->open(control ? QIODevice::ReadWrite : QIODevice::ReadOnly)) {
+        m_error = serial->error() == QSerialPort::PermissionError
+            ? tr("Could not open %1. If another tuner program is running, close it. Only one program can use "
+                 "the tuner's cable at a time.").arg(name)
+            : tr("Could not open %1. %2").arg(name, serial->errorString());
         serial->deleteLater();
         return false;
     }
     m_serial = serial;
     m_port = name;
     m_source = Source::Desktop;
+    if (control) { m_control->attach(serial); }
     connect(serial, &QSerialPort::readyRead, this, [this, serial] {
         if (m_serial == serial) {
             receive(serial->readAll());
@@ -178,6 +185,7 @@ bool HfAutoMonitor::attachSerial(const QString& name)
 void HfAutoMonitor::stop()
 {
     m_error.clear();
+    m_control->attach(nullptr);
     finishCapture();
 #ifdef HAVE_SERIALPORT
     if (m_serial) {
@@ -199,60 +207,21 @@ void HfAutoMonitor::stop()
 
 bool HfAutoMonitor::startCapture(const QString& path)
 {
-    if (m_source != Source::Desktop || capturing()) {
-        return false;
-    }
-    m_error.clear();
-    auto file = std::make_unique<QSaveFile>(path);
-    if (!file->open(QIODevice::WriteOnly) || file->write(kSignature) != kSignatureSize) {
-        m_error = tr("Could not start capture. %1").arg(file->errorString());
-        return false;
-    }
-    m_capture = std::move(file);
-    m_captureStart = m_clock.elapsed();
-    // End a silent recording too. Finishing or cancelling destroys the
-    // context, so an old timeout cannot affect a later capture.
-    QTimer::singleShot(kMaxDurationMs, Qt::PreciseTimer, m_capture.get(), [this] { finishAtLimit(); });
-    return true;
+    return m_source == Source::Desktop && !capturing()
+        && m_capture.start(path, kSignature, m_clock.elapsed(),
+                           [this] { m_capture.finishAtLimit(&m_error); }, &m_error);
 }
 
 bool HfAutoMonitor::finishCapture()
 {
-    if (auto file = std::move(m_capture)) {
-        if (file->pos() <= kSignatureSize) {
-            m_error = tr("No bytes received. No capture saved.");
-            return false;
-        }
-        if (!file->commit()) {
-            m_error = tr("Could not save capture. %1").arg(file->errorString());
-            return false;
-        }
-    }
-    return true;
-}
-
-void HfAutoMonitor::finishAtLimit()
-{
-    if (finishCapture()) {
-        m_error = tr("Capture saved at the time or file size limit.");
-    }
+    return m_capture.finish(&m_error);
 }
 
 void HfAutoMonitor::receive(const QByteArray& data)
 {
     const qint64 now = m_clock.elapsed();
     m_stream.feed(data, now);
-    if (!capturing() || data.isEmpty()) {
-        return;
-    }
-    const qint64 elapsed = now - m_captureStart;
-    const QByteArray line = QByteArray::number(elapsed) + ' ' + data.toHex() + '\n';
-    if (elapsed > kMaxDurationMs || m_capture->pos() + line.size() > kMaxFile) {
-        finishAtLimit();
-    } else if (m_capture->write(line) != line.size()) {
-        m_error = tr("Could not write capture. %1").arg(m_capture->errorString());
-        m_capture.reset();
-    }
+    m_capture.append(now, data, &m_error);
 }
 
 bool HfAutoMonitor::replayFile(const QString& path)
@@ -262,35 +231,18 @@ bool HfAutoMonitor::replayFile(const QString& path)
         m_error = tr("Could not open capture. %1").arg(file.errorString());
         return false;
     }
-    return replay(file.read(kMaxFile + 1), Source::Replay);
+    return replay(file.read(AccessoryRecorder::kMaxFile + 1), Source::Replay);
 }
 
 bool HfAutoMonitor::replay(const QByteArray& file, Source source)
 {
-    m_error = tr("Invalid HF-Auto capture. Check its format, duration and file size.");
-    if (file.size() > kMaxFile || !file.startsWith(kSignature)) {
-        return false;
-    }
-    QVector<Chunk> chunks;
-    for (const auto& line : file.mid(kSignatureSize).split('\n')) {
-        if (line.isEmpty()) {
-            continue;
-        }
-        const qsizetype split = line.indexOf(' ');
-        bool ok = false;
-        const qint64 time = line.left(split).toLongLong(&ok);
-        const QByteArray hex = line.mid(split + 1);
-        if (split < 1 || !ok || time < 0 || time > kMaxDurationMs
-            || (!chunks.isEmpty() && time < chunks.last().atMs) || !validHex(hex)) {
-            return false;
-        }
-        chunks.append({time, QByteArray::fromHex(hex)});
-    }
-    if (chunks.isEmpty()) {
+    const auto chunks = AccessoryRecorder::read(file, kSignature);
+    if (!chunks) {
+        m_error = tr("Invalid HF-Auto capture. Check its format, duration and file size.");
         return false;
     }
     stop();
-    m_replay = std::move(chunks);
+    m_replay = *chunks;
     m_source = source;
     advance(0);
     return true;
@@ -313,7 +265,7 @@ void HfAutoMonitor::demo()
 void HfAutoMonitor::advance(qint64 now)
 {
     while (m_next < m_replay.size() && m_replay[m_next].atMs <= now) {
-        const Chunk& chunk = m_replay[m_next++];
+        const AccessoryChunk& chunk = m_replay[m_next++];
         m_stream.feed(chunk.data, chunk.atMs);
     }
     if (!m_replay.isEmpty() && m_next == m_replay.size() && now - m_replay.last().atMs >= HfAutoStream::kFreshMs) {
@@ -331,6 +283,7 @@ void HfAutoMonitor::poll()
                && (m_sent < 0 || now - m_sent >= (m_request ? kRequestMs : kPollMs))) {
         emit readCore();
     }
+    m_control->pollCore();
 }
 
 QString HfAutoMonitor::snapshot() const

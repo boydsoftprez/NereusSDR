@@ -487,6 +487,42 @@ name in <strong>Advanced bindings</strong>. Existing bindings are preserved. If 
 </tbody>
 </table>
 <p>On a Mac, CW message 5 has no key until you give it one, because Command+F5 turns VoiceOver on or off. A key you set yourself is kept. <strong>VOX on or off</strong> has no key until you give it one. It turns on the same VOX as the TX panel's <strong>VOX</strong> button. <strong>Zero beat</strong> has no key until you give it one either. It listens for about 1 s and moves the slice onto the signal that stays strongest in its filter; with <strong>Zero Beat -  RIT</strong> ticked in <strong>File &gt; Settings... &gt; General &gt; Options</strong>, it moves RIT instead and the transmit frequency stays. <strong>Escape</strong> stops a voice message only when nothing else wants it: in a text field or an open popup it keeps its usual meaning. A voice message imported from a file goes out at a fixed level, whatever the mic gain, and a message recorded on the mic goes out like your live voice.</p>
+<p>These actions start with no key, and work from the keyboard, MIDI, knobs and decks once you assign them:</p>
+<table>
+<thead>
+<tr>
+<th>Category</th>
+<th>Actions</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>CW</strong></td>
+<td><strong>CW break-in off or semi</strong>, <strong>CW break-in semi or QSK</strong>, <strong>CW speed up</strong> and <strong>down</strong> (1 WPM).</td>
+</tr>
+<tr>
+<td><strong>DSP</strong></td>
+<td><strong>CW peak filter</strong>: on or off, type, tune, width and gain. <strong>RIT</strong> and <strong>XIT</strong> up, down (10 Hz) and clear. <strong>NR1</strong> to <strong>NR4</strong>, <strong>NB1</strong>, <strong>NB2</strong> and the spectral noise blanker. AGC speed, AGC threshold and its automatic setting. Squelch on or off, up and down, for the mode in use.</td>
+</tr>
+<tr>
+<td><strong>Filter</strong></td>
+<td>Wider and narrower (50 Hz), shift, high edge and low edge up and down (20 Hz in CW and digital modes, 50 Hz in the others).</td>
+</tr>
+<tr>
+<td><strong>Band and mode</strong></td>
+<td>Each band from 160 m to 2 m, and each mode: LSB, USB, CWL, CWU, AM, SAM, DSB, FM, DIGU, DIGL, DRM.</td>
+</tr>
+<tr>
+<td><strong>Tuning</strong></td>
+<td>Up or down 100 kHz, <strong>CTUN on or off</strong>.</td>
+</tr>
+<tr>
+<td><strong>Audio</strong></td>
+<td><strong>Binaural</strong>, balance left and right.</td>
+</tr>
+</tbody>
+</table>
+<p>Break-in lets the paddle key the radio, so its two actions go on a key or a button, never on a knob. If the radio can't do QSK, the reason shows and nothing changes. A MIDI fader's full travel covers the whole range of the CW speed and of the peak filter's tune, width and gain.</p>
 <h3 id="where-keys-work">Where keys work</h3>
 <p>Keys work in the main window, a floating panadapter and a floating container. They do nothing while Setup, another dialog or a menu is open. While a text box, a number box or a list you can type in has the cursor, every key types there. A control you reach with Tab keeps the arrow keys and Space until you move on. Holding a tuning or volume key repeats it; other keys act once per press.</p>
 <p>Slice keys act on the selected slice. To tie one to a slice, set its <strong>Acts on</strong> to <strong>Slice A</strong> to <strong>Slice D</strong>. Transmit keys always use the transmit slice. On a slice you only listen to, volume and mute change your own volume, and the other slice keys do nothing. A locked slice refuses tuning, band and mode keys.</p>
@@ -503,7 +539,7 @@ name in <strong>Advanced bindings</strong>. Existing bindings are preserved. If 
 <h3 id="midi-knobs-and-deck-plugins">MIDI, knobs and deck plugins</h3>
 <p>These have not been tried with real devices yet. Each page marks its devices <strong>Untested</strong>.</p>
 <ul>
-<li><strong>MIDI:</strong> <strong>File &gt; Settings... &gt; Keys and controllers &gt; MIDI</strong>, or <strong>Tools &gt; MIDI Mapping...</strong>. Choose the <strong>Device:</strong> and a <strong>Profile:</strong>. A controller starts empty: choose an action under <strong>Learn:</strong>, then move the control. Each control is a <strong>Button</strong>, <strong>Fader</strong> or <strong>Endless knob</strong>.</li>
+<li><strong>MIDI:</strong> <strong>File &gt; Settings... &gt; Keys and controllers &gt; MIDI</strong>, or <strong>Tools &gt; MIDI Mapping...</strong>. Choose the <strong>Device:</strong> and a <strong>Profile:</strong>. A controller starts empty: choose an action under <strong>Learn:</strong>, then move the control. Each control is a <strong>Button</strong>, <strong>Fader</strong> or <strong>Endless knob</strong>. An action list opens with a search field: type part of the name or category, such as <code>80m</code> or <code>filter up</code>, then press Enter or click.</li>
 <li><strong>Knobs:</strong> the <strong>Knobs</strong> page lists the RC-28, PowerMate, ShuttleXpress, ShuttlePro v2, FlexControl, TMate 2, Stream Deck+ and Ulanzi Dial, with each one's state and its actions, which you can change. A knob you turn can't run a transmit action; a button can. On Linux, a knob needs an access rule: copy <code>60-nereussdr-controllers.rules</code> to <code>/etc/udev/rules.d</code>, then plug the knob in again. The AppImage carries the file in <code>usr/share/nereussdr/udev/</code> (run the AppImage with <code>--appimage-extract</code> to unpack it), and a build you install yourself puts it in <code>share/nereussdr/udev/</code> under its install folder.</li>
 <li><strong>Deck plugins:</strong> the <strong>Deck Plugins</strong> page installs plugins for the Stream Deck app and Ulanzi Studio (macOS and Windows) and StreamController (Linux). They connect only to NereusSDR on the same computer. Clear <strong>Let deck plugins connect</strong> to stop them.</li>
 </ul>

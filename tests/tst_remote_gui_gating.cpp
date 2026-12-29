@@ -315,6 +315,7 @@
 #include "gui/setup/hardware/Hl2OptionsTab.h"
 #include "gui/setup/TransmitSetupPages.h"
 #include "gui/setup/hardware/AntennaAlexAntennaControlTab.h"
+#include "gui/setup/hardware/OcAmpPins.h"
 #include "core/accessories/AlexAntennaFacade.h"
 #include "models/TransmitModel.h"
 #include "gui/widgets/MeterSlider.h"
@@ -3124,11 +3125,16 @@ private slots:
             }
             return nullptr;
         };
-        for (const QString& title : {QStringLiteral("External PA control")}) {
-            QGroupBox* box = group(title);
-            QVERIFY2(box != nullptr, qPrintable(title));
-            QVERIFY2(!box->isEnabled(), qPrintable(title));
-            QCOMPARE(box->toolTip(), transmitReason);
+        // The amp pins wait for a Core that takes them (outputPinsVersion 1),
+        // which this window's does not; tst_output_pins covers one that does.
+        const QList<OcAmpPins*> ampPins = hardware->findChildren<OcAmpPins*>();
+        QCOMPARE(ampPins.size(), 2);
+        for (OcAmpPins* pins : ampPins) {
+            for (const bool tx : {false, true}) {
+                QVERIFY(!pins->boxForTest(0, tx)->isEnabled());
+                QCOMPARE(pins->boxForTest(0, tx)->toolTip(),
+                         IStationLink::outputAmpUnavailableReason());
+            }
         }
         // Parity Task 13: the OC transmit pins, pin actions and transmit
         // calibration follow whether the Core takes them
@@ -3292,8 +3298,8 @@ private slots:
             {"CW", "sidetone group", named("cwSidetoneGroup"), true},
             {"CW", "key input group", named("cwSerialGroup"), true},
             {"CW", "options group", named("cwOptionsGroup"), true},
-            {"CW", "peak filter bandwidth", text("Bandwidth")},
-            {"CW", "peak filter gain", text("Gain")},
+            {"CW", "peak filter bandwidth", text("Bandwidth"), true},
+            {"CW", "peak filter gain", text("Gain"), true},
             {"AM/SAM", "synchronous AM group", named("samGroup")},
             {"AM/SAM", "maximum squelch tail", text("Max Tail")},
             {"FM", "deviation", named("fmRxDeviationCombo")},
@@ -3301,7 +3307,6 @@ private slots:
             {"FM", "FM transmit group", named("fmTxGroup")},
             {"Hardware Config", "antenna conflict policy", named("antennaConflictPolicyGroup")},
             {"Hardware Config", "OC hot switching", named("ocAllowHotSwitching")},
-            {"Hardware Config", "OC external PA", named("ocExternalPaGroup")},
             {"Hardware Config", "OC VHF tab", tab("VHF")},
         };
         if (!hl2) {
@@ -3602,8 +3607,8 @@ private slots:
 
         // R-R3-49 (parity Task 6): the pages are no longer held whole for
         // remote transmit. Each opens and gates its own Core settings on
-        // transmitSettingsVersion 6; PA Gain's auto-calibrate sweep, which
-        // keys the radio, keeps the transmit permission.
+        // transmitSettingsVersion 6; PA Gain's Auto-Calibrate is disabled
+        // everywhere.
         const QString transmitReason = QStringLiteral(
             "Remote transmit controls are not available from this Core.");
         auto* const notice = dialog.findChild<QLabel*>(
@@ -3625,21 +3630,14 @@ private slots:
             dialog.realizedPageForTest(QStringLiteral("PA Gain")));
         QVERIFY(paGain != nullptr);
         QDoubleSpinBox* const gain20 = paGain->gainSpinForTest(Band::Band20m);
-        QCheckBox* const autoCal = paGain->autoCalibrateCheckForTest();
-        QVERIFY(gain20 && autoCal);
+        QVERIFY(gain20 != nullptr);
         // Closed until the version 6 gate is pushed, with the Core reason.
         QVERIFY(!gain20->isEnabled());
         QCOMPARE(gain20->toolTip(), IStationLink::transmitSettingsUnavailableReason());
         dialog.setTransmitSettingsPermitted(true, QString(), 6);
         QVERIFY(gain20->isEnabled());
-        QVERIFY(!autoCal->isEnabled());
-        QCOMPARE(autoCal->toolTip(), transmitReason);
         dialog.setTransmitSettingsPermitted(false, QStringLiteral("The radio is on the air. Try again when it stops."), 6);
         QVERIFY(!gain20->isEnabled());
-
-        // A Core that permits transmit opens the sweep.
-        dialog.setTransmitPermitted(true);
-        QVERIFY(autoCal->isEnabled());
 
         // Local direct mode: the same radio's PA pages are live, no reason.
         RadioModel local;

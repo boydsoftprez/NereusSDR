@@ -9,6 +9,9 @@
 
 #include <QtTest/QtTest>
 
+#include <cmath>
+
+
 #include "core/WdspTypes.h"
 #include "models/Band.h"
 #include "models/BandDefaults.h"
@@ -123,6 +126,49 @@ private slots:
         QCOMPARE(BandDefaults::bandGridBandFromFrequency(10000000.0), Band::WWV);
         QCOMPARE(BandDefaults::bandGridBandFromFrequency(1000000.0), Band::GEN);
         QCOMPARE(BandDefaults::bandGridBandFromFrequency(30000000.0), Band::GEN);
+    }
+
+    // The output pins' band: Thetis's US SWL rows (clsBandStackManager.cs:
+    // 1360-1372 [v2.10.3.15]), the lower edge in and the upper edge out, and
+    // every ham, WWV and general coverage frequency as bandFromFrequency.
+    void the_output_pins_band_at_every_edge()
+    {
+        struct Edge { double mhz; Band band; };
+        const Edge edges[] = {
+            {1.799999, Band::GEN},       {1.8, Band::Band160m},
+            {2.000001, Band::Band120m},  {2.5, Band::WWV},
+            {2.999999, Band::Band120m},  {3.0, Band::Band90m},
+            {4.0, Band::Band80m},        {4.099999, Band::Band90m},
+            {4.1, Band::Band61m},        {5.0, Band::WWV},
+            {5.059999, Band::Band61m},   {5.06, Band::Band49m},
+            {5.35, Band::Band60m},       {6.999999, Band::Band49m},
+            {7.0, Band::Band40m},        {7.300001, Band::Band41m},
+            {8.999999, Band::Band41m},   {9.0, Band::Band31m},
+            {10.0, Band::WWV},           {10.12, Band::Band30m},
+            {11.599999, Band::Band31m},  {11.6, Band::Band25m},
+            {13.569999, Band::Band25m},  {13.57, Band::Band22m},
+            {13.869999, Band::Band22m},  {13.87, Band::Band19m},
+            {14.2, Band::Band20m},       {16.999999, Band::Band19m},
+            {17.0, Band::Band16m},       {17.999999, Band::Band16m},
+            {18.0, Band::Band14m},       {18.1, Band::Band17m},
+            {20.999999, Band::Band14m},  {21.0, Band::Band15m},
+            {21.450001, Band::Band13m},  {24.99, Band::Band12m},
+            {24.994, Band::Band13m},     {25.0, Band::WWV},
+            {25.006, Band::Band11m},     {27.999999, Band::Band11m},
+            {28.0, Band::Band10m},       {29.700001, Band::GEN},
+            {35.0, Band::GEN},           {50.1, Band::Band6m},
+            {144.2, Band::Band2m}};
+        for (const Edge& e : edges) {
+            const double hz = std::round(e.mhz * 1.0e6);   // whole hertz, as the VFO
+            QVERIFY2(BandDefaults::outputPinBandFromFrequency(hz) == e.band,
+                     qPrintable(QString::number(e.mhz, 'f', 6)));
+        }
+        for (double hz = 100000.0; hz < 60000000.0; hz += 7000.0) {
+            const Band plain = bandFromFrequency(hz);
+            if (plain != Band::GEN) {
+                QCOMPARE(BandDefaults::outputPinBandFromFrequency(hz), plain);
+            }
+        }
     }
 };
 

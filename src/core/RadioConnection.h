@@ -7,6 +7,21 @@
 // reproduced in this header.
 //
 // Modification history (NereusSDR):
+//   2026-12-26 - letPostedCallsRunBeforeNextRead, so an unkey never waits
+//                behind received packets. J.J. Boyd (KG4VCF), AI-assisted
+//                via Anthropic Claude Code.
+//   2026-12-25 - The Anvelina DX byte sent is reported (dxOutputsComposed).
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - paPowersAreNewPair, for SWR protection during a pulsed TUNE.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-22: Preserve pending playback when a drift trim would
+//               starve the sender. J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-22: Exclude pending P2 speaker packets from drift detection.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-22: Record the age of mixer output at radio underrun.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-22: Count post-underrun silence and pre-trim queue depth
+//               on recovery. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - #864. Snapshot diversity once per EP6 frame without
 //                delaying any slot. J.J. Boyd (KG4VCF) with OpenAI Codex.
 //   2026-10-26: "Gnd BPF2 on Tx" (setBpf2GndOnTx, bpf2GndOnTx). J.J. Boyd
@@ -82,8 +97,12 @@
 //   2026-10-26: CW transmit early fix wave I1: onTransmitCutCleared, a
 //               hook clearTransmitCut runs when it clears the latch.
 //               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-26: noteSending: a stop of the whole program cuts the transmit
+//               before the next packet. J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
 
 #include "core/NereusCoreExport.h"
+#include "core/ProgramStopWatch.h"
 #include "ConnectionState.h"
 #include "CwKeyLine.h"
 #include "core/TxChannel.h"
@@ -103,10 +122,12 @@
 #include <algorithm>
 #include <atomic>
 #include <array>
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <utility>
 
 namespace NereusSDR {
 
@@ -190,6 +211,16 @@ struct AlexRxBpf {
     int hpfBitsAdc0 {-1};
     int hpfBitsAdc1 {-1};
     quint32 countedSlotsAdc0 {0};
+};
+
+// One change of the live receivers, delivered whole
+// (RadioConnection::applyReceiverUpdate). Only what is set is applied.
+struct ReceiverUpdate {
+    QVector<std::pair<int, quint64>> frequencies;   // hardware receiver, Hz
+    std::optional<QVector<quint64>> vfoHzBySlot;
+    std::optional<AlexRxBpf> alexRxBpf;
+    std::optional<quint32> slotMask;
+    std::optional<int> receiverCount;
 };
 
 // A bounded copy made on the radio connection's parser thread for the
@@ -278,6 +309,11 @@ public:
     // override.  Override in P1RadioConnection (returns 1) is provided for
     // explicit symmetry with P2RadioConnection (returns 2).
     virtual int protocolVersion() const { return 1; }
+
+    // While paTelemetryUpdated is being emitted, on its thread: whether both
+    // powers are new since the last one, the reflected power after the forward
+    // power. Protocol 2 sends both in every packet; Protocol 1 in turn.
+    virtual bool paPowersAreNewPair() const { return true; }
 
     // Rolling-window throughput accessors. **Returns Mbps** (not bytes/sec
     // — the "ByteRate" name predates the implementation, kept for ABI
@@ -444,6 +480,13 @@ public slots:
     //
     // Non-pure so existing test mocks compile unchanged; P1 and P2 override.
     virtual void setAlexRxBpf(AlexRxBpf /*bpf*/) {}
+
+    // The receivers moved between hardware slots: their frequencies, VFOs,
+    // receive filters and live slots, as one change on this thread. The slots
+    // go last, so a receiver that becomes Thetis's RX1 is already known by
+    // its frequency and VFO, and no packet carries the band outputs or
+    // filters of a half-made change. P2 sends one packet for all of it.
+    virtual void applyReceiverUpdate(const ReceiverUpdate& update);
 
     // Level Cal: the Alex receive attenuator, 0 (none), 1 (10 dB), 2 (20 dB)
     // or 3 (30 dB). The preamp settings and the step attenuator above 31 dB
@@ -1000,6 +1043,8 @@ public:
         if (m_radioAudioRing.tryPushCopy(reinterpret_cast<const uint8_t*>(stereo), bytes)
             != bytes) {
             m_radioAudioDroppedFrames.fetch_add(quint64(frames), std::memory_order_relaxed);
+        } else {
+            m_lastMixerWriteUs.store(radioAudioClockUs(), std::memory_order_relaxed);
         }
     }
     /// Frames the full ring refused, since the connection was made. Any thread.
@@ -1017,6 +1062,9 @@ public:
         bool hasPackets{false};        // P2: the port 1028 stream's counters
         quint64 packetsSent{0};
         quint64 sendErrors{0};
+        quint64 reprimeSilenceFrames{0};  // sender demand unmet after running dry
+        int lastReprimeQueued{0};         // frames before trimming on last recovery
+        qint64 lastMixerAgeUs{0};         // time since last successful push at underrun
     };
     virtual RadioAudioStats radioAudioStats() const
     {
@@ -1026,6 +1074,9 @@ public:
         st.underruns = m_radioAudioUnderruns.load(std::memory_order_relaxed);
         st.trimmedFrames = m_radioAudioTrimmedFrames.load(std::memory_order_relaxed);
         st.cushionFrames = radioAudioCushionFrames();
+        st.reprimeSilenceFrames = m_reprimeSilenceFrames.load(std::memory_order_relaxed);
+        st.lastReprimeQueued = m_lastReprimeQueued.load(std::memory_order_relaxed);
+        st.lastMixerAgeUs = m_lastMixerAgeUs.load(std::memory_order_relaxed);
         return st;
     }
     /// One log fragment ("radioOut dropped=... underruns=..."). Log only.
@@ -1039,6 +1090,10 @@ public:
                            .arg(st.trimmedFrames).arg(st.cushionFrames);
         if (st.hasPackets) {
             text += QStringLiteral(" sent=%1 sendErrors=%2").arg(st.packetsSent).arg(st.sendErrors);
+        }
+        if (st.underruns != 0) {
+            text += QStringLiteral(" reprimeSilenceFrames=%1 lastReprimeQueued=%2 lastMixerAgeUs=%3")
+                        .arg(st.reprimeSilenceFrames).arg(st.lastReprimeQueued).arg(st.lastMixerAgeUs);
         }
         return text;
     }
@@ -1071,6 +1126,17 @@ public:
     // the wire reads it as unkeyed. setMox(false) never clears it.
     void cutTransmit();
     bool transmitCut() const noexcept { return m_transmitCut.load(std::memory_order_acquire); }
+    // A gap this long between two packets to the radio, while connected,
+    // cuts the transmit: the whole program was stopped, or the computer
+    // slept. A busy main thread leaves no gap, the sending threads go on. No
+    // radio states its own limit, so 1 s is a choice: well under the 2 s the
+    // stand-in radio waits, well over a hiccup in the middle of an over.
+    static constexpr std::chrono::milliseconds kSendGapEndsTransmit{1000};
+    // Any sending thread, before each packet to a connected radio: whichever
+    // wakes first after the gap makes the cut, so its packet is unkeyed.
+    void noteSending();
+    // Before connecting. The default also counts sleep.
+    void setSendClockForTest(ProgramStopWatch::Clock clock) { m_sendClock = clock; }
     // Immutable connection-owned value; state flags are NOT RF-output proof.
     std::shared_ptr<RemoteCwSafetyState> remoteCwSafetyState() const;
     bool setRemoteCwHold(quint32 expectedEpoch, TxChannel::RfHold reason, bool held);
@@ -1102,6 +1168,11 @@ public:
     const CwWireState& cwWireState() const noexcept { return m_cwWire; }
 
 protected:
+    // onReadyRead calls this when it stopped at its packet limit with
+    // datagrams still waiting: this thread's event loop goes round, so the
+    // calls posted to it (setMox, setTrxRelay, the transmit cut) run before
+    // the next read. Nothing runs inside this call.
+    static void letPostedCallsRunBeforeNextRead();
     // Called when the applied TUNE / two-tone pair changed, to put the new
     // OC byte on the wire. The base does nothing.
     virtual void onOcTxModesChanged() {}
@@ -1141,6 +1212,10 @@ protected:
     std::shared_ptr<CwKeyLine> m_cwKeyLine{std::make_shared<CwKeyLine>()};
 
 signals:
+    // noteSending() cut the transmit. From the thread that found the gap; the
+    // receiver stops what keyed and clears the cut.
+    void transmitCutAfterSendGap();
+
     // --- Telemetry ---
     // Emitted when a C&C round-trip completes. rttMs is the elapsed time
     // in milliseconds between notePingSent() and notePingReceived().
@@ -1177,9 +1252,9 @@ signals:
     // the emitter fires at the full frame rate; throttling is the receiver's job.
     // Design doc §4.1.
     // 2026-10-14: both protocols now emit it once per socket read, not per
-    // frame (P2 once per drain, P1 once per onReadyRead call of up to
-    // kMaxEp6DatagramsPerRead datagrams). It is an activity tick, not a
-    // frame count.
+    // frame (once per onReadyRead call, of up to kMaxDatagramsPerRead
+    // datagrams on P2 and kMaxEp6DatagramsPerRead on P1). It is an activity
+    // tick, not a frame count.
     void frameReceived();
 
     // Emitted when connectToRadio() fails to reach the Connected state.
@@ -1391,6 +1466,10 @@ signals:
     // [v2.10.3.15]); RadioModel publishes it to every window.
     void alexLpfBitsComposed(quint8 bits);
 
+    // The Anvelina PRO III's DX byte (DX OUT 7 to 10) as composed for the
+    // radio, once per change: P2 byte 1397, P1 bank 17 C1.
+    void dxOutputsComposed(quint8 bits);
+
 private:
     // setIqSequenceGapClockForTest's clock (2026-10-24); empty in use.
     std::function<qint64()> m_iqSequenceGapClockForTest;
@@ -1413,6 +1492,17 @@ private:
     std::atomic<quint64> m_radioAudioDroppedFrames{0};
     std::atomic<quint64> m_radioAudioUnderruns{0};
     std::atomic<quint64> m_radioAudioTrimmedFrames{0};
+    std::atomic<quint64> m_reprimeSilenceFrames{0};
+    std::atomic<int> m_lastReprimeQueued{0};
+    std::atomic<qint64> m_lastMixerWriteUs{0};
+    std::atomic<qint64> m_lastMixerAgeUs{0};
+
+    static qint64 radioAudioClockUs() noexcept
+    {
+        return std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+
     bool m_radioAudioFlowing{false};
 
     struct ByteSample { qint64 ms; qint64 bytes; };
@@ -1430,6 +1520,8 @@ private:
     mutable int m_publishedOcKeyed{-1};
     // publishAlexLpfBits: what was last reported. -1 = nothing yet.
     mutable int m_publishedLpfBits{-1};
+    // publishDxOutputs: what was last reported. -1 = nothing yet.
+    mutable int m_publishedDxOutputs{-1};
 
     // Ping RTT state. Zero means no outstanding ping. Atomic: P1 notes its
     // pings on the EP2 sender thread, and receives them on its own.
@@ -1454,6 +1546,12 @@ private:
     std::atomic<float> m_lastUserAdc0Volts{-1.0f};
     // The transmit cut latch (cutTransmit / clearTransmitCut).
     std::atomic<bool> m_transmitCut{false};
+    // noteSending(): when a sending thread last ran, in ticks.
+    static constexpr ProgramStopWatch::Time::rep kNotSent =
+        ProgramStopWatch::Time::min().time_since_epoch().count();
+    ProgramStopWatch::Clock m_sendClock{&ProgramStopWatch::timeWithSleep};
+    std::atomic<ProgramStopWatch::Time::rep> m_lastSend{kNotSent};
+    std::mutex m_sendGapMutex;   // taken only once a gap was found
     // setOcTxModes: the TUNE and two-tone flags the OC byte reads (atomic,
     // read by whichever thread composes the frame).
     std::atomic<bool> m_ocTune{false};
@@ -1475,27 +1573,50 @@ protected:
     // the radio's (which paces the producer) drift apart, so a ring deeper
     // than the cushion plus another block and 20 ms is cut back to the
     // cushion, dropping the oldest audio.
-    bool takeRadioAudio(float* stereo, int frames) noexcept
+    // During steady playback, compare against the depth just before
+    // the last read already due. Startup and re-prime still
+    // evaluate the entire queue.
+    bool takeRadioAudio(float* stereo, int frames, int otherDueFrames = 0) noexcept
     {
         const int cushion = radioAudioCushionFrames();
         int queued = int(m_radioAudioRing.usedBytes() / kRadioAudioFrameBytes);
+        const int beforeTrim = queued;
         const int highWater = cushion + m_radioAudioLargestBlock.load(std::memory_order_relaxed)
             + kRadioAudioMarginFrames;
-        if (queued > highWater) {
-            m_radioAudioRing.dropOldest(size_t(queued - cushion) * kRadioAudioFrameBytes);
-            m_radioAudioTrimmedFrames.fetch_add(quint64(queued - cushion),
-                                                std::memory_order_relaxed);
-            queued = cushion;
+        if (queued > highWater && (!m_radioAudioFlowing || queued - otherDueFrames > highWater)) {
+            // A long P1 catch-up can consume more than a whole cushion.
+            // In that case trim to the cushion at the last due read.
+            // The drift test above guarantees the extra frames fit.
+            const bool wouldStarve = m_radioAudioFlowing && otherDueFrames > cushion - frames;
+            const int keep = wouldStarve ? cushion + otherDueFrames : cushion;
+            const int discard = queued - keep;
+            m_radioAudioRing.dropOldest(size_t(discard) * kRadioAudioFrameBytes);
+            m_radioAudioTrimmedFrames.fetch_add(quint64(discard), std::memory_order_relaxed);
+            queued = keep;
         }
         if (!m_radioAudioFlowing) {
+            // Initial clocked silence is normal. Count only demand the
+            // mixer could not supply after real audio had started.
+            const bool recovering = m_radioAudioUnderruns.load(std::memory_order_relaxed) != 0;
             if (queued < cushion) {
+                if (recovering) {
+                    m_reprimeSilenceFrames.fetch_add(quint64(frames), std::memory_order_relaxed);
+                }
                 return false;
+            }
+            if (recovering) {
+                m_lastReprimeQueued.store(beforeTrim, std::memory_order_relaxed);
             }
             m_radioAudioFlowing = true;
         }
         if (queued < frames) {
             m_radioAudioFlowing = false;
+            // Approximate when the producer races this empty read. Never
+            // wait for the mixer or sample the clock on normal sender ticks.
+            const qint64 lastWrite = m_lastMixerWriteUs.load(std::memory_order_relaxed);
+            m_lastMixerAgeUs.store(radioAudioClockUs() - lastWrite, std::memory_order_relaxed);
             m_radioAudioUnderruns.fetch_add(1, std::memory_order_relaxed);
+            m_reprimeSilenceFrames.fetch_add(quint64(frames), std::memory_order_relaxed);
             return false;
         }
         m_radioAudioRing.popInto(reinterpret_cast<uint8_t*>(stereo),
@@ -1544,6 +1665,17 @@ protected:
         }
         m_publishedLpfBits = int(bits);
         emit const_cast<RadioConnection*>(this)->alexLpfBitsComposed(bits);
+    }
+
+    // Reports the DX byte sent (dxOutputsComposed), once per change.
+    int publishedDxOutputs() const noexcept { return m_publishedDxOutputs; }
+    void publishDxOutputs(quint8 bits) const
+    {
+        if (m_publishedDxOutputs == int(bits)) {
+            return;
+        }
+        m_publishedDxOutputs = int(bits);
+        emit const_cast<RadioConnection*>(this)->dxOutputsComposed(bits);
     }
 
     void setState(ConnectionState newState);

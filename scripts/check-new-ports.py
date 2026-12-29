@@ -310,7 +310,8 @@ def parse_provenance_paths(*doc_paths, text_reader=None):
             text = doc.read_text()
         else:
             try:
-                rel = str(doc.relative_to(REPO))
+                # Git index paths use forward slashes on Windows too.
+                rel = doc.relative_to(REPO).as_posix()
             except ValueError:
                 continue
             text = text_reader(rel)
@@ -344,7 +345,7 @@ def all_src_files():
     out = []
     for path in src.rglob("*"):
         if path.is_file() and path.suffix in EXTENSIONS:
-            out.append(str(path.relative_to(REPO)))
+            out.append(path.relative_to(REPO).as_posix())
     return sorted(out)
 
 

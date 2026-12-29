@@ -9,6 +9,16 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-28 - followRemotePanSlice(), m_remotePanView. J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-27 - settlePanAfterKey(): a pan tuned while keyed. J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - Auto-connect keeps trying a radio that is still booting
+//                (StartupRadioWait). Idea by Joe Torrey (WD5Y). J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - The DSP > NR menu lists the four NNR models. Idea by Joe
+//                Torrey (WD5Y). J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-12-17 - Reflect the RADE noise bypass in the DSP menu.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-13 - Follow the detailed TX trace once per spectrum frame.
@@ -401,11 +411,19 @@ class QDialog;
 
 namespace NereusSDR {
 
+struct RadioInfo;
+struct SavedRadio;
+class StartupRadioWait;
+class StatusToast;
+
 /// Defined in gui/widgets/StatusToast.h. Forward-declared with its fixed
 /// underlying type so this header keeps to Qt includes only.
 enum class ToastSeverity : int;
+enum class ConnectFailure : int;
 
 class RadioModel;
+class WavelogSync;
+struct WavelogRadio;
 class TxHeldIndicator;
 class StartupSplash;
 enum class StartupStep;
@@ -418,6 +436,8 @@ class ControllerHost;
 class DeckLink;
 class HotKeyStateFeed;
 class HotKeyDispatcher;
+class HeldLoopWatch;
+class TransmitButtonGuard;
 class KeyboardRouter;
 class MainWindowHotKeyTargets;
 class AndromedaPanel;
@@ -546,6 +566,11 @@ public:
     // Only the coordinator uses retirement; ordinary Close still quits.
     void startInitialConnection();
     void retireForSessionSwitch();
+    // Auto-connect at startup keeps trying a radio that does not answer yet.
+    // The text says so while it waits, and is empty otherwise.
+    QString startupRadioWaitText() const { return m_startupWaitText; }
+    // Any operator action on the connection ends it.
+    void stopStartupRadioWait();
     void setConnectionPickerManaged(bool managed);
     /// Present Settings for a saved Core without changing the window's session.
     void openCoreSettings(const QString& targetId);
@@ -553,6 +578,9 @@ public:
     CoreSettingsContext coreSettingsSnapshot() const;
     void setSavedCoreName(const QString& name);
     RadioModel* radioModel() const { return m_radioModel; }
+    // A panel of the logbook window, by its LogbookLayouts id. The operator can
+    // have it there or in the main window.
+    void addLogbookPanel(const QString& id, std::function<class LogbookPanel*(QWidget* parent)> make);
     // Caller owns the controller and model; local windows only.
     void setDesktopStationController(DesktopStationController* controller);
     void refreshDesktopStationState();
@@ -663,6 +691,7 @@ signals:
     /// with no slice or ownership signal to say so.
     void desktopHostingChanged();
     void connectionsRequested();
+    void startupRadioWaitChanged();
     void hostedInitialConnectionRequested();
     void setupDialogCreated(NereusSDR::SetupDialog* dialog);
     /// One of the station's FFT settings took a new value through this
@@ -762,7 +791,26 @@ public:
     static QString applyNrMenuChoice(SliceModel* slice, NereusSDR::NrSlot slot);
     // R-R3-49, Sub-epic C-1 (tx-followup-4): the DSP > NR menu's entries
     // (label, slot) in order. BNR is not among them.
-    static QList<std::pair<QString, NereusSDR::NrSlot>> nrMenuEntries();
+    // NNR has one entry per model (nnrModel, ControlRanges::kNnrModels);
+    // every other reducer has one entry and no model (-1).
+    struct NrMenuEntry {
+        QString label;
+        NereusSDR::NrSlot slot;
+        int nnrModel{-1};
+    };
+    static QList<NrMenuEntry> nrMenuEntries();
+    // An NR action's data is its NrSlot; an NNR action also carries its
+    // model in this property.
+    static constexpr const char* kNnrModelProperty = "nnrModel";
+    // The menu's NNR choice: the model first, then NNR on. Returns the
+    // reason to show when the slice took neither or only the model.
+    static QString applyNnrMenuChoice(SliceModel* slice, int nnrModel);
+    // Checks the entry `slice` runs, without sending anything.
+    static void syncNrMenuChecks(QActionGroup& nr, const SliceModel* slice);
+    // Why an NNR model cannot be chosen for `slice` now, in plain words;
+    // empty when it can.
+    static QString nnrMenuUnavailableReason(const RadioModel& model, const SliceModel& slice,
+                                            int nnrModel);
     static void refreshNoiseMenu(const RadioModel& model, const SliceModel* slice,
                                  QActionGroup& nr, QAction& anf, QAction& snb);
     // R-R3-43 / R-R3-44: the VAX page's note about the Core's receiver
@@ -1400,6 +1448,8 @@ private slots:
     // R-R3-21: Radio > Antenna Setup. Setup > Hardware Config on its
     // Antenna / ALEX tab (the page's first tab when the radio has no ALEX).
     void openAntennaSetup();
+    // Setup > Hardware Config > OC Outputs (a right-click on AMP).
+    void openOcOutputsSetup();
     // R-R3-21: the Diversity dialog, shared by Tools > Diversity, DSP >
     // Diversity and the VFO flag's right-click Diversity entry.
     void openDiversityDialog();
@@ -1477,6 +1527,34 @@ private slots:
     void pushSpectrumCalToPans();
 
 private:
+    void showLogbook();
+    void setupLogbookPanels();
+    // Opens where this is put right: a service as serviceName() has it, or "core".
+    void fixLogbook(const QString& service);
+    void showWsjtxProblem();
+    void setupLiveSpots(const std::function<QString(int spotIndex)>& toSpot);
+    // To the layout of the logbook window that it was sent from.
+    void putLogbookPanelBack(const QString& id);
+    void showSentPanel(const QString& id); // One that is in this window.
+    void showLogbookPanel(const QString& id);
+    // Why this window may not tune the slice there now, in the words that it
+    // has for it. Empty when it may.
+    QString tuneRefusal(const SliceModel* slice, double hz) const;
+    // The one way to a frequency or a spot from a logbook panel: tunes the
+    // window's slice, and for a spot takes its mode and fills in its callsign.
+    // Returns why not, and then nothing has changed. Never turns the beam.
+    QString tuneWindowSlice(double hz);
+    QString goToSpot(int spotIndex);
+    void fillContact(const QString& call);
+    void fillContactFromSpot(const QString& call, int spotIndex); // With its park or summit.
+    // The dialog that sends a spot, for the station on the form.
+    void openSendSpot();
+    // The same for a callsign and a park or summit that are not on the form.
+    void openSendSpotOf(const QString& call, const QString& reference);
+    std::optional<WavelogRadio> logRadioSnapshot();
+    // For the contacts that are logged: the transmit frequency has XIT in it.
+    std::optional<WavelogRadio> logbookRadio();
+    void ensureWavelog();
     friend class MiniDisplayTestAccess;
     friend class ImdPanelTestAccess;
     friend class MainWindowHotKeyTargets;
@@ -1548,6 +1626,18 @@ private:
     void buildStatusBar();
     void applyDarkTheme();
     void tryAutoReconnect();
+    void beginStartupRadioWait(const SavedRadio& saved);
+    void endStartupRadioWait();
+    void leaveStartupRadioWait();
+    // A Connect the operator pressed got no answer, or an error.
+    void showRadioConnectFailure(ConnectFailure reason);
+    void setStartupRadioWaitText(const QString& text);
+    // "Waiting for radio" in the title bar: at startup and after a lost link.
+    void updateRadioWaitPrompt();
+    void connectStartupRadio(const RadioInfo& info);
+    // An attempt got no answer: try again, or stop with `message`.
+    void startupRadioDidNotAnswer(const QString& message);
+    void showStartupRadioFailure(const QString& message);
     void wireSliceToSpectrum();
 
     /// R1 Task 4 fix round 1 (reviewer Finding 2): the one place that sets
@@ -1612,6 +1702,8 @@ private:
     /// The spot settings are global, so every pan reads them again, as the
     /// Spot Hub's own Spots switch already has every pan do.
     void reloadSpotDisplaySettingsOnAllPans();
+    /// Hands the live spots to the active pan's overlay.
+    void refreshSpotMarkers();
 
     /// Give the pool the saved Decimation, range checked. A Core with no
     /// decimation control has nothing for this window to keep.
@@ -1672,6 +1764,17 @@ private:
     /// subscriptions this routing pass added), and re-marks the pan's
     /// slices as shown or edge markers either way.
     void showOwnStreamOnPan(const QString& panId, const QList<int>& gained = {});
+    /// A remote window's half of showOwnStreamOnPan: when another slice has
+    /// become the pan's own and is out of view, the view, VFO and passband
+    /// go to that slice. A view that holds the slice stays, as in
+    /// showSliceOnItsPan, until the slice it was made for closes. With the
+    /// own slice the same, a view the operator dragged off it stays too.
+    /// `closedId`: the slice that has just closed inside this pan's view.
+    /// Nothing is sent to the Core.
+    void followRemotePanSlice(const QString& panId, int closedId = -1);
+    /// Every move of a remote pan's view to a slice is noted here, with the
+    /// receive center the pan had before it. Does nothing if it did not move.
+    void noteRemotePanView(const SpectrumWidget* pan, int sliceId, double centerBefore);
 
     /// Re-derive the entire pan-to-stream topology from the current slice
     /// set. Cheap (one pass) and called on slice add / remove / migration
@@ -1679,6 +1782,10 @@ private:
     /// several slices, so no single change maps onto one subscription.
     void rebuildFftRouting();
     void scheduleBandZoomRestore(const QString& panId);
+    /// After the unkey: the pan's DDC center from its stream, and the whole
+    /// band zoom a tune while keyed could not fit.
+    void settlePanAfterKey(const QString& panId);
+    void followKeyedPan(const QString& panId);
 
     /// Phase 3F: light the WIDE pill on every pan fed by a bypassed RX
     /// preselector chain, and clear it on the rest. One
@@ -1796,6 +1903,7 @@ private:
     RemoteStationOptions m_station;
 
     RadioModel* m_radioModel{nullptr};
+    WavelogSync* m_wavelog{nullptr};
     QPointer<DesktopStationController> m_desktopStationController;
     QPointer<class TakeTransmitDialog> m_desktopTakeDialog;
     QPointer<class StationServer> m_desktopBoundServer;
@@ -2001,8 +2109,10 @@ private:
     // Hot keys. In this order, so the dispatcher goes before what it calls.
     std::unique_ptr<HotKeyBindings> m_hotKeyBindings;
     std::unique_ptr<MainWindowHotKeyTargets> m_hotKeyTargets;
+    std::unique_ptr<HeldLoopWatch> m_heldLoopWatch;
     std::unique_ptr<HotKeyDispatcher> m_hotKeyDispatcher;
     // Declared after what it calls, so it stops watching events before they go.
+    std::unique_ptr<TransmitButtonGuard> m_transmitButtonGuard;
     std::unique_ptr<KeyboardRouter> m_keyboardRouter;
     // Declared after the dispatcher, so its worker has stopped before that goes.
     std::unique_ptr<ControllerHost> m_controllerHost;
@@ -2201,6 +2311,16 @@ private:
     /// The stream each pan was last put on (showOwnStreamOnPan), so a
     /// routing pass moves a pan only when its own slice's stream changed.
     QHash<QString, int> m_panShownStream;
+    /// A remote pan's view (followRemotePanSlice): the slice it was last
+    /// moved to (noteRemotePanView), and the pan's own slice at that check.
+    struct RemotePanView {
+        int madeFor{-1};
+        int own{-1};
+    };
+    QHash<QString, RemotePanView> m_remotePanView;
+    /// The pan keyed last, and whether its band zoom waits for the unkey.
+    QString m_keyedDisplayPan;
+    bool m_bandZoomWaitsForUnkey{false};
     PanClarityRegistry* m_clarityRegistry{nullptr};
     // Display pill plan Task 9: one per-band PanadapterModel for each of
     // this window's pans (not RadioModel::panadapters()).
@@ -2284,6 +2404,12 @@ private:
     // Task 17: auto-reconnect guard — prevents the background attempt from
     // interfering with a subsequent user-initiated Start Discovery.
     bool m_autoReconnectInProgress{false};
+    // From the start of auto-connect until it connects, fails or is stopped.
+    StartupRadioWait* m_startupWait{nullptr};
+    QString m_startupWaitKey;        // the saved entry it looks for
+    QString m_startupWaitFailure;    // what to say if it never answers
+    QString m_startupWaitText;
+    QPointer<StatusToast> m_startupWaitToast;
 
     // Set true at the top of closeEvent (and aboutToQuit). Gates the
     // "auto-open ConnectionPanel on Disconnect" slot — without this,
@@ -2668,9 +2794,17 @@ private:
     // with the recording to select (empty for none).
     void openRecordingsWindow(const QString& recordingId);
     class VoiceKeyerApplet* m_voiceKeyerApplet{nullptr};  // Recording plan Task 12
+    class QsoLogApplet* m_qsoLog{nullptr};
+    class SentPanels* m_sentPanels{nullptr};
+    class LogbookLinks* m_logbookLinks{nullptr};
+    class StationPlaces* m_stationPlaces{nullptr};
+    class WsjtxLogging* m_wsjtxLogging{nullptr};
+    class LiveSpots* m_liveSpots{nullptr}; // For every logbook panel that shows spots.
+    QMap<QString, std::function<class LogbookPanel*(QWidget*)>> m_logbookPanels; // By LogbookLayouts id.
     class QrzApplet*        m_qrzApplet{nullptr};
     void showQrzLookup(const QString& call);
     void showQrzPanelLookup(const QString& call);
+    void showQrzPanel();
     // The QRZ position of a call, for turning the rotor: asks the QRZ
     // panel's client without showing anything, when a username and
     // password are at hand (the same rule as Lookup on QRZ).

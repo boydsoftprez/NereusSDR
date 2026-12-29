@@ -152,6 +152,10 @@ current committed state while retaining unrelated draft edits. Inspect the
 result and retry Apply. A storage/save failure leaves a reason and is not a
 successful commit; do not assume the preview is now the persisted layout.
 
+### Put your own words in a container
+
+**Text** and **Text box** are under **Available** in **Container Settings**. **Text** is plain words; **Text box** has a filled background that stands out from the panel. They work in a vertical stack and on a canvas. To change the words, right-click the item and choose **Edit text…**, or double-click it while arranging. New items show the same words in receive and transmit. The item that shows a live reading as text is now named **Text readout**; items you already had keep their names.
+
 ### Fit a dock and group applets
 
 Open **Containers > Edit Container** and choose **Vertical stack**.
@@ -163,6 +167,15 @@ Select **Group applets into tabs**. Under **Contents**, select an applet
 and enter a name in **Tab group**. Give related applets the same name to
 show them together. Clear a name to return to the default group. Choose
 **Apply**, then switch tabs and check that the meters stay visible.
+
+To hold one panel at a set width, dock it at the top or bottom, drag it to
+the width you want, and choose **Keep this width** from the panel's options
+menu or its header's right-click menu. When the window changes size, the
+other panels in that strip take up the change. The width is saved with your
+workspace. Clear the tick to drag the panel to another width. The choice is
+grayed out, with the reason, for a panel at the left or right, one that is
+not docked, on a Blank Canvas, for the only panel in a strip, and when every
+other panel there already keeps its width.
 
 ### Put TX applet rows or a large frequency readout in a container
 
@@ -199,7 +212,7 @@ The Phone/CW panel itself keeps every row.
 
 **Nereus Band Buttons**, under **Controls** in the add-item menu beside **Band
 Buttons**, draws the band buttons with the raised look of the PureSignal
-button. It has the same settings as **Band Buttons**, plus a **Nereus colours**
+button. It has the same settings as **Band Buttons**, plus a **Nereus colors**
 group: **Button text**, **Background top**, **Background bottom**, **Selected
 top** and **Selected bottom**.
 
@@ -415,7 +428,7 @@ or the optional second-axis selector does not provide missing telemetry.
 
 ### Adjust the LongPath Filter passband
 
-Add **Filter passband** to a container and select the receiver slice. Drag either edge to change the cutoffs or drag the band to shift it. Double-click the plot to choose a mode preset or enter **Low**, **Width**, **High** and **Centre** in Hz. The edges are signed offsets from the VFO. For example, −3,000 to −100 Hz gives a 2,900 Hz lower-sideband filter. In USB and LSB, editing the width holds the last cutoff you edited in the popup, within the receiver’s limits. Changes apply as you confirm each field.
+Add **Filter passband** to a container and select the receiver slice. Drag either edge to change the cutoffs or drag the band to shift it. Double-click the plot to choose a mode preset or enter **Low**, **Width**, **High** and **Centre** in Hz. The edges are signed offsets from the VFO. For example, −3,000 to −100 Hz gives a 2,900 Hz lower-sideband filter. In USB and LSB, editing the width holds the last cutoff you edited in the popup, within the receiver’s limits. Changes apply as you confirm each field. In CWL and CWU the passband, its handles and the response line are drawn where the signal you hear is; the numbers stay audio offsets.
 
 Select **Filter passband** in **Contents** to set **Display span (Hz)** from 2,000 to 20,000 Hz. This changes the view only. **Show WDSP filter shape** draws a bright green line over the passband. Hover over either blue edge handle in a sufficiently large pane to inspect the response within 100 Hz of the cutoff. The dashed line marks the selected cutoff. It shows the main WDSP receive filter design before notch edits and phase conversion, with its peak at the top and −120 dB at the bottom. The signal trace uses the separate dBm scale. If the Core cannot provide the slice spectrum, the pane falls back to the panadapter trace and omits the response.
 
@@ -439,13 +452,13 @@ The **ANAN multi meter** shows the selected group’s pointers on a common pivot
 
 With the standard **Cross needle** bindings, red reads forward watts and blue reads reflected watts. Both follow the active output. With an RF2K-S connected and in Operate, both readings come from the amplifier. With the amplifier in Standby or disconnected, both come from the radio. Power Genius takes priority in Operate and shows forward watts only because it supplies no measured reverse watts here. The separate **Reverse Power** binding continues to show radio power.
 
-The default RF2K-S scales are 2000 W forward and 400 W reflected. The radio uses its own scales. A custom power limit still takes precedence. The coloured SWR guides require an in-range pair from the same radio during transmission. Wait for the pointers to settle before estimating SWR from their intersection. The two pointers are smoothed independently. The radio’s reported SWR may use different averaging.
+The default RF2K-S scales are 2000 W forward and 400 W reflected. The radio uses its own scales. A custom power limit still takes precedence. The colored SWR guides require an in-range pair from the same radio during transmission. Wait for the pointers to settle before estimating SWR from their intersection. The two pointers are smoothed independently. The radio’s reported SWR may use different averaging.
 
-The **SWR --** label means the intersection cannot be used. On the black alloy face, faint unnumbered lines remain as a reference pattern. Only the coloured, numbered guides indicate a usable pair. The guides are available with a direct Protocol 2 radio connection. Protocol 1 and remote Core updates can repeat an older value for either pointer. Both readings still appear, with the numbered guides off. Amplifier readings also leave the numbered guides off, as do custom sensors, missing or over-range readings, and the wait for a fresh pair after a source or transmit change. A pointer stops at the end of its scale even when the digital value exceeds it.
+The **SWR --** label means the intersection cannot be used. On the black alloy face, faint unnumbered lines remain as a reference pattern. Only the colored, numbered guides indicate a usable pair. The guides are available with a direct Protocol 2 radio connection. Protocol 1 and remote Core updates can repeat an older value for either pointer. Both readings still appear, with the numbered guides off. Amplifier readings also leave the numbered guides off, as do custom sensors, missing or over-range readings, and the wait for a fresh pair after a source or transmit change. A pointer stops at the end of its scale even when the digital value exceeds it.
 
 ### Add and tune a Filter Display
 
-**Filter Display** is implemented and can be added from **Available > FilterDisplay** in the catalog (older editors group it under **Special**). It is a compact receiver display that draws a panadapter, waterfall, or both, with the current receive/transmit filter edges and notch markers. It needs live analyzer frames to show signal detail; without a feed it can still appear as a blank configured item. The display follows its effective source: the container's **Slice** unless **Advanced bindings > Source** overrides it. Check both before tuning its item.
+**Filter Display** is implemented and can be added from **Available > FilterDisplay** in the catalog (older editors group it under **Special**). It is a compact receiver display that draws a panadapter, waterfall, or both, with the current receive/transmit filter edges and notch markers. It needs live analyzer frames to show signal detail; without a feed it can still appear as a blank configured item. The display follows its effective source: the container's **Slice** unless **Advanced bindings > Source** overrides it. Check both before tuning its item. A Filter Display in its own container updates by itself, fills the container's height and follows a resize. In CWL and CWU its receive window is centered on your dial frequency.
 
 1. Create or edit a container, choose its **Slice** association, then add **Filter Display**. Select it in **Contents** to show its properties.
 2. Set **Display mode** to **Panadapter**, **Waterfall**, or **Panafall**; **None** hides the rendering while retaining the item. For a spectrum view, enable **Fill spectrum** if desired and set **Padding**, **Min dB**, and **Max dB** using the live preview to frame the signal detail. Keep Min below Max so the displayed level scale remains useful; the exact padding effect depends on the item's rendered geometry.
@@ -508,6 +521,19 @@ On a Mac, Ctrl in this list is the Command key.
 
 On a Mac, CW message 5 has no key until you give it one, because Command+F5 turns VoiceOver on or off. A key you set yourself is kept. **VOX on or off** has no key until you give it one. It turns on the same VOX as the TX panel's **VOX** button. **Zero beat** has no key until you give it one either. It listens for about 1 s and moves the slice onto the signal that stays strongest in its filter; with **Zero Beat -  RIT** ticked in **File > Settings... > General > Options**, it moves RIT instead and the transmit frequency stays. **Escape** stops a voice message only when nothing else wants it: in a text field or an open popup it keeps its usual meaning. A voice message imported from a file goes out at a fixed level, whatever the mic gain, and a message recorded on the mic goes out like your live voice.
 
+These actions start with no key, and work from the keyboard, MIDI, knobs and decks once you assign them:
+
+| Category | Actions |
+| --- | --- |
+| **CW** | **CW break-in off or semi**, **CW break-in semi or QSK**, **CW speed up** and **down** (1 WPM). |
+| **DSP** | **CW peak filter**: on or off, type, tune, width and gain. **RIT** and **XIT** up, down (10 Hz) and clear. **NR1** to **NR4**, **NB1**, **NB2** and the spectral noise blanker. AGC speed, AGC threshold and its automatic setting. Squelch on or off, up and down, for the mode in use. |
+| **Filter** | Wider and narrower (50 Hz), shift, high edge and low edge up and down (20 Hz in CW and digital modes, 50 Hz in the others). |
+| **Band and mode** | Each band from 160 m to 2 m, and each mode: LSB, USB, CWL, CWU, AM, SAM, DSB, FM, DIGU, DIGL, DRM. |
+| **Tuning** | Up or down 100 kHz, **CTUN on or off**. |
+| **Audio** | **Binaural**, balance left and right. |
+
+Break-in lets the paddle key the radio, so its two actions go on a key or a button, never on a knob. If the radio can't do QSK, the reason shows and nothing changes. A MIDI fader's full travel covers the whole range of the CW speed and of the peak filter's tune, width and gain.
+
 ### Where keys work
 
 Keys work in the main window, a floating panadapter and a floating container. They do nothing while Setup, another dialog or a menu is open. While a text box, a number box or a list you can type in has the cursor, every key types there. A control you reach with Tab keeps the arrow keys and Space until you move on. Holding a tuning or volume key repeats it; other keys act once per press.
@@ -532,7 +558,7 @@ Space keys the radio while you hold it and unkeys when you let go. If MOX was al
 
 These have not been tried with real devices yet. Each page marks its devices **Untested**.
 
-- **MIDI:** **File > Settings... > Keys and controllers > MIDI**, or **Tools > MIDI Mapping...**. Choose the **Device:** and a **Profile:**. A controller starts empty: choose an action under **Learn:**, then move the control. Each control is a **Button**, **Fader** or **Endless knob**.
+- **MIDI:** **File > Settings... > Keys and controllers > MIDI**, or **Tools > MIDI Mapping...**. Choose the **Device:** and a **Profile:**. A controller starts empty: choose an action under **Learn:**, then move the control. Each control is a **Button**, **Fader** or **Endless knob**. An action list opens with a search field: type part of the name or category, such as `80m` or `filter up`, then press Enter or click.
 - **Knobs:** the **Knobs** page lists the RC-28, PowerMate, ShuttleXpress, ShuttlePro v2, FlexControl, TMate 2, Stream Deck+ and Ulanzi Dial, with each one's state and its actions, which you can change. A knob you turn can't run a transmit action; a button can. On Linux, a knob needs an access rule: copy `60-nereussdr-controllers.rules` to `/etc/udev/rules.d`, then plug the knob in again. The AppImage carries the file in `usr/share/nereussdr/udev/` (run the AppImage with `--appimage-extract` to unpack it), and a build you install yourself puts it in `share/nereussdr/udev/` under its install folder.
 - **Deck plugins:** the **Deck Plugins** page installs plugins for the Stream Deck app and Ulanzi Studio (macOS and Windows) and StreamController (Linux). They connect only to NereusSDR on the same computer. Clear **Let deck plugins connect** to stop them.
 

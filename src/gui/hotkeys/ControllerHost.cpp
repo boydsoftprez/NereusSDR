@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Modification history (NereusSDR):
+//   2026-12-23 - A fader's travel crosses the CW speed and APF ranges once.
+//                Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
+//   2026-12-26 - An RC-28 stay-on press that waited while the window was held
+//                up may only let go. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-11-06 - J.J. Boyd (KG4VCF), hot keys plan Task 10.
 //                AI-assisted implementation via Anthropic Claude Code.
 //   2026-11-06 - J.J. Boyd (KG4VCF), hot keys plan Task 12: the USB worker, gestures
@@ -18,6 +23,7 @@
 #include "gui/hotkeys/ControllerHost.h"
 
 #include "core/AppSettings.h"
+#include "core/ControlRanges.h"
 #include "core/LogCategories.h"
 #include "core/hotkeys/HotKeyActionList.h"
 #include "core/hotkeys/HotKeyBindings.h"
@@ -29,6 +35,7 @@
 #include "gui/hotkeys/devices/Rc28Parser.h"
 #include "gui/hotkeys/devices/UlanziDialInput.h"
 #include "gui/hotkeys/midi/MidiInput.h"
+#include "models/TransmitModel.h"
 
 #include <QColor>
 #include <QMetaObject>
@@ -93,6 +100,40 @@ bool isTransmitAction(const QString& id)
 {
     const HotKeyAction* const action = HotKeyActionList::find(id);
     return action != nullptr && action->transmits;
+}
+
+constexpr int kBalanceStepsPerRange = 20;
+
+// How many steps a fader's whole travel is worth: enough to cross the control's
+// range once, as Thetis scales its knobs to it (Midi2CatCommands.cs CWSpeed,
+// APFFreq, APFBandwidth, APFGain [v2.10.3.15]). One step per CC value for the rest.
+int faderSteps(const QString& id)
+{
+    if (id.startsWith(QLatin1String("cw.speed."))) {
+        return TransmitModel::kCwKeyerSpeedMax - TransmitModel::kCwKeyerSpeedMin;
+    }
+    if (id.startsWith(QLatin1String("apf.tune."))) {
+        return (ControlRanges::kApfTuneMaxHz - ControlRanges::kApfTuneMinHz) / ControlRanges::kApfTuneStepHz;
+    }
+    if (id.startsWith(QLatin1String("apf.width."))) {
+        return (ControlRanges::kApfBandwidthMaxHz - ControlRanges::kApfBandwidthMinHz)
+            / ControlRanges::kApfBandwidthStepHz;
+    }
+    if (id.startsWith(QLatin1String("apf.gain."))) {
+        return (ControlRanges::kApfGainMax - ControlRanges::kApfGainMin) / ControlRanges::kApfGainStep;
+    }
+    if (id.startsWith(QLatin1String("agc.threshold."))) {
+        return ControlRanges::kAgcThresholdMaxDb - ControlRanges::kAgcThresholdMinDb;
+    }
+    // A squelch step is one SSB slider unit, or as much of the dB range.
+    if (id.startsWith(QLatin1String("squelch."))) {
+        return ControlRanges::kSsqlThreshMax - ControlRanges::kSsqlThreshMin;
+    }
+    // The container's balance button moves 5 of Thetis's 100, ends to ends.
+    if (id.startsWith(QLatin1String("balance."))) {
+        return kBalanceStepsPerRange;
+    }
+    return kMidiValueMax;
 }
 
 bool isLevelAction(const QString& id)
@@ -332,7 +373,8 @@ void ControllerHost::routeAbsolute(const MidiBinding& binding, int delta)
     // loses nothing and comes back to where it started. A pitch bend counts in the
     // same units as a CC.
     const bool level = isLevelAction(binding.actionId) || isLevelAction(binding.actionIdDown);
-    const int stepsPerRange = level ? kLevelStepsPerRange : kMidiValueMax;
+    const int stepsPerRange = level ? kLevelStepsPerRange
+        : faderSteps(binding.actionId.isEmpty() ? binding.actionIdDown : binding.actionId);
     const int range = midiControlRange(binding.controlKey);
     int& carry = m_absoluteCarry[binding.controlKey];
     carry += delta * stepsPerRange;
@@ -584,6 +626,15 @@ bool ControllerHost::toggleTxLatch(DeviceId id, const QString& control)
     if (!m_deviceBindings->rc28TxStaysOn()
         || m_deviceBindings->binding(id, control, ControlGesture::Press).actionId != idTxHold()) {
         return false;
+    }
+    // A toggle: an old press never keys (HotKeyDispatcher::setOldPressCheck).
+    if (m_dispatcher->pressMayBeOld()) {
+        // It may still end a calibration.
+        if (m_dispatcher->endCalibration()) {
+            return true;
+        }
+        qCInfo(lcHotKeys) << "RC-28 press not run: the window was held up when it was made";
+        return true;
     }
     const HotKeySource source = deviceSource(id);
     m_dispatcher->press(idTxHold(), source, m_deviceBindings->binding(id, control, ControlGesture::Press).pin);

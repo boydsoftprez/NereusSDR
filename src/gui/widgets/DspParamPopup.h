@@ -8,12 +8,18 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - A checkbox can have a factory default; Reset can be off
+//                 with a reason. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-04-23 — Imported from AetherSDR. Namespace changed from
 //                AetherSDR to NereusSDR; otherwise byte-for-byte.
 //                Authored by J.J. Boyd (KG4VCF) with AI-assisted
 //                review via Anthropic Claude Code.
 //   2026-10-12 - Bound quick controls to the invoking screen, with scrolling
 //                for oversized content. J.J. Boyd (KG4VCF), OpenAI Codex.
+//   2026-12-21 - Receive plugins phase 2: addSlider and addCheckbox return their widgets.
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 #pragma once
@@ -22,6 +28,7 @@
 #include <QVector>
 #include <climits>
 #include <functional>
+#include <optional>
 
 class QVBoxLayout;
 class QScrollArea;
@@ -46,16 +53,24 @@ public:
     // Add controls programmatically before showing
     void addRadioGroup(const QString& label, const QStringList& options,
                        int defaultIdx, std::function<void(int)> onChange);
-    void addSlider(const QString& label, int min, int max, int defaultVal,
+    // The slider and its value label, for a caller that updates them later.
+    struct SliderRow {
+        QSlider* slider{nullptr};
+        QLabel* value{nullptr};
+    };
+    SliderRow addSlider(const QString& label, int min, int max, int defaultVal,
                    std::function<QString(int)> format, std::function<void(int)> onChange,
                    const QString& tooltip = QString(),
                    int factoryDefault = INT_MIN);  // INT_MIN → use defaultVal
-    void addCheckbox(const QString& label, bool defaultVal,
-                     std::function<void(bool)> onChange);
+    QCheckBox* addCheckbox(const QString& label, bool defaultVal,
+                     std::function<void(bool)> onChange,
+                     std::optional<bool> factoryDefault = std::nullopt);  // empty: use defaultVal
     void addWidget(QWidget* widget);
 
     // Finalize layout (adds More Settings + Reset buttons)
-    void finalize(std::function<void()> onMore, std::function<void()> onReset);
+    // With `resetBlocked`, Reset is off and says why.
+    void finalize(std::function<void()> onMore, std::function<void()> onReset,
+                  const QString& resetBlocked = QString());
 
     QSize sizeHint() const override;
 

@@ -7,6 +7,13 @@
 // (see https://github.com/ten9876/AetherSDR/blob/main/LICENSE).
 //
 // Modification history (NereusSDR):
+//   2026-12-27  J.J. Boyd / KG4VCF  With a profile, the log file is the
+//                                  profile's own. AI-assisted transformation
+//                                  via Anthropic Claude Code.
+//   2026-12-23  J.J. Boyd / KG4VCF  The app's log no longer has the
+//                                    callsigns or comments of spots, as it
+//                                    goes into support bundles. AI tooling:
+//                                    Anthropic Claude Code.
 //   2026-05-10  J.J. Boyd / KG4VCF  Phase 3J-2 Task B1. Initial port.
 //                                    See SpotCollectorClient.h for full
 //                                    attribution notes. NereusSDR
@@ -20,10 +27,10 @@
 //                                    AI tooling: Anthropic Claude Code.
 
 #include "SpotCollectorClient.h"
+#include "AppSettings.h"
 #include "LogCategories.h"
 
 #include <QRegularExpression>
-#include <QStandardPaths>
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
@@ -52,10 +59,11 @@ SpotCollectorClient::~SpotCollectorClient()
 // are set) instead of AetherSDR's GenericConfigLocation +
 // "AetherSDR/...". This keeps the file co-located with the rest of
 // NereusSDR's per-user state.
+// 2026-12-27: with a profile the file is the profile's own
+// (AppSettings::profileFilePath), so it is not another profile's to empty.
 QString SpotCollectorClient::logFilePath() const
 {
-    return QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)
-           + "/spotcollector.log";
+    return AppSettings::profileFilePath(QStringLiteral("spotcollector.log"));
 }
 
 // From AetherSDR SpotCollectorClient.cpp:33-61 [@0cd4559]
@@ -127,8 +135,7 @@ void SpotCollectorClient::onReadyRead()
 
             DxSpot spot;
             if (parseDxSpotLine(line, spot)) {
-                qCDebug(lcSpots) << "SpotCollectorClient: spot" << spot.dxCall
-                         << spot.freqMhz << "MHz de" << spot.spotterCall;
+                qCDebug(lcSpots) << "SpotCollectorClient: spot on" << spot.freqMhz << "MHz";
                 emit spotReceived(spot);
             }
         }

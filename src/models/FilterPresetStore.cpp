@@ -271,4 +271,24 @@ void FilterPresetStore::followCwPitch(int oldPitchHz, int newPitchHz)
     }
 }
 
+// ── closestPreset ─────────────────────────────────────────────────────────────
+
+int FilterPresetStore::closestPreset(const QList<FilterPreset>& presets, int low, int high)
+{
+    int closest = -1;
+    int closestOff = 0;
+    for (int i = 0; i < presets.size(); ++i) {
+        const int lowOff = qAbs(low - presets[i].low);
+        const int highOff = qAbs(high - presets[i].high);
+        if (lowOff > kPresetMatchHz || highOff > kPresetMatchHz) {
+            continue;
+        }
+        if (closest < 0 || lowOff + highOff < closestOff) {
+            closest = i;
+            closestOff = lowOff + highOff;
+        }
+    }
+    return closest;
+}
+
 } // namespace NereusSDR

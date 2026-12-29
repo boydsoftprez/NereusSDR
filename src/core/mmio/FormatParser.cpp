@@ -10,6 +10,10 @@
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
+//   2026-12-25 - XML names leave out the outer tag, as Thetis's
+//                 parseXMLElement does. Found and first fixed by Joe Torrey
+//                 (WD5Y). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 /*  MeterManager.cs
@@ -137,6 +141,21 @@ QHash<QString, QVariant> parseXml(const QByteArray& payload, const QUuid& endpoi
     QXmlStreamReader xml(payload);
     QStringList path;
 
+    // From Thetis MeterManager.cs:43336-43353 [v2.10.3.15] (parseXMLElement):
+    // a name is the path below the outer tag, which is not part of it. NereusSDR:
+    // a reading the outer tag holds itself (<swr>1.4</swr>) keeps that tag as
+    // its name, having no other. The name with the outer tag, which
+    // earlier versions gave and a binding may have saved, is kept beside it
+    // under kOldNameMark (MmioEndpoint::valueForName).
+    const auto put = [&out, &guidStr](const QStringList& full, const QString& text) {
+        if (full.size() < 2) {
+            out.insert(makeKey(guidStr, full), text);
+            return;
+        }
+        out.insert(makeKey(guidStr, full.mid(1)), text);
+        out.insert(guidStr + QLatin1Char('.') + kOldNameMark + full.join(QLatin1Char('.')), text);
+    };
+
     while (!xml.atEnd() && !xml.hasError()) {
         const auto token = xml.readNext();
         switch (token) {
@@ -147,7 +166,7 @@ QHash<QString, QVariant> parseXml(const QByteArray& payload, const QUuid& endpoi
             for (const auto& a : attrs) {
                 QStringList attrPath = path;
                 attrPath.append(a.name().toString());
-                out.insert(makeKey(guidStr, attrPath), a.value().toString());
+                put(attrPath, a.value().toString());
             }
             break;
         }
@@ -155,7 +174,7 @@ QHash<QString, QVariant> parseXml(const QByteArray& payload, const QUuid& endpoi
             if (!xml.isWhitespace() && !path.isEmpty()) {
                 const QString text = xml.text().toString().trimmed();
                 if (!text.isEmpty()) {
-                    out.insert(makeKey(guidStr, path), text);
+                    put(path, text);
                 }
             }
             break;

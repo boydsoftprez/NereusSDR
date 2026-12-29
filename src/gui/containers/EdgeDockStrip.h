@@ -200,6 +200,13 @@ public:
     int count() const;
     // True when a container is not explicitly hidden.
     bool hasShownContainer() const;
+    QList<QWidget*> shownContainers() const;
+
+    // Keep this width: holds each panel that has one at its kept width
+    // while another shown panel can fill the rest of a top or bottom strip.
+    void applyKeptWidths();
+    // True when a shown panel other than `w` keeps no width of its own.
+    bool othersFillWidth(const QWidget* w) const;
 
     // Extents along the strip, one per container (hidden ones are 0).
     QList<int> extents() const;
@@ -220,7 +227,6 @@ signals:
     void extentsChanged();
 
 private:
-    QList<QWidget*> shownContainers() const;
     QRect containerRect(QWidget* w) const;
 
     DockEdge m_edge;
@@ -287,7 +293,7 @@ public:
     void setUserCollapsed(DockEdge edge, bool collapsed);
     bool userCollapsed(DockEdge edge) const;
     // Shows the strips that hold a shown container, hides the rest, and
-    // applies the thicknesses.
+    // applies the kept widths and the thicknesses.
     void refreshLayout();
 
     DropTarget dropTargetAt(const QPoint& globalPos) const;

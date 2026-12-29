@@ -306,7 +306,10 @@
 #include "core/session/MirrorPolicy.h"
 #include "core/session/MirrorSchema.h"
 #include "core/session/BandStackFacade.h"
+#include "core/session/LogbookFacade.h"
+#include "core/logbook/LogbookService.h"
 #include "core/session/RecordingsFacade.h"
+#include "core/session/RxPluginsFacade.h"
 #include "core/session/PaProfilesFacade.h"
 #include "core/session/PureSignalSessionFacade.h"
 #include "core/session/SessionCommandDispatcher.h"
@@ -344,6 +347,7 @@
 #include "models/RadioModel.h"
 #include "core/accessories/HfAutoMonitor.h"
 #include "core/accessories/UsbBcdOutput.h"
+#include "core/accessories/WaveNodeUsb.h"
 #include "models/RfKitModel.h"
 #include "models/SliceModel.h"
 #include "models/StationCatModel.h"
@@ -372,6 +376,16 @@ public:
     void close() override {}
     bool connected() override { return false; }
     bool write(quint8) override { return false; }
+};
+
+// A Core that can read a WaveNode, with none plugged in.
+class LinkWaveNodeFixture final : public WaveNodeInput {
+public:
+    Fault scan(QList<Device>*) override { return Fault::None; }
+    Fault open(const Device&) override { return Fault::Failed; }
+    bool read(QByteArray*) override { return false; }
+    void close() override {}
+    int pollMs() const override { return 1000; }
 };
 
 namespace {
@@ -657,11 +671,16 @@ std::optional<QList<QByteArray>> liveSessionWire(
     // Declared before the model so it outlives it.
     auto stepAtt = std::make_unique<StepAttenuatorController>();
     stepAtt->setTickTimerEnabled(false);
+    // The Core's station log, as StationHost gives every radio.
+    LogbookService logbook(LogbookPlaces::beside(stationSettings.filePath()),
+                           [] { return QDateTime::currentDateTime(); });
     auto model = std::make_unique<RadioModel>();
+    model->setLogbookService(&logbook);
     const auto unbind = qScopeGuard([&model] { model->setStepAttController(nullptr); });
     model->enableStationAccessoryIdentity();
     LinkAccessoryFixture::offerTuner(*model);
     UsbBcdOutput adapter(model.get(), std::make_unique<LinkAccessoryFixture>());
+    WaveNodeUsb waveNode(model.get(), std::make_unique<LinkWaveNodeFixture>());
     model->enableStationTci(QStringLiteral("127.0.0.1"));
     model->setStepAttController(stepAtt.get());
     model->setBoardForTest(alexBoard ? HPSDRHW::Hermes : HPSDRHW::HermesLite);
@@ -783,6 +802,8 @@ std::optional<QList<QByteArray>> liveSessionWire(
                                   {"recordings", 1},
                                   // Zero beat: the zeroBeat verb.
                                   {"zeroBeat", 1},
+                                  // Receive plugins phase 2: the `rxPlugins` object.
+                                  {"rxPlugins", 1},
                                   // RADE status: each slice's radeSynced
                                   // and radeFreqOffsetHz.
                                   {"radeStatus", 3},
@@ -835,10 +856,41 @@ std::optional<QList<QByteArray>> liveSessionWire(
                                   // the firmwareBeta entry.
                                   {"firmwareBeta", 1},
                                   {"manualRadioModel", 1},
+                                  // The Core's station log.
+                                  {"logbook", 2},
                                   // RX meter stamps: rxMeterStampsVersion
                                   // and each slice's meterReadingNs.
                                   {"rxMeterStamps", 1},
+                                  // The automatic notch's tuning:
+                                  // anfTuningVersion and each slice's five.
+                                  {"anfTuning", 1},
+                                  // The CW peak filter's shape:
+                                  // apfShapeVersion and each slice's three.
+                                  {"apfShape", 1},
+                                  // The watt meter correction:
+                                  // wattMeterCorrectionVersion.
+                                  {"wattMeterCorrection", 1},
+                                  // PA gain calibration from a window:
+                                  // paGainCalibrationVersion and radio's
+                                  // paGainCalibration.
+                                  {"paGainCalibration", 1},
+                                  // Power limits: powerLimitsVersion and
+                                  // transmit's two limit maps.
+                                  {"powerLimits", 1},
                                   {"hfAuto", 1}, {"audioTools", 1}, {"usbBcd", 1},
+                                  // The Core's WaveNode meter:
+                                  // waveNodeUsbVersion.
+                                  {"waveNodeUsb", 1},
+                                  // The Core's HF-Auto buttons:
+                                  // hfAutoControlVersion.
+                                  {"hfAutoControl", 1},
+                                  // Pulsed TUNE: pulsedTuneVersion and
+                                  // transmit's five properties.
+                                  {"pulsedTune", 1},
+                                  // The output pins: outputPinsVersion and
+                                  // radio's dxOutputsByte, outputAmpInUse and
+                                  // outputAmpOn.
+                                  {"outputPins", 1},
                                   {"nnrLoadWarning", 1},
                                   // NSDC v2: displayCodecVersion and the
                                   // start's declaration.
@@ -927,6 +979,8 @@ QJsonArray captureCapabilities()
     caps.recordingsVersion = 4;
     // Zero beat: sent to a peer that declared zeroBeat.
     caps.zeroBeatVersion = 1;
+    // Receive plugins phase 2: sent to a peer that declared rxPlugins.
+    caps.rxPluginsVersion = 1;
     // RADE status: sent to a peer that declared radeStatus.
     caps.radeStatusVersion = 3;
     // HL2 port part 2: sent to a peer that declared txInhibitReason.
@@ -964,11 +1018,29 @@ QJsonArray captureCapabilities()
     caps.manualRadioModel = true;
     // RX meter stamps: sent to a peer that declared rxMeterStamps.
     caps.rxMeterStampsVersion = 1;
+    // The automatic notch's tuning: sent to a peer that declared anfTuning.
+    caps.anfTuningVersion = 1;
+    // The CW peak filter's shape: sent to a peer that declared apfShape.
+    caps.apfShapeVersion = 1;
+    // The watt meter correction: sent to a peer that declared
+    // wattMeterCorrection.
+    caps.wattMeterCorrectionVersion = 1;
+    // PA gain calibration: sent to a peer that declared paGainCalibration.
+    caps.paGainCalibrationVersion = 1;
+    // Power limits: sent to a peer that declared powerLimits.
+    caps.powerLimitsVersion = 1;
     // Capture the maximum negotiated surface. An individual Core can
     // omit the optional providers in its StationServer capabilities.
     caps.hfAutoVersion = 1;
     caps.audioToolsVersion = 1;
     caps.usbBcdVersion = 1;
+    caps.waveNodeUsbVersion = 1;
+    caps.hfAutoControlVersion = 1;
+    // Pulsed TUNE: sent to a peer that declared pulsedTune.
+    caps.pulsedTuneVersion = 1;
+    caps.outputPinsVersion = 1;
+    // Sent to a paired device that declared logbook 2.
+    caps.logbookVersion = 2;
     caps.nnrLoadWarningVersion = 1;
     // NSDC v2: sent to a peer that declared displayCodec 2.
     caps.displayCodecVersion = 2;
@@ -1195,11 +1267,11 @@ QJsonArray captureCommands()
     // Their feature checks use peerGetsFeatureProperties. Session and
     // equipment permissions are checked separately on every request.
     const auto featureCommand = [&commands](const QString& verb, const QString& capability,
-                                             const QJsonArray& arguments) {
+                                             const QJsonArray& arguments, int version = 1) {
         commands.append(QJsonObject{{QStringLiteral("verb"), verb},
                                     {QStringLiteral("arguments"), arguments},
                                     {QStringLiteral("capability"), capability},
-                                    {QStringLiteral("capabilityVersion"), 1},
+                                    {QStringLiteral("capabilityVersion"), version},
                                     {QStringLiteral("minMinor"), int(kRadioIdentitySessionProtocolMinor)}});
     };
     featureCommand(QStringLiteral("hfAuto.read"), QStringLiteral("hfAutoVersion"), {});
@@ -1210,6 +1282,21 @@ QJsonArray captureCommands()
                    {arg(QStringLiteral("token"), QStringLiteral("utf8"))});
     featureCommand(QStringLiteral("usbBcd.adapter"), QStringLiteral("usbBcdVersion"),
                    {arg(QStringLiteral("request"), QStringLiteral("utf8"))});
+    featureCommand(QStringLiteral("waveNode.meter"), QStringLiteral("waveNodeUsbVersion"),
+                   {arg(QStringLiteral("request"), QStringLiteral("utf8"))});
+    featureCommand(QStringLiteral("hfAuto.control"), QStringLiteral("hfAutoControlVersion"),
+                   {arg(QStringLiteral("request"), QStringLiteral("utf8"))});
+    // The station log. Version 1 and the uploader's settings are taken from
+    // any paired device, whatever its minor or features.
+    const QJsonArray batch{arg(QStringLiteral("batch"), QStringLiteral("utf8"))};
+    for (const char* const verb : {"logbook.exchange.v1", "wavelog.configure.v1"}) {
+        commands.append(QJsonObject{{QStringLiteral("verb"), QString::fromLatin1(verb)},
+                                    {QStringLiteral("arguments"), batch},
+                                    {QStringLiteral("capability"), QString()},
+                                    {QStringLiteral("capabilityVersion"), 0},
+                                    {QStringLiteral("minMinor"), 0}});
+    }
+    featureCommand(QStringLiteral("logbook.exchange.v2"), QStringLiteral("logbookVersion"), batch, 2);
     return commands;
 }
 
@@ -2170,7 +2257,10 @@ QList<const QMetaObject*> LinkSurface::mirroredMetaObjects()
             &StationVax::staticMetaObject,
             &PaProfilesFacade::staticMetaObject,
             &BandStackFacade::staticMetaObject,
+            &LogbookFacade::staticMetaObject,
             &RecordingsFacade::staticMetaObject,
+            // Receive plugins phase 2: the Core's plugins, read-only.
+            &RxPluginsFacade::staticMetaObject,
             &RotorLink::RotorModel::staticMetaObject,
             &RoundtableState::staticMetaObject};
 }

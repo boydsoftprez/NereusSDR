@@ -18,6 +18,10 @@
 //                 new labels on load. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
 #include <QtTest>
+
+#include "gui/meters/TextOverlayItem.h"
+
+#include <memory>
 #include <QHash>
 #include <QListWidget>
 #include <QPushButton>
@@ -108,7 +112,9 @@ const Expected kExpected[] = {
     {"SOLID", "Solid color", kBlocks},
     {"IMAGE", "Image", kBlocks},
     {"SCALE", "Scale", kBlocks},
-    {"TEXT", "Text", kBlocks},
+    {"TEXT", "Text readout", kBlocks},
+    {"text.plain", "Text", kBlocks},
+    {"text.box", "Text box", kBlocks},
     {"NEEDLE", "Needle", kBlocks},
     {"SPACER", "Spacer", kBlocks},
     {"FADECOVER", "Fade cover", kBlocks},
@@ -167,6 +173,7 @@ const Expected kExpected[] = {
     {"applet:recordings", "Recordings", kPanels},
     {"applet:voice_keyer", "Voice keyer", kPanels},
     {"applet:qrz", "QRZ", kPanels},
+    {"applet:qso_log", "QSO Log", kPanels},
     {"applet:tci", "TCI Server", kPanels},
     {"applet:tci_clients", "TCI Clients", kPanels},
     {"applet:amp", "4O3A Power Genius", kPanels},
@@ -325,6 +332,28 @@ private slots:
         QCOMPARE(titles, (QStringList{QStringLiteral("Ready-made meters"), QStringLiteral("Building blocks"),
                                       QStringLiteral("Buttons"), QStringLiteral("Panels"),
                                       QStringLiteral("Panel sections"), QStringLiteral("Longpath instruments")}));
+    }
+
+    // "Text" and "Text box" are text overlays in the format saved layouts use.
+    void textItemsAreSavedAsTextOverlays()
+    {
+        ContainerContentRegistry registry;
+        for (const bool box : {false, true}) {
+            const ContentEntry entry = registry.makeEntry(box ? QStringLiteral("text.box") : QStringLiteral("text.plain"));
+            QCOMPARE(entry.typeId, QStringLiteral("TEXTOVERLAY"));
+            QCOMPARE(entry.name, box ? QStringLiteral("Text box") : QStringLiteral("Text"));
+            QVERIFY(registry.validateEntry(entry).isEmpty());
+            const ContentEntry loaded = roundTrip(entry);
+            QCOMPARE(loaded.typeId, entry.typeId);
+            const std::unique_ptr<MeterItem> item(registry.createMeterItem(loaded, nullptr));
+            const auto* text = qobject_cast<const TextOverlayItem*>(item.get());
+            QVERIFY(text);
+            QCOMPARE(text->text1(), QStringLiteral("Text"));
+            QVERIFY(text->text2().isEmpty());
+            QCOMPARE(text->showBackPanel(), box);
+            // The same words on receive and on transmit.
+            QCOMPARE(text->lineMode(), TextOverlayItem::LineMode::Both);
+        }
     }
 
     void everyTitleAndHeadingMatchesTheTable()

@@ -134,6 +134,7 @@ static const char* kComboStyle =
     "}"
     "QComboBox:disabled { color: #506070; }"
     "QComboBox::drop-down { border: none; }"
+    "QComboBox::down-arrow { image: url(:/icons/spin-down.svg); width: 10px; height: 10px; }"
     "QComboBox QAbstractItemView { background: #152535; color: #c8d8e8; "
     "  selection-background-color: #00b4d8; }";
 

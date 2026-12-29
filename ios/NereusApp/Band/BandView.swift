@@ -455,8 +455,21 @@ extension View {
     func tabShown(_ shown: Bool) -> some View {
         opacity(shown ? 1 : 0)
             .allowsHitTesting(shown)
-            .accessibilityHidden(!shown)
+            .hiddenFromVoiceOver(!shown)
             .environment(\.bandOnScreen, shown)
+    }
+
+    /// Hidden from VoiceOver while `hidden`, and otherwise just as it was.
+    /// Around a whole screen, plain `accessibilityHidden(false)` brings back
+    /// what the views inside hide for themselves: the band under an open RX
+    /// or TX panel, the button column's reason label. iOS 17 has only that.
+    @ViewBuilder
+    func hiddenFromVoiceOver(_ hidden: Bool) -> some View {
+        if #available(iOS 18.0, *) {
+            accessibilityHidden(true, isEnabled: hidden)
+        } else {
+            accessibilityHidden(hidden)
+        }
     }
 }
 

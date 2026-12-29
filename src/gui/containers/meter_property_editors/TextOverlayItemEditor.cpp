@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - American spelling in the words shown. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-10-26 - PR 677 review fix wave (I3): the Thetis header and
 //                 provenance row for the text overlay offset and padding
 //                 ranges this editor
@@ -499,7 +501,7 @@ void TextOverlayItemEditor::buildTypeSpecific()
     m_spinYOffset2 = makeOffsetRow(QStringLiteral("Y offset 2"), &TextOverlayItem::setTextYOffset2);
 
     m_btnCopyFont = new QPushButton(QStringLiteral("Copy font 1 to 2"), this);
-    m_btnCopyFont->setToolTip(QStringLiteral("Line 2 takes line 1's font, size, style and colours."));
+    m_btnCopyFont->setToolTip(QStringLiteral("Line 2 takes line 1's font, size, style and colors."));
     addRow(QString(), m_btnCopyFont);
     connect(m_btnCopyFont, &QPushButton::clicked, this, [this]() {
         TextOverlayItem* x = qobject_cast<TextOverlayItem*>(m_item);

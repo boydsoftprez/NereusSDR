@@ -99,6 +99,9 @@
 //   2026-11-06 - Band stack plan Task 12: the Region combo marks its edit, for
 //                 the band stack's region prompt. J.J. Boyd (KG4VCF), AI-assisted
 //                 via Anthropic Claude Code.
+//   2026-12-25 - "Wheel over a digit tunes that digit" in the Options group,
+//                 this window's, off by default. Idea by Joe Torrey (WD5Y).
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-07 - Zero beat step 4: the "Zero Beat -  RIT" checkbox (Thetis
 //                 chkZeroBeatRIT) in the Options group, on the Core's
 //                 ZeroBeatRIT. Simo (IU3QEZ), AI-assisted via Anthropic Claude
@@ -152,6 +155,7 @@
 
 #include "GeneralOptionsPage.h"
 #include "gui/StyleConstants.h"
+#include "gui/widgets/VfoWidget.h"
 #include "models/RadioModel.h"
 #include "models/SpotBeamTurner.h"
 #include "core/AppSettings.h"
@@ -250,6 +254,7 @@ GeneralOptionsPage::GeneralOptionsPage(RadioModel* model, QWidget* parent)
             refreshPreventDifferentBandAvailability();
         };
         connect(model, &RadioModel::coreOnAirChanged, this, refresh);
+        connect(model, &RadioModel::stationOnAirLockChanged, this, refresh);
         connect(model, &RadioModel::stationLinkStateChanged, this, refresh);
         connect(model, &RadioModel::transmittingChanged, this, refresh);
         connect(&model->transmitModel(), &TransmitModel::moxChanged, this, refresh);
@@ -1003,6 +1008,17 @@ void GeneralOptionsPage::buildOptionsGroup()
         SpotBeamTurner::setTurnOnTune(on);
     });
     vbox->addWidget(m_chkTurnBeamOnTune);
+
+    // The wheel over a digit of a slice flag's frequency (2026-12-25).
+    m_chkWheelTunesDigit = new QCheckBox(tr("Wheel over a digit tunes that digit"), group);
+    m_chkWheelTunesDigit->setObjectName(QStringLiteral("chkWheelTunesDigit"));
+    m_chkWheelTunesDigit->setToolTip(
+        tr("On: the mouse wheel over a digit of the frequency on a slice flag moves that digit. "
+           "Off: the wheel tunes by the step. This computer's setting."));
+    m_chkWheelTunesDigit->setChecked(VfoWidget::wheelTunesDigits());
+    connect(m_chkWheelTunesDigit, &QCheckBox::toggled, this,
+            [](bool on) { VfoWidget::setWheelTunesDigits(on); });
+    vbox->addWidget(m_chkWheelTunesDigit);
 
     // Bidirectional sync: when PureSignal flips state from another source
     // (e.g. PsaIndicatorWidget left/right click on the bottom-banner FB

@@ -12,6 +12,9 @@
 //   2026-09-23 -- Rehome handler-count regression (R-R3-30) added
 //                 by J.J. Boyd (KG4VCF), with AI-assisted implementation
 //                 via Anthropic Claude Code.
+//   2026-12-25 -- A new flag starts at the slice's present values, and
+//                 nothing is written back. J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code.
 // =================================================================
 
 #include <QComboBox>
@@ -19,11 +22,16 @@
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QSlider>
+#include <QMetaMethod>
 #include <QTest>
+
+#include <memory>
+#include <vector>
 
 #include "core/ControlRanges.h"
 #include "gui/SliceFlagPresentationBinding.h"
 #include "gui/SpectrumWidget.h"
+#include "gui/widgets/ScrollableLabel.h"
 #include "gui/widgets/VfoWidget.h"
 #include "models/SliceModel.h"
 
@@ -117,6 +125,81 @@ private slots:
         QCOMPARE(writes.first().first().toBool(), false);
     }
 
+    // A flag made after the slice was set (a restart, a receiver moved to
+    // another panadapter) shows the slice's present values at once, and
+    // showing them writes nothing to the slice or towards a Core.
+    void newFlagStartsAtTheSlicesPresentValues()
+    {
+        SliceModel slice(1);
+        slice.setRitEnabled(true);
+        slice.setRitHz(125);
+        slice.setXitEnabled(true);
+        slice.setXitHz(-80);
+        slice.setSnbEnabled(true);
+        slice.setApfEnabled(true);
+        slice.setApfTuneHz(95);
+        slice.setApfType(1);
+        slice.setApfBandwidthHz(35);
+        slice.setApfGain(60);
+        slice.setMuted(true);
+        slice.setAudioPan(0.75);
+        slice.setSsqlEnabled(true);
+        slice.setSsqlThresh(42.0);
+        slice.setAgcThreshold(-67);
+        slice.setBinauralEnabled(true);
+        slice.setLocked(true);
+
+        VfoWidget flag;
+        flag.setSlice(&slice);
+        // Everything the flag can send, and everything the slice can report.
+        std::vector<std::unique_ptr<QSignalSpy>> writes;
+        const auto watch = [&writes](const QObject* object, const QMetaObject& meta) {
+            for (int i = meta.methodOffset(); i < meta.methodCount(); ++i) {
+                const QMetaMethod method = meta.method(i);
+                if (method.methodType() == QMetaMethod::Signal
+                    && method.methodSignature().contains("Changed(")) {
+                    writes.push_back(std::make_unique<QSignalSpy>(object, method));
+                }
+            }
+        };
+        watch(&flag, VfoWidget::staticMetaObject);
+        watch(&slice, SliceModel::staticMetaObject);
+        QVERIFY(writes.size() > 28);
+
+        QCOMPARE(wireSliceFlagPresentation(&slice, &flag).size(), 17);
+
+        for (const char* text : {"RIT", "XIT", "SNB", "APF", "Mute", "SQL", "BIN"}) {
+            QPushButton* button = buttonWithText(&flag, QLatin1String(text));
+            QVERIFY2(button, text);
+            QVERIFY2(button->isChecked(), text);
+        }
+        QList<int> offsets;
+        for (const ScrollableLabel* label : flag.findChildren<ScrollableLabel*>()) {
+            offsets.append(label->value());
+        }
+        QVERIFY(offsets.contains(125));
+        QVERIFY(offsets.contains(-80));
+        QCOMPARE(sliderWithTooltipPrefix(&flag, QStringLiteral("Sets the CW APF"))->value(), 95);
+        QCOMPARE(flag.findChild<QComboBox*>(QStringLiteral("apfFlagTypeCombo"))->currentIndex(), 1);
+        QCOMPARE(flag.findChild<QSlider*>(QStringLiteral("apfFlagBandwidthSlider"))->value(), 35);
+        QCOMPARE(flag.findChild<QSlider*>(QStringLiteral("apfFlagGainSlider"))->value(), 60);
+        QCOMPARE(sliderWithTooltipPrefix(&flag, QStringLiteral("Audio pan:"))->value(), 75);
+        QCOMPARE(agcThresholdSlider(&flag)->value(), -67);
+        bool squelchShown = false;
+        for (const QSlider* slider : flag.findChildren<QSlider*>()) {
+            squelchShown |= slider->value() == 42;
+        }
+        QVERIFY(squelchShown);
+        QVERIFY(flag.isLocked());
+
+        for (const auto& spy : writes) {
+            QVERIFY2(spy->isEmpty(), spy->signal().constData());
+        }
+        QCOMPARE(slice.ritHz(), 125);
+        QCOMPARE(slice.ssqlThresh(), 42.0);
+        QCOMPARE(slice.audioPan(), 0.75);
+    }
+
     void removingFlagDisconnectsEveryPresentationEdge()
     {
         SliceModel slice(1);
@@ -126,7 +209,7 @@ private slots:
 
         const QList<QMetaObject::Connection> connections =
             wireSliceFlagPresentation(&slice, flag);
-        QCOMPARE(connections.size(), 14);
+        QCOMPARE(connections.size(), 17);
 
         QPointer<VfoWidget> retiredFlag(flag);
         spectrum.removeVfoWidget(slice.sliceIndex());
@@ -171,7 +254,20 @@ private slots:
         QVERIFY(replacement);
         const QList<QMetaObject::Connection> replacementConnections =
             wireSliceFlagPresentation(&slice, replacement);
-        QCOMPARE(replacementConnections.size(), 14);
+        QCOMPARE(replacementConnections.size(), 17);
+
+        // The peak filter's type, bandwidth and gain: shown on the new flag
+        // from the start, then followed.
+        slice.setApfType(1);
+        slice.setApfBandwidthHz(40);
+        slice.setApfGain(30);
+        auto* apfType = replacement->findChild<QComboBox*>(QStringLiteral("apfFlagTypeCombo"));
+        auto* apfWidth = replacement->findChild<QSlider*>(QStringLiteral("apfFlagBandwidthSlider"));
+        auto* apfGain = replacement->findChild<QSlider*>(QStringLiteral("apfFlagGainSlider"));
+        QVERIFY(apfType && apfWidth && apfGain);
+        QCOMPARE(apfType->currentIndex(), 1);
+        QCOMPARE(apfWidth->value(), 40);
+        QCOMPARE(apfGain->value(), 30);
 
         slice.setRitEnabled(false);
         slice.setXitEnabled(false);

@@ -9,6 +9,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - connectLinearFrames, connectDbmFrames, connectAutoAgcFrames:
+//                frames for a reader on another thread, at most about 2 s of
+//                them waiting. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                Claude Code.
 //   2026-12-14 - Reduce display FFT work and pace overlapping display frames.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - #864. Keep AUTO and leveler measurements on the raw
@@ -258,6 +262,7 @@ public:
     void setSampleRate(double rateHz);
     double sampleRate() const { return m_sampleRate.load(); }
 
+    static constexpr int kMaxOutputFps = 60;
     void setOutputFps(int fps);
     int  outputFps() const { return m_targetFps.load(); }
 
@@ -434,6 +439,22 @@ public:
     /// I/Q pairs so dropped. Any thread.
     quint64 minimumGapSkips() const { return m_minimumGapSkips.load(); }
     quint64 minimumGapDroppedPairs() const { return m_minimumGapDroppedPairs.load(); }
+
+    /// NereusSDR-original. Frames for a reader on `context`'s thread. Each
+    /// frame is its own posted event, in its place among the reader's other
+    /// events, as with a plain connection; but when that thread is held only
+    /// the newest framesHeld() wait and older ones drop. A plain connection
+    /// keeps every frame, which costs gigabytes in a stall of minutes. The
+    /// bins are shared, not copied. The arguments are those of the signals
+    /// fftReadyLinear, fftReady and autoAgcFrameReady.
+    QMetaObject::Connection connectLinearFrames(QObject* context,
+        std::function<void(int, const QVector<float>&, double, double, quint64)> reader);
+    QMetaObject::Connection connectDbmFrames(QObject* context,
+        std::function<void(int, const QVector<float>&)> reader);
+    QMetaObject::Connection connectAutoAgcFrames(QObject* context,
+        std::function<void(int, const QVector<float>&, quint64)> reader);
+    static constexpr int kFrameWaitSeconds = 2;
+    int framesHeld() const { return kFrameWaitSeconds * outputFps(); }
 
 signals:
     // Emitted when a new FFT frame is ready.

@@ -1183,6 +1183,9 @@ private slots:
         a->setRttyShiftHz(425);
         a->setApfEnabled(true);
         a->setApfTuneHz(120);
+        a->setApfType(ControlRanges::kApfTypeMatched);
+        a->setApfBandwidthHz(40);
+        a->setApfGain(25);
         a->setFmCtcssMode(1);
         a->setFmCtcssValueHz(123.0);
         a->setFmOffsetHz(600000);
@@ -1210,6 +1213,9 @@ private slots:
         QCOMPARE(b->rttyShiftHz(), a->rttyShiftHz());
         QVERIFY(b->apfEnabled());
         QCOMPARE(b->apfTuneHz(), a->apfTuneHz());
+        QCOMPARE(b->apfType(), ControlRanges::kApfTypeMatched);
+        QCOMPARE(b->apfBandwidthHz(), 40);
+        QCOMPARE(b->apfGain(), 25);
         QCOMPARE(b->fmCtcssMode(), a->fmCtcssMode());
         QCOMPARE(b->fmCtcssValueHz(), a->fmCtcssValueHz());
         QCOMPARE(b->fmOffsetHz(), a->fmOffsetHz());

@@ -206,7 +206,7 @@ struct DialShotTests {
     /// The fake Core has no recorder: give the mirror the recordings capability
     /// at the recorder's version on top of what it advertised, and the
     /// recordings document with the recorder keeping, so Save opens.
-    private static func offerRecordings(_ model: AppModel) {
+    static func offerRecordings(_ model: AppModel) {
         var properties: [LinkMessage.PropertyEntry] = model.mirror.capabilities.compactMap { name, value in
             let wire: LinkMessage.PropertyValue
             switch value {
@@ -788,6 +788,11 @@ private struct SheetWalkRoot: View {
                     switch state.tab {
                     case .panadapter:
                         EmptyView()
+                    case .driving:
+                        if let driving = model.drivingModel() {
+                            DrivingTab(app: model, main: model.main,
+                                       flow: ConnectionFlow.live(app: model, kind: .phone), driving: driving)
+                        }
                     case .modes:
                         ModesTab(app: model, main: model.main, flow: flow)
                     case .tools:

@@ -18,6 +18,10 @@
 //   2026-10-02 — Mixed container ownership, persistence and source routing by
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 #include <QtTest>
+#include <QContextMenuEvent>
+#include <QMenu>
+#include <QTimer>
+#include "gui/containers/ContainerArrangeController.h"
 #include <QSplitter>
 #include <QTemporaryDir>
 #include <QScopeGuard>
@@ -46,6 +50,7 @@
 #include "gui/meters/MeterWidget.h"
 #include "gui/meters/presets/BarPresetItem.h"
 #include "gui/meters/ClickBoxItem.h"
+#include "gui/meters/FilterDisplayItem.h"
 #include "gui/meters/SignalTextItem.h"
 #include "gui/containers/ContentPropertyEditor.h"
 #include <QComboBox>
@@ -618,6 +623,94 @@ private slots:
     // rows fit the view when they can, and a view too short for every row
     // holds a whole number of them, never a half row at its bottom edge.
     // The preferred height still counts the full rows.
+    // Issue 930: a Filter Display fills the height its container gives it,
+    // both ways, and never drops under its 72 px.
+    void aLoneFilterDisplayFillsTheContainer()
+    {
+        ContainerContentRegistry registry;
+        ContainerContentHost host(registry);
+        host.setContainerHeaderMode(HeaderMode::Hidden);
+        ContainerDocument d;
+        d.id = QStringLiteral("filter");
+        d.layout = ContentLayout::VerticalStack;
+        d.contents = {registry.makeEntry(QStringLiteral("FILTERDISPLAY"))};
+        host.resize(360, 400);
+        host.reconcile(d);
+        host.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&host));
+        auto* area = host.findChild<QScrollArea*>();
+        QVERIFY(area);
+        QCOMPARE(host.meterSurfaces().size(), 1);
+        MeterWidget* meter = host.meterSurfaces().first();
+        QTRY_VERIFY(meter->height() > 300);
+        QCOMPARE(meter->height(), area->viewport()->height());
+        QCOMPARE(area->verticalScrollBar()->maximum(), 0);
+        QCOMPARE(host.preferredContentHeight(), 72);
+
+        host.resize(360, 200);
+        QTRY_VERIFY(meter->height() <= 200);
+        QTRY_COMPARE(meter->height(), area->viewport()->height());
+        QCOMPARE(area->verticalScrollBar()->maximum(), 0);
+
+        host.resize(360, 400);
+        QTRY_VERIFY(meter->height() > 300);
+
+        host.resize(360, 50);
+        QTRY_COMPARE(meter->height(), 72);
+        QTRY_VERIFY(area->verticalScrollBar()->maximum() > 0);
+    }
+    void filterDisplaysShareWhatABarLeaves()
+    {
+        ContainerContentRegistry registry;
+        ContainerDocument d;
+        d.id = QStringLiteral("mixed");
+        d.layout = ContentLayout::VerticalStack;
+        const auto barHeight = [](const ContainerContentHost& host) {
+            for (const auto& row : host.entryRows()) {
+                if (qobject_cast<BarPresetItem*>(row.item.data())) { return row.height; }
+            }
+            return -1;
+        };
+        const auto bar = registry.makeEntry(QStringLiteral("meter.swr"));
+
+        // The bar's height today, beside a row of the Filter Display's 72 px.
+        ContainerContentHost alone(registry);
+        alone.setContainerHeaderMode(HeaderMode::Hidden);
+        d.contents = {bar};
+        alone.resize(360, 400);
+        alone.reconcile(d);
+        alone.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&alone));
+        QCoreApplication::processEvents();
+        const int expected = barHeight(alone);
+        QVERIFY(expected > 0);
+
+        ContainerContentHost host(registry);
+        host.setContainerHeaderMode(HeaderMode::Hidden);
+        d.contents = {bar, registry.makeEntry(QStringLiteral("FILTERDISPLAY")),
+                      registry.makeEntry(QStringLiteral("FILTERDISPLAY"))};
+        host.resize(360, 400);
+        host.reconcile(d);
+        host.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&host));
+        auto* area = host.findChild<QScrollArea*>();
+        QVERIFY(area);
+        QList<int> filters;
+        QTRY_VERIFY(([&] {
+            filters.clear();
+            int total = 0;
+            for (const auto& row : host.entryRows()) {
+                total += row.height;
+                if (qobject_cast<FilterDisplayItem*>(row.item.data())) { filters.append(row.height); }
+            }
+            return qAbs(total - area->viewport()->height()) <= 1;
+        }()));
+        QCOMPARE(barHeight(host), expected);
+        QCOMPARE(filters.size(), 2);
+        QVERIFY(qAbs(filters.at(0) - filters.at(1)) <= 1);
+        QVERIFY(filters.at(0) > 72);
+        QCOMPARE(area->verticalScrollBar()->maximum(), 0);
+    }
     void aLoneButtonGridShowsWholeRows_data()
     {
         QTest::addColumn<QString>("type");
@@ -994,6 +1087,62 @@ private slots:
         auto* savedText=qobject_cast<SignalTextItem*>(saved.get()); QVERIFY(savedText);
         QCOMPARE(savedText->units(),SignalTextItem::Units::Uv); QVERIFY(savedText->unitsSetHere());
         QCOMPARE(saved->x(),0.0f); QCOMPARE(saved->itemWidth(),1.0f);
+    }
+    // "Edit text…" opens the item's editor from its right-click menu; a double
+    // click does the same, only while arranging.
+    void aTextItemOpensItsEditor_data()
+    {
+        QTest::addColumn<int>("layout");
+        QTest::addColumn<bool>("preview");
+        QTest::newRow("stack") << int(ContentLayout::VerticalStack) << true;
+        QTest::newRow("stack, classic look") << int(ContentLayout::VerticalStack) << false;
+        QTest::newRow("free canvas") << int(ContentLayout::FreeCanvas) << true;
+        QTest::newRow("free canvas, classic look") << int(ContentLayout::FreeCanvas) << false;
+    }
+    void aTextItemOpensItsEditor()
+    {
+        QFETCH(int, layout); QFETCH(bool, preview);
+        const bool before = WorkspacePreview::enabled();
+        WorkspacePreview::setEnabledForTest(preview);
+        const auto restore = qScopeGuard([before] { WorkspacePreview::setEnabledForTest(before); });
+        QTemporaryDir directory; AppSettings settings(directory.filePath("settings.xml"));
+        ContainerWorkspaceStore store(settings); ContainerContentRegistry registry;
+        ContainerArrangeController arrange(store);
+        WorkspaceDocument workspace; workspace.mainContainerId = "main";
+        ContainerDocument document; document.id = "main"; document.layout = ContentLayout(layout);
+        auto entry = registry.makeEntry("text.box");
+        if (document.layout == ContentLayout::FreeCanvas) { entry.setFreeCanvasRect(QRectF(0, 0, 260, 120)); }
+        document.contents = {entry}; workspace.containers = {document};
+        QCOMPARE(store.commit(workspace, 0).status, CommitStatus::Saved);
+        ContainerContentHost host(registry); host.setArrangeController(&arrange);
+        host.resize(400, 300); host.reconcile(document); host.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&host));
+        QSignalSpy edit(&host, &ContainerContentHost::meterSettingsRequested);
+        QCOMPARE(host.entryRows().size(), 1);
+        QPointer<QWidget> meter = host.entryRows().first().widget;
+        QVERIFY(meter && meter->width() > 20 && meter->height() > 20);
+        const QPoint centre = meter->rect().center();
+
+        bool offered = false;
+        QTimer::singleShot(0, &host, [&] {
+            auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            if (!menu) { return; }
+            for (QAction* action : menu->actions()) {
+                if (action->text() == QStringLiteral("Edit text…")) { offered = true; action->trigger(); break; }
+            }
+            menu->close();
+        });
+        QContextMenuEvent context(QContextMenuEvent::Mouse, centre, meter->mapToGlobal(centre));
+        QCoreApplication::sendEvent(meter, &context);
+        QVERIFY(offered);
+        QCOMPARE(edit.count(), 1);
+        QCOMPARE(edit.first().at(0).toString(), entry.id);
+
+        QTest::mouseDClick(meter, Qt::LeftButton, Qt::NoModifier, centre);
+        QCOMPARE(edit.count(), 1);
+        host.setArrangeActive(true);
+        QTest::mouseDClick(meter, Qt::LeftButton, Qt::NoModifier, centre);
+        QCOMPARE(edit.count(), 2);
     }
 };
 QTEST_MAIN(TstContainerContentHost)

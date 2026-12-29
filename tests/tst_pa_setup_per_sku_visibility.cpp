@@ -16,14 +16,15 @@
 //   caps.hasPaProfile        — false → PaGainByBandPage disabled + banner shown
 //   caps.isRxOnlySku         — true  → entire PA category should hide
 //   caps.canDriveGanymede    — true  → Ganymede 500W warning visible
-//   caps.hasPureSignal       — true  → PA/TX-Profile recovery warning visible
 //
 // ATT-on-TX visibility was tested in v0.3.2-rc; the m_attOnTxWarning label
 // was dropped in the v0.3.2 pre-tag cleanup pass (PR follow-up to 3M-4).
 
 #include <QtTest/QtTest>
 #include <QCheckBox>
+#include <QGroupBox>
 #include <QLabel>
+#include <QPushButton>
 
 #include "core/BoardCapabilities.h"
 #include "core/HpsdrModel.h"
@@ -59,12 +60,11 @@ private slots:
     // ── Edge cases:
     void rxOnly_sku_disables_pa_page();
     void andromeda_sku_shows_ganymede_warning();
-    void puresignal_radio_shows_ps_warning();
 
     // ── D3: chkAutoPACalibrate visibility per allowsAutoPaCalibrate ────────
     // From Thetis setup.cs:19920 [v2.10.3.15] //N1GP G2E added:
     //   chkAutoPACalibrate.Visible = false  (G2E case)
-    void anan_g2e_hides_auto_calibrate_checkbox();
+    void anan_g2e_disables_the_calibration();
     void standard_board_shows_auto_calibrate_checkbox();
 
     // ── D4: chkBypassANANPASettings visibility per showsBypassPaSettingsUi ─
@@ -160,7 +160,6 @@ void TstPaSetupPerSkuVisibility::hpsdrModel_hermes_pa_enabled()
     QVERIFY(page.isPaEditorEnabledForTest());
     QVERIFY(!page.isNoPaSupportBannerVisibleForTest());
     QVERIFY(!page.isGanymedeWarningVisibleForTest());
-    QVERIFY(!page.isPsWarningVisibleForTest());
 }
 
 void TstPaSetupPerSkuVisibility::hpsdrModel_anan10_pa_enabled()
@@ -309,18 +308,6 @@ void TstPaSetupPerSkuVisibility::andromeda_sku_shows_ganymede_warning()
              "Andromeda console (canDriveGanymede=true) must show the Ganymede 500W follow-up warning row");
 }
 
-// PureSignal-active radio: PA/TX-Profile recovery linkage warning.
-void TstPaSetupPerSkuVisibility::puresignal_radio_shows_ps_warning()
-{
-    PaGainByBandPage page(/*model=*/nullptr);
-    page.applyCapabilityVisibility(
-        makeCapsForVisibility(/*hasPa=*/true, /*rxOnly=*/false,
-                               /*ganymede=*/false, /*ps=*/true,
-                               /*stepAttCal=*/true));
-    QVERIFY(page.isPaEditorEnabledForTest());
-    QVERIFY2(page.isPsWarningVisibleForTest(),
-             "PureSignal-capable radio must show the PA/TX-Profile recovery linkage warning");
-}
 
 // ATT-on-TX warning dropped in v0.3.2 cleanup; see 3M-4 follow-up issue.
 // The original test case (no_step_atten_cal_hides_att_on_tx_warning) was
@@ -332,11 +319,11 @@ void TstPaSetupPerSkuVisibility::puresignal_radio_shows_ps_warning()
 //
 // From Thetis setup.cs:19920 [v2.10.3.15] //N1GP G2E added:
 //   chkAutoPACalibrate.Visible = false  (in the ANAN_G2E radio-model case)
-// G2E: allowsAutoPaCalibrate=false  → checkbox hidden.
-// Standard boards: allowsAutoPaCalibrate=true (default) → checkbox visible.
+// G2E: allowsAutoPaCalibrate=false  → calibration panel disabled.
+// Standard boards: allowsAutoPaCalibrate=true (default) → panel visible.
 
-// G2E-like caps (allowsAutoPaCalibrate=false) must hide the checkbox.
-void TstPaSetupPerSkuVisibility::anan_g2e_hides_auto_calibrate_checkbox()
+// G2E-like caps (allowsAutoPaCalibrate=false) must disable the panel.
+void TstPaSetupPerSkuVisibility::anan_g2e_disables_the_calibration()
 {
     PaGainByBandPage page(/*model=*/nullptr);
     BoardCapabilities caps = makeCapsForVisibility(/*hasPa=*/true, /*rxOnly=*/false,
@@ -345,12 +332,14 @@ void TstPaSetupPerSkuVisibility::anan_g2e_hides_auto_calibrate_checkbox()
     caps.allowsAutoPaCalibrate = false;  // G2E flag
     page.applyCapabilityVisibility(caps);
 
-    auto* check = page.autoCalibrateCheckForTest();
-    QVERIFY2(check != nullptr, "m_autoCalibrateCheck must exist");
-    // Use isVisibleTo(&page) so we test visibility relative to the page
-    // widget rather than the full ancestor chain (page is unshown in tests).
-    QVERIFY2(!check->isVisibleTo(&page),
-             "G2E (allowsAutoPaCalibrate=false) must hide chkAutoPACalibrate");
+    auto* check = page.calibrationPanelForTest();
+    QVERIFY2(check != nullptr, "m_calPanel must exist");
+    // NereusSDR disables it with the reason instead of hiding it.
+    QVERIFY(check->isVisibleTo(&page));
+    QVERIFY(!page.calStartButtonForTest()->isEnabled());
+    QCOMPARE(page.calPromptLabelForTest()->text(),
+             QStringLiteral("PA gain calibration is not available on this radio."));
+    QCOMPARE(page.calStartButtonForTest()->toolTip(), page.calPromptLabelForTest()->text());
 }
 
 // Standard board (allowsAutoPaCalibrate=true) must leave the checkbox visible.
@@ -363,10 +352,10 @@ void TstPaSetupPerSkuVisibility::standard_board_shows_auto_calibrate_checkbox()
     caps.allowsAutoPaCalibrate = true;  // default for all non-G2E boards
     page.applyCapabilityVisibility(caps);
 
-    auto* check = page.autoCalibrateCheckForTest();
-    QVERIFY2(check != nullptr, "m_autoCalibrateCheck must exist");
+    auto* check = page.calibrationPanelForTest();
+    QVERIFY2(check != nullptr, "m_calPanel must exist");
     QVERIFY2(check->isVisibleTo(&page),
-             "Standard board (allowsAutoPaCalibrate=true) must show chkAutoPACalibrate");
+             "Standard board (allowsAutoPaCalibrate=true) must show the PA gain calibration panel");
 }
 
 // ── D4: chkBypassANANPASettings visibility ────────────────────────────────

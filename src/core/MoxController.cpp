@@ -25,6 +25,29 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-27: reportDropped, keyDropped. J.J. Boyd (KG4VCF), AI-assisted
+//               via Anthropic Claude Code.
+//   2026-12-27: setBandDriveSettle: a key right after a band change has the
+//               new band's drive. J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
+//   2026-12-27: a CW press refused while a receive plugin starts is never
+//               queued. J.J. Boyd (KG4VCF), with AI-assisted implementation
+//               via Anthropic Claude Code.
+//   2026-12-26: requireNewMicPress: the radio's PTT held through a lost
+//               link keys only on a new press. J.J. Boyd (KG4VCF), with
+//               AI-assisted implementation via Anthropic Claude Code.
+//   2026-12-26: onPressAlreadyOver: a PTT press made and let go while the
+//               program was held up still ends what a tap would end.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25: reportAudioCheckPress: a mic, CAT, TCI or CW key press the
+//               TX Audio Check refuses says why. The block is unchanged.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-25: A PTT pass whose key-down, refusal or release deleted the
+//               radio returns at once. J.J. Boyd (KG4VCF), AI-assisted
+//               via Anthropic Claude Code.
+//   2026-12-25: The key intercept of the PA gain calibration, for MOX,
+//               TUNE and every PTT line. J.J. Boyd (KG4VCF), AI-assisted
+//               via Anthropic Claude Code.
 //   2026-10-26: CW transmit, MOX in CW, break-in and QSK (R-CW-09,
 //               R-CW-18 to R-CW-20): the CW walk without the TX channel,
 //               PttMode::Cw from the radio's PTT and the serial PTT line,
@@ -252,6 +275,7 @@
 #include <algorithm>
 
 #include <cmath>
+#include <utility>
 
 namespace NereusSDR {
 
@@ -289,6 +313,10 @@ MoxController::MoxController(QObject* parent)
     // Set default intervals from Thetis constants.
     // From Thetis console.cs:19718 — private int rf_delay = 30 [v2.10.3.15]
     m_rfDelayTimer.setInterval(kRfDelayMs);
+    // The RF gate and TX channel must not open before rf_delay has
+    // actually elapsed. Windows coarse timers can fire several ms early
+    // (observed +21 ms for a 30 ms interval), so keep this one precise.
+    m_rfDelayTimer.setTimerType(Qt::PreciseTimer);
     // From Thetis console.cs:19690 — private int mox_delay = 10 [v2.10.3.15]
     m_moxDelayTimer.setInterval(kMoxDelayMs);
     // From Thetis console.cs:19700 — private int space_mox_delay = 0 [v2.10.3.15]
@@ -398,9 +426,11 @@ void MoxController::onEndOfOverTailTimedOut()
 
 void MoxController::finishEndOfOverTail()
 {
+    const QPointer<MoxController> lifetime(this);
     m_waitingForEndOfOverTail = false;
     m_endOfOverTailTimer.stop();
     emit endOfOverTailChanged(false);
+    if (!lifetime) { return; }
     beginTxToRxTeardown();
 }
 
@@ -447,11 +477,13 @@ void MoxController::latchStopAllTx()
 
 void MoxController::clearManualMox()
 {
+    const QPointer<MoxController> lifetime(this);
     // From Thetis console.cs:45332 [v2.10.3.15]: _manual_mox = false;
     const bool wasManual = m_manualMox;
     m_manualMox = false;
     if (wasManual) {
         emit manualMoxChanged(false);
+        if (!lifetime) { return; }
     }
     // The same Thetis flag gates PollPTT (m_manualKey). Clearing it runs
     // one poll pass, which the latch above keeps from keying.
@@ -686,9 +718,93 @@ void MoxController::setOtherDeviceHolds(OtherDeviceHoldsFn probe)
     m_otherDeviceHolds = std::move(probe);
 }
 
+QString MoxController::stoppedCalibrationText()
+{
+    return QStringLiteral("This press stopped the PA gain calibration. Press again to transmit.");
+}
+
+bool MoxController::interceptKey()
+{
+    const QPointer<MoxController> lifetime(this);
+    // A copy: the call may destroy or replace the installed one.
+    const KeyInterceptFn intercept = m_keyIntercept;
+    if (!intercept || !intercept()) {
+        return false;
+    }
+    if (lifetime) {
+        reportStoppedCalibration();
+    }
+    return true;
+}
+
+void MoxController::onPressAlreadyOver(void (MoxController::*line)(bool pressed))
+{
+    if (!m_mox) {
+        interceptKey();
+        return;
+    }
+    // Already transmitting, so the tap can only end it.
+    const QPointer<MoxController> lifetime(this);
+    (this->*line)(true);
+    if (lifetime) { (this->*line)(false); }
+}
+
+void MoxController::reportStoppedCalibration()
+{
+    TxRefusal refusal = TxRefusals::changingHands();
+    refusal.text = stoppedCalibrationText();
+    reportRefusal(refusal.text, refusal, /*quiet=*/false);
+}
+
+bool MoxController::interceptPressDuringTune(quint8 heldBit)
+{
+    // PollPTT skips every source while TUNE is on (m_manualKey), so the
+    // press would be seen only after the tune. A device's TUNE is left to
+    // the keying gate's rules.
+    if (!m_manualKey || !m_currentKeyer.isStation()) {
+        return false;
+    }
+    const QPointer<MoxController> lifetime(this);
+    if (!interceptKey()) {
+        return false;
+    }
+    if (lifetime && isLevelHeld(heldBit)) {
+        // Held off until released, so it never keys when the tune ends.
+        m_refusedHeld |= heldBit;
+        m_notQueuedHeld |= heldBit;
+    }
+    return true;
+}
+
+void MoxController::reportDropped(const safety::BandPlanGuard::MoxCheckResult& result)
+{
+    // A key still held is refused again without a second message.
+    m_refusedHeld |= heldSourceBits();
+    const QPointer<MoxController> lifetime(this);
+    emit keyDropped(result.reason);
+    if (!lifetime) { return; }
+    reportRefusal(result.reason, refusalForCheck(result), /*quiet=*/false);
+}
+
+void MoxController::setBandDriveSettle(std::function<void()> settle)
+{
+    m_bandDriveSettle = std::move(settle);
+}
+
+void MoxController::settleBandDrive()
+{
+    if (!m_mox && m_state != MoxState::Rx && m_bandDriveSettle) {
+        m_bandDriveSettle();
+    }
+}
+
 void MoxController::setMox(bool on, const KeyerIdentity& keyer)
 {
     const QPointer<MoxController> scopeOwner(this);
+    if (on) {
+        settleBandDrive();
+        if (!scopeOwner) { return; }
+    }
     const quint64 beforeAdmission = m_acceptedRequestGeneration;
     const quint64 pendingAdmission = m_pendingAdmissionSerial;
     const auto previousAttempt = m_keyAttemptIdentity;
@@ -791,7 +907,9 @@ void MoxController::onTakeFinished(const KeyerIdentity& keyer, bool took)
         }
         m_micTakePressDown = false;
     }
+    const QPointer<MoxController> lifetime(this);
     clearHeldBits(bit);
+    if (!lifetime) { return; }
     pollPtt();
 }
 
@@ -803,6 +921,9 @@ bool MoxController::admitStationKey(PttMode source)
 bool MoxController::admitKey(const KeyerIdentity& keyer)
 {
     const QPointer<MoxController> lifetime(this);
+    // Before TUNE or two-tone reads the band's power.
+    settleBandDrive();
+    if (!lifetime) { return false; }
     const quint64 beforeAdmission = m_acceptedRequestGeneration;
     const quint64 pendingAdmission = m_pendingAdmissionSerial;
     const quint64 previousTag = m_pendingAdmissionTag;
@@ -915,7 +1036,9 @@ void MoxController::reportRefusal(const QString& reason, const TxRefusal& refusa
     if (quiet) {
         return;
     }
+    const QPointer<MoxController> lifetime(this);
     emit moxRejected(reason);
+    if (!lifetime) { return; }
     emit moxRefused(refusal);
 }
 
@@ -1033,10 +1156,12 @@ bool MoxController::isVoiceMode(DSPMode mode) const noexcept
 // ---------------------------------------------------------------------------
 void MoxController::recomputeVoxRun()
 {
+    const QPointer<MoxController> lifetime(this);
     const bool gated = m_voxEnabled && isVoiceMode(m_currentMode);
     if (gated != m_lastVoxRunGated) {
         m_lastVoxRunGated = gated;
         emit voxRunRequested(gated);
+        if (!lifetime) { return; }
     }
 
     // Task 7 fix wave, M5: once VOX stops running, DEXP pushes nothing, not
@@ -1050,6 +1175,7 @@ void MoxController::recomputeVoxRun()
     if (!gated && m_voxPtt) {
         m_voxPtt = false;
         clearHeldBits(kRefusedVox);
+        if (!lifetime) { return; }
         pollPtt();
     }
 }
@@ -1070,8 +1196,10 @@ void MoxController::recomputeVoxRun()
 // ---------------------------------------------------------------------------
 void MoxController::setVoxEnabled(bool on)
 {
+    const QPointer<MoxController> lifetime(this);
     m_voxEnabled = on;
     recomputeVoxRun();
+    if (!lifetime) { return; }
     // Receiver and transmit gaps plan, Task 7. From Thetis
     // chkVOX_CheckedChanged, console.cs:28904-28906 [v2.10.3.15]:
     //   else { Audio.VOXActive = false; ... }
@@ -1080,6 +1208,7 @@ void MoxController::setVoxEnabled(bool on)
     if (!on && m_voxPtt) {
         m_voxPtt = false;
         clearHeldBits(kRefusedVox);
+        if (!lifetime) { return; }
         pollPtt();
     }
 }
@@ -1253,6 +1382,10 @@ void MoxController::setTune(bool on)
 void MoxController::setMox(bool on)
 {
     const QPointer<MoxController> scopeOwner(this);
+    if (on) {
+        settleBandDrive();
+        if (!scopeOwner) { return; }
+    }
     const auto previousAttempt = m_keyAttemptIdentity;
     const bool previousAdmitted = m_keyAdmitted;
     const auto previousAdmittedKeyer = m_admittedKeyer;
@@ -1323,6 +1456,7 @@ void MoxController::setMoxImpl(bool on)
         // Task 34: the same refusal as a TxRefusal (paProtection,
         // stationReceiveOnly, or for the TX inhibit input, interlock).
         reportRefusal(transmitBlockReason(), transmitBlockRefusal(), /*quiet=*/false);
+        if (!lifetime) { return; }
         if (!m_mox) {
             dropPttOnUnkey();
         }
@@ -1342,9 +1476,11 @@ void MoxController::setMoxImpl(bool on)
     if (on && !m_mox && m_keyingGate && !m_keyAdmitted && refusalBeforeTheGate().isEmpty()) {
         const KeyerIdentity keyer = KeyerIdentity::station(m_pttMode);
         const KeyingAnswer answer = m_keyingGate(m_pttMode, keyer);
+        if (!lifetime) { return; }
         if (answer.verdict != KeyingVerdict::Admit) {
             if (answer.verdict == KeyingVerdict::Refuse) {
                 reportRefusal(answer.refusal.text, answer.refusal, m_quietRefusal);
+                if (!lifetime) { return; }
             }
             // A refused or taken key ends as every refused key does.
             dropPttOnUnkey();
@@ -1358,11 +1494,26 @@ void MoxController::setMoxImpl(bool on)
         KeyingAnswer answer;
         if (m_keyingGate) {
             answer = m_keyingGate(m_pttMode, KeyerIdentity::station(m_pttMode));
+            if (!lifetime) { return; }
         }
         reportRefusal(answer.refusal.isEmpty() ? TxRefusals::changingHands().text
                                                : answer.refusal.text,
                       answer.refusal.isEmpty() ? TxRefusals::changingHands() : answer.refusal,
                       /*quiet=*/false);
+        return;
+    }
+
+    // ── PA gain calibration: an admitted press ends a running one ────────────
+    // The calibration's own TUNE is let through by the installed function.
+    // The press transmits nothing: the radio is still tuned and set for the
+    // calibration until its restore has run.
+    if (on && interceptKey()) {
+        if (!lifetime) { return; }
+        // tryPollKey: a source still held keys only after its release.
+        m_lastRefusalNotQueued = true;
+        if (!m_mox) {
+            dropPttOnUnkey();
+        }
         return;
     }
 
@@ -1390,6 +1541,7 @@ void MoxController::setMoxImpl(bool on)
             // Task 34: its TxRefusal by the code the check names (none: the
             // band plan).
             reportRefusal(result.reason, refusalForCheck(result), m_quietRefusal);
+            if (!lifetime) { return; }
             // Thetis refuses a key by unchecking chkMOX, which runs the
             // TX-to-RX branch of chkMOX_CheckedChanged2 (PTT mode NONE, CAT
             // and TCI PTT dropped). Only from receive: a repeated
@@ -1452,6 +1604,7 @@ void MoxController::setMoxImpl(bool on)
                           : denial == TxInterlockPolicy::Denial::Swr      ? TxRefusals::swr()
                                                                           : TxRefusals::interlock(),
                           m_quietRefusal);
+            if (!lifetime) { return; }
             // A refused key ends like a Thetis refusal (see above).
             if (!m_mox) {
                 dropPttOnUnkey();
@@ -1520,6 +1673,7 @@ void MoxController::setMoxImpl(bool on)
     // ── Step 4: Start timer-driven walk ───────────────────────────────────────
     // Cancel any timers still running from a previous (rapid) transition.
     stopAllTimers();
+    if (!lifetime) { return; }
 
     if (on) {
         // RX→TX path:
@@ -1599,6 +1753,7 @@ void MoxController::setMoxImpl(bool on)
             m_waitingForEndOfOverTail = true;
             m_endOfOverTailTimer.start();
             advanceState(MoxState::TxToRxInFlight);
+            if (!lifetime) { return; }
             emit endOfOverTailChanged(true);
             return;
         }
@@ -1743,9 +1898,17 @@ void MoxController::reportCwRefusal(const TxRefusal& r)
     // The existing quiet-repeat rule (Task 7 fix wave, M3), per CW hold.
     const bool quiet = (m_refusedHeld & kRefusedCw) != 0 && r == m_lastCwRefusal;
     m_lastCwRefusal = r;
+    const QPointer<MoxController> lifetime(this);
     reportRefusal(r.text, r, quiet);
+    if (!lifetime) { return; }
     if (isCwKeyHeld()) {
         m_refusedHeld |= kRefusedCw;
+        // Receive plugins: never queued, as setMox's own check says for the
+        // other sources. The radio repeats its PTT level, so a key held past
+        // the load would otherwise key when the hold ends.
+        if (r == TxRefusals::pluginStarting()) {
+            m_notQueuedHeld |= kRefusedCw;
+        }
     }
 }
 
@@ -1792,11 +1955,13 @@ void MoxController::setPttMode(PttMode mode)
 // ---------------------------------------------------------------------------
 void MoxController::dropPttOnUnkey()
 {
+    const QPointer<MoxController> lifetime(this);
     //[2.10.1.0]MW0LGE changed  [original inline comment from console.cs:29406]
     m_catPtt = false;
     m_catRequester = KeyerIdentity::station(PttMode::Cat);
     m_tciPtt = false;
     clearHeldBits(kRefusedCat | kRefusedTci);
+    if (!lifetime) { return; }
     setPttMode(PttMode::None);
 }
 
@@ -1812,6 +1977,8 @@ void MoxController::dropPttOnUnkey()
 void MoxController::tryPollKey(PttMode mode, quint8 refusedBit)
 {
     const QPointer<MoxController> scopeOwner(this);
+    settleBandDrive();
+    if (!scopeOwner) { return; }
     const quint64 beforeAdmission = m_acceptedRequestGeneration;
     const quint64 pendingAdmission = m_pendingAdmissionSerial;
     const auto previousAttempt = m_keyAttemptIdentity;
@@ -1861,6 +2028,7 @@ void MoxController::tryPollKey(PttMode mode, quint8 refusedBit)
             if (answer.verdict == KeyingVerdict::Refuse) {
                 reportRefusal(answer.refusal.text, answer.refusal,
                               (m_refusedHeld & refusedBit) != 0);
+                if (!scopeOwner) { return; }
             }
             m_refusedHeld |= refusedBit;
             if (isLevelHeld(refusedBit)) {
@@ -2039,6 +2207,7 @@ void MoxController::pollPtt()
     // its fix wave, I2); _rx_only is ported by Task 16 (setRxOnly).
     // PR 604 third pass: a release seen during a blocked pass still ends
     // that source's StopAllTx wait.
+    const QPointer<MoxController> lifetime(this);
     sweepStopAllTxWait();
     if (m_manualKey || transmitBlocked()) {
         return;
@@ -2076,10 +2245,14 @@ void MoxController::pollPtt()
         // refusals are still retried on every pass, as PollPTT does.
         if (m_tciPtt && (waiting & kRefusedTci) == 0 && !isHeldOff(kRefusedTci)) {
             tryPollKey(PttMode::Tci, kRefusedTci);
+            // A subscriber of the key-down may delete the radio, and this
+            // controller with it. Nothing below may run then.
+            if (!lifetime) { return; }
         }
         // From Thetis console.cs:25513-25517 [v2.10.3.15]
         if (m_catPtt && (waiting & kRefusedCat) == 0 && !isHeldOff(kRefusedCat)) {
             tryPollKey(PttMode::Cat, kRefusedCat);
+            if (!lifetime) { return; }
         }
         // CW transmit (R-CW-19). From Thetis console.cs:25519-25524
         // [v2.10.3.15]:
@@ -2103,6 +2276,7 @@ void MoxController::pollPtt()
                 } else if (!m_mox) {
                     reportCwRefusal(refused);
                 }
+                if (!lifetime) { return; }
             }
         }
         // From Thetis console.cs:25526-25541 [v2.10.3.15] (mode gate not
@@ -2112,6 +2286,7 @@ void MoxController::pollPtt()
         if (m_micPtt && !m_cwModeActive && m_pttMode != PttMode::Cw && (waiting & kRefusedMic) == 0
             && !isHeldOff(kRefusedMic)) {
             tryPollKey(PttMode::Mic, kRefusedMic);
+            if (!lifetime) { return; }
         }
         // From Thetis console.cs:25543-25555 [v2.10.3.15]
         if (m_voxPtt && isVoiceMode(m_currentMode) && (waiting & kRefusedVox) == 0
@@ -2155,6 +2330,7 @@ void MoxController::pollPtt()
                 const TxRefusal refused = cwMoxPressRefusal();
                 if (!refused.isEmpty()) {
                     reportCwRefusal(refused);
+                    if (!lifetime) { return; }
                     setMox(false);
                     break;
                 }
@@ -2182,6 +2358,7 @@ void MoxController::pollPtt()
                 const auto admit = m_moxCheck();
                 if (!admit.ok) {
                     reportRefusal(admit.reason, refusalForCheck(admit), /*quiet=*/false);
+                    if (!lifetime) { return; }
                     // M3: that source, still held, is not told again.
                     const quint8 bit = (fallback == PttMode::Cat) ? kRefusedCat
                                      : (fallback == PttMode::Mic) ? kRefusedMic
@@ -2311,11 +2488,27 @@ bool MoxController::setAudioCheckBlocked(bool on)
     return true;
 }
 
+// TX Audio Check (NereusSDR-original): the operator started it, so the words
+// say how to stop it.
+static QString audioCheckBlockText()
+{
+    return MoxController::tr(
+        "TX Audio Check is on. To transmit, turn it off in the TX Equalizer window.");
+}
+
+void MoxController::reportAudioCheckPress()
+{
+    if (m_audioCheckBlocked) {
+        const TxRefusal refusal = transmitBlockRefusal();
+        reportRefusal(refusal.text, refusal, /*quiet=*/false);
+    }
+}
+
 TxRefusal MoxController::transmitBlockRefusal() const
 {
     if (m_audioCheckBlocked) {
         TxRefusal refusal = TxRefusals::txInhibited();
-        refusal.text = tr("Stop TX Audio Check to transmit.");
+        refusal.text = audioCheckBlockText();
         return refusal;
     }
     // iPhone app plan Task 34: transmitBlockReason's gate as a TxRefusal,
@@ -2343,7 +2536,7 @@ TxRefusal MoxController::transmitBlockRefusal() const
 
 QString MoxController::transmitBlockReason() const
 {
-    if (m_audioCheckBlocked) { return tr("Stop TX Audio Check to transmit."); }
+    if (m_audioCheckBlocked) { return audioCheckBlockText(); }
     if (m_radioLinkDown) {
         return TxRefusals::radioLinkDown().text;
     }
@@ -2372,20 +2565,25 @@ void MoxController::emitTransmitBlockIfChanged(const QString& before)
 
 void MoxController::setTxInhibited(bool on, const QString& reason)
 {
+    const QPointer<MoxController> lifetime(this);
     const QString before = transmitBlockReason();
     m_txInhibited = on;
     m_txInhibitReason = on ? reason : QString();
     emitTransmitBlockIfChanged(before);
+    if (!lifetime) { return; }
     if (on) {
         dropAppLevelsUnderBlock();
+        if (!lifetime) { return; }
     }
     if (on && m_mox) {
         setMox(false);
+        if (!lifetime) { return; }
     }
     // RADE end-of-over callsigns: a block ends a running tail at once too.
     // G-05: and the send ring's wait.
     if (on) {
         abortEndOfOverTail();
+        if (!lifetime) { return; }
         abortSendRingWait();
     }
 }
@@ -2421,19 +2619,24 @@ void MoxController::dropAppLevelsUnderBlock()
 // ---------------------------------------------------------------------------
 void MoxController::setPaTripped(bool on)
 {
+    const QPointer<MoxController> lifetime(this);
     const QString before = transmitBlockReason();
     m_paTripped = on;
     emitTransmitBlockIfChanged(before);
+    if (!lifetime) { return; }
     if (on) {
         dropAppLevelsUnderBlock();   // Task 7 follow-up, N3
+        if (!lifetime) { return; }
     }
     if (on && m_mox) {
         setMox(false);
+        if (!lifetime) { return; }
     }
     // RADE end-of-over callsigns: a block ends a running tail at once too.
     // G-05: and the send ring's wait.
     if (on) {
         abortEndOfOverTail();
+        if (!lifetime) { return; }
         abortSendRingWait();
     }
 }
@@ -2480,20 +2683,25 @@ QString MoxController::defaultRxOnlyReason()
 
 void MoxController::setRxOnly(bool on, const QString& reason)
 {
+    const QPointer<MoxController> lifetime(this);
     const QString before = transmitBlockReason();
     m_rxOnly = on;
     m_rxOnlyReason = reason.isEmpty() ? defaultRxOnlyReason() : reason;
     emitTransmitBlockIfChanged(before);
+    if (!lifetime) { return; }
     if (on) {
         dropAppLevelsUnderBlock();
+        if (!lifetime) { return; }
     }
     if (on && m_mox) {
         setMox(false);
+        if (!lifetime) { return; }
     }
     // RADE end-of-over callsigns: a block ends a running tail at once too.
     // G-05: and the send ring's wait.
     if (on) {
         abortEndOfOverTail();
+        if (!lifetime) { return; }
         abortSendRingWait();
     }
 }
@@ -2520,17 +2728,22 @@ void MoxController::setRxOnly(bool on, const QString& reason)
 // ---------------------------------------------------------------------------
 void MoxController::setRadioLinkDown(bool on)
 {
+    const QPointer<MoxController> lifetime(this);
     const QString before = transmitBlockReason();
     m_radioLinkDown = on;
     emitTransmitBlockIfChanged(before);
+    if (!lifetime) { return; }
     if (on) {
         dropAppLevelsUnderBlock();
+        if (!lifetime) { return; }
     }
     if (on && m_mox) {
         setMox(false);
+        if (!lifetime) { return; }
     }
     if (on) {
         abortEndOfOverTail();
+        if (!lifetime) { return; }
         abortSendRingWait();
     }
 }
@@ -2561,9 +2774,11 @@ void MoxController::setRadioLinkDown(bool on)
 // ---------------------------------------------------------------------------
 void MoxController::onMoxButton(bool on)
 {
+    const QPointer<MoxController> lifetime(this);
     if (on) {
         m_manualKey = true;
         setMox(true);
+        if (!lifetime) { return; }
         // A refused key leaves chkMOX unchecked, so chkMOX_Click takes its
         // else branch: _manual_mox = false. Task 34: so does a key refused
         // while another device's key is on (MOX stays on, not the
@@ -2576,6 +2791,7 @@ void MoxController::onMoxButton(bool on)
         // station device's own key.
         if (m_currentKeyer.isStation()) {
             setMox(false);
+            if (!lifetime) { return; }
         }
         setManualKey(false);
     }
@@ -2623,6 +2839,7 @@ void MoxController::advanceState(MoxState newState)
 // ---------------------------------------------------------------------------
 void MoxController::stopAllTimers()
 {
+    const QPointer<MoxController> lifetime(this);
     m_rfDelayTimer.stop();
     m_moxDelayTimer.stop();
     m_spaceDelayTimer.stop();
@@ -2639,6 +2856,7 @@ void MoxController::stopAllTimers()
     if (m_waitingForEndOfOverTail) {
         m_waitingForEndOfOverTail = false;
         emit endOfOverTailChanged(false);
+        if (!lifetime) { return; }
     }
     // m_breakInDelayTimer is never started in 3M-1a so stop() is a no-op,
     // but include it for completeness so future 3M-2 CW code gets the guard
@@ -3212,12 +3430,23 @@ void MoxController::onMicPttFromRadio(bool pressed)
     // PTTMode.MIC from receive (console.cs:25526-25541), a release unkeys
     // only in PTTMode.MIC (console.cs:25589-25595), and neither does
     // anything during a manual key. Receiver and transmit gaps plan, Task 7.
+    // NereusSDR (2026-12-26): a PTT held through a lost link waits for its
+    // release, like one held through StopAllTx.
+    if (std::exchange(m_micNeedsNewPress, false) && pressed) {
+        m_micPtt = true;
+        m_stopAllTxWait |= kRefusedMic;
+        qCInfo(lcDsp) << "MoxController: the radio's PTT was held through the lost link;"
+                         " it keys again after it is released";
+        return;
+    }
     const bool pressEdge = pressed && !m_micPtt;
     m_micPtt = pressed;
     if (!pressed) {
         m_micTakePressDown = false;   // Task 77 fix round 2
         clearHeldBits(kRefusedMic);   // M3 and R-R3-36: a new press
+        if (!scopeOwner) { return; }
         clearCwHoldIfReleased();      // CW transmit: the CW key's hold too
+        if (!scopeOwner) { return; }
     }
     // iPhone app plan Task 77 (rulings 8.8, 8.9): while another device
     // holds transmit, whatever its key (tx.key, TUNE, two-tone, a Tuner
@@ -3248,11 +3477,18 @@ void MoxController::onMicPttFromRadio(bool pressed)
         if (transmitBlocked()) {
             const TxRefusal blocked = transmitBlockRefusal();
             reportRefusal(blocked.text, blocked, /*quiet=*/false);
+            if (!scopeOwner) { return; }
+        } else if (interceptKey()) {
+            // PA gain calibration: the press ends the other device's run. It
+            // takes nothing and keys nothing; the next press takes transmit.
+            if (!scopeOwner) { return; }
         } else {
             const KeyingAnswer answer =
                 m_keyingGate(PttMode::Mic, KeyerIdentity::station(PttMode::Mic));
+            if (!scopeOwner) { return; }
             if (answer.verdict == KeyingVerdict::Refuse) {
                 reportRefusal(answer.refusal.text, answer.refusal, /*quiet=*/false);
+                if (!scopeOwner) { return; }
             }
             // Task 77 fix round 2: only the press that took keys once the
             // take ends; one refused while a take runs ("Transmit is
@@ -3264,6 +3500,14 @@ void MoxController::onMicPttFromRadio(bool pressed)
             m_notQueuedHeld |= kRefusedMic;
         }
         return;
+    }
+    if (pressEdge && interceptPressDuringTune(kRefusedMic)) {
+        return;
+    }
+    if (!scopeOwner) { return; }
+    if (pressEdge) {
+        reportAudioCheckPress();
+        if (!scopeOwner) { return; }
     }
     pollPtt();
 }
@@ -3346,6 +3590,7 @@ void MoxController::onCatPtt(bool pressed, const KeyerIdentity& requester)
     // is for every source.
     if (pressed && transmitBlocked()) {   // Task 16: and receive only
         qCInfo(lcDsp) << "MoxController: CAT PTT refused while transmit is blocked";
+        reportAudioCheckPress();
         return;
     }
     // Task 7 follow-up, N2: a rising edge is a new press too. A refusal
@@ -3366,6 +3611,10 @@ void MoxController::onCatPtt(bool pressed, const KeyerIdentity& requester)
             if (!lifetime || m_acceptedRequestGeneration != before + 1) { return; }
         }
     }
+    if (pressed && !m_catPtt && interceptPressDuringTune(kRefusedCat)) {
+        return;   // the level is never recorded, so it keys nothing later
+    }
+    if (!lifetime) { return; }
     const bool cancelPending = !pressed && !m_mox && requester.requestTag != 0
         && m_catRequester.requestTag == requester.requestTag;
     m_catRequester = requester;
@@ -3393,6 +3642,7 @@ void MoxController::onCatPtt(bool pressed, const KeyerIdentity& requester)
 // ---------------------------------------------------------------------------
 void MoxController::onVoxActive(bool active)
 {
+    const QPointer<MoxController> lifetime(this);
     // From Thetis console.cs:25475 [v2.10.3.15]:
     //   bool vox_ptt = vox_ok && Audio.VOXActive;
     // (cw_ptt, two lines above it, carries: //[2.10.3.9]MW0LGE only want to do this on semi breakin  [original inline comment from console.cs:25473])
@@ -3404,6 +3654,7 @@ void MoxController::onVoxActive(bool active)
     if (!active) {
         clearHeldBits(kRefusedVox);   // M3 and R-R3-36: a new press
     }
+    if (!lifetime) { return; }
     pollPtt();
 }
 
@@ -3423,9 +3674,11 @@ void MoxController::onVoxActive(bool active)
 // ---------------------------------------------------------------------------
 void MoxController::onSpacePtt(bool pressed)
 {
+    const QPointer<MoxController> lifetime(this);
     // From Thetis console.cs:26680 [v2.10.3.13]: _current_ptt_mode = PTTMode.SPACE;
     if (pressed) {
         setPttMode(PttMode::Space);
+        if (!lifetime) { return; }
     }
     // From Thetis console.cs:26681 [v2.10.3.13]: chkMOX.Checked = !chkMOX.Checked;
     setMox(pressed);
@@ -3441,9 +3694,11 @@ void MoxController::onSpacePtt(bool pressed)
 // ---------------------------------------------------------------------------
 void MoxController::onX2Ptt(bool pressed)
 {
+    const QPointer<MoxController> lifetime(this);
     // PTTMode::X2 per enums.cs:353 [v2.10.3.13]
     if (pressed) {
         setPttMode(PttMode::X2);
+        if (!lifetime) { return; }
     }
     setMox(pressed);
 }
@@ -3460,12 +3715,23 @@ void MoxController::onX2Ptt(bool pressed)
 // ---------------------------------------------------------------------------
 void MoxController::onCwPtt(bool pressed)
 {
+    const QPointer<MoxController> lifetime(this);
+    const bool pressEdge = pressed && !m_cwSerialPtt;
     m_cwSerialPtt = pressed;
+    if (pressEdge && interceptPressDuringTune(kRefusedCw)) {
+        return;
+    }
+    if (pressEdge && m_cwModeActive) {
+        reportAudioCheckPress();
+        if (!lifetime) { return; }
+    }
     if (!pressed) {
         clearCwHoldIfReleased();      // M3 and R-R3-36: a new press
+        if (!lifetime) { return; }
         sweepStopAllTxWait();
     }
     pollPtt();
+    if (!lifetime) { return; }
     if (!pressed) {
         reportIfSourcesReleased();
     }
@@ -3483,7 +3749,11 @@ void MoxController::onCwPtt(bool pressed)
 void MoxController::onCwKeyStatus(bool dot, bool dash)
 {
     const bool down = dot || dash;
+    const bool pressEdge = down && !m_cwPaddleDown;
     m_cwPaddleDown = down;
+    if (pressEdge && interceptPressDuringTune(kRefusedCw)) {
+        return;
+    }
     if (!down) {
         clearCwHoldIfReleased();
         return;
@@ -3517,12 +3787,17 @@ void MoxController::onTciPtt(bool pressed)
     // trx:N,false.
     if (pressed && transmitBlocked()) {   // Task 16: and receive only
         qCInfo(lcDsp) << "MoxController: TCI PTT refused while transmit is blocked";
+        reportAudioCheckPress();
         return;
     }
     // Task 7 follow-up, N2: a rising edge is a new press too (see
     // onCatPtt): an app's second trx:N,true after a refusal is told again.
     if (!pressed || !m_tciPtt) {
         clearHeldBits(kRefusedTci);   // M3 and R-R3-36: a new press
+    }
+    if (!lifetime) { return; }
+    if (pressed && !m_tciPtt && interceptPressDuringTune(kRefusedTci)) {
+        return;   // the level is never recorded, so it keys nothing later
     }
     if (!lifetime) { return; }
     if (pressed && m_mox) {

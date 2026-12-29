@@ -74,6 +74,9 @@
 //             the device asked for, not always slice A (JJ's phone run, PR
 //             808), and words a refusal with that slice's letter
 //             (saveSliceReason). AI tooling: Anthropic Claude Code.
+// 2026-12-26  J.J. Boyd / KG4VCF; the disks come from RecordingDiskWatch,
+//             so no drive holds up this thread. AI tooling: Anthropic
+//             Claude Code.
 
 #include "RecordingService.h"
 
@@ -87,6 +90,7 @@
 #include "core/SpotSourceHost.h"
 #include "core/meters/SliceMeterPump.h"
 #include "core/recordings/ContactRecorder.h"
+#include "core/recordings/RecordingDiskWatch.h"
 #include "core/recordings/RecordingNames.h"
 #include "core/recordings/RecordingStore.h"
 #include "core/ReceiverManager.h"
@@ -204,7 +208,8 @@ RecordingService::RecordingService(RadioModel* radio, QObject* parent)
     , m_onAir(std::make_unique<OnAirSource>(*this))
 {
     m_dsr = std::make_unique<DsrRecorder>();
-    m_dsrVolumes = [] { return RecordingDisks::volumes(); };
+    m_disks = std::make_unique<RecordingDiskWatch>();
+    connect(m_disks.get(), &RecordingDiskWatch::answered, this, &RecordingService::onDisksAnswered);
     m_voiceKeyer = std::make_unique<VoiceKeyer>(*this, radio != nullptr ? radio->moxController() : nullptr,
                                                 m_onAir.get());
     if (radio != nullptr) {
@@ -370,6 +375,7 @@ void RecordingService::setSettings(const RecordingSettings& s)
     for (const std::unique_ptr<ContactRecorder>& recorder : m_recorders) {
         if (recorder) {
             recorder->setKeepMyVoice(m_settings.keepMyVoice);
+            recorder->setLevelsDb(m_settings.receiveLevelDb, m_settings.myVoiceLevelDb);
         }
     }
     for (SliceRecord& rec : m_records) {
@@ -522,6 +528,7 @@ void RecordingService::startRecording(int sliceId, const QString& byDeviceName)
 
     ContactRecorder* recorder = recorderFor(sliceId);
     recorder->setKeepMyVoice(m_settings.keepMyVoice);
+    recorder->setLevelsDb(m_settings.receiveLevelDb, m_settings.myVoiceLevelDb);
     recorder->setTransmitting(m_transmitting);
     recorder->takeHeardSound();
 
@@ -1447,7 +1454,7 @@ void RecordingService::setWriterFactoryForTest(WriterFactory factory)
 void RecordingService::setDsrVolumesForTest(VolumesProvider provider)
 {
     if (provider) {
-        m_dsrVolumes = std::move(provider);
+        m_disks->setVolumesForTest(std::move(provider));
     }
     m_dsrReasonKnown = false;
 }
@@ -1483,9 +1490,31 @@ void RecordingService::pumpForTest()
 
 // ---- The Digital Spectrum Recorder.
 
-QList<RecordingVolume> RecordingService::dsrVolumes() const
+QList<RecordingVolume> RecordingService::recordingVolumes() const
 {
-    return m_dsrVolumes ? m_dsrVolumes() : RecordingDisks::volumes();
+    return m_disks->volumes();
+}
+
+std::optional<qint64> RecordingService::recordingsFreeBytes() const
+{
+    if (m_storeFolder.isEmpty()) {
+        return -1;
+    }
+    return m_disks->folderFreeBytes();
+}
+
+void RecordingService::refreshDisks()
+{
+    ensureStoreOpen();
+    m_disks->setFolder(m_storeFolder);
+    m_disks->refresh();
+}
+
+void RecordingService::refreshFreeBytes()
+{
+    ensureStoreOpen();
+    m_disks->setFolder(m_storeFolder);
+    m_disks->refreshFolder();
 }
 
 QString RecordingService::dsrReasonWords(DsrOff why)
@@ -1505,18 +1534,24 @@ QString RecordingService::dsrReasonWords(DsrOff why)
     return QString();
 }
 
-RecordingService::DsrOff RecordingService::dsrDiskProblem(const QList<RecordingVolume>& volumes) const
+std::optional<RecordingService::DsrOff> RecordingService::dsrDiskProblem() const
 {
+    const QList<RecordingVolume>& volumes = m_disks->volumes();
     const QString disk = QDir::fromNativeSeparators(m_settings.dsrDisk);
+    if (!m_disks->complete()) {
+        // The Core's own disk answers ahead of the rest, and is enough
+        // when it is the one to use.
+        const bool ownWillDo = disk.isEmpty()
+            && std::any_of(volumes.cbegin(), volumes.cend(),
+                           [](const RecordingVolume& v) { return v.isCoreOwnDisk && !v.isSdCard; });
+        return ownWillDo ? std::optional<DsrOff>(DsrOff::None) : std::nullopt;
+    }
     const auto chosen = std::find_if(volumes.cbegin(), volumes.cend(), [&disk](const RecordingVolume& v) {
         return disk.isEmpty() ? v.isCoreOwnDisk : QDir::fromNativeSeparators(v.rootPath) == disk;
     });
     if (chosen == volumes.cend()) {
         // The Core's own disk is always there.
         return disk.isEmpty() ? DsrOff::None : DsrOff::DiskMissing;
-    }
-    if (!disk.isEmpty() && !QDir(chosen->rootPath).exists()) {
-        return DsrOff::DiskMissing;
     }
     if (chosen->isSdCard) {
         // A14: the loop never wears an SD card.
@@ -1530,8 +1565,14 @@ RecordingService::DsrOff RecordingService::dsrDiskProblem(const QList<RecordingV
 DsrStatus RecordingService::dsrStatus() const
 {
     if (!m_dsrReasonKnown) {
-        m_dsrOff = m_settings.dsrEnabled ? dsrDiskProblem(dsrVolumes()) : DsrOff::None;
-        m_dsrReasonKnown = true;
+        if (m_settings.dsrEnabled && !m_disks->asked()) {
+            m_disks->refresh();
+        }
+        // Not known until the disks answer: no reason yet.
+        const std::optional<DsrOff> problem =
+            m_settings.dsrEnabled ? dsrDiskProblem() : std::optional<DsrOff>(DsrOff::None);
+        m_dsrOff = problem.value_or(DsrOff::None);
+        m_dsrReasonKnown = problem.has_value();
     }
     DsrStatus st = m_dsrFigures;
     st.enabled = m_settings.dsrEnabled;
@@ -1666,24 +1707,40 @@ void RecordingService::setRadioStreaming(bool on)
 
 void RecordingService::applyDsr()
 {
-    DsrOff problem = DsrOff::None;
+    const quint64 before = m_disks->answers();
+    if (m_settings.dsrEnabled) {
+        m_disks->refresh();
+    }
+    settleDsr(m_disks->answers() != before);
+}
+
+void RecordingService::settleDsr(bool fresh)
+{
+    std::optional<DsrOff> problem = DsrOff::None;
     QString path;
     bool want = false;
     const qint64 limit =
         qint64(std::max(m_settings.dsrSizeLimitGb, RecordingSettings::kDsrSizeLimitGbMin)) * kBytesPerGb;
     if (m_settings.dsrEnabled) {
-        problem = dsrDiskProblem(dsrVolumes());
-        want = problem == DsrOff::None && m_radioStreaming;
         path = QDir(m_settings.dsrFolder()).filePath(QString::fromLatin1(kDsrFileName));
+        problem = dsrDiskProblem();
+        if (problem == DsrOff::None && !fresh && !m_settings.dsrDisk.isEmpty()
+            && !(m_dsrRunning && path == m_dsrPath)) {
+            // It may have been unplugged since the last answer, and its
+            // folder made anew on the Core's own disk.
+            problem.reset();
+        }
+        want = problem == DsrOff::None && m_radioStreaming;
     }
+    m_dsrWaitsForDisks = !problem.has_value();
     if (m_dsrRunning && (!want || path != m_dsrPath || limit != m_dsrLimit)) {
         stopDsr();
     }
     if (want && !m_dsrRunning) {
         startDsr(path, limit);
     }
-    m_dsrOff = problem;
-    m_dsrReasonKnown = true;
+    m_dsrOff = problem.value_or(DsrOff::None);
+    m_dsrReasonKnown = problem.has_value();
     updateDsrDiskTimer();
     emit dsrChanged();
 }
@@ -1769,18 +1826,33 @@ void RecordingService::checkDsrDisk()
     if (!m_settings.dsrEnabled || !m_radioStreaming) {
         return;
     }
-    const DsrOff problem = dsrDiskProblem(dsrVolumes());
-    if (m_dsrRunning && problem != DsrOff::None) {
-        // Section 7: the recorder stops and says its disk is missing;
-        // recordings go on.
-        qCWarning(lcRecordings) << "the spectrum recorder stops:" << dsrReasonWords(problem);
-        stopDsr();
-        m_dsrOff = problem;
-        emit dsrChanged();
-    } else if (!m_dsrRunning && problem == DsrOff::None && m_dsrOff == DsrOff::DiskMissing) {
-        // The disk is back.
-        applyDsr();
+    m_disks->refresh();   // onDisksAnswered takes it from there
+}
+
+void RecordingService::onDisksAnswered(bool disks)
+{
+    const std::optional<DsrOff> problem =
+        disks && m_settings.dsrEnabled ? dsrDiskProblem() : std::nullopt;
+    if (problem.has_value()) {
+        if (*problem == DsrOff::None) {
+            if (!m_dsrRunning && (m_dsrWaitsForDisks || m_dsrOff == DsrOff::DiskMissing)) {
+                // The disks answered, or the disk is back.
+                settleDsr(true);
+            }
+        } else if (m_dsrRunning || m_dsrWaitsForDisks || m_dsrOff != *problem) {
+            if (m_dsrRunning) {
+                // Section 7: the recorder stops and says its disk is
+                // missing; recordings go on.
+                qCWarning(lcRecordings) << "the spectrum recorder stops:" << dsrReasonWords(*problem);
+                stopDsr();
+            }
+            m_dsrWaitsForDisks = false;
+            m_dsrOff = *problem;
+            m_dsrReasonKnown = true;
+            emit dsrChanged();
+        }
     }
+    emit disksAnswered(disks);
 }
 
 void RecordingService::updateDsrDiskTimer()
@@ -1822,9 +1894,11 @@ void RecordingService::onDsrFailed(quint64 token)
     endAllRewinds(true);
     m_dsrRunning = false;
     m_dsr->setAccepting(false);
-    const DsrOff problem = dsrDiskProblem(dsrVolumes());
+    const DsrOff problem = dsrDiskProblem().value_or(DsrOff::None);
     m_dsrOff = problem == DsrOff::None ? DsrOff::CannotWrite : problem;
     m_dsrReasonKnown = true;
+    // A disk that has gone is told as missing once the disks answer.
+    m_disks->refresh();
     qCWarning(lcRecordings) << "the spectrum recorder stops:" << dsrReasonWords(m_dsrOff);
     // The worker has closed the file; this sends what it still holds.
     QMetaObject::invokeMethod(m_workerContext, [this, token] {
@@ -2503,6 +2577,9 @@ struct RecordingService::SaveJob {
     std::unique_ptr<Resampler> resampler;
     std::vector<float> sound;
     std::vector<float> resampled;
+    // At the level of what you hear, and limited, as a Contact recording is.
+    float gain = 1.0f;
+    RecordingLimiter limiter;
 };
 
 std::shared_ptr<DsrRingFile> RecordingService::stretchFor(int slice, qint64 utcNs) const
@@ -2742,6 +2819,7 @@ bool RecordingService::startSave(std::shared_ptr<DsrRingFile> source, const DsrS
     job->source = std::move(source);
     job->extent = extent;
     job->path = pending.workPath;
+    job->gain = std::pow(10.0f, float(m_settings.receiveLevelDb) / 20.0f);
     const AudioFileSpec spec{format, ContactRecorder::kFileRateHz, 1, ContactRecorder::kMonoKbitPerSec};
     QMetaObject::invokeMethod(m_workerContext, [this, job, spec, sound, soundReceiver, soundRateHz] {
         QString error;
@@ -2794,11 +2872,21 @@ void RecordingService::workerSaveStep(const std::shared_ptr<SaveJob>& job)
         const int n = rendered > 0 ? job->resampler->processInto(job->sound.data(), rendered, job->resampled.data(),
                                                                  int(job->resampled.size()))
                                    : 0;
-        if (n > 0 && !job->writer->write(job->resampled.data(), n)) {
+        for (int i = 0; i < n; ++i) {
+            job->resampled[size_t(i)] *= job->gain;
+        }
+        int ready = job->limiter.process(job->resampled.data(), n);
+        bool wrote = ready <= 0 || job->writer->write(job->resampled.data(), ready);
+        const bool last = job->render->done() || rendered <= 0;
+        if (wrote && last) {
+            ready = job->limiter.flush(job->resampled.data());
+            wrote = ready <= 0 || job->writer->write(job->resampled.data(), ready);
+        }
+        if (!wrote) {
             done = true;
             ok = false;
             error = QStringLiteral("the disk refused the sound");
-        } else if (job->render->done() || rendered <= 0) {
+        } else if (last) {
             done = true;
             ok = job->writer->finish();
             lengthMs = job->render->framesDone() * 1000 / DsrSoundRender::kDspRateHz;

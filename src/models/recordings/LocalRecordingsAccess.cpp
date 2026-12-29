@@ -51,7 +51,6 @@
 #include <algorithm>
 
 #include "core/LogCategories.h"
-#include "core/recordings/RecordingDisks.h"
 #include "core/recordings/RecordingService.h"
 #include "core/recordings/RecordingStore.h"
 #include "core/recordings/VoiceKeyer.h"
@@ -485,7 +484,7 @@ void LocalRecordingsAccess::setSettings(const QJsonObject& changed)
     }
     RecordingSettings settings = recordings->settings();
     QString refusal;
-    if (!RecordingsFacade::applySettingsChange(changed, RecordingDisks::volumes(), &settings,
+    if (!RecordingsFacade::applySettingsChange(changed, recordings->recordingVolumes(), &settings,
                                                &refusal)) {
         emit refused(refusal);
         return;

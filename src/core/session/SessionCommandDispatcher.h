@@ -86,6 +86,14 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: startPaGainCalibration and paGainCalibration.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25: setPowerLimit.
+//   2026-12-25: setOutputAmp.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-21: Receive plugins phase 2: the rxPlugins.* verbs
+//               (handleRxPlugins). Brian Sutton (W4KZO), AI-assisted via
+//               Anthropic Claude Code.
 //   2026-12-07  Simo / IU3QEZ       Zero beat: the zeroBeat verb
 //                                    (zeroBeatVersion 1), a slice verb.
 //                                    AI-assisted via Anthropic Claude Code.
@@ -275,6 +283,7 @@
 #include <QHash>
 #include <QJsonObject>
 #include <QSet>
+#include <QVector>
 
 #include <functional>
 #include <optional>
@@ -282,6 +291,7 @@
 
 #include "core/SupportBundle.h"
 #include "core/session/RemoteKeying.h"
+#include "models/Band.h"
 #include "core/session/RemoteMicSource.h"
 #include "core/session/SessionMessages.h"
 #include "core/session/StationDevicesFacade.h"
@@ -551,6 +561,13 @@ public:
         std::function<SessionMessage(const SessionMessage& invoke, const QString& owner,
                                      const QByteArray& requester, const CwRequest& request)>
             cw;
+        /// PA gain calibration (paGainCalibrationVersion 1): the start
+        /// (`bands` not empty) or an answer (`action`) from `requester` on
+        /// the session `owner`. Empty when done, or why not. Unset, both
+        /// are refused stationReceiveOnly.
+        std::function<TxRefusal(const QByteArray& requester, const QString& owner,
+                                const QVector<Band>& bands, const QByteArray& action)>
+            paGainCalibration;
     };
     void setTransmitAccess(TransmitAccess access) { m_transmitAccess = std::move(access); }
     /// iPhone app Task 74 (R-IOS-30): the Core's confirm step, which
@@ -702,6 +719,10 @@ private:
     // R-R3-49 (parity Task 2, transmitSettingsVersion 2): the TX applet's
     // Tune Power slider, through the Core's own TransmitModel.
     void handleTunePowerForTxBand(const NereusSDR::SessionMessage& invoke);
+    // Power limits (powerLimitsVersion 1): setPowerLimit.
+    void handleSetPowerLimit(const NereusSDR::SessionMessage& invoke);
+    // The AMP button (outputPinsVersion 1): setOutputAmp.
+    void handleSetOutputAmp(const NereusSDR::SessionMessage& invoke);
     // R-IOS-27, R-IOS-06 (bandSelectVersion 1): the desktop's band button on
     // one slice, RadioModel::onBandButtonClicked(SliceModel*, Band).
     void handleSelectBand(const NereusSDR::SessionMessage& invoke);
@@ -764,9 +785,14 @@ private:
     // requestCancelLevelCalibration).
     void handleStartLevelCalibration(const NereusSDR::SessionMessage& invoke);
     void handleCancelLevelCalibration(const NereusSDR::SessionMessage& invoke);
+    // PA gain calibration: startPaGainCalibration and paGainCalibration.
+    void handlePaGainCalibration(const NereusSDR::SessionMessage& invoke);
     // Zero beat (zeroBeatVersion 1): Thetis's zero beat on a slice
     // (RadioModel::requestZeroBeat).
     void handleZeroBeat(const NereusSDR::SessionMessage& invoke);
+    // Receive plugins phase 2 (rxPluginsVersion 1): the rxPlugins.* verbs
+    // (RxPluginController).
+    void handleRxPlugins(const NereusSDR::SessionMessage& invoke);
     // Parity Task 16 (dspInfoVersion 1): the filter graph's curve for a
     // slice's receiver (RadioModel::filterResponseForStation).
     void handleFilterResponse(const NereusSDR::SessionMessage& invoke);

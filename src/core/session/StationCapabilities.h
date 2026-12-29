@@ -59,6 +59,16 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: pulsedTuneVersion.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25: paGainCalibrationVersion.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25: powerLimitsVersion.
+//   2026-12-25: outputPinsVersion.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-21: Receive plugins phase 2: rxPluginsVersion, for a peer that
+//               declared rxPlugins. Brian Sutton (W4KZO), AI-assisted via
+//               Anthropic Claude Code.
 //   2026-12-07: Zero beat: zeroBeatVersion, for a peer that declared zeroBeat.
 //               Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
 //   2026-11-15: Recording plan Task 5: recordingsVersion, for a peer that declared recordings.
@@ -371,6 +381,68 @@ struct StationCapabilities {
     HPSDRModel hpsdrModel = HPSDRModel::FIRST;
     // True only for an explicitly selected, currently connected model.
     bool manualRadioModel = false;
+    /// The automatic notch's tuning: 1 means every slice carries anfTaps,
+    /// anfDelay, anfGain, anfLeakage and anfPosition and takes writes of
+    /// them. Sent after manualRadioModel and before coreBuildInfo, only to a
+    /// peer at minor 11 whose hello declared `anfTuning` 1. 0 (absent): the
+    /// controls are disabled.
+    int anfTuningVersion = 0;
+    /// The CW peak filter's shape: 1 means every slice carries apfType,
+    /// apfBandwidthHz and apfGain and takes writes of them. Sent after
+    /// anfTuningVersion and before coreBuildInfo, only to a peer at minor 11
+    /// whose hello declared `apfShape` 1. 0 (absent): the controls are
+    /// disabled.
+    int apfShapeVersion = 0;
+    /// The watt meter correction for each band: 1 means the Core corrects
+    /// its forward and reflected watts for the band and takes the
+    /// `hardware/<mac>/paCalibration/bandCorrection/` settings. Sent after
+    /// apfShapeVersion and before coreBuildInfo, only to a peer at minor 11
+    /// whose hello declared `wattMeterCorrection` 1. 0 (absent): the
+    /// controls are disabled.
+    int wattMeterCorrectionVersion = 0;
+    /// The PA gain calibration: 1 means the Core runs it for a remote window
+    /// (startPaGainCalibration, paGainCalibration) and sends its progress as
+    /// the radio's paGainCalibration property. Sent after
+    /// wattMeterCorrectionVersion and before coreBuildInfo, only to a peer at
+    /// minor 11 whose hello declared `paGainCalibration` 1. 0 (absent): the
+    /// controls are disabled.
+    int paGainCalibrationVersion = 0;
+    /// Power limits: 1 means the Core sends each band's RF Power and Tune
+    /// limit as transmit's limitPowerByBandJson and
+    /// limitTunePowerByBandJson and takes setPowerLimit. Sent after
+    /// paGainCalibrationVersion and before coreBuildInfo, only to a peer at
+    /// minor 11 whose hello declared `powerLimits` 1. 0 (absent): the
+    /// controls are disabled.
+    int powerLimitsVersion = 0;
+    /// The WaveNode meter: 1 means a paired window may pick the WaveNode
+    /// plugged into the Core and see its state (waveNode.meter). The readings
+    /// travel with audioTools.read, as every WaveNode source does. Sent after
+    /// powerLimitsVersion and before coreBuildInfo, only to a paired
+    /// peer whose hello declared `waveNodeUsb` 1. 0 (absent): the Core's meter
+    /// controls are disabled.
+    int waveNodeUsbVersion = 0;
+    /// The Core's HF-Auto buttons: 1 means a paired window may send
+    /// hfAuto.control. Sent after waveNodeUsbVersion and before coreBuildInfo,
+    /// with hfAutoVersion and only to a peer whose hello declared
+    /// `hfAutoControl` 1. 0 (absent): the Core's tuner can only be read.
+    int hfAutoControlVersion = 0;
+
+    /// Pulsed TUNE: 1 means the Core pulses TUNE when its option is on, and
+    /// carries transmit's pulsedTune, pulsedTuneRate, pulsedTuneOnPercent,
+    /// pulsedTuneRampMs, tunePulsing and pulsedTuneMinOnMs. Sent after
+    /// hfAutoControlVersion and before coreBuildInfo, only to a peer at minor 11 whose hello declared
+    /// `pulsedTune` 1. 0 (absent): the controls are disabled.
+    int pulsedTuneVersion = 0;
+
+    /// The output pins: 1 on a Core whose `radio` object carries
+    /// dxOutputsByte, outputAmpInUse and outputAmpOn, whose OC table takes
+    /// the Anvelina's DX OUT 7 to 10 (oc/dx/followBand and their ticks and
+    /// transmit actions) and the amp ticks (oc/amp), and which takes
+    /// setOutputAmp (the AMP button). Sent
+    /// after pulsedTuneVersion and before coreBuildInfo, only to a peer
+    /// at agreed minor 11 whose hello declared `outputPins` 1. 0 (absent):
+    /// a window shows them disabled.
+    int outputPinsVersion = 0;
     /// ProtocolVersion as an integer: 1 or 2. 0: not reported.
     int radioProtocol = 0;
     /// The radio's LAN address as the Core sees it. Empty: not reported.
@@ -989,6 +1061,13 @@ struct StationCapabilities {
     int nnrLoadWarningVersion = 0;
     /// Paired peers may inspect and configure the Core's USB band adapter.
     int usbBcdVersion = 0;
+    /// 2 means the Core has one station log for every device: it mirrors the
+    /// log's state as the read-only `logbook` object and takes
+    /// logbook.exchange.v2. Sent after rxPluginsVersion and before
+    /// coreBuildInfo, only to a paired device at minor 11 whose hello declared
+    /// `logbook` 2. 0 (absent): the log is shared through logbook.exchange.v1,
+    /// which only adds contacts.
+    int logbookVersion = 0;
     /// Band stack plan Task 4: 1 means the Core mirrors its band stack document
     /// as the read-only `bandStack` object and takes the bandStack.* verbs. Sent
     /// after nnrLoadWarningVersion and before coreBuildInfo, only to a peer at
@@ -1009,6 +1088,12 @@ struct StationCapabilities {
     /// minor 11 whose hello declared `zeroBeat` 1, on a Core that runs its
     /// own radio. 0 (absent): a window's zero beat is unavailable.
     int zeroBeatVersion = 0;
+    /// Receive plugins phase 2: 1 means the Core sends the `rxPlugins`
+    /// object (its plugins and each slice's) and takes the rxPlugins.*
+    /// verbs. Sent right before logbookVersion and coreBuildInfo, only to a peer at
+    /// minor 11 whose hello declared `rxPlugins` 1, on a Core that
+    /// runs its own radio. 0 (absent): FX is disabled in a remote window.
+    int rxPluginsVersion = 0;
     int psAlgorithmVersion = 0;
     int propertyResultVersion = 0;
     int dspAssetVersion = 0;

@@ -10,6 +10,7 @@
 #include <QtTest>
 
 #include <QComboBox>
+#include <QListWidget>
 #include <QDialog>
 #include <QGroupBox>
 #include <QKeyEvent>
@@ -32,6 +33,8 @@
 #include "gui/hotkeys/HotKeyTargets.h"
 #include "gui/hotkeys/midi/MidiInput.h"
 #include "gui/hotkeys/midi/MidiProfile.h"
+#include "gui/setup/ActionSearchCombo.h"
+#include "gui/setup/HotKeySetupCommon.h"
 #include "gui/setup/MidiSetupPage.h"
 #include "models/SliceModel.h"
 
@@ -162,6 +165,68 @@ private:
     }
 
 private slots:
+    void searchWordsMatchInAnyOrder()
+    {
+        const QString group = QStringLiteral("Band and mode");
+        const QString name = QStringLiteral("Band 80 m");
+        for (const char* query : {"", "80", "80m", "band 80", "80 band", "MODE 80 M"}) {
+            QVERIFY2(ActionSearchCombo::matches(QString::fromLatin1(query), group, name), query);
+        }
+        QVERIFY(!ActionSearchCombo::matches(QStringLiteral("80 filter"), group, name));
+        QVERIFY(ActionSearchCombo::matches(QStringLiteral("qsk"), QStringLiteral("CW"),
+                                           QStringLiteral("CW break-in semi or QSK")));
+    }
+
+    // Typing narrows the open list, Enter picks, Escape and a disabled row don't.
+    void theActionListSearches()
+    {
+        ActionSearchCombo combo;
+        HotKeySetup::fillActionCombo(&combo, QStringLiteral("None"));
+        const int hold = combo.findData(QStringLiteral("tx.hold"));
+        HotKeySetup::disableComboItem(&combo, hold, QStringLiteral("Not on a knob."));
+        combo.show();
+        QSignalSpy activated(&combo, &QComboBox::activated);
+        combo.showPopup();
+        QListWidget* const list = combo.listForTest();
+        QLineEdit* const search = combo.searchFieldForTest();
+        QVERIFY(list && search);
+        QCOMPARE(list->count(), combo.count());
+        const auto shown = [&] {
+            QStringList ids;
+            for (int i = 0; i < list->count(); ++i) {
+                const QString id = combo.itemData(i).toString();
+                if (!list->item(i)->isHidden() && !id.isEmpty()) { ids.append(id); }
+            }
+            return ids;
+        };
+        QTest::keyClicks(search, QStringLiteral("80m"));
+        QCOMPARE(shown(), QStringList{QStringLiteral("band.80m")});
+        QTest::keyClick(search, Qt::Key_Return);
+        QCOMPARE(combo.currentData().toString(), QStringLiteral("band.80m"));
+        QCOMPARE(activated.count(), 1);
+
+        combo.showPopup();
+        QVERIFY(search->text().isEmpty());
+        QTest::keyClicks(search, QStringLiteral("hold to talk"));
+        QCOMPARE(shown(), QStringList{QStringLiteral("tx.hold")});
+        QTest::keyClick(search, Qt::Key_Return);
+        QCOMPARE(activated.count(), 1);
+        QTest::keyClick(search, Qt::Key_Escape);
+        QVERIFY(!search->isVisible());
+        QCOMPARE(combo.currentData().toString(), QStringLiteral("band.80m"));
+
+        combo.showPopup();
+        QTest::keyClicks(search, QStringLiteral("nothing like this"));
+        QVERIFY(shown().isEmpty());
+        QTest::keyClick(search, Qt::Key_Return);
+        QCOMPARE(activated.count(), 1);
+        if (qEnvironmentVariableIsSet("NEREUS_SHOT")) {
+            search->setText(QStringLiteral("band"));
+            search->window()->grab().save(qEnvironmentVariable("NEREUS_SHOT"));
+        }
+        combo.hidePopup();
+    }
+
     void init()
     {
         AppSettings::instance().clear();

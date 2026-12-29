@@ -43,6 +43,9 @@
 // 2026-10-10: One setter per FFT setting and resetInputHistoryAll
 // (R-DSP-30, R-DSP-33). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 // Claude Code.
+// 2026-12-25: Frames waiting for a held GUI thread stop at about 2 s
+//             (FFTEngine::connectLinearFrames). J.J. Boyd (KG4VCF), with
+//             AI-assisted implementation via Anthropic Claude Code.
 // 2026-10-11: Follow-up wave F6: each purge has a generation, which the
 // frames computed after it carry. J.J. Boyd (KG4VCF), AI-assisted via
 // Anthropic Claude Code.
@@ -387,7 +390,7 @@ FFTEngine* FftEnginePool::createEngine(const FftSourceKey& key,
         // fftFrameReady share the same parameter list (both carry the
         // engine's receiverId first). Filter frames already on their way
         // from an input that was replaced while the GUI was busy.
-        connect(engine, &FFTEngine::fftReadyLinear, this,
+        engine->connectLinearFrames(this,
                 [this](int stream, const QVector<float>& bins, double enb,
                        double offset, quint64 generation) {
             if (generation >= m_streamPurge.value(stream)) {

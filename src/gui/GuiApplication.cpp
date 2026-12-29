@@ -1,5 +1,8 @@
 // no-port-check: NereusSDR-original application shutdown boundary.
 // Modification history (NereusSDR):
+//   2026-12-26 - J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code:
+//                 installs ChildWindowDpiFilter on Windows, and gives a window whose
+//                 graphics device was lost a new one before it paints.
 //   2026-12-14 - Attribute long GUI events to CPU, nested work and waits.
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-10-04 — J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
@@ -17,6 +20,8 @@
 //                 switchTo returns; diagnostics only.
 
 #include "GuiApplication.h"
+#include "ChildWindowDpiFilter.h"
+#include "GraphicsDeviceLoss.h"
 
 #include "core/LogCategories.h"
 #include "gui/containers/ProfileSwitchTrace.h"
@@ -75,6 +80,11 @@ struct StallDepthGuard {
 GuiApplication::GuiApplication(int& argc, char** argv)
     : QApplication(argc, argv)
 {
+#ifdef Q_OS_WIN
+    m_childWindowDpiFilter = std::make_unique<ChildWindowDpiFilter>();
+    installNativeEventFilter(m_childWindowDpiFilter.get());
+#endif
+
     // Register before window shutdown-save handlers. Qt 6.4 emits this
     // from execCleanup after the Quit event returns; Qt 6.11 emits in exit.
     // https://github.com/qt/qtbase/blob/v6.4.0/src/corelib/kernel/qcoreapplication.cpp#L1362
@@ -112,8 +122,15 @@ GuiApplication::GuiApplication(int& argc, char** argv)
     m_traceNotify = m_traceMainStalls || m_tracePaintRates;
 }
 
+GuiApplication::~GuiApplication() = default;
+
 bool GuiApplication::notify(QObject* receiver, QEvent* event)
 {
+#ifdef Q_OS_WIN
+    if (receiver != nullptr && event != nullptr) {
+        renewLostGraphicsDevice(receiver, event);
+    }
+#endif
     // A timed workspace profile switch (nereus.container.timing): every
     // delivery after switchTo returns, so its layout and paint can be split.
     if (ProfileSwitchTrace::timingEvents() && receiver != nullptr && event != nullptr

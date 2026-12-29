@@ -1,5 +1,11 @@
 // no-port-check: NereusSDR-original mixed-content projection, no radio actions.
 // Modification history (NereusSDR):
+//   2026-12-25 - A panel's own switches lead its menu
+//                 (kPanelMenuActionProperty). J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code.
+//   2026-12-25 - "Edit text…" on a text item's right-click menu, and a double
+//                 click on it while arranging. Idea by Joe Torrey (WD5Y).
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-16 - ANAN insets, RX and TX modes, peak hold and face choices.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-16: J.J. Boyd (KG4VCF) with OpenAI Codex. Fit the lock alongside existing grids and dials.
@@ -156,6 +162,7 @@
 //   2026-11-04 - SSB Mod Monitor added. Brian Sutton (W4KZO),
 //                 AI-assisted via xAI Grok.
 #include "ContainerContentHost.h"
+#include "gui/meters/TextOverlayItem.h"
 #include "DockAppletFit.h"
 #include "DockPresentation.h"
 #include <QTabBar>
@@ -191,6 +198,7 @@ Q_LOGGING_CATEGORY(lcFreeCanvas,"nereus.container.canvas")
 #include <QActionGroup>
 #include "gui/meters/presets/BarPresetItem.h"
 #include "gui/meters/presets/CompositePresetItem.h"
+#include "gui/meters/FilterDisplayItem.h"
 #include "gui/meters/WaveformMeterItem.h"
 #include "gui/styles/WorkspacePreview.h"
 #include "gui/styles/WorkspaceStyle.h"
@@ -278,6 +286,11 @@ bool isClockFace(const MeterItem* item)
 {
     const auto* face = qobject_cast<const CompositePresetItem*>(item);
     return face && face->typeId() == QLatin1String("meter.clock");
+}
+// A Filter Display takes the stack height the other rows leave.
+bool isFilterDisplay(const MeterItem* item)
+{
+    return qobject_cast<const FilterDisplayItem*>(item) != nullptr;
 }
 // A meter whose rows are all clock faces. Its face height is the size it
 // prefers; it may be shorter, so the container does not scroll to keep it.
@@ -753,7 +766,8 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
         run->setProperty("containerSourceContext", runContext);
         for (int index : std::as_const(runRows)) {
             const auto* face = qobject_cast<const CompositePresetItem*>(m_rows.at(index).item.data());
-            if (face && face->typeId() == "meter.ananMulti") {
+            if ((face && face->typeId() == "meter.ananMulti")
+                || qobject_cast<const TextOverlayItem*>(m_rows.at(index).item.data())) {
                 run->installEventFilter(this);
                 break;
             }
@@ -1006,6 +1020,10 @@ void ContainerContentHost::reconcileFreeCanvas(const ContainerDocument& document
     auto sceneDocument=document;sceneDocument.locked=document.locked || !m_arrange;
     if (!m_meters.isEmpty() && m_body->isVisible()) {
         prepareMeterViewport(m_scroll);
+    }
+    // Its right-click menu and double click (eventFilter).
+    for (const auto& row : std::as_const(m_rows)) {
+        if (row.widget && qobject_cast<const TextOverlayItem*>(row.item.data())) { row.widget->installEventFilter(this); }
     }
     m_canvas->project(sceneDocument,views);m_generation=m_registry.generation();m_materialized=true;
     updateContentMinimumWidth();
@@ -1338,6 +1356,12 @@ void ContainerContentHost::projectStackRows()
     const int headerGap = entryHeaderReserve();
     const EntryRow* only = nullptr;
     int shown = 0;
+    // Filter Display rows start from their base height and share what the
+    // other rows leave. A row that already takes the leftover height keeps
+    // it, and an auto height container is fitted to its rows instead.
+    int filterRows = 0;
+    bool leftoverTaken = m_document.autoHeight;
+    double clockOnlyHeight = 0;
     // A dedicated room (including its optional controls) has its own
     // scrolling history. In mixed stacks retain the normal reading height.
     bool roomOnly = fit && !m_arrangeActive && !m_document.autoHeight;
@@ -1383,12 +1407,18 @@ void ContainerContentHost::projectStackRows()
         }
         if (!row.widget || !row.presentationVisible) { continue; }
         fixedHeight += headerGap;
+        if (isFilterDisplay(row.item)) { ++filterRows; }
+        if (!row.item) {
+            const int index = m_layout->indexOf(row.widget);
+            leftoverTaken = leftoverTaken || (index >= 0 && m_layout->stretch(index) > 0);
+        }
         if (row.item) {
             if (qobject_cast<BarPresetItem*>(row.item.data())) {
                 responsiveBaseHeight += row.baseHeight;
             } else if (auto* meter = qobject_cast<MeterWidget*>(row.widget.data()); meter && clockOnlyMeter(meter, m_rows)) {
                 // One pixel for the whole clock run: the face scales down
                 // into the container instead of forcing the body taller.
+                clockOnlyHeight += row.baseHeight;
                 if (!fixedWidgets.contains(row.widget)) {
                     fixedWidgets.insert(row.widget);
                     fixedHeight += 1;
@@ -1441,7 +1471,9 @@ void ContainerContentHost::projectStackRows()
         }
     }
     // Workspace preview: header slots still need placing without bar rows.
-    if (responsiveBaseHeight + clockBaseHeight <= 0 && headerGap == 0 && !fittedRow && !restoreClock) {
+    const bool nothingToFit = responsiveBaseHeight + clockBaseHeight <= 0 && headerGap == 0
+        && !fittedRow && !restoreClock;
+    if (nothingToFit && filterRows == 0) {
         m_body->setMinimumHeight(0);
         return;
     }
@@ -1476,6 +1508,13 @@ void ContainerContentHost::projectStackRows()
         scale = qMin(scale, cap);
         clockScale = qMin(1.0, cap);
     }
+    int filterLeftover = 0;
+    if (filterRows > 0 && !leftoverTaken) {
+        const int others = qRound(fixedHeight + clockOnlyHeight
+                                  + responsiveBaseHeight * scale + clockBaseHeight * clockScale);
+        filterLeftover = qMax(0, m_scroll->viewport()->height() - others);
+    }
+    const int filterHeightAdded = filterLeftover;
     // Carry fractional rounding across all runs, so their combined allocation
     // fits the available height without one rounding pixel per row/run causing
     // a scrollbar to appear, shrink the width, then disappear again.
@@ -1489,6 +1528,11 @@ void ContainerContentHost::projectStackRows()
             if (row.widget != meter || !row.item) { continue; }
             int height = row.baseHeight;
             if (&row == fittedRow) { height = fittedHeight; }
+            if (filterRows > 0 && row.presentationVisible && isFilterDisplay(row.item)) {
+                const int share = filterLeftover / filterRows--;
+                filterLeftover -= share;
+                height += share;
+            }
             const bool bar = qobject_cast<BarPresetItem*>(row.item.data()) != nullptr;
             if (bar || (fit && isClockFace(row.item) && !clockOnlyMeter(meter, m_rows))) {
                 responsiveOffset += row.baseHeight * (bar ? scale : clockScale);
@@ -1519,7 +1563,9 @@ void ContainerContentHost::projectStackRows()
     // QScrollArea otherwise chooses the layout's minimum, which can reduce a
     // borrowed Preferred widget or word-wrapped placeholder to zero height in
     // a scrolling body. Reserve their measured hints without changing the views.
-    m_body->setMinimumHeight(qRound(qMin(double(QWIDGETSIZE_MAX), fixedHeight + responsiveBottom)));
+    // Filter Display rows alone reserve nothing for the other rows.
+    m_body->setMinimumHeight(nothingToFit
+        ? 0 : qRound(qMin(double(QWIDGETSIZE_MAX), fixedHeight + filterHeightAdded + responsiveBottom)));
     updateGrips();
     const int preferred = preferredContentHeight();
     if (preferred != m_lastPreferredHeight) {
@@ -1588,10 +1634,12 @@ int ContainerContentHost::preferredContentHeight() const
         height += m_document.layout == ContentLayout::VerticalStack ? preferredWidgetHeight(row.widget, usableWidth)
             : qBound(row.widget->minimumHeight(), row.widget->sizeHint().height(), row.widget->maximumHeight());
     }
-    // Preserve the preferred size of fitted grids and dials for auto height.
+    // Preserve the preferred size of fitted grids, dials and Filter Displays
+    // for auto height.
     for (const auto& row : m_rows) {
         if (m_document.layout == ContentLayout::VerticalStack && row.widget && row.presentationVisible && row.item
-            && (row.item->property("containerStackGrid").toBool() || isDialOnlyAnan(row.item))) {
+            && (row.item->property("containerStackGrid").toBool() || isDialOnlyAnan(row.item)
+                || isFilterDisplay(row.item))) {
             height += row.baseHeight - row.height;
         }
     }
@@ -2023,8 +2071,25 @@ void ContainerContentHost::addEntryActions(QMenu &menu, const QString &id)
             qWarning() << result.error;
         }
     };
+    if (m_document.contents[index].typeId == QLatin1String("TEXTOVERLAY")) {
+        menu.addAction(tr("Edit text…"), this, [this, id] { emit meterSettingsRequested(id); });
+        menu.addSeparator();
+    }
     for (const auto& row : std::as_const(m_rows)) {
         if (row.entryId == id) { addAnanActions(menu, row); break; }
+    }
+    // The panel's own switches, such as the transmit panel's stage lights.
+    if (QWidget* panel = m_registry.singletonView(m_document.contents[index].typeId)) {
+        bool added = false;
+        for (QAction* action : panel->actions()) {
+            if (!action->property(ContainerContentRegistry::kPanelMenuActionProperty).toBool()) { continue; }
+            menu.addAction(action);
+            added = true;
+        }
+        if (added) {
+            menu.setToolTipsVisible(true);
+            menu.addSeparator();
+        }
     }
     auto *up = menu.addAction(tr("Move Up"), this, [this, id, index, invoke] {
         invoke(m_arrange->move(id, m_document.id, index - 1));
@@ -2102,6 +2167,20 @@ bool ContainerContentHost::needsMeterViewport() const
     return false;
 }
 
+QString ContainerContentHost::textEntryAt(const MeterWidget& meter, const QPoint& pos) const
+{
+    const auto& items = meter.items();
+    for (auto it = items.crbegin(); it != items.crend(); ++it) {
+        if (!meter.shouldRender(*it) || !(*it)->hitTest(pos, meter.width(), meter.height())) { continue; }
+        const MeterItem* top = *it;
+        if (!qobject_cast<const TextOverlayItem*>(top)) { return {}; }
+        const auto row = std::find_if(m_rows.cbegin(), m_rows.cend(),
+                                      [top](const EntryRow& r) { return r.item == top; });
+        return row == m_rows.cend() ? QString() : row->entryId;
+    }
+    return {};
+}
+
 bool ContainerContentHost::eventFilter(QObject *watched, QEvent *event)
 {
     if (watched == m_body && event->type() == QEvent::Show && needsMeterViewport()) {
@@ -2134,10 +2213,27 @@ bool ContainerContentHost::eventFilter(QObject *watched, QEvent *event)
     if (!widget) {
         return false;
     }
+    if (event->type() == QEvent::MouseButtonDblClick && m_arrangeActive) {
+        const auto* mouse = static_cast<QMouseEvent*>(event);
+        const auto* meter = qobject_cast<const MeterWidget*>(widget);
+        const QString text = meter && mouse->button() == Qt::LeftButton
+            ? textEntryAt(*meter, mouse->position().toPoint()) : QString();
+        if (!text.isEmpty()) {
+            emit meterSettingsRequested(text);
+            return true;
+        }
+    }
     if (event->type() == QEvent::ContextMenu) {
         auto* meter = qobject_cast<MeterWidget*>(widget);
         auto* context = static_cast<QContextMenuEvent*>(event);
         if (meter) {
+            if (const QString text = textEntryAt(*meter, context->pos()); !text.isEmpty()) {
+                OwnedMenu owned(this);
+                QMenu& menu = owned.menu();
+                addEntryActions(menu, text);
+                menu.exec(context->globalPos());
+                return true;
+            }
             // A vertical stack can share a single surface across several dials.
             const auto& items = meter->items();
             for (auto it = items.crbegin(); it != items.crend(); ++it) {

@@ -10,6 +10,8 @@
 //   (recording plan Task 17). J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-11-16: The Digital Spectrum Recorder's page before Recording settings
 //   (recording plan Task 28). J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-22: Station logbook plan Task 32, the Logbook page.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import NereusBand
 import NereusMirror
@@ -42,6 +44,8 @@ enum SetupTree {
         case dsrSettings
         /// Recording settings: the Core's Record button, files and where they are kept.
         case recordingSettings
+        /// Logbook settings: this phone's own, and the services the Core runs.
+        case logbook
         case about
     }
 
@@ -172,6 +176,9 @@ enum SetupTree {
         Skeleton(coreId: nil, title: dsrSettingsTitle, tag: .core, pageOrder: [dsrSettingsTitle],
                  native: [PageEntry(page: .dsrSettings, title: dsrSettingsTitle, tag: .core)],
                  opensPage: .dsrSettings),
+        // The logbook design of 2026-12-22, section 9.4: its own page near the foot.
+        Skeleton(coreId: nil, title: logbookTitle, tag: .both, pageOrder: [logbookTitle],
+                 native: [PageEntry(page: .logbook, title: logbookTitle, tag: .both)], opensPage: .logbook),
         // The recording design of 2026-11-15, section 6.5: its own page near the foot.
         Skeleton(coreId: nil, title: recordingSettingsTitle, tag: .core, pageOrder: [recordingSettingsTitle],
                  native: [PageEntry(page: .recordingSettings, title: recordingSettingsTitle, tag: .core)],
@@ -182,6 +189,8 @@ enum SetupTree {
 
     static let dsrSettingsTitle = "Digital Spectrum Recorder"
     static let dsrSettingsSummary = "Rewind the pan · Disk and size"
+    static let logbookTitle = "Logbook"
+    static let logbookSummary = "The LOG button \u{00B7} QRZ and Wavelog"
     static let recordingSettingsTitle = "Recording settings"
     static let recordingSettingsSummary = "The Record button, file type and names"
 
@@ -331,6 +340,9 @@ enum SetupTree {
         }
         if opensPage == .about {
             return "Build · Credits · Licenses"
+        }
+        if opensPage == .logbook {
+            return logbookSummary
         }
         if opensPage == .recordingSettings {
             return recordingSettingsSummary

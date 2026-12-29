@@ -6,7 +6,18 @@ NereusSDR is an independent cross-platform SDR client deeply informed by the wor
 
 ---
 
-## Latest stable release: 2026.12.2
+## Latest stable release: 2026.12.3
+
+2026.12.3 adds a station logbook with Wavelog, audio plugins on receive,
+Voice and CW noise reduction, a shaped CW peak filter, PA gain calibration,
+power limits, an AMP button, pulsed tune, more accessory control and
+reconnecting by itself after a lost link. It also fixes transmit faults in
+2026.12.2. Update the Core and desktop together. See the
+[upgrade checklist](guides/upgrading-to-2026.12.3.md) before your first
+transmission: check the OC Outputs pins and your transmit audio and power.
+The iPhone and iPad changes ship with a separate app update.
+
+### 2026.12.2
 
 Update the desktop and Core together for RADE Auto, remote audio and
 LongPath. The desktop adds local Roundtable read history, voice keyer

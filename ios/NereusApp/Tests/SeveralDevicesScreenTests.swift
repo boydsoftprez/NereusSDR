@@ -55,7 +55,8 @@ struct SeveralDevicesScreenTests {
                                   "radioSpeaker": 1, "coreSpeaker": 1,
                                   "spectrumPicture": 1, "firmwareBeta": 1, "tuneDriveSource": 1, "displayCodec": 2,
                                   "roundtable": 2, "remoteCw": 2, "cwSettings": 1, "nnrLoadWarning": 1,
-                                  "bandStack": 1, "recordings": 1])
+                                  "bandStack": 1, "recordings": 1,
+                                  "anfTuning": 1, "apfShape": 1, "wattMeterCorrection": 1, "powerLimits": 1, "pulsedTune": 1, "outputPins": 1, "paGainCalibration": 1, "rxPlugins": 1, "logbook": 2])
         // The capabilities that declare it were delivered last; wait for the app to read them.
         #expect(await settle(seconds: 30) { SeveralDevices.available(in: model.mirror) })
 
@@ -430,7 +431,7 @@ struct SeveralDevicesScreenTests {
     // MARK: Taking control of a slice
 
     /// This phone's device id, as the Core's `access:<id>` names it.
-    static let phoneId = "phone-id"
+    static let phoneId = TransmitScreenTests.thisDeviceId
     static let transmittingWords = "Slice B is transmitting. Take control once it stops."
     static let firstKeyWords = "You took this slice from another device. Choose it for transmit first with its TX button."
 
@@ -1027,7 +1028,7 @@ struct SeveralDevicesScreenTests {
                      "transmittingForSeconds": .number(0), "listeningOn": .array([])])
         }
         var devices = [
-            device("phone-id", "JJ's iPhone", "iPhone", "phone", state: "listening"),
+            device(phoneId, "JJ's iPhone", "iPhone", "phone", state: "listening"),
             device(macBookId, "MacBook Pro", "MacBook", "computer", state: away == nil ? "listening" : "away",
                    away: away ?? 0, holds: true),
             device(iPadId, "iPad Pro", "iPad", "tablet", state: "listening"),

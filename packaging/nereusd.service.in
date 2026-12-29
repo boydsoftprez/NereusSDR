@@ -79,6 +79,10 @@ Group=nereusd
 StateDirectory=nereusd
 StateDirectoryMode=0700
 Environment=HOME=/var/lib/nereusd
+# Optional. Only the station service receives the decrypted Wavelog destination,
+# station ID and API key. A missing credstore entry leaves uploads off.
+LoadCredentialEncrypted=nereusd.wavelog
+LoadCredentialEncrypted=nereusd.wavelog-store
 
 # --- Sandboxing --------------------------------------------------------
 # Radio I/O is UDP only; no elevated capability is required.
@@ -182,6 +186,9 @@ UMask=0077
 # SupplementaryGroups=nereus-bcd
 # Reload rules and reconnect the adapter. Reload the service manager and
 # restart this service when the station is idle to apply group changes.
+#
+# Optional WaveNode power meter: it needs the same access. Use a rule like
+# the one above with idVendor 0403 and idProduct b028. It is only ever read.
 LimitRTPRIO=99
 
 # --- Signal processing priority (R-R3-41) --------------------------------

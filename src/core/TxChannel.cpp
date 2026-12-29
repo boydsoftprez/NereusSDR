@@ -52,6 +52,64 @@ warren@wpratt.com
 
 */
 
+// --- From console.cs ---
+//=================================================================
+// console.cs
+//=================================================================
+// Thetis is a C# implementation of a Software Defined Radio.
+// Copyright (C) 2004-2009  FlexRadio Systems 
+// Copyright (C) 2010-2020  Doug Wigley
+// Credit is given to Sizenko Alexander of Style-7 (http://www.styleseven.com/) for the Digital-7 font.
+//
+// This program is free software; you can redistribute it and/or
+// modify it under the terms of the GNU General Public License
+// as published by the Free Software Foundation; either version 2
+// of the License, or (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program; if not, write to the Free Software
+// Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+//
+// You may contact us via email at: sales@flex-radio.com.
+// Paper mail may be sent to: 
+//    FlexRadio Systems
+//    8900 Marybank Dr.
+//    Austin, TX 78750
+//    USA
+//
+//=================================================================
+// Modifications to support the Behringer Midi controllers
+// by Chris Codella, W2PA, May 2017.  Indicated by //-W2PA comment lines. 
+// Modifications for using the new database import function.  W2PA, 29 May 2017
+// Support QSK, possible with Protocol-2 firmware v1.7 (Orion-MkI and Orion-MkII), and later.  W2PA, 5 April 2019 
+// Modfied heavily - Copyright (C) 2019-2026 Richard Samphire (MW0LGE)
+// ApacheLabs G2E support added throughout Thetis in various files, all changes marked  //N1GP G2E added
+//
+//============================================================================================//
+// Dual-Licensing Statement (Applies Only to Author's Contributions, Richard Samphire MW0LGE) //
+// ------------------------------------------------------------------------------------------ //
+// For any code originally written by Richard Samphire MW0LGE, or for any modifications       //
+// made by him, the copyright holder for those portions (Richard Samphire) reserves the       //
+// right to use, license, and distribute such code under different terms, including           //
+// closed-source and proprietary licences, in addition to the GNU General Public License      //
+// granted above. Nothing in this statement restricts any rights granted to recipients under  //
+// the GNU GPL. Code contributed by others (not Richard Samphire) remains licensed under      //
+// its original terms and is not affected by this dual-licensing statement in any way.        //
+// Richard Samphire can be reached by email at :  mw0lge@grange-lane.co.uk                    //
+//============================================================================================//
+//
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// Final modifictions by MW0LGE Richard Samphire - 19th April 2026
+// Nothing further added by him after this date, and his repo is now in archive https://github.com/ramdor/Thetis
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+// Migrated to VS2026 - 18/12/25 MW0LGE v2.10.3.12
+
 // =================================================================
 // src/core/TxChannel.cpp  (NereusSDR)
 // =================================================================
@@ -61,12 +119,22 @@ warren@wpratt.com
 //                                         licence above (Warren Pratt, NR0V)
 //   Project Files/Source/ChannelMaster/cmaster.c — channel lifecycle,
 //                                         licence above (Warren Pratt, NR0V)
+//   Project Files/Source/Console/console.cs: the TUNE tone and pulsed TUNE,
+//                                         licence above
 //
 // Ported from Thetis wdsp/TXA.c:31-479 [v2.10.3.13]
 // Ported from Thetis wdsp/cmaster.c:177-190 [v2.10.3.13]
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - setTunePulse: pulsed TUNE (Thetis console.cs SetupTunePulse).
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - holdTunePulse: a pulsed TUNE goes steady. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - The noise gate (DEXP) reaches the transmitted audio
+//                 (pumpDexpGated). Bug found and first fixed by Joe Torrey
+//                 (WD5Y). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-11-02 - Issue #734: reject nonfinite/nonpositive PureSignal hardware
 //                 peaks before WDSP divides by them. J.J. Boyd (KG4VCF),
 //                 with OpenAI Codex assistance.
@@ -920,7 +988,8 @@ TxChannel::TxChannel(int channelId,
     m_in.assign(static_cast<size_t>(m_inputBufferSize) * 2, 0.0);
     m_out.assign(static_cast<size_t>(m_outputBufferSize) * 2, 0.0);
     m_outInterleavedFloat.assign(static_cast<size_t>(m_outputBufferSize) * 2, 0.0f);
-    m_outIFloatScratch.assign(static_cast<size_t>(m_outputBufferSize), 0.0f);
+    // The mic input is 48 kHz on every radio.
+    m_monitorBlock.assign(static_cast<size_t>(m_inputBufferSize) * (kTxMonitorSampleRateHz / 48000), 0.0f);
 
     // R-R3-39: the transmit lane. A lane wrapper is made before its WDSP
     // channel opens (the open is the first job queued for it), so the
@@ -1162,12 +1231,17 @@ void TxChannel::setDexpBuffer(double* dexpBuf, std::size_t sizeDoubles)
 // Mirrors Thetis cmaster.c:388 [v2.10.3.13] xdexp(tx) call BEFORE
 // fexchange0 at cmaster.c:389.
 //
-// Buffer architecture is PARALLEL-ONLY in NereusSDR (see WdspEngine.cpp
-// create_dexp callsite for the full narrative): the block is copied
-// byte-for-byte into the WdspEngine-owned per-channel DEXP buffer, then
-// xdexp() runs.  The DEXP module's output is discarded — only the
-// VOX-keying side effect (pushvox callback firing inside the DEXP state
-// machine, see dexp.c:330,339 [v2.10.3.13]) is observable downstream.
+// The block is copied into the WdspEngine-owned DEXP buffer, xdexp() runs
+// on that copy (firing the pushvox callback for VOX-keying, see
+// dexp.c:330,339 [v2.10.3.13]), and pumpDexpGated copies the result back
+// when the gate applies. pumpDexp leaves the caller's block alone.
+//
+// Where ours differs from Thetis: Thetis runs xdexp in place on the block
+// fexchange0 reads next (cmaster.c:388-389 [v2.10.3.15]), in every mode and
+// whether or not DEXP is on, so its transmit audio always carries the
+// look-ahead delay. Here the block changes only with DEXP on and only in a
+// voice mode: digital modes skip the gate because it can cut weak tones,
+// and with DEXP off (VOX on or off) no delay is added.
 //
 // Null-safe degradation: skips the WDSP call if any precondition is
 // missing (no buffer pointer, no input pointer, pdexp[id] null in test
@@ -1177,6 +1251,16 @@ void TxChannel::setDexpBuffer(double* dexpBuf, std::size_t sizeDoubles)
 // buffer pointer immediately after.
 // ---------------------------------------------------------------------------
 void TxChannel::pumpDexp(const double* interleavedIn)
+{
+    runDexpBlock(interleavedIn, nullptr);
+}
+
+void TxChannel::pumpDexpGated(double* interleaved)
+{
+    runDexpBlock(interleaved, m_dexpGateMode.load(std::memory_order_acquire) ? interleaved : nullptr);
+}
+
+void TxChannel::runDexpBlock(const double* interleavedIn, double* gatedOut)
 {
     if (interleavedIn == nullptr || m_dexpBuffer == nullptr ||
         m_dexpBufferSizeDoubles == 0) {
@@ -1207,7 +1291,14 @@ void TxChannel::pumpDexp(const double* interleavedIn)
     // internally via dexp.cs_update; no additional locking needed here.
     std::memcpy(m_dexpBuffer, interleavedIn, m_dexpBufferSizeDoubles * sizeof(double));
     xdexp(kDexpId);
+    // m_dexpBuffer is DEXP's input and its output (WdspEngine's create_dexp
+    // call), so it now holds the gated block. A run flag that changes
+    // between the two calls costs one block of the other state, no more.
+    if (gatedOut != nullptr && pdexp[kDexpId]->run_dexp) {
+        std::memcpy(gatedOut, m_dexpBuffer, m_dexpBufferSizeDoubles * sizeof(double));
+    }
 #else
+    Q_UNUSED(gatedOut);
     // Non-HAVE_WDSP build: still copy into the buffer so the storage
     // exercise path matches between configs (the DEXP module isn't there
     // to consume it, but the memcpy itself stays exercised).
@@ -1516,6 +1607,12 @@ void TxChannel::setTuneTone(bool on, double freqHz, double magnitude)
             }
         }
 
+        // Off stops the generator first: a pulsed TUNE must not turn into a
+        // steady tone between the mode and the run calls below.
+        if (!on) {
+            SetTXAPostGenRun(m_channelId, 0);                // gen.c:784 [v2.10.3.13]
+        }
+
         // From Thetis console.cs:30031-30040 [v2.10.3.13] — chkTUN_CheckedChanged.
         // Caller passes signed freqHz (±cw_pitch); sign-flip per DSP mode is G.4's job.
         // Call order matches Thetis: freq → mode → mag → run.
@@ -1528,6 +1625,68 @@ void TxChannel::setTuneTone(bool on, double freqHz, double magnitude)
     Q_UNUSED(on);
     Q_UNUSED(freqHz);
     Q_UNUSED(magnitude);
+#endif
+}
+
+// ---------------------------------------------------------------------------
+// setTunePulse()
+//
+// From Thetis console.cs:30210-30235 [v2.10.3.15] SetupTunePulse, called with
+// _tune_pulse_on already checked and the sign of cw_pitch already chosen
+// (console.cs:30216-30226, `switch (Audio.TXDSPMode)    // tone to relevant
+// sideband`). The TXA mode and bandpass are set as setTuneTone sets them.
+// ---------------------------------------------------------------------------
+void TxChannel::setTunePulse(double freqHz, double magnitude, int pulsesPerSecond,
+                             double onFraction, double rampSeconds)
+{
+#ifdef HAVE_WDSP
+    if (!txaOpenAtOnce()) {
+        return;
+    }
+    runOrdered([=, this]() {
+        if (!txaOpenLive()) {
+            return;
+        }
+        const bool isLsb = (freqHz < 0.0);
+        SetTXAMode(m_channelId, isLsb ? 0 /*TXA_LSB*/ : 1 /*TXA_USB*/);
+        if (isLsb) {
+            SetTXABandpassFreqs(m_channelId, -2850.0, -150.0);
+        } else {
+            SetTXABandpassFreqs(m_channelId, +150.0, +2850.0);
+        }
+
+        // From Thetis console.cs:30214-30234 [v2.10.3.15]
+        SetTXAPostGenRun(m_channelId, 0);     // turn off  [original inline comment from console.cs:30214]
+        SetTXAPostGenPulseToneFreq(m_channelId, freqHz);
+        SetTXAPostGenMode(m_channelId, 6);    // pulse  [original inline comment from console.cs:30228]
+        SetTXAPostGenPulseIQout(m_channelId, 1);
+        SetTXAPostGenPulseMag(m_channelId, magnitude);
+        SetTXAPostGenPulseFreq(m_channelId, static_cast<double>(pulsesPerSecond)); // in hz, the occurance
+        SetTXAPostGenPulseDutyCycle(m_channelId, onFraction);
+        SetTXAPostGenPulseTransition(m_channelId, rampSeconds); // off to on, and on to off duration, in seconds
+        SetTXAPostGenRun(m_channelId, 1);
+    });
+#else
+    Q_UNUSED(freqHz);
+    Q_UNUSED(magnitude);
+    Q_UNUSED(pulsesPerSecond);
+    Q_UNUSED(onFraction);
+    Q_UNUSED(rampSeconds);
+#endif
+}
+
+void TxChannel::holdTunePulse()
+{
+#ifdef HAVE_WDSP
+    if (!txaOpenAtOnce()) {
+        return;
+    }
+    runOrdered([this]() {
+        if (!txaOpenLive()) {
+            return;
+        }
+        SetTXAPostGenPulseHold(m_channelId);
+    });
 #endif
 }
 
@@ -2138,6 +2297,7 @@ void TxChannel::setStageRunning(Stage s, bool run)
 void TxChannel::setTxMode(DSPMode mode)
 {
     m_mode = mode;  // carry — always updated regardless of WDSP state
+    m_dexpGateMode.store(isDexpGateDspMode(mode), std::memory_order_release);
 
     // Phase 3R K-bench: RADE_U / RADE_L are NereusSDR-native dispatch
     // modes (DSPMode::RADE_U = 12, RADE_L = 13). WDSP's SetTXAMode only
@@ -3913,6 +4073,16 @@ void TxChannel::driveOneTxBlockFromInterleaved(const double* interleavedIn)
     // until the operator is actually transmitting.
     const bool shouldWriteRx = actualRunning;
     if (!shouldWriteRx) {
+        // TX Audio Check (NereusSDR-original): the operator hears this block
+        // and nothing else gets it. This branch always returns before the
+        // radio write, the AM and SSB taps and the MON siphon below, so a
+        // block played here can never become I/Q on the wire.
+        if (m_checkMonitor.load(std::memory_order_acquire)) {
+            // The same audio MON would play, at the same rate: the engine is
+            // told one rate for both.
+            readMonitorBlock();
+            emit checkMonitorReady(m_monitorBlock.data(), static_cast<int>(m_monitorBlock.size()));
+        }
         return;
     }
 
@@ -3965,19 +4135,29 @@ void TxChannel::driveOneTxBlockFromInterleaved(const double* interleavedIn)
         tap->pushIq(m_outInterleavedFloat.data(), outN);
     }
 
-    // Siphon signal — MON path (3M-1b D.5).
+    // Monitor signal: MON, contact recordings and the spectrum recorder.
     //
-    // Emit post-SSB-modulator I-channel audio to any subscribed MON consumer
-    // (AudioEngine::txMonitorBlockReady wired in Phase L).  Cache an I-only
-    // float view in m_outIFloatScratch for the legacy float* signal API.
+    // The operator's audio after ALC and before the PureSignal correction,
+    // not m_out: the corrected signal is bent on purpose to cancel the
+    // amplifier's distortion, so listened to directly it sounds distorted.
+    // A deliberate departure from Thetis, which mixes the monitor from the
+    // transmit channel's output (cmaster.c:389-394 [v2.10.3.15]). In AM and
+    // FM it is the audio ahead of the modulator (WDSP TXA.c xtxa,
+    // capture_monitor). WDSP hands over the block that belongs to the I/Q
+    // just sent; silence when it has none (the unkey drain).
     //
     // CRITICAL: DirectConnection ONLY. The pointer is valid only during
     // this synchronous slot dispatch.  See sip1OutputReady doc-comment.
-    for (int i = 0; i < outN; ++i) {
-        m_outIFloatScratch[static_cast<size_t>(i)] =
-            static_cast<float>(m_out[static_cast<size_t>(2 * i + 0)]);
-    }
-    emit sip1OutputReady(m_outIFloatScratch.data(), m_outputBufferSize);
+    readMonitorBlock();
+    emit sip1OutputReady(m_monitorBlock.data(), static_cast<int>(m_monitorBlock.size()));
+}
+
+void TxChannel::readMonitorBlock()
+{
+    std::fill(m_monitorBlock.begin(), m_monitorBlock.end(), 0.0f);
+#ifdef HAVE_WDSP
+    NereusTxMonitorBlock(m_channelId, m_monitorBlock.data(), static_cast<int>(m_monitorBlock.size()));
+#endif
 }
 
 // ---------------------------------------------------------------------------
@@ -4664,6 +4844,11 @@ void TxChannel::setPostGenToneMag(double mag)
     runKeyed(laneParameter("setPostGenToneMag"), [=, this]() {
         if (!txaOpenLive()) return;
         SetTXAPostGenToneMag(m_channelId, mag);   // gen.c:800 [v2.10.3.13]
+        // The same level for a pulsed TUNE. mi0bot sets only ToneMag here
+        // (console.cs:47660-47673 [v2.10.3.13-beta2]) and leaves the pulse at
+        // MAX_TONE_MAG, so on a Hermes Lite 2 its pulses come out at full
+        // tone level whatever the Tune slider says. Ours follow the slider.
+        SetTXAPostGenPulseMag(m_channelId, mag);
     });
 #else
     Q_UNUSED(mag);

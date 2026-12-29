@@ -122,6 +122,59 @@ import Testing
         #expect(reversed.roll(byPoints: -12) == [.detent(14_199_900)])
     }
 
+    // MARK: The Driving page's options (R-IOS-64)
+
+    private func driving(hz: Double, stepHz: Double?, reversed: Bool = false) -> DialModel {
+        var dial = DialModel(hz: hz, stepHz: stepHz, reversed: reversed)
+        dial.landsOnWholeSteps = true
+        dial.bumpsEveryTenthStep = true
+        return dial
+    }
+
+    @Test func bothDrivingOptionsAreOffByDefault() {
+        let dial = DialModel(hz: Self.start, stepHz: 100)
+        #expect(!dial.landsOnWholeSteps)
+        #expect(!dial.bumpsEveryTenthStep)
+    }
+
+    @Test func onWholeStepsAnOffsetFrequencyLandsOnTheNextOneEachWay() {
+        var up = driving(hz: 7_236_400, stepHz: 1_000)
+        #expect(up.rotate(byRadians: DialModel.radiansPerDetent * 2) == [.detent(7_237_000), .detent(7_238_000)])
+        var down = driving(hz: 7_236_400, stepHz: 1_000)
+        #expect(down.rotate(byRadians: -DialModel.radiansPerDetent * 2) == [.detent(7_236_000), .detent(7_235_000)])
+        var reversed = driving(hz: 7_236_400, stepHz: 1_000, reversed: true)
+        #expect(reversed.rotate(byRadians: DialModel.radiansPerDetent) == [.detent(7_236_000)])
+        var fine = driving(hz: 7_236_405, stepHz: 10)
+        #expect(fine.rotate(byRadians: DialModel.radiansPerDetent) == [.detent(7_236_410)])
+    }
+
+    @Test func everyTenthStepBumpsInPlaceOfTheKilohertz() {
+        var up = driving(hz: 7_238_400, stepHz: 1_000)
+        #expect(up.rotate(byRadians: DialModel.radiansPerDetent * 3)
+            == [.detent(7_239_000), .detent(7_240_000), .tenthStep(7_240_000), .detent(7_241_000)])
+        #expect(up.rotate(byRadians: -DialModel.radiansPerDetent * 2)
+            == [.detent(7_240_000), .tenthStep(7_240_000), .detent(7_239_000)])
+        // Off the whole steps, passing one bumps too.
+        var offset = DialModel(hz: 7_239_400, stepHz: 1_000)
+        offset.bumpsEveryTenthStep = true
+        #expect(offset.rotate(byRadians: DialModel.radiansPerDetent)
+            == [.detent(7_240_400), .tenthStep(7_240_400)])
+    }
+
+    @Test func aNewStepOnWholeStepsAppliesFromTheNextDetent() {
+        var dial = driving(hz: 7_236_400, stepHz: 100)
+        #expect(dial.rotate(byRadians: DialModel.radiansPerDetent * 1.5) == [.detent(7_236_500)])
+        dial.stepHz = 1_000
+        #expect(dial.rotate(byRadians: DialModel.radiansPerDetent * 0.5) == [.detent(7_237_000)])
+    }
+
+    @Test func onWholeStepsTheDialReachesZeroAndStopsThere() {
+        var dial = driving(hz: 1_400, stepHz: 1_000)
+        #expect(dial.rotate(byRadians: -DialModel.radiansPerDetent * 4)
+            == [.detent(1_000), .detent(0), .tenthStep(0)])
+        #expect(dial.hz == 0)
+    }
+
     @Test func theDialStartsOff() {
         #expect(DialKind.standard == .off)
         #expect(DialKind.allCases == [.off, .waterfallKnob, .sheetKnob, .thumbwheel])

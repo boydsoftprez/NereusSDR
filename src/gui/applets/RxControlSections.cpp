@@ -505,7 +505,9 @@ RxAttenuatorSection::RxAttenuatorSection(QWidget* parent)
     m_rx1Preamp->setObjectName(QStringLiteral("RxCopyRx1Preamp"));
     m_rx1Preamp->setStyleSheet(WorkspacePreview::lookQss(QStringLiteral(
         "QCheckBox { color: %1; font-size: 12px; }"
-        "QCheckBox::indicator { width: 14px; height: 14px; }").arg(Style::kTextPrimary),
+        "QCheckBox:disabled { color: %2; }"
+        "QCheckBox::indicator { width: 14px; height: 14px; }")
+            .arg(Style::kTextPrimary, Style::kDisabledText),
         m_rx1Preamp));
     m_rx1Preamp->hide();
     rows(this)->addWidget(m_rx1Preamp);

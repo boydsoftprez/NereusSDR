@@ -8,6 +8,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - profileFilePath(): a log or data file of the running
+//                profile. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
+//   2026-12-25 - A typed-in radio remembers the MAC that
+//                 answered (reportedMac). Idea by Joe Torrey (WD5Y). J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-04-18 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -56,6 +62,8 @@
 //                 ends, so a background save still writing at exit no
 //                 longer leaves the Windows process waiting forever.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - keepSpeakerStartVolume(), hadSavedSettings(). J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-17 - forgetOldDefaultGridTextColor(): the stored grid text
 //                 colour equal to the old yellow default is forgotten once,
 //                 so the new white-grey default reaches everyone who never
@@ -144,6 +152,8 @@ struct SavedRadio {
     bool      pinToMac{false};
     bool      autoConnect{false};
     QDateTime lastSeen;
+    // A radio typed in without a MAC: the MAC that answered at its address.
+    QString   reportedMac;
 };
 
 // XML-based application settings.
@@ -533,6 +543,11 @@ public:
     static QString resolveSettingsPath(const QString& profile);
     static QString resolveConfigDir(const QString& profile);
 
+    // Where the running program keeps a log or data file of its own, for
+    // example "dxcluster.log": in its profile, or without one in Qt's
+    // AppConfigLocation, where these files have always been.
+    static QString profileFilePath(const QString& fileName);
+
     // Profile names are restricted to [A-Za-z0-9_-] and non-empty.
     // Anything else (path traversal, whitespace, separators) falls back
     // to the default/empty profile in the resolvers above.
@@ -610,6 +625,9 @@ public:
     // direct connect to the saved address knows it. Returns true when the saved
     // value changed; an unsaved radio or a report of 0 changes nothing.
     bool refreshRadioReportedReceivers(const QString& macKey, int reportedReceivers);
+    // The MAC a radio reported from a typed-in entry's address (RadioRows).
+    // Saving the entry with another address or port drops it.
+    void setRadioReportedMac(const QString& macKey, const QString& reportedMac);
 
     // Remove the entry for macKey. No-op if not found.
     void forgetRadio(const QString& macKey);
@@ -867,6 +885,7 @@ public:
     //     Thetis's NR spinbox ranges once (old defaults to new, clamps)
     //   - v10: removes the two-tone keys under every TX profile and resets
     //     a live TwoToneLevel saved at the retired -6 to 0, once
+    //   - v11: a saved RADE2 filter at V1's 1700 Hz becomes V2's 1000 Hz, once
     //   - Sets SettingsSchemaVersion=currentVersion
     void ensureSettingsAtVersion(int currentVersion);
 
@@ -974,6 +993,21 @@ public:
     // does, and SettingsSchemaVersion is not involved.
     static void forgetOldDefaultGridTextColor(AppSettings& settings);
 
+    // Where this computer's speaker volume starts while none is saved
+    // (audio/Master/Volume). Until 2026-12-25 that was full level; now a
+    // first run starts at half. A volume is saved only when the slider
+    // moves, so someone who never moved it has nothing saved and would drop
+    // to half on upgrading. Kept once in audio/Master/StartVolume: "1.0"
+    // where settings were already on disk, "0.5" where there were none. The
+    // volume key itself is not written: a Core that runs on the same
+    // settings reads that key for its own speaker. The window calls this
+    // (src/main.cpp), the Core never does.
+    static void keepSpeakerStartVolume(AppSettings& settings);
+
+    /// load() read settings from disk (the file or its backup). False on a
+    /// first run.
+    bool hadSavedSettings() const { return m_hadSavedSettings; }
+
 private:
     // Private default constructor — used only by instance().
     AppSettings();
@@ -1018,6 +1052,7 @@ private:
     bool    m_wasCorruptedOnLoad{false};
     QString m_preservedCorruptFilePath;
     bool    m_recoveredFromBackup{false};
+    bool    m_hadSavedSettings{false};
 
     // Set by importFileForNextLaunch(); never cleared (see its comment).
     bool    m_savesHeldUntilRestart{false};

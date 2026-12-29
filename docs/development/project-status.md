@@ -7,9 +7,19 @@ verbatim from `CLAUDE.md` as of commit 86a1b20d6.
 
 ## Current status
 
-The desktop and Core are at **2026.12.2**. See the
-[release summary](../MASTER-PLAN.md), [upgrade checklist](../guides/upgrading-to-2026.12.2.md)
+The desktop and Core are at **2026.12.3**, released 2026-12-28. See the
+[release summary](../MASTER-PLAN.md), [upgrade checklist](../guides/upgrading-to-2026.12.3.md)
 and [release notes](../../CHANGELOG.md). iPhone and iPad builds ship separately.
+
+### Station logbook (new in 2026.12.3)
+
+A logbook window on the desktop and pages in the iPhone and iPad app: logging,
+corrections with undo, backups, Wavelog both ways, QRZ, eQSL, LoTW, WSJT-X,
+spots, awards, maps, contests, parks and summits. See the
+[logbook guide](../manual/22-logbook.md). Tested with invented contacts and
+stand-in services, and the exchange with Wavelog on a throwaway Wavelog 3.2.6.
+LoTW, QRZ, eQSL, POTA, SOTAwatch, a DX cluster, WSJT-X and a real radio have
+not been tried yet.
 
 ## Historical status before 2026.12.0
 

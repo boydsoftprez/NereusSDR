@@ -61,6 +61,9 @@
 // =========================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-27 - With a profile, freedv.log is the profile's own.
+//                J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-12-17 - J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //                Keep the dial and sideband together across QSY and reconnects.
 //   2026-12-17 - Carry each station's reported sideband with its dial.
@@ -108,7 +111,6 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
-#include <QStandardPaths>
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
@@ -180,14 +182,15 @@ void FreeDVReporterClient::setServerUrl(const QString& url)
     m_serverUrl = url;
 }
 
+// 2026-12-27: with a profile the file is the profile's own
+// (AppSettings::profileFilePath), so it is not another profile's to empty.
 QString FreeDVReporterClient::logFilePath() const
 {
     // Qt's AppConfigLocation already lands under "NereusSDR/" when
     // QCoreApplication::organizationName / applicationName are set
     // (mirrors SpotCollectorClient / PotaClient / DxClusterClient /
     // WsjtxClient B1-B4 ports).
-    return QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)
-           + "/freedv.log";
+    return AppSettings::profileFilePath(QStringLiteral("freedv.log"));
 }
 
 void FreeDVReporterClient::startConnection()

@@ -183,6 +183,9 @@
 //   2026-11-06: a session keepalive carries its age only on a key with no "tx"
 //               copy read yet (txChannelHeard). J.J. Boyd (KG4VCF), AI-assisted
 //               via Anthropic Claude Code.
+//   2026-12-25: setRunActive: a device's PA gain calibration is watched
+//               for its whole length, keyed or not. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 // =================================================================
 #pragma once
 
@@ -309,6 +312,10 @@ public:
     void releaseRead(const QByteArray& deviceId);
 
     void setCwActive(const QByteArray& deviceId, bool active, quint32 cwEpoch);
+    /// `deviceId` runs a PA gain calibration (true) or no longer. As with
+    /// armed VOX, its silence is cut whether or not anything is keyed, so a
+    /// run left at a prompt ends with its window.
+    void setRunActive(const QByteArray& deviceId, bool active);
     bool isWatching(const QByteArray& deviceId) const;
     /// Whether a "tx" channel copy has been read on this device's key, counted
     /// or not: it shows the channel works. Set by any TxChannel copy not from an
@@ -388,6 +395,7 @@ private:
         quint32 cwEpoch{0};
         bool keyed{false};
         bool voxArmed{false};
+        bool runActive{false};
         /// The epoch keepalives may not be older than (0: any).
         quint32 epoch{0};
         /// The last keepalive that counted, or when watching began.

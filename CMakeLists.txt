@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(NereusSDR VERSION 2026.12.2 LANGUAGES C CXX)
+project(NereusSDR VERSION 2026.12.3 LANGUAGES C CXX)
 
 if(APPLE)
     enable_language(OBJCXX)
@@ -157,6 +157,7 @@ find_package(Qt6 REQUIRED COMPONENTS
     Core
     Widgets
     Network
+    Sql
     Multimedia
     Svg
     WebSockets
@@ -1106,9 +1107,15 @@ set(CORE_SOURCES
     src/core/SupportBundle.cpp
     src/core/RadioDiscovery.cpp
     src/core/PinnedRadioWait.cpp
+    src/core/StartupRadioWait.cpp
+    src/core/RadioRows.cpp
+    src/core/RadioIdentityCheck.cpp
     src/core/RadioConnection.cpp
     src/core/RadioLinkStats.cpp
     src/core/TciProtocol.cpp
+    src/core/EventBacklog.cpp
+    src/core/HeldLoopWatch.cpp
+    src/core/ProgramStopWatch.cpp
     src/core/TciSendQueue.cpp
     src/core/TciVfoCoalescer.cpp
     src/core/TciUpdateGap.cpp
@@ -1163,9 +1170,11 @@ set(CORE_SOURCES
     src/core/recordings/RecordingNames.cpp
     src/core/recordings/RecordingStore.cpp
     src/core/recordings/RecordingDisks.cpp
+    src/core/recordings/RecordingDiskWatch.cpp
     src/core/recordings/RecordingSettings.cpp
     # The contact recorder and the recording service.
     src/core/recordings/ContactRecorder.cpp
+    src/core/recordings/RecordingLimiter.cpp
     src/core/recordings/RecordingService.cpp
     src/core/recordings/RecordingPlayer.cpp
     # A recording on the air: the transmitter's input while it goes out.
@@ -1254,6 +1263,9 @@ set(CORE_SOURCES
     src/core/StepAttenuatorController.cpp
     src/core/StepAttenuatorFacade.cpp
     src/core/LevelCalibrationRun.cpp
+    src/core/PaGainCalibrationRun.cpp
+    src/core/PaGainCalibrationService.cpp
+    src/core/PaGainCalibrationStatus.cpp
     src/core/LevelCalibrationService.cpp
     src/core/ZeroBeat.cpp
     src/core/ZeroBeatService.cpp
@@ -1276,10 +1288,13 @@ set(CORE_SOURCES
     src/core/accessories/AlexController.cpp
     src/core/accessories/AlexAntennaFacade.cpp
     src/core/accessories/ApolloController.cpp
+    src/core/accessories/AccessoryRecorder.cpp
+    src/core/accessories/HfAutoControl.cpp
     src/core/accessories/HfAutoMonitor.cpp
     src/core/accessories/N2adrPreset.cpp
     src/core/accessories/PennyLaneController.cpp
     src/core/accessories/UsbBcdOutput.cpp
+    src/core/accessories/WaveNodeUsb.cpp
     src/core/audio/MasterMixer.cpp
     src/core/audio/VaxChannelMixer.cpp
     src/core/audio/SpeakerFormatConverter.cpp
@@ -1336,6 +1351,7 @@ set(CORE_SOURCES
     src/core/audio/VirtualCableDetector.cpp
     src/core/safety/BandPlanGuard.cpp
     src/core/safety/CwKeyerGate.cpp
+    src/core/safety/PulsedTuneSampleGate.cpp
     src/core/safety/SwrProtectionController.cpp
     src/core/safety/TxInhibitMonitor.cpp
     src/core/safety/TxRefusal.cpp
@@ -1377,6 +1393,58 @@ set(CORE_SOURCES
     # Rotor control plan Task 3c: the Core's rotor (settings, presets, hold)
     src/core/StationRotorController.cpp
     src/core/AdifParser.cpp
+    src/core/wavelog/WavelogSync.cpp
+    src/core/wavelog/WavelogUploads.cpp
+    src/core/wavelog/WavelogCredentials.cpp
+    # Wavelog version 2: corrections and deletions too
+    src/core/wavelog/WavelogCompare.cpp
+    src/core/wavelog/WavelogLinks.cpp
+    src/core/wavelog/WavelogMirror.cpp
+    src/core/wavelog/WavelogReceive.cpp
+    src/core/wavelog/WavelogReceiveMirror.cpp
+    src/core/wavelog/WavelogV2Client.cpp
+    src/models/LogEntry.cpp
+    src/core/AdifLog.cpp
+    src/core/LogbookStore.cpp
+    src/core/logbook/ActivationFiles.cpp
+    src/core/logbook/Activations.cpp
+    src/core/logbook/AnswerFile.cpp
+    src/core/logbook/Awards.cpp
+    src/core/logbook/Confirmations.cpp
+    src/core/logbook/Cabrillo.cpp
+    src/core/logbook/ContactFields.cpp
+    src/core/logbook/EqslLog.cpp
+    src/core/logbook/EqslService.cpp
+    src/core/logbook/ServiceLog.cpp
+    src/core/logbook/QrzComparison.cpp
+    src/core/logbook/QrzLogbook.cpp
+    src/core/logbook/LogChecks.cpp
+    src/core/logbook/Contests.cpp
+    src/core/logbook/LogFiles.cpp
+    src/core/logbook/LogbookBackups.cpp
+    src/core/logbook/LogbookCounts.cpp
+    src/core/logbook/LogbookSchema.cpp
+    src/core/logbook/LogbookService.cpp
+    src/core/logbook/LogbookWire.cpp
+    src/core/logbook/LogbookWorker.cpp
+    src/core/logbook/LogStatistics.cpp
+    src/core/logbook/MapGeometry.cpp
+    src/core/logbook/ParkNames.cpp
+    src/core/logbook/PlaceList.cpp
+    src/core/logbook/ServiceHttp.cpp
+    src/core/logbook/ServiceQueue.cpp
+    src/core/logbook/SignInStore.cpp
+    # The station logbook: contacts from WSJT-X.
+    src/core/logbook/WsjtxLogging.cpp
+    src/core/logbook/SpotRanking.cpp
+    src/core/logbook/LotwLog.cpp
+    src/core/logbook/LotwService.cpp
+    src/core/logbook/TqslRunner.cpp
+    src/core/logbook/SpotSender.cpp
+    src/core/logbook/SummitList.cpp
+    src/core/qrz/QrzClient.cpp
+    src/core/qrz/QrzLookupService.cpp
+    src/core/LogbookSync.cpp
     src/core/DxccWorkedStatus.cpp
     src/core/DxccColorProvider.cpp
     # Phase 3P-II PGXL/TGXL accessories
@@ -1737,8 +1805,24 @@ list(APPEND CORE_SOURCES
     # R-R3-49 / R-IOS-18: the Core's PA Gain profiles for a phone.
     src/core/session/PaProfilesFacade.cpp
     src/core/session/BandStackFacade.cpp
+    # logbookVersion 2: the state of the Core's station log.
+    src/core/session/LogbookFacade.cpp
+    src/models/logbook/ActivationInProgress.cpp
+    src/models/logbook/ContactInProgress.cpp
+    src/models/logbook/LiveSpots.cpp
+    src/models/logbook/ContestInProgress.cpp
+    src/models/logbook/LocalLogbookAccess.cpp
+    src/models/logbook/LotwSigner.cpp
+    src/models/logbook/PlaceNames.cpp
+    src/models/logbook/RemoteLogbookAccess.cpp
+    src/models/logbook/SecondCopy.cpp
+    src/models/logbook/StationPlaces.cpp
+    src/models/logbook/LogbookAccess.h
     # Recording plan Task 5 (recordingsVersion 1): the Core's recordings.
     src/core/session/RecordingsFacade.cpp
+    src/core/session/RxPluginsFacade.cpp
+    src/core/plugins/PluginListSource.cpp
+    src/core/plugins/PluginLoadGuard.cpp
     # iPhone app Task 25 (D41): the unbuilt features list the catalogue's
     # tools read (the desktop's hide helpers stay in src/gui).
     src/core/UnbuiltFeatureList.cpp
@@ -1894,6 +1978,7 @@ set(MODEL_SOURCES
     src/models/PureSignalSettings.cpp
     src/models/PureSignalSettings.h
     src/models/SliceModel.cpp
+    src/models/RxPluginController.cpp
     src/models/NewSliceDefaults.cpp
     src/models/PanadapterModel.cpp
     src/models/MeterModel.cpp
@@ -1910,6 +1995,16 @@ set(MODEL_SOURCES
 )
 
 set(GUI_SOURCES
+    src/gui/ChildWindowDpiFilter.cpp
+    src/gui/ChildWindowDpiFilter.h
+    src/gui/GraphicsDeviceLoss.cpp
+    src/gui/GraphicsDeviceLoss.h
+    # Receive plugins plan Tasks 8-11: FX panel, chooser, plugin windows.
+    src/gui/plugins/FxPanel.cpp
+    src/gui/plugins/PluginChooserDialog.cpp
+    src/gui/plugins/PluginLoadingOverlay.cpp
+    src/gui/plugins/PluginWindows.cpp
+    src/photo/SmallPhoto.cpp
     src/gui/GuiApplication.cpp
     src/gui/GuiApplication.h
     src/gui/PortalThemeChoice.h
@@ -2055,6 +2150,7 @@ set(GUI_SOURCES
     src/gui/SpectrumIntelPresent.cpp
     src/gui/WaterfallImpulseBlanker.cpp
     src/gui/WheelStepAccumulator.cpp
+    src/gui/hotkeys/TransmitButtonGuard.cpp
     src/gui/hotkeys/HotKeyDispatcher.cpp
     src/gui/hotkeys/KeyboardRouter.cpp
     src/gui/hotkeys/MainWindowHotKeyTargets.cpp
@@ -2396,6 +2492,7 @@ set(GUI_SOURCES
     src/gui/setup/hardware/AntennaAlexAlex1Tab.cpp
     src/gui/setup/hardware/AntennaAlexAlex2Tab.cpp
     src/gui/setup/hardware/OcOutputsTab.cpp
+    src/gui/setup/hardware/OcAmpPins.cpp
     src/gui/setup/hardware/OcOutputsHfTab.cpp
     src/gui/setup/hardware/OcOutputsSwlTab.cpp
     src/gui/setup/hardware/XvtrTab.cpp
@@ -2434,6 +2531,65 @@ set(GUI_SOURCES
     src/gui/setup/CatLogWindow.cpp
     src/gui/setup/RemoteStationPage.cpp
     src/gui/setup/RemoteRigctldPage.cpp
+    src/gui/setup/logbook/EqslPage.cpp
+    src/gui/setup/logbook/LogbookOverviewPage.cpp
+    src/gui/setup/logbook/LotwPage.cpp
+    src/gui/setup/logbook/QrzPage.cpp
+    src/gui/setup/logbook/ServicePage.cpp
+    src/gui/setup/logbook/SpotsPage.cpp
+    src/gui/setup/logbook/WavelogLogPage.cpp
+    src/gui/setup/logbook/WsjtxPage.cpp
+    # The station logbook's window and its panels.
+    src/gui/logbook/CardPicture.cpp
+    src/gui/logbook/CountryFlags.cpp
+    src/gui/logbook/ContactActions.cpp
+    src/gui/logbook/LogChanger.cpp
+    src/gui/logbook/LogWorkBar.cpp
+    src/gui/logbook/RunningBar.cpp
+    src/gui/logbook/PanelTable.cpp
+    src/gui/logbook/LogDateBar.cpp
+    src/gui/logbook/LogExporter.cpp
+    src/gui/logbook/LogMenus.cpp
+    src/gui/logbook/LogTableModel.cpp
+    src/gui/logbook/panels/CabrilloDialog.cpp
+    src/gui/logbook/panels/ContactEditor.cpp
+    src/gui/logbook/panels/ContestPanel.cpp
+    src/gui/logbook/panels/ImportPreview.cpp
+    src/gui/logbook/panels/CheckLogPanel.cpp
+    src/gui/logbook/panels/ConfirmationsPanel.cpp
+    src/gui/logbook/panels/QrzLogbookPanel.cpp
+    src/gui/logbook/panels/LogTablePanel.cpp
+    src/gui/logbook/LogbookLayouts.cpp
+    src/gui/logbook/LogbookLinks.cpp
+    src/gui/logbook/LogbookPanel.h
+    src/gui/logbook/LogbookWindow.cpp
+    src/gui/logbook/PanelArea.cpp
+    src/gui/logbook/ProblemStrip.cpp
+    src/gui/logbook/ServiceStates.cpp
+    src/gui/logbook/SendSpotDialog.cpp
+    src/gui/logbook/SentPanels.cpp
+    src/gui/logbook/panels/ContactEntry.cpp
+    src/gui/logbook/panels/NewContactPanel.cpp
+    src/gui/logbook/panels/ChosenContact.cpp
+    src/gui/logbook/panels/StationPanel.cpp
+    src/gui/logbook/panels/StationViews.cpp
+    src/gui/logbook/panels/BeamMap.cpp
+    src/gui/logbook/panels/AwardsPanel.cpp
+    src/gui/logbook/panels/MapCanvas.cpp
+    src/gui/logbook/panels/MapOutlines.cpp
+    src/gui/logbook/panels/MapPanel.cpp
+    # The station logbook: contacts from WSJT-X.
+    src/gui/logbook/panels/WsjtxPanel.cpp
+    # Live spots: what is on the air, the band around the radio, and alerts.
+    src/gui/logbook/panels/AlertsPanel.cpp
+    src/gui/logbook/panels/BandMapPanel.cpp
+    src/gui/logbook/panels/OnAirPanel.cpp
+    src/gui/logbook/panels/StatisticsPanel.cpp
+    src/gui/logbook/panels/ParksPanel.cpp
+    src/gui/logbook/panels/SyncPanel.cpp
+    src/gui/logbook/panels/QuestionView.cpp
+    src/gui/logbook/panels/LocationsPanel.cpp
+    src/gui/logbook/panels/BackupsPanel.cpp
     src/gui/setup/PgxlAdvancedPage.cpp
     src/gui/setup/TgxlAdvancedPage.cpp
     src/gui/setup/PgxlInterlockPage.cpp
@@ -2454,6 +2610,7 @@ set(GUI_SOURCES
     src/gui/setup/KeyboardMapWidget.cpp
     src/gui/setup/KnobsSetupPage.cpp
     src/gui/setup/DeckPluginsSetupPage.cpp
+    src/gui/setup/ActionSearchCombo.cpp
     src/gui/setup/MidiSetupPage.cpp
     src/gui/setup/DiagnosticsSetupPages.cpp
     src/gui/diagnostics/RadioStatusPage.cpp
@@ -2469,6 +2626,7 @@ set(GUI_SOURCES
     src/gui/applets/TxFilterSection.cpp
     src/gui/applets/TxProcessingSection.cpp
     src/gui/applets/TxChainSection.cpp
+    src/gui/applets/TxStageLights.cpp
     src/gui/applets/TxKeyingSection.cpp
     src/gui/applets/TxMonitorSection.cpp
     src/gui/applets/SectionParts.cpp
@@ -2496,11 +2654,12 @@ set(GUI_SOURCES
     src/gui/applets/DvkApplet.cpp
     src/gui/applets/VoiceKeyerApplet.cpp
     src/gui/applets/CatApplet.cpp
-    src/gui/qrz/QrzClient.cpp
     src/gui/applets/QrzApplet.cpp
+    src/gui/applets/QsoLogApplet.cpp
     src/gui/applets/AccessoryReadouts.cpp
     src/gui/applets/TunerApplet.cpp
     src/gui/applets/HfAutoPanel.cpp
+    src/gui/applets/WaveNodeUsbPanel.cpp
     src/gui/applets/RotorApplet.cpp
     src/gui/applets/RoundtableApplet.cpp
     src/gui/applets/RoundtableControlsApplet.cpp
@@ -2523,6 +2682,10 @@ if(APPLE)
     set_source_files_properties(src/gui/bandstack/BandStackReducedMotion.mm
         PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
     # Launch splash: order the tool window on screen without the Qt loop.
+    # Receive plugins plan Task 10: the plugin's own window (NSWindow).
+    list(APPEND GUI_SOURCES src/gui/plugins/PluginEditorWindowMac.mm)
+    set_source_files_properties(src/gui/plugins/PluginEditorWindowMac.mm
+        PROPERTIES COMPILE_FLAGS "-fobjc-arc" SKIP_PRECOMPILE_HEADERS ON)
     list(APPEND GUI_SOURCES src/gui/StartupSplashMac.mm)
     set_source_files_properties(src/gui/StartupSplashMac.mm
         PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
@@ -2533,6 +2696,12 @@ if(APPLE)
     # The Intel present path talks to AppKit. The rest of the file is C++.
     set_source_files_properties(src/gui/SpectrumIntelPresent.cpp
         PROPERTIES LANGUAGE OBJCXX SKIP_PRECOMPILE_HEADERS ON)
+endif()
+# Receive plugins plan Tasks 10-11: the plugin's own window elsewhere.
+if(WIN32)
+    list(APPEND GUI_SOURCES src/gui/plugins/PluginEditorWindowWin.cpp)
+elseif(NOT APPLE)
+    list(APPEND GUI_SOURCES src/gui/plugins/PluginEditorWindowLinux.cpp)
 endif()
 # RtMidi: desktop only, never NereusCore or nereusd (R-HK-18). On Linux it needs
 # ALSA (found above); without it the build has no MIDI support and the device
@@ -2596,6 +2765,11 @@ if(NEREUS_HIDAPI_AVAILABLE)
         SKIP_AUTOGEN ON)
 endif()
 qt_add_resources(RESOURCES resources.qrc)
+# The logbook map's outlines. The iPhone app reads the same two JSON files.
+qt_add_resources(RESOURCES resources/maps.qrc)
+# The flags beside its countries, for the app alone: the Core shows none. The
+# iPhone app reads the same table and has the system's flags.
+qt_add_resources(RESOURCES resources/flags.qrc)
 
 # R-R3-10 / R-R3-21: the band plans belong to the Core, not the GUI.
 # BandPlanManager (a NereusCore source, called from RadioModel) reads
@@ -2617,6 +2791,8 @@ qt_add_resources(RESOURCES resources.qrc)
 # reads the same one copy through NereusCore.
 qt_add_resources(CORE_RESOURCES resources/bandplans.qrc resources/pairing.qrc resources/setup.qrc
     resources/cat.qrc resources/cty.qrc)
+# The contest sections, which the Core and the app both check exchanges with.
+qt_add_resources(CORE_RESOURCES resources/contest.qrc)
 
 # --------------------------------------------------------------------------
 # App icon (per-platform) — from main (PR #11)
@@ -2740,6 +2916,14 @@ elseif(UNIX)
     foreach(_nereus_shared_target NereusCore NereusSDRLib)
         set_target_properties(${_nereus_shared_target} PROPERTIES
             INSTALL_RPATH "$ORIGIN")
+        # RNNoise (NR3) stays private to the library. An ELF plugin that
+        # bundles its own RNNoise under the same names would otherwise have
+        # its calls bound to this copy, whose model layout differs, and crash
+        # in compute_rnn (the RNNoise plugin by werman did on a Rock 5C).
+        # macOS (two-level namespace) and Windows (per-DLL imports) do not
+        # look symbols up this way. tst_vst3_plugin checks it.
+        target_link_options(${_nereus_shared_target} PRIVATE
+            "LINKER:--exclude-libs,librnnoise_static.a")
     endforeach()
 endif()
 
@@ -2838,7 +3022,7 @@ endif()
 # non-behavioural follow-up whenever the daemon's own performance profile
 # asks for it, not a Task 9 concern.
 # --------------------------------------------------------------------------
-add_executable(nereusd src/server_main.cpp)
+add_executable(nereusd src/server_main.cpp src/photo/SmallPhoto.cpp)
 target_compile_definitions(nereusd PRIVATE NEREUS_DAEMON_EXECUTABLE=1)
 target_link_libraries(nereusd PRIVATE NereusCore)
 add_dependencies(NereusSDR nereusd)
@@ -2869,6 +3053,41 @@ if(WIN32)
 endif()
 # The desktop app always carries the helper built from the same revision.
 add_dependencies(NereusSDR nereus-audio-capture)
+
+# --------------------------------------------------------------------------
+# nereus-plugin-scan -- the receive plugin scan helper (receive plugins plan
+# Task 6; design V10). Reads plugin modules in its own process so one that
+# crashes cannot take NereusSDR down. Links NereusCore only, like
+# nereus-audio-capture, and is found beside its parent the same way
+# (locatePluginScanHelper), and beside nereusd, whose plugins a remote
+# window chooses (phase 2).
+# The option has to be declared here: this target, and the warnings and
+# install rules below, are decided before the VST 3 SDK block.
+# --------------------------------------------------------------------------
+option(NEREUS_ENABLE_PLUGINS "Build the receive plugin host (VST 3 SDK, MIT)" ON)
+if(NEREUS_ENABLE_PLUGINS)
+    add_executable(nereus-plugin-scan src/plugin_scan_main.cpp)
+    target_link_libraries(nereus-plugin-scan PRIVATE NereusCore)
+    add_dependencies(NereusSDR nereus-plugin-scan)
+    if(APPLE)
+        set_target_properties(nereus-plugin-scan PROPERTIES
+            BUILD_RPATH "@executable_path/../Frameworks")
+        add_custom_command(TARGET NereusSDR POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:NereusSDR>/Helpers"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:nereus-plugin-scan>" "$<TARGET_BUNDLE_CONTENT_DIR:NereusSDR>/Helpers/"
+            # Ad hoc, as the capture helper is signed below; before the
+            # bundle's own signature, which does not re-sign nested code.
+            COMMAND codesign --force --sign - --entitlements "${CMAKE_CURRENT_SOURCE_DIR}/packaging/macos/app-entitlements.plist" "$<TARGET_BUNDLE_CONTENT_DIR:NereusSDR>/Helpers/nereus-plugin-scan"
+            COMMENT "Copying and signing nereus-plugin-scan in NereusSDR.app/Contents/Helpers"
+            VERBATIM)
+    elseif(WIN32)
+        # Found beside NereusSDR.exe; a no-op when both build there.
+        add_custom_command(TARGET NereusSDR POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "$<TARGET_FILE:nereus-plugin-scan>" "$<TARGET_FILE_DIR:NereusSDR>"
+            COMMENT "Copying nereus-plugin-scan.exe next to NereusSDR.exe")
+    endif()
+endif()
 if(APPLE)
     # The macOS POST_BUILD below copies this build-tree binary into
     # NereusSDR.app/Contents/Helpers, so its rpath must find the bundle's
@@ -2925,8 +3144,15 @@ function(nereus_apply_core_deps target)
         Qt6::Core
         Qt6::Network
         Qt6::Multimedia
+        Qt6::Sql
         ZLIB::ZLIB
     )
+    if(APPLE)
+        target_link_libraries(${target} PRIVATE "-framework Security" "-framework CoreFoundation")
+    elseif(WIN32)
+        target_link_libraries(${target} PRIVATE advapi32)
+    endif()
+
 
     # Qt6::Widgets is linked onto NereusCore deliberately, and it is NOT a
     # leftover waiting to be removed.
@@ -3140,6 +3366,25 @@ function(nereus_apply_core_deps target)
         target_sources(${target} PRIVATE src/core/MacNRFilter.cpp)
         target_link_libraries(${target} PUBLIC "-framework Accelerate")
         target_compile_definitions(${target} PUBLIC HAVE_MNR)
+    endif()
+
+    # Receive plugins (plan Task 0). PRIVATE link: only Core sources reach
+    # the SDK. HAVE_PLUGIN_HOST is PUBLIC so the GUI can say plainly when a
+    # build has no plugin host, as HAVE_DFNR does above.
+    if(NEREUS_ENABLE_PLUGINS)
+        target_link_libraries(${target} PRIVATE vst3sdk_hosting)
+        target_compile_definitions(${target} PUBLIC HAVE_PLUGIN_HOST)
+        set(_nereus_vst3_sources
+            src/core/plugins/Vst3Plugin.cpp
+            src/core/plugins/PluginScan.cpp)
+        target_sources(${target} PRIVATE
+            src/core/plugins/PluginLog.cpp
+            src/core/plugins/RxPluginSlot.cpp
+            src/core/plugins/PluginHost.cpp
+            ${_nereus_vst3_sources})
+        set_source_files_properties(${_nereus_vst3_sources} PROPERTIES
+            COMPILE_DEFINITIONS "${VST3SDK_BUILD_DEFINE}"
+            SKIP_PRECOMPILE_HEADERS ON)
     endif()
 
     # PortAudio (Phase 3O VAX): always linked; PortAudioBus is the cross-platform
@@ -3424,6 +3669,104 @@ if(ENABLE_DFNR)
 endif()
 
 # --------------------------------------------------------------------------
+# Receive plugins: Steinberg's VST 3 SDK hosting classes (MIT), vendored in
+# third_party/vst3sdk (docs/attribution/VST3SDK-PROVENANCE.md). Built here as
+# one static library from upstream's own source lists in
+# cmake/modules/SMTG_VST3_SDK.cmake at v3.8.1_build_84: base (lines 19-89),
+# pluginterfaces (92-198), the parts of sdk_common the hosting code uses
+# (201-255) and sdk_hosting (342-395), plus the per-OS module loader that
+# upstream's hosting samples add themselves
+# (public.sdk/samples/vst-hosting/audiohost/CMakeLists.txt:22-49), the
+# moduleinfo.json parser and the memory stream for plugin state.
+# Linked into the Core only: both the desktop's Core and nereusd load
+# plugins (docs/architecture/2026-12-19-rx-vst3-plugins-design.md). The
+# plugin windows that need the GUI live in NereusSDRLib (plan Task 10).
+# No VSTGUI. HAVE_PLUGIN_HOST is applied by nereus_apply_core_deps().
+# --------------------------------------------------------------------------
+if(NEREUS_ENABLE_PLUGINS)
+    set(VST3SDK_DIR ${CMAKE_SOURCE_DIR}/third_party/vst3sdk)
+    add_library(vst3sdk_hosting STATIC
+        # base
+        ${VST3SDK_DIR}/base/source/baseiids.cpp
+        ${VST3SDK_DIR}/base/source/fbuffer.cpp
+        ${VST3SDK_DIR}/base/source/fdebug.cpp
+        ${VST3SDK_DIR}/base/source/fdynlib.cpp
+        ${VST3SDK_DIR}/base/source/fobject.cpp
+        ${VST3SDK_DIR}/base/source/fstreamer.cpp
+        ${VST3SDK_DIR}/base/source/fstring.cpp
+        ${VST3SDK_DIR}/base/source/timer.cpp
+        ${VST3SDK_DIR}/base/source/updatehandler.cpp
+        ${VST3SDK_DIR}/base/thread/source/fcondition.cpp
+        ${VST3SDK_DIR}/base/thread/source/flock.cpp
+        # pluginterfaces
+        ${VST3SDK_DIR}/pluginterfaces/base/conststringtable.cpp
+        ${VST3SDK_DIR}/pluginterfaces/base/coreiids.cpp
+        ${VST3SDK_DIR}/pluginterfaces/base/funknown.cpp
+        ${VST3SDK_DIR}/pluginterfaces/base/ustring.cpp
+        # sdk_common, the parts hosting uses (no clipboard, URL opening or
+        # thread checker: those are for plugin editors)
+        ${VST3SDK_DIR}/public.sdk/source/common/commoniids.cpp
+        ${VST3SDK_DIR}/public.sdk/source/common/commonstringconvert.cpp
+        ${VST3SDK_DIR}/public.sdk/source/common/memorystream.cpp
+        ${VST3SDK_DIR}/public.sdk/source/common/readfile.cpp
+        ${VST3SDK_DIR}/public.sdk/source/vst/vstpresetfile.cpp
+        # sdk_hosting
+        ${VST3SDK_DIR}/public.sdk/source/vst/hosting/connectionproxy.cpp
+        ${VST3SDK_DIR}/public.sdk/source/vst/hosting/eventlist.cpp
+        ${VST3SDK_DIR}/public.sdk/source/vst/hosting/hostclasses.cpp
+        ${VST3SDK_DIR}/public.sdk/source/vst/hosting/module.cpp
+        ${VST3SDK_DIR}/public.sdk/source/vst/hosting/parameterchanges.cpp
+        ${VST3SDK_DIR}/public.sdk/source/vst/hosting/pluginterfacesupport.cpp
+        ${VST3SDK_DIR}/public.sdk/source/vst/hosting/processdata.cpp
+        # PlugProvider: upstream's component/controller setup, used by its
+        # hosting samples (public.sdk/samples/vst-hosting/editorhost)
+        ${VST3SDK_DIR}/public.sdk/source/vst/hosting/plugprovider.cpp
+        ${VST3SDK_DIR}/public.sdk/source/vst/utility/stringconvert.cpp
+        ${VST3SDK_DIR}/public.sdk/source/vst/vstinitiids.cpp
+        # moduleinfo.json, read without loading a plugin (plan Task 6)
+        ${VST3SDK_DIR}/public.sdk/source/vst/moduleinfo/moduleinfoparser.cpp
+    )
+    if(APPLE)
+        # ConnectionProxy (used by PlugProvider) needs the thread checker
+        # (connectionproxy.h:44); sdk_common's per-OS files.
+        target_sources(vst3sdk_hosting PRIVATE
+            ${VST3SDK_DIR}/public.sdk/source/vst/hosting/module_mac.mm
+            ${VST3SDK_DIR}/public.sdk/source/common/threadchecker_mac.mm)
+        set_source_files_properties(
+            ${VST3SDK_DIR}/public.sdk/source/vst/hosting/module_mac.mm
+            PROPERTIES COMPILE_FLAGS "-fobjc-arc" SKIP_PRECOMPILE_HEADERS ON)
+        # module_mac.mm imports Cocoa (module_mac.mm:18-19).
+        target_link_libraries(vst3sdk_hosting PUBLIC
+            "-framework CoreFoundation" "-framework Cocoa")
+    elseif(WIN32)
+        target_sources(vst3sdk_hosting PRIVATE
+            ${VST3SDK_DIR}/public.sdk/source/vst/hosting/module_win32.cpp
+            ${VST3SDK_DIR}/public.sdk/source/common/threadchecker_win32.cpp)
+        # module_win32.cpp:59 pulls Shell32 with a #pragma, which MinGW
+        # ignores; name it, and Ole32 for CoTaskMemFree.
+        target_link_libraries(vst3sdk_hosting PUBLIC shell32 ole32)
+    else()
+        target_sources(vst3sdk_hosting PRIVATE
+            ${VST3SDK_DIR}/public.sdk/source/vst/hosting/module_linux.cpp
+            ${VST3SDK_DIR}/public.sdk/source/common/threadchecker_linux.cpp)
+        target_link_libraries(vst3sdk_hosting PUBLIC ${CMAKE_DL_LIBS})
+    endif()
+    target_include_directories(vst3sdk_hosting PUBLIC ${VST3SDK_DIR})
+    # Upstream's compile switches for base (SMTG_VST3_SDK.cmake:53-58).
+    # PRIVATE, and set per file on the NereusSDR sources that include SDK
+    # headers (nereus_apply_core_deps), so they reach no other Core file.
+    set(VST3SDK_BUILD_DEFINE "$<IF:$<CONFIG:Debug>,DEVELOPMENT=1,RELEASE=1>")
+    target_compile_definitions(vst3sdk_hosting PRIVATE ${VST3SDK_BUILD_DEFINE})
+    set_target_properties(vst3sdk_hosting PROPERTIES
+        POSITION_INDEPENDENT_CODE ON
+        CXX_STANDARD 17
+        CXX_STANDARD_REQUIRED ON)
+    message(STATUS "Receive plugin host (VST 3 SDK 3.8.1) enabled")
+else()
+    message(STATUS "Receive plugin host disabled (NEREUS_ENABLE_PLUGINS=OFF)")
+endif()
+
+# --------------------------------------------------------------------------
 # MNR — macOS Accelerate (vDSP) spectral noise reduction (Sub-epic C-1, Task 11).
 # Native Apple framework — no external build script or dependencies.
 # --------------------------------------------------------------------------
@@ -3502,6 +3845,9 @@ add_executable(nereus-media-probe EXCLUDE_FROM_ALL
 target_link_libraries(nereus-media-probe PRIVATE NereusCore)
 nereus_apply_warnings(nereus-media-probe)
 nereus_apply_warnings(nereus-audio-capture)
+if(NEREUS_ENABLE_PLUGINS)
+    nereus_apply_warnings(nereus-plugin-scan)
+endif()
 
 # Digital-mode decode bench codec stage (R-R3-43, R-R3-23). Developer
 # measurement tool, kept out of routine builds and installs: runs audio files
@@ -3889,6 +4235,11 @@ if(APPLE)
     set_target_properties(nereus-audio-capture PROPERTIES
         INSTALL_RPATH "@executable_path/../Frameworks;@executable_path/../${CMAKE_INSTALL_LIBDIR}"
     )
+    if(NEREUS_ENABLE_PLUGINS)
+        set_target_properties(nereus-plugin-scan PROPERTIES
+            INSTALL_RPATH "@executable_path/../Frameworks;@executable_path/../${CMAKE_INSTALL_LIBDIR}"
+        )
+    endif()
 elseif(UNIX)
     file(RELATIVE_PATH NEREUS_BIN_TO_LIB
          "${CMAKE_INSTALL_FULL_BINDIR}"
@@ -3901,6 +4252,11 @@ elseif(UNIX)
     set_target_properties(nereus-audio-capture PROPERTIES
         INSTALL_RPATH "$ORIGIN/${NEREUS_BIN_TO_LIB}"
     )
+    if(NEREUS_ENABLE_PLUGINS)
+        set_target_properties(nereus-plugin-scan PROPERTIES
+            INSTALL_RPATH "$ORIGIN/${NEREUS_BIN_TO_LIB}"
+        )
+    endif()
 endif()
 
 install(TARGETS NereusSDR
@@ -3978,6 +4334,24 @@ install(FILES
 if(NOT APPLE)
     install(TARGETS nereus-audio-capture
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    )
+endif()
+
+# nereus-plugin-scan -- the receive plugin scan helper (plan Task 6), found
+# beside NereusSDR like the capture helper. The nereusd component carries it
+# too: a remote window chooses the daemon's plugins (receive plugins phase
+# 2), so nereusd depends on it and a daemon-only build makes it.
+if(NEREUS_ENABLE_PLUGINS)
+    if(NOT APPLE)
+        install(TARGETS nereus-plugin-scan
+            RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+        )
+    endif()
+    add_dependencies(nereusd nereus-plugin-scan)
+    install(TARGETS nereus-plugin-scan
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+        COMPONENT nereusd
+        EXCLUDE_FROM_ALL
     )
 endif()
 
@@ -4227,7 +4601,7 @@ if(APPLE)
         COMMAND codesign --force --sign - "$<TARGET_BUNDLE_CONTENT_DIR:NereusSDR>/Frameworks/$<TARGET_FILE_NAME:NereusCore>"
         COMMAND codesign --force --sign - "$<TARGET_BUNDLE_CONTENT_DIR:NereusSDR>/Frameworks/$<TARGET_FILE_NAME:NereusSDRLib>"
         COMMAND codesign --force --sign - --entitlements "${CMAKE_CURRENT_SOURCE_DIR}/packaging/macos/app-entitlements.plist" "$<TARGET_BUNDLE_CONTENT_DIR:NereusSDR>/Helpers/nereus-audio-capture"
-        COMMAND codesign --force --sign - "$<TARGET_BUNDLE_CONTENT_DIR:NereusSDR>/Helpers/NereusStation.app"
+        COMMAND codesign --force --sign - --entitlements "${CMAKE_CURRENT_SOURCE_DIR}/packaging/macos/app-entitlements.plist" "$<TARGET_BUNDLE_CONTENT_DIR:NereusSDR>/Helpers/NereusStation.app"
         COMMAND codesign --force --sign - "$<TARGET_BUNDLE_DIR:NereusSDR>"
         COMMENT "Sign the private libraries, both helpers, and then the app bundle"
         VERBATIM

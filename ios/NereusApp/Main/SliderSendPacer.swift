@@ -4,6 +4,8 @@
 import Foundation
 import NereusBand
 import NereusLink
+import NereusModels
+import SwiftUI
 
 /// Paces one slider's values to its owner while the finger moves: the
 /// first goes at once, then at most one every 50 ms, the latest winning,
@@ -92,5 +94,88 @@ struct SliderGestureDraft {
     mutating func release(model: Double?) {
         editing = false
         value = nil
+    }
+}
+
+/// The finger on a slider the app draws itself (``PanelSliderRow``). Where
+/// it lifts is the last value sent. A busy phone can hand over the touch
+/// and the lift together, with no move between, so the lift's own place is
+/// read, never the last move's.
+@MainActor
+struct SliderFinger {
+    let draft: Binding<SliderGestureDraft>
+    let pacer: SliderSendPacer
+    let onChange: (Double) -> Void
+
+    /// The value under a finger at `x` on a slider `width` wide, its thumb
+    /// `thumb` across.
+    static func value(atX x: CGFloat, width: CGFloat, thumb: CGFloat, range: StationCatalog.Range) -> Double {
+        let position = min(max(Double((x - thumb / 2) / max(width - thumb, 1)), 0), 1)
+        return RxPanelModel.snapped(range.min + position * (range.max - range.min), to: range)
+    }
+
+    /// The finger touched or moved to `next`.
+    func move(to next: Double) {
+        draft.wrappedValue.begin()
+        guard next != draft.wrappedValue.value else {
+            return
+        }
+        draft.wrappedValue.move(to: next)
+        sendOn()
+        pacer.move(to: next)
+    }
+
+    /// The finger lifted at `last`; nil when the slider cannot change now,
+    /// and then nothing goes. The mirror shows the value sent from now on,
+    /// held until the Core answers.
+    func lift(at last: Double?, model: Double?) {
+        if let last {
+            move(to: last)
+            sendOn()
+            pacer.release()
+        } else {
+            pacer.retire()
+        }
+        draft.wrappedValue.release(model: model)
+    }
+
+    /// The touch was taken away (a scroll, a call, another app): nothing more
+    /// goes, and the slider shows the Core's value.
+    func cancel(model: Double?) {
+        pacer.retire()
+        draft.wrappedValue.release(model: model)
+    }
+
+    /// Paced values go to `onChange`. The pacer keeps this closure, so it
+    /// holds only what it needs, never the pacer.
+    private func sendOn() {
+        pacer.send = { [draft, onChange] value in
+            draft.wrappedValue.submitted(value)
+            onChange(value)
+        }
+    }
+}
+
+/// The last place a finger was handled at, for a control that acts on each
+/// place at once: its lift acts only when it is somewhere new.
+struct FingerPlace<Place: Equatable> {
+    private var last: Place?
+
+    init() {}
+
+    /// The finger is at `place`: that place, or nil when it was there already.
+    mutating func move(to place: Place) -> Place? {
+        guard place != last else {
+            return nil
+        }
+        last = place
+        return place
+    }
+
+    /// The finger lifted at `place`: that place, when nothing has acted on
+    /// it yet. The next touch starts afresh.
+    mutating func lift(at place: Place) -> Place? {
+        defer { last = nil }
+        return move(to: place)
     }
 }

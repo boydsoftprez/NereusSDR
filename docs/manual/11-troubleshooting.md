@@ -19,6 +19,12 @@ desktop. A headless Core does not need it.
 
 Do not infer that a radio is connected merely because the application opened. The spectrum and radio status indicators should update after connection.
 
+**The radio at ... did not answer, so its model is not known.** You added it by address with the model on **Auto-detect**, and it has not answered yet. Check that it is on and that the address is right, then connect again, or edit the entry and choose its model. **Waiting for radio** in the title bar means auto-connect is still looking for a radio that is starting up; press **Stop waiting** to end it. After a lost link it means NereusSDR is looking for the radio again; **Cancel retry** in **Connections** ends that.
+
+**The radio did not answer. Check that it is on and that no other program is
+using it.** You pressed **Connect** and nothing came back. A Protocol 1 radio is
+sent its start message up to five times before you see this.
+
 ## The desktop could not take ownership of this Core profile
 
 If you see **No Core answered** with a local `nereusd-control` path at launch, check for another copy of NereusSDR on this computer. The desktop checks local profile ownership even when your radio uses a remote Core. The remote station may still be connected in the first window.
@@ -39,7 +45,7 @@ A profile folder that came from another computer, after a crash there or from a 
 ## An external meter is blank or the adapter is missing
 
 - For [HF-Auto](09-tools.md#try-the-hf-auto-meter-on-the-desktop), run **Demo** to check the display. A demo does not check the serial cable. Stop playback and select the tuner input. For a local tuner, close any other application holding its port. For a Core tuner, confirm the station owner configured the port and your connection is paired. A missing power or SWR value can mean the report was too old or ambiguous.
-- For [WaveNode](09-tools.md#compare-radio-and-wavenode-readings), match the provider and sensor number. On a local Core, check **Tools > Meter Data Sources (MMIO)… > Values received**. For a remote provider, check the source on the station computer. A missing or stale reading is different from zero watts.
+- For a [WaveNode on USB](09-tools.md#read-a-wavenode-over-usb), read the status line in **Tools > WaveNode…**: it names a missing driver or permission, or another program holding the meter. For a meter data source on [WaveNode](09-tools.md#compare-radio-and-wavenode-readings), match the provider and sensor number. On a local Core, check **Tools > Meter Data Sources (MMIO)… > Values received**. For a remote provider, check the source on the Core's computer. A missing or stale reading is different from zero watts.
 - For [USB band output](17-hardware-antennas-calibration.md#send-band-data-to-a-usb-adapter), check the board, adapter location, USB permissions and driver on the computer where the adapter is plugged in. **This computer** and **Core** keep separate selections. Leave external equipment disconnected while checking the output.
 
 ## The iPhone cannot reach its Core
@@ -61,6 +67,17 @@ Check the selected TX slice and the transmit permission/ownership indication. Wh
 [![iPhone TX panel explicitly reporting the Core microphone muted and unavailable transmit readings](images/iphone-mic-muted-original.png)](images/iphone-mic-muted-original.png)
 
 *Read the reason beside the control: this example says the Core microphone is muted and that transmit readings are absent. Empty stage bars are unavailable data, not measured zero levels. The native simulator screen uses scripted Core state; the indicated values are not a voice setup recipe.*
+
+**The radio is still being set for this band. Try again.** You pressed between
+the end of one transmission and receive, after a band change or after closing
+the transmit slice. Press again; a held PTT is tried again by itself.
+
+## Transmit audio or power is not what you expect
+
+- **A digital program makes less power.** Check the **TX** slider on the **VAX** applet. It sets the level of the audio you transmit from VAX.
+- **Your voice reaches the air late, or quiet words are cut.** **DEXP** is on. It delays your audio and lowers anything below its threshold. See [Voice processing](14-voice-profiles.md#use-proc-leveler-and-alc).
+- **A digital program's signal is weak or broken in USB.** DEXP also gates program audio sent in a voice mode. Use DIGU or DIGL, or turn DEXP off.
+- **The watt meter reads lower than you remember on an Anvelina PRO III.** It now corrects 160, 80 and 40 m. See [Watt Meter Correction by Band](17-hardware-antennas-calibration.md#correct-the-watt-meter-band-by-band).
 
 ## A control is grayed or a change does not stick
 
@@ -92,7 +109,7 @@ After a TX handoff, selecting a receive slice does not necessarily select TX.
 
 For an unexpected offset, inspect both enable states and stored RIT/XIT values.
 Use **0** to clear an offset you no longer need. For a VFO outside the visible
-band, inspect CTUN and the pan's centre/span; a panned view can move without
+band, inspect CTUN and the pan's center/span; a panned view can move without
 retuning. Check whether the waterfall is in history and use LIVE before
 interpreting a stopped trace. Use explicit units for numeric frequency entry.
 
@@ -136,6 +153,12 @@ timing. They can sound similar but require different controls.
 Record the observation before changing several controls. A useful comparison
 changes one cause, repeats the same listening conditions and restores the
 setting if it did not help.
+
+**FX says Bypassed, Skipped or not installed.** **Bypassed** means the plugin
+was too slow or sent unusable audio; turn FX off and on to try again.
+**Skipped** means NereusSDR stopped while the plugin was starting; choose it
+again. A plugin that is not installed is missing on the computer running the
+Core.
 
 ## Interpret desktop network diagnostics
 
@@ -262,6 +285,8 @@ On desktop choose **Tools > Support Bundle...** and use the displayed diagnostic
 
 The desktop **Support & Diagnostics** dialog offers category switches,
 **Refresh**, **Clear Log**, **Open Log Folder**, and **Create Support Bundle**.
+A [station logbook](22-logbook.md) adds `logbook.json` to the bundle. It holds
+counts and kinds of problems, not your contacts or sign-ins.
 In a remote window, the Core's category/log readings are distinct from the
 computer's log. Create the bundle and wait for the result and saved path;
 use **Open Folder** to locate it. If the Core's collection fails or times out,

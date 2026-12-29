@@ -4,6 +4,8 @@
 // no-port-check: NereusSDR-original.  See the header.
 //
 // Modification history (NereusSDR):
+//   2026-12-26 - J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code:
+//                 no drawing on a lost graphics device (GraphicsDeviceLoss.h).
 //   2026-11-26 - Created for the modulation meters and the SSB scope.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-02 - The kept image and renderContentForTest draw through
@@ -21,6 +23,7 @@
 //                 AI-assisted via OpenAI Codex.
 // =================================================================
 #include "gui/widgets/PaintedTextureWidget.h"
+#include "gui/GraphicsDeviceLoss.h"
 #include "gui/widgets/WidgetDevicePainter.h"
 
 #include <QEvent>
@@ -131,6 +134,7 @@ void PaintedTextureWidget::paintEvent(QPaintEvent* event)
 {
 #ifdef NEREUS_METER_GPU
     if (platformRendersRhi()) {
+        if (skipPaintOnLostGraphicsDevice(this)) { return; }
         PaintedTextureBaseClass::paintEvent(event);
         return;
     }

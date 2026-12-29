@@ -10,6 +10,11 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-25 - Microphone, recording and TCI blocks go through
+//                 TxChannel::pumpDexpGated, so the noise gate (DEXP) reaches
+//                 the transmitted audio. Bug found and first fixed by Joe
+//                 Torrey (WD5Y). J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-17 - Bound RADE mic capture and drain to one PTT interval.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-15 - Recording plan Task 10 by J.J. Boyd (KG4VCF), AI-assisted
@@ -685,7 +690,7 @@ void TxWorkerThread::dispatchOneBlock(quint64 gate)
                 static_cast<double>(m_onAirBuf[static_cast<size_t>(i)]);
             m_in[static_cast<size_t>(2 * i + 1)] = 0.0;
         }
-        m_txChannel->pumpDexp(m_in.data());
+        m_txChannel->pumpDexpGated(m_in.data());
         m_txChannel->driveOneTxBlockFromInterleaved(m_in.data());
         return;
     }
@@ -723,9 +728,9 @@ void TxWorkerThread::dispatchOneBlock(quint64 gate)
             m_in[static_cast<size_t>(2 * i + 1)] = 0.0;
         }
         // Skip the PC/VAX mic override branches below — TCI is the
-        // active source.  Fall through to pumpDexp + driveOneTxBlock so
+        // active source.  Go on to pumpDexpGated + driveOneTxBlock so
         // WDSP processes the TCI audio just like a normal mic block.
-        m_txChannel->pumpDexp(m_in.data());
+        m_txChannel->pumpDexpGated(m_in.data());
         m_txChannel->driveOneTxBlockFromInterleaved(m_in.data());
         return;
     }
@@ -1150,17 +1155,17 @@ void TxWorkerThread::dispatchOneBlock(quint64 gate)
     // VOX-keying entry point (TxChannel::s_pushVoxCallback emits
     // voxActiveChanged → MoxController::onVoxActive).
     //
-    // NereusSDR's DEXP buffer architecture is parallel-only (see
-    // WdspEngine.cpp create_dexp callsite for the full narrative): the
-    // copy + xdexp here drive the detector for VOX-keying purposes only;
-    // the DEXP module's audio-domain output is not chained into m_in,
-    // so DEXP audio expansion (run_dexp=1) does not affect the bytes
-    // that fexchange0 reads.  This is a known limitation; VOX-keying
-    // is what was bench-failing and is now fixed.
+    // With DEXP on in a voice mode the block comes back gated, as Thetis's
+    // in-place xdexp leaves it for fexchange0. The RADE path's block is the
+    // modem's signal, not speech, so it only drives the detector.
     //
     // Null-safe inside pumpDexp: degrades to a no-op if pdexp[id] /
     // txa[].rsmpin.p / m_dexpBuffer are missing.
-    m_txChannel->pumpDexp(m_in.data());
+    if (path == TxPath::Rade) {
+        m_txChannel->pumpDexp(m_in.data());
+    } else {
+        m_txChannel->pumpDexpGated(m_in.data());
+    }
 
     // fexchange0 — mirrors cmaster.c:389 [v2.10.3.13]:
     //   fexchange0 (chid (stream, 0), pcm->in[stream],

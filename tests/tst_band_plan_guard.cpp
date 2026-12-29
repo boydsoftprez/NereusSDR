@@ -63,6 +63,7 @@ private slots:
     void countryRanges_data();
     void countryRanges();
     void unsupportedRegion_failsClosed();
+    void twoMetersIsNeverTransmittedOn();
 };
 
 void TestBandPlanGuard::us60m_validChannelCenter_returnsTrue()
@@ -307,6 +308,32 @@ void TestBandPlanGuard::unsupportedRegion_failsClosed()
     BandPlanGuard guard;
     QVERIFY(!guard.isValidTxFreq(static_cast<Region>(255), 14'200'000,
                                  DSPMode::USB, false));
+}
+
+// Extended transmit opens everything outside the bands up to 61.44 MHz. XIT
+// carries a slice on 2 m past either end of it.
+void TestBandPlanGuard::twoMetersIsNeverTransmittedOn()
+{
+    BandPlanGuard guard;
+    const QString words = QStringLiteral("This radio does not transmit above 61.44 MHz.");
+    for (const bool extended : {false, true}) {
+        for (const bool tune : {false, true}) {
+            for (const DSPMode mode : {DSPMode::USB, DSPMode::CWU}) {
+                for (const std::int64_t hz : {61'440'001, 143'997'000, 146'500'000, 148'001'000}) {
+                    const Band band = bandFromFrequency(double(hz));
+                    const auto r = guard.checkMoxAllowed(Region::UnitedStates, hz, mode, band,
+                                                         band, false, extended, 100, 2900, tune);
+                    QVERIFY(!r.ok);
+                    QCOMPARE(r.reason, words);
+                }
+            }
+        }
+    }
+    for (const std::int64_t hz : {13'000'000, 14'500'000, 61'440'000}) {
+        const Band band = bandFromFrequency(double(hz));
+        QVERIFY(guard.checkMoxAllowed(Region::UnitedStates, hz, DSPMode::USB, band, band, false,
+                                      true, 100, 2900).ok);
+    }
 }
 
 QTEST_GUILESS_MAIN(TestBandPlanGuard)

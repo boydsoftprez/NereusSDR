@@ -56,12 +56,18 @@ final class RecordingSettingsUITests: XCTestCase {
             XCTAssertTrue(title.waitForExistence(timeout: 10))
             RunLoop.current.run(until: Date().addingTimeInterval(1))
             try save("recording-settings-\(name)-top")
-            checkInside(app, "\(name) top")
+            var screen = checkInside(app, "\(name) top")
             for step in 1...6 {
                 app.swipeUp()
                 RunLoop.current.run(until: Date().addingTimeInterval(0.5))
                 try save("recording-settings-\(name)-\(step)")
-                checkInside(app, "\(name) after \(step) swipes")
+                // A swipe that moved nothing: this was the page's end, and
+                // every later swipe would check the same screen again.
+                let next = checkInside(app, "\(name) after \(step) swipes")
+                if next == screen, !next.isEmpty {
+                    break
+                }
+                screen = next
             }
             app.terminate()
         }
@@ -87,17 +93,21 @@ final class RecordingSettingsUITests: XCTestCase {
             + #""voiceKeyer":{"slots":[\#(slots)],"repeat":false,"repeatDelaySec":5,"sending":null}}"#
     }
 
-    /// Every element on screen lies inside the screen's width, cut at neither edge.
+    /// Every element on screen lies inside the screen's width, cut at neither
+    /// edge. Returns each element's words and place, to tell whether a swipe
+    /// moved the page.
     @MainActor
-    private func checkInside(_ app: XCUIApplication, _ moment: String) {
+    private func checkInside(_ app: XCUIApplication, _ moment: String) -> [String] {
         guard let snapshot = try? app.snapshot() else {
             XCTFail("\(moment): no snapshot")
-            return
+            return []
         }
+        var places: [String] = []
         let width = app.windows.firstMatch.frame.width
         var outside: [String] = []
         func walk(_ element: XCUIElementSnapshot) {
             let frame = element.frame
+            places.append("\(element.identifier) \(element.label) \(frame)")
             if !frame.isEmpty, frame.width > 0, frame.minX < -0.5 || frame.maxX > width + 0.5 {
                 let words = element.identifier.isEmpty ? element.label : element.identifier
                 outside.append("\(element.elementType.rawValue) '\(words.prefix(60))' \(Int(frame.minX))..\(Int(frame.maxX))")
@@ -107,6 +117,7 @@ final class RecordingSettingsUITests: XCTestCase {
         walk(snapshot)
         XCTAssertTrue(outside.isEmpty, "\(moment): outside a screen \(Int(width)) wide: "
                       + outside.prefix(40).joined(separator: "; "))
+        return places
     }
 
     @MainActor

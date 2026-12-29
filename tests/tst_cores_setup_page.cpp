@@ -1,6 +1,8 @@
 // no-port-check: NereusSDR-original fake-session UI checks; no Core/radio/network.
 // SPDX-License-Identifier: GPL-3.0-or-later
 // 2026-10-02 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+// 2026-12-28 The selected Core can be read in both looks. J.J. Boyd (KG4VCF),
+// AI-assisted via Anthropic Claude Code.
 #include <QtTest>
 #include <QApplication>
 #include <QTemporaryDir>
@@ -15,6 +17,8 @@
 #include "gui/setup/ThisCorePage.h"
 #include "gui/SetupDialog.h"
 #include "gui/ConnectionSelector.h"
+#include "gui/styles/AppTheme.h"
+#include "gui/styles/WorkspacePreview.h"
 #include "core/AppSettings.h"
 #include "core/security/StationIdentity.h"
 #include "core/session/RemoteDevicesState.h"
@@ -891,6 +895,38 @@ private slots:
         QVERIFY(store.upsert(target(QStringLiteral("one"), QByteArray(32, 'a'))));
         page.refreshTargets();
         QCOMPARE(topEdge(page), frame);
+    }
+    // The selected Core's name and state read against its own row, in the
+    // earlier look and in the workspace look (dark on dark before).
+    void theSelectedCoreCanBeReadInBothLooks() {
+        QTemporaryDir dir;
+        AppSettings settings(dir.filePath(QStringLiteral("settings.xml")));
+        CoreTargetStore store(settings);
+        QVERIFY(store.load());
+        QVERIFY(store.upsert(target(QStringLiteral("one"), QByteArray(32, 'a'))));
+        QVERIFY(store.upsert(target(QStringLiteral("two"), QByteArray(32, 'b'))));
+        for (const bool workspace : {false, true}) {
+            WorkspacePreview::setEnabledForTest(workspace);
+            if (workspace) { applyWorkspacePalette(*qApp); }
+            CoresSetupPage page(&store);
+            page.resize(699, 650);
+            page.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&page));
+            int chosen = 0;
+            for (QPushButton* entry : page.findChildren<QPushButton*>()) {
+                if (!entry->isVisible() || entry->property("coreTargetId").toString() != page.inspectedId()) { continue; }
+                ++chosen;
+                const QImage row = entry->grab().toImage();
+                const QColor behind = row.pixelColor(row.width() - 12, row.height() / 2);
+                for (const QLabel* words : entry->findChildren<QLabel*>()) {
+                    const QColor text = words->palette().color(words->foregroundRole());
+                    QVERIFY2(qAbs(text.lightnessF() - behind.lightnessF()) > 0.3,
+                             qPrintable(words->text() + QLatin1Char(' ') + text.name() + QStringLiteral(" on ") + behind.name()));
+                }
+            }
+            QCOMPARE(chosen, 1);
+        }
+        WorkspacePreview::setEnabledForTest(false);
     }
 };
 QTEST_MAIN(TstCoresSetupPage)

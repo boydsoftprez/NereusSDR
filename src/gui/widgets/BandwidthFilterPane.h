@@ -443,6 +443,7 @@ private:
         QRhiRenderTarget* targetForPane() const { return renderTarget(); }
 
     protected:
+        void paintEvent(QPaintEvent* event) override;
         void initialize(QRhiCommandBuffer* cb) override;
         void render(QRhiCommandBuffer* cb) override;
         void releaseResources() override;

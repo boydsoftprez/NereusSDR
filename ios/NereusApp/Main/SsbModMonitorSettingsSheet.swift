@@ -10,6 +10,8 @@ import SwiftUI
 /// reads PureSignal's feedback path, so there is no receiver to choose.
 struct SsbModMonitorSettingsSheet: View {
     @ObservedObject var model: SsbModMonitorModel
+    /// This device's transmit, for the title row's TX pill.
+    var transmit: TransmitModel?
     /// The sheet closes itself; a preview or a screenshot can leave it open.
     var close: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
@@ -27,6 +29,11 @@ struct SsbModMonitorSettingsSheet: View {
                     .foregroundStyle(ChromeColours.textBright)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 4)
+                // The sheet covers PTT: the TX pill's Stop is here.
+                if let transmit {
+                    TxPill(transmit: transmit)
+                        .fixedSize()
+                }
                 Button {
                     if let close {
                         close()
@@ -59,6 +66,8 @@ struct SsbModMonitorSettingsSheet: View {
         .background(ChromeColours.sheet.ignoresSafeArea())
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
+        // Without this the name of the sheet takes the place of its buttons' own.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("ssbModMonitorSettingsSheet")
     }
 

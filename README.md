@@ -7,7 +7,7 @@ Windows and Linux, with a native iPhone and iPad app. Keep the radio and its
 signal processing at your station, and operate from the console that suits
 you: a local desktop, another computer, or your phone or tablet.
 
-[Website](https://nereussdr.com/) · [Downloads](https://github.com/boydsoftprez/NereusSDR/releases) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe) · [Release notes](CHANGELOG.md)
+[Website](https://nereussdr.com/) · [Downloads](https://github.com/boydsoftprez/NereusSDR/releases) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/xGGQedbFjB) · [Release notes](CHANGELOG.md)
 
 [![CI](https://github.com/boydsoftprez/NereusSDR/actions/workflows/ci.yml/badge.svg)](https://github.com/boydsoftprez/NereusSDR/actions/workflows/ci.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
@@ -19,6 +19,7 @@ you: a local desktop, another computer, or your phone or tablet.
 | What you want to do | Where to go |
 | --- | --- |
 | Install the desktop console and connect your radio | [Downloads](https://github.com/boydsoftprez/NereusSDR/releases) and [desktop setup](https://nereussdr.com/manual/01-desktop-connect.html) |
+| Upgrade from 2026.12.2 | [2026.12.3 upgrade checklist](docs/guides/upgrading-to-2026.12.3.md). Update both ends and check your transmit audio before your first contact. |
 | Upgrade from 2026.12.1 | [2026.12.2 upgrade checklist](docs/guides/upgrading-to-2026.12.2.md). Update both ends and check your RADE transmit choice. |
 | Upgrade from 2026.12.0 | [2026.12.1 upgrade checklist](docs/guides/upgrading-to-2026.12.1.md). Check your listening level and update the Core and desktop together. |
 | Upgrade from 2026.11.0 | [Release notes](CHANGELOG.md). Update the Core and desktop together. |
@@ -30,12 +31,71 @@ you: a local desktop, another computer, or your phone or tablet.
 | Arrange receivers, displays, applets and meters | [Receivers and panadapters](https://nereussdr.com/manual/04-slices.html) and [workspace and meters](https://nereussdr.com/manual/10-customize.html) |
 | Check audio and station meters | [Audio Chain and RX EQ](docs/manual/09-tools.md#trace-audio-levels-on-the-desktop), [WaveNode](docs/manual/09-tools.md#compare-radio-and-wavenode-readings) and [HF-Auto](docs/manual/09-tools.md#try-the-hf-auto-meter-on-the-desktop) |
 | Set up transmit audio | [Transmit setup](https://nereussdr.com/manual/05-transmit.html) and [EQ/CFC editing](https://nereussdr.com/guides/tx-eq-cfc.html) |
-| Get help or share your station | [Discord](https://discord.gg/m35ERjwRe), [troubleshooting](https://nereussdr.com/manual/11-troubleshooting.html) and [GitHub Issues](https://github.com/boydsoftprez/NereusSDR/issues) |
+| Get help or share your station | [Discord](https://discord.gg/xGGQedbFjB), [troubleshooting](https://nereussdr.com/manual/11-troubleshooting.html) and [GitHub Issues](https://github.com/boydsoftprez/NereusSDR/issues) |
 
 The [user guide](https://nereussdr.com/manual/) brings the operating instructions
 together, from the first connection to shared stations, digital modes and
 accessories. Join Discord for questions and discussion; use GitHub Issues
 for bug reports and feature requests that need tracking.
+
+## What's new in 2026.12.3
+
+2026.12.3 adds:
+
+- **Voice and CW noise reduction.** NNR offers Voice and CW models, each
+  Standard or Premium, and ANF has its own settings on every receiver.
+- **Shape the CW peak filter.** Choose its type, bandwidth and gain, and
+  switch break-in, keyer speed and more from a key or controller.
+- **Set up your PA.** Calibrate PA gain into a dummy load (not yet run on a
+  real radio), correct the watts shown band by band, and cap the power on
+  each band.
+- **Accessories.** Work a Palstar HF-Auto's buttons (not yet tried on a real
+  tuner), and key with a foot switch on a CAT serial port.
+- **WaveNode over USB.** Read a WaveNode meter directly. Not yet tried on a
+  real meter, and the watts are not checked.
+- **Amplifiers and outputs.** An **AMP** button switches your amplifier's
+  output pin in and out, and an Anvelina PRO III's DX OUT 7 to 10 can follow
+  the band. Not yet tried on a radio. Ticks on the OC Outputs
+  **SWL** tab now switch, and **Penny Ext Control enabled** now turns the pins
+  off when unticked, so check both first if equipment is wired to those pins.
+- **Small comforts.** Tune one digit with the wheel, hold a docked panel's
+  width, and watch each transmit audio stage.
+- **iPhone and iPad.** Power limits and **AMP** come to the phone with the
+  app's next build. Not yet tried on a real phone or radio.
+- **Driving Mode on iPhone and iPad.** A page of a few large controls and
+  **PTT** for the road, off until you turn it on. PTT has been tried on an
+  iPhone into a dummy load; the rest has not been tried on a radio.
+- **Pulsed tune.** **TUNE** can send short pulses, to keep an amplifier or a
+  tuner cooler. Off until you turn it on. Not yet tried on a radio.
+- **Hear your transmit audio first.** **TX Audio Check** plays your processed
+  audio without keying the radio, and the CFC window shows your live
+  spectrum. Not yet tried on a real radio or by ear.
+- **Transmit audio controls that reach the air.** The VAX **TX** slider sets
+  your level, and the **DEXP** noise gate lowers background noise. Read the
+  [upgrade checklist](docs/guides/upgrading-to-2026.12.3.md) before you
+  transmit.
+- **Easier starts.** NereusSDR waits for a radio that is still starting up
+  and lists radios by their model. It also finds a Protocol 2 radio again
+  after a lost link and reconnects, on receive (tried only with a simulated
+  radio).
+- **Diversity.** **Auto null broadband noise** finds the phase and gain that
+  cancel broadband noise, on radios with two synchronized antenna inputs.
+- **Audio plugins on receive.** An **FX** button on each slice, from the
+  desktop, a remote window, iPhone and iPad.
+- **A logbook.** One log on your Core, with Wavelog, QRZ, eQSL, LoTW and
+  WSJT-X, maps, awards, contests and parks and summits.
+- **Cleaner recordings and fewer dropouts.** Your voice is recorded before
+  PureSignal, and remote and radio speaker audio drop out less.
+
+Much of this release starts with three people. Simo (IU3QEZ) brought PA gain
+calibration, the CW peak filter controls, the new controller and CAT actions and
+fixes for the CW passband display and a crash on closing. Joe Torrey (WD5Y)
+brought the VAX transmit level and noise gate fixes, the DX outputs that follow
+the band, the **AMP** button, pulsed tune, hearing your processed audio, the
+stage lights, the serial port foot switch, tuning a digit with the wheel and the
+filter behind the steadier PA readings, and much else. Brian Sutton (W4KZO)
+brought audio plugins on receive, the Driving tab in the phone app and the
+taller Roundtable inspector. Thanks also to Yuri (EU2AV) and Sigi (DH1KLM).
 
 ## What's new in 2026.12.2
 
@@ -55,7 +115,7 @@ for bug reports and feature requests that need tracking.
   to reduce clicks. During rapid tuning, Roundtable refreshes **Earlier Turns**
   once you stop turning the dial.
 
-**Current desktop and Core release is 2026.12.2.** Get the packages from
+**Current desktop and Core release is 2026.12.3.** Get the packages from
 [GitHub Releases](https://github.com/boydsoftprez/NereusSDR/releases).
 Update both ends together. See the [release notes](CHANGELOG.md) for
 compatibility details. iPhone and iPad builds arrive separately through
@@ -301,6 +361,34 @@ Three things found on the maintainer's Rock 5C bench Core on 2026-10-10:
 A rotor or serial CAT on the Core also needs the `dialout` group, through a
 `serial.conf` drop-in that the `.deb` packages do not ship. The
 [SBC install guide](https://nereussdr.com/guides/install-core-sbc.html) has it.
+
+#### Shared logbook and Wavelog on a paired Core
+
+In the [station logbook](docs/manual/22-logbook.md), the Core keeps one log for
+all your devices. Open **Tools > Logbook...**
+and set up Wavelog, QRZ, LoTW and eQSL under **Settings > Logbook**.
+
+On the Linux Core, the optional systemd credential `nereusd.wavelog-store`
+holds a random 32-byte storage key. It protects every logbook sign-in the
+Core keeps. Provision it once on a host with systemd-creds before setting up
+a service from the desktop. Keep the existing
+key when upgrading. Replacing it makes the saved configuration unreadable.
+
+```sh
+sudo sh -ec '
+  umask 077
+  mkdir -p /etc/credstore.encrypted
+  file=/etc/credstore.encrypted/nereusd.wavelog-store
+  test ! -e "$file"
+  head -c 32 /dev/urandom | systemd-creds encrypt --with-key=host --name=nereusd.wavelog-store - "$file"
+'
+```
+
+Restart the Core when idle. An optional `nereusd.wavelog` systemd credential
+can supply an initial Wavelog JSON object with `server`, `key` and a numeric
+`station`. A saved sign-in takes precedence. Protect the host key and backups.
+Host-based encryption does not protect against access to the full disk or root
+account.
 
 #### The system setting the Core's installer changes
 
@@ -577,7 +665,7 @@ sudo apt install qt6-base-dev qt6-base-private-dev \
   cmake ninja-build pkg-config \
   libfftw3-dev libgl1-mesa-dev \
   libasound2-dev libjack-jackd2-dev \
-  libpipewire-0.3-dev libpulse-dev libssl-dev
+  libpipewire-0.3-dev libpulse-dev libssl-dev libqt6sql6-sqlite
 
 # Arch / CachyOS / Manjaro
 sudo pacman -S qt6-base qt6-multimedia qt6-svg qt6-websockets qt6-serialport \
@@ -593,6 +681,9 @@ The status bar shows reported PA voltage and current on supported ANAN models. O
 
 **Developer builds and release packages**
 
+- The logbook needs Qt's SQLite driver. On Debian and Ubuntu that is the
+  separate package `libqt6sql6-sqlite`, also on a computer that only runs the
+  program.
 - Qt Serial Port provides serial CAT, PTT, CW and live HF-Auto serial input.
   A developer build can omit it. The HF-Auto demo and file replay still work.
 - On macOS and Linux, USB BCD output uses libftdi 1.5 or later and libusb 1.0.

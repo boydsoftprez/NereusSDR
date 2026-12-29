@@ -43,6 +43,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - The RX equalizer names the slice by letter.
+//                 J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-12 — Observe the hosting station's transmit holder for TX
 //                 Audio Check. J.J. Boyd (KG4VCF) with OpenAI Codex.
 //   2026-12-12 — Retain TX edits when a floating panel returns or closes.
@@ -178,6 +181,7 @@
 #include "core/ParaEqCurve.h"
 #include "core/ParaEqEnvelope.h"
 #include "core/MicProfileManager.h"
+#include "core/MoxController.h"
 #include "core/TxChannel.h"
 #include "gui/StyleConstants.h"
 #include "gui/widgets/ParametricEqWidget.h"
@@ -314,7 +318,7 @@ TxEqDialog::TxEqDialog(RadioModel* radio, QWidget* parent, SliceModel* rx,
         connect(rx, &SliceModel::readOnlyListenerChanged, this, refresh);
         if (m_receivers.watchAccess) { m_receivers.watchAccess(this, refresh); }
     }
-    setWindowTitle(rx ? tr("RX Equalizer · Slice %1").arg(rx->sliceIndex() + 1) : tr("TX Equalizer"));
+    setWindowTitle(rx ? tr("RX Equalizer · Slice %1").arg(rx->sliceLetter()) : tr("TX Equalizer"));
     setObjectName(QStringLiteral("TxEqDialog"));
     // Modeless: don't block other interaction.
     setModal(false);
@@ -371,7 +375,7 @@ void TxEqDialog::syncReceiveSettings(bool force)
     m_receiveOverride->setChecked(key == own);
     m_receiveBypass->setChecked(store.value(own + QStringLiteral("/Bypass")).toString() == QStringLiteral("True"));
     m_receiveLate->setChecked(store.value(key + QStringLiteral("/Late")).toString() == QStringLiteral("True"));
-    setWindowTitle(tr("RX Equalizer · Slice %1 · %2").arg(id + 1)
+    setWindowTitle(tr("RX Equalizer · Slice %1 · %2").arg(m_receiveSlice->sliceLetter())
         .arg(key == own ? tr("Override") : tr("Shared default")));
     if (!force && key == m_receiveKey && data == m_receiveData) { return; }
     if (m_updatingFromModel) {
@@ -493,6 +497,14 @@ void TxEqDialog::setupAudioTools(SliceModel* rx)
     floor->setPrefix(tr("Floor "));
     floor->setSuffix(tr(" dBFS"));
     auto* status = new QLabel(panel);
+    status->setObjectName(QStringLiteral("EqSpectrumStatus"));
+    // A key refused during the TX Audio Check holds the line for five
+    // seconds: this window may cover the main window's message.
+    const auto refused = std::make_shared<QElapsedTimer>();
+    const auto say = [status, refused](const QString& text) {
+        if (refused->isValid() && refused->elapsed() < 5000) { return; }
+        status->setText(text);
+    };
     row->addWidget(show);
     if (!rx && m_radio->ownsLocalDsp()) {
         auto* check = new QCheckBox(tr("TX Audio Check"), panel);
@@ -502,7 +514,8 @@ void TxEqDialog::setupAudioTools(SliceModel* rx)
             const QString reason = m_radio->otherDeviceHoldsRefusal();
             check->setEnabled(reason.isEmpty() || check->isChecked());
             check->setToolTip(reason.isEmpty()
-                ? tr("Run TX DSP for the spectrum while receiving. Requires VOX off. Blocks transmit while active.")
+                ? tr("Hear your processed audio at the monitor volume while you receive. Nothing is transmitted. "
+                     "Needs VOX off, and transmit is blocked until you stop it.")
                 : reason);
         };
         refreshCheck();
@@ -532,6 +545,22 @@ void TxEqDialog::setupAudioTools(SliceModel* rx)
             if (!tools->checking()) { QSignalBlocker blocker(check); check->setChecked(false); }
             refreshCheck();
         });
+        if (MoxController* mox = m_radio->moxController()) {
+            connect(mox, &MoxController::moxRejected, check, [tools, status, refused] {
+                if (!tools->checking()) { return; }
+                status->setText(tr("Transmit is blocked. Clear TX Audio Check to transmit."));
+                refused->start();
+            });
+        }
+        connect(check, &QCheckBox::toggled, check, [refused](bool on) {
+            if (!on) { refused->invalidate(); }
+        });
+    } else if (!rx) {
+        auto* check = new QCheckBox(tr("TX Audio Check"), panel);
+        check->setObjectName(QStringLiteral("LocalTxAudioCheck"));
+        check->setEnabled(false);
+        check->setToolTip(tr("TX Audio Check works only in the NereusSDR window on the computer that runs the radio."));
+        row->addWidget(check);
     }
     row->addWidget(hold);
     row->addWidget(decay);
@@ -568,17 +597,17 @@ void TxEqDialog::setupAudioTools(SliceModel* rx)
     connect(timer, &QTimer::timeout, panel, [=, this] {
         if (!panel->isVisible() || (m_receive && !m_receivers.permits(m_receiveSlice))) { return; }
         if (!stamp->isValid() || stamp->elapsed() > 350) {
-            status->setText(source + (stamp->isValid() ? tr(" · held") : tr(" · waiting")));
+            say(source + (stamp->isValid() ? tr(" · held") : tr(" · waiting")));
         }
         tools->requestFrame(id, true, false);
     });
     connect(tools, &AudioTools::audioFrame, panel,
-        [this, id, panel, show, source, stamp, status](int channel, const QVector<float>& data, int rate, const QVector<double>&) {
+        [this, id, panel, show, source, stamp, say](int channel, const QVector<float>& data, int rate, const QVector<double>&) {
             if (channel != id || !panel->isVisible() || !show->isChecked() || data.isEmpty() || rate <= 0) { return; }
             if (m_receive && !m_receivers.permits(m_receiveSlice)) { return; }
             stamp->start();
             m_parametricWidget->setSpectrumBins(data, rate);
-            status->setText(source + tr(" · live · floor %1 dBFS").arg(qRound(m_parametricWidget->spectrumFloorMeasuredDb())));
+            say(source + tr(" · live · floor %1 dBFS").arg(qRound(m_parametricWidget->spectrumFloorMeasuredDb())));
         });
 }
 

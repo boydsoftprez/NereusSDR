@@ -39,6 +39,7 @@
 
 #include "core/AppSettings.h"
 #include "core/ReceiverManager.h"
+#include "core/recordings/RecordingDiskWatch.h"
 #include "core/recordings/RecordingService.h"
 #include "core/recordings/RecordingSettings.h"
 #include "core/recordings/dsr/DsrRecorder.h"
@@ -50,6 +51,7 @@
 #include <cstdlib>
 #include <memory>
 #include <new>
+#include <optional>
 #include <vector>
 
 // ---- An allocation counter for the tap's no-allocation check (A17). The
@@ -447,6 +449,51 @@ private slots:
         QCOMPARE(svc->dsrStatus().reason, QString());
         svc->pumpForTest();
         QCOMPARE(svc->dsrRecorder()->ring().blockCount(), 1);
+    }
+
+    // The drives answer late: the radio connects at once, the recorder says
+    // nothing is wrong and starts on its chosen disk when they are in. One
+    // that turns out to be gone is missing, and nothing is written for it.
+    void theRecorderStartsWhenTheDisksAnswer()
+    {
+        for (const bool there : {true, false}) {
+            // Held by the asking thread too, which may end after this test.
+            const auto drives = std::make_shared<QSemaphore>();
+            const auto open = qScopeGuard([drives] { drives->release(1000); });
+            RecordingService svc(nullptr);
+            const QString root = m_dir.filePath(there ? QStringLiteral("late") : QStringLiteral("gone"));
+            const RecordingVolume own = volume(QDir::rootPath(), true, false);
+            QList<RecordingVolume> all{own};
+            if (there) {
+                QDir().mkpath(root);
+                all.append(volume(root, false, false));
+            }
+            svc.diskWatchForTest()->setProbeForTest(
+                {[own] { return std::optional<RecordingVolume>(own); },
+                 [all, drives] { drives->tryAcquire(1, 60000); return all; },
+                 [](const QString&) { return qint64(1); }});
+            QSignalSpy answers(&svc, &RecordingService::disksAnswered);
+            RecordingSettings s = svc.settings();
+            s.dsrEnabled = true;
+            s.dsrDisk = root;
+            s.dsrSizeLimitGb = 1;
+            svc.setSettings(s);
+            svc.setRadioStreaming(true);
+            QTRY_VERIFY(answers.count() >= 1);   // the Core's own disk
+            QVERIFY(!svc.dsrStatus().recording);
+            QCOMPARE(svc.dsrStatus().reason, QString());
+
+            drives->release(1);
+            if (there) {
+                QTRY_VERIFY(svc.dsrStatus().recording);
+                QCOMPARE(svc.dsrStatus().reason, QString());
+            } else {
+                QTRY_COMPARE(svc.dsrStatus().reason, QStringLiteral("The recorder's disk is missing."));
+                QVERIFY(!svc.dsrStatus().recording);
+                QVERIFY(!QFileInfo::exists(root));
+            }
+            svc.setRadioStreaming(false);
+        }
     }
 
     // A receiver closed for 144 s and reopened at the same rate and centre

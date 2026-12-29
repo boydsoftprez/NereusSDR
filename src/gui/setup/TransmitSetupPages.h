@@ -105,6 +105,7 @@ class QSlider;
 class QComboBox;
 class QSpinBox;
 class QDoubleSpinBox;
+class QFormLayout;
 class QCheckBox;
 class QLabel;
 class QPushButton;
@@ -133,7 +134,8 @@ public:
 
     // R-R3-49 (parity Task 5): in a remote window every Core setting on the
     // page (Max Power, ATT on TX and its value, Force ATT, the Tune group's
-    // drive source and fixed power, SWR Protection, External TX Inhibit)
+    // drive source and fixed power, the power limits, SWR Protection,
+    // External TX Inhibit)
     // follows the transmit settings gate at version 5. The TX TUN Meter
     // combo and Disable HF PA write nothing the Core reads and are left as
     // they are.
@@ -150,6 +152,18 @@ private:
     // only while the settings gate is open.
     void applyFixedTuneSpinGate();
     void buildPowerGroup();         // H.4: Max Power slider + ATT-on-TX + Force-ATT
+    void buildPowerLimitsGroup();   // each band's RF Power and Tune limit
+    // The boxes show the limits in force, in the radio's own units.
+    void refreshPowerLimits();
+    // Open while the radio, or the Core, takes a limit; otherwise disabled
+    // with the reason.
+    void applyPowerLimitsGate();
+    // Pulsed TUNE, in the Tune group: the option, its three numbers and the
+    // line that says whether the pulse fits.
+    void buildPulsedTuneRows(QFormLayout* form);
+    void refreshPulsedTune();
+    // Grayed with the reason on an older Core; the numbers while it is off.
+    void applyPulsedTuneGate();
     void buildTuneGroup();          // Issue #175 Task 8: grpPATune (Tune source + meter + fixed-mode pwr)
     void buildSwrProtectionGroup();
     void buildExternalTxInhibitGroup();
@@ -209,6 +223,16 @@ private:
     QButtonGroup*    m_tuneDriveButtons{nullptr};
     QComboBox*       m_comboTxTunMeter{nullptr};
     QDoubleSpinBox*  m_fixedTunePwrSpin{nullptr};
+
+    // Section: Power limits. One pair for each band in kPerBandStateBands.
+    QVector<QSpinBox*> m_rfPowerLimitSpins;
+    QVector<QSpinBox*> m_tuneLimitSpins;
+    QLabel* m_powerLimitsReason{nullptr};   // why the limits cannot be set
+    QCheckBox* m_chkPulsedTune{nullptr};
+    QSpinBox*  m_pulsedTuneRate{nullptr};
+    QSpinBox*  m_pulsedTuneOnPercent{nullptr};
+    QSpinBox*  m_pulsedTuneRampMs{nullptr};
+    QLabel*    m_pulsedTuneInfo{nullptr};
 
     // Section: SWR Protection (Task 9)
     // grpSWRProtectionControl per setup.designer.cs:5793-5924 [v2.10.3.13]

@@ -73,6 +73,9 @@
 //                                    Roundtable follows a write of its
 //                                    callsign, grid or away choice.
 //                                    AI-assisted via Claude Code.
+//   2026-12-22  J.J. Boyd / KG4VCF  Station logbook Task 20: sendSpot(), and
+//                                    the spot record's park and summit.
+//                                    AI-assisted via Claude Code.
 // =================================================================
 
 #include "core/NereusCoreExport.h"
@@ -176,7 +179,8 @@ public:
     /// from the station's grid square, freedvGridSquare(), to the spot's
     /// cty.dat position, 0 to under 360 to one decimal; -1 with no grid
     /// square, one that cannot be read, no cty.dat or a call it cannot
-    /// place).
+    /// place), and park ("US-0001", several with commas) and summit
+    /// ("W1/AM-001") when a comment on the station names them.
     static QJsonObject spotRecordFields(const SpotData& spot, const DxccColorProvider* dxcc);
     /// The same with the station's grid square given (tests, and a caller
     /// that has already read it).
@@ -229,6 +233,10 @@ public:
     bool disconnectSource(const QString& source, QString* reason);
     /// The Core's spots.sendCommand: a line typed into a cluster console.
     bool sendCommand(const QString& source, const QString& text, QString* reason);
+    /// One spot that the operator asked for (SpotSender), to the DX cluster
+    /// that this program runs itself. False with the reason when it was not
+    /// sent, and then it is not kept either.
+    bool sendSpot(const QString& line, QString* reason);
     /// The Core's spots.clearAll: every spot the Core holds.
     void clearAll();
 

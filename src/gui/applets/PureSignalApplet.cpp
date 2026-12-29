@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - A click made while the window was held up does not key
+//                 (TransmitButtonGuard). J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-10-13 — Compact sourced feedback/correction instruments, preserving
 //                 facade actions; J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
@@ -90,6 +93,7 @@ mw0lge@grange-lane.co.uk
 #include "gui/DspAssetDialog.h"
 #include "gui/PureSignalInstruments.h"
 #include "gui/StyleConstants.h"
+#include "gui/hotkeys/TransmitButtonGuard.h"
 #include "models/PureSignalSettings.h"
 #include "models/RadioModel.h"
 
@@ -186,6 +190,7 @@ void PureSignalApplet::buildUI()
     // after the Core completes, refuses or cancels the request.
     m_calibrateBtn->setCheckable(false);
     m_twoToneBtn = greenToggle(QStringLiteral("2-Tone"));
+    TransmitButtonGuard::mark(m_twoToneBtn, QStringLiteral("tx.twotone"));
     m_autoCalBtn->setObjectName(QStringLiteral("PsAppletAutoCalBtn"));
     m_calibrateBtn->setObjectName(QStringLiteral("PsAppletCalibrateBtn"));
     m_twoToneBtn->setObjectName(QStringLiteral("PsAppletTwoToneBtn"));

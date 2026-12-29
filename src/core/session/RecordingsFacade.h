@@ -6,7 +6,7 @@
 // src/core/session/RecordingsFacade.h  (NereusSDR)
 // =================================================================
 //
-// The mirrored `recordings` object (recordingsVersion 4): the Core's
+// The mirrored `recordings` object (recordingsVersion 5): the Core's
 // recordings as one document, so every device shows every slice's Record
 // state, the last recording kept, the index and the recording settings.
 // Design: docs/architecture/2026-11-15-recording-voice-keyer-dsr-design.md,
@@ -27,7 +27,8 @@
 //                             "total", "sd", "own" } ],
 //                             "onAirUseTxEq", "onAirUseCompressor",
 //                             "onAirUseLeveler", "onAirUseCfc",
-//                             "onAirUsePhaseRotator" },
+//                             "onAirUsePhaseRotator",
+//                             "receiveLevelDb", "myVoiceLevelDb" },
 //               "voiceKeyer": { "slots": [ { "n" (1 to 8), "name",
 //                               "lengthMs", "empty" } x8 ], "repeat",
 //                               "repeatDelaySec", "sending": { "n",
@@ -93,6 +94,10 @@
 //   2026-11-16 - J.J. Boyd (KG4VCF), recording plan Task 26: `receivers`
 //                 and `bytesPerHour` in `dsr`. AI-assisted implementation
 //                 via Anthropic Claude Code.
+//   2026-12-26 - J.J. Boyd (KG4VCF), the disks and the free space are
+//                 published as last answered and follow when the answer
+//                 comes. AI-assisted implementation via Anthropic Claude
+//                 Code.
 // =================================================================
 
 #include <QByteArray>
@@ -126,7 +131,9 @@ public:
     /// on-air switches. 3: the voice keyer (`voiceKeyer` and the
     /// voiceKeyer.* verbs). 4: the Digital Spectrum Recorder (`dsr`, and
     /// dsrEnabled, dsrDisk and dsrSizeLimitGb in recordings.setSettings).
-    static constexpr int kVersion = 4;
+    /// 5: how loud each side goes into a recording (receiveLevelDb and
+    /// myVoiceLevelDb in the settings and recordings.setSettings).
+    static constexpr int kVersion = 5;
     /// How often the running times are rebuilt while a slice records.
     static constexpr int kElapsedRefreshMs = 1000;
     /// recordings.list sends at most this many entries at once.
@@ -144,7 +151,8 @@ public:
     /// now and follows the service from here on. Again: nothing.
     void publish();
     bool published() const { return m_published; }
-    /// Rebuild `json`, reading the disks again (after a settings change).
+    /// Rebuild `json` with the disks as known and ask for them again (after
+    /// a settings change); the answer rebuilds it. Never waits for a drive.
     void refresh();
 
     /// A remote window's mirror update. Ignored once bound to a service.
@@ -171,7 +179,8 @@ public:
     /// names, any of keepMyVoice, sidesApart, autoStart, autoStop,
     /// quietMinutes, format, disk, onAirUseTxEq, onAirUseCompressor,
     /// onAirUseLeveler, onAirUseCfc, onAirUsePhaseRotator, and from version 4
-    /// dsrEnabled, dsrDisk, dsrSizeLimitGb) to `settings`. False, with the refusal in
+    /// dsrEnabled, dsrDisk, dsrSizeLimitGb, and from version 5
+    /// receiveLevelDb, myVoiceLevelDb) to `settings`. False, with the refusal in
     /// plain words, when a name, a value or its type is not one of them.
     /// `volumes` are the disks a `disk` or `dsrDisk` may name; the Core's own
     /// disk is stored as "".
@@ -184,6 +193,7 @@ signals:
 private:
     void rebuild();
     void onKept(const KeptEvent& event);
+    void onDisksAnswered(bool disks);
     void onIndexChanged();
     void updateTick();
 
@@ -193,7 +203,6 @@ private:
     QJsonObject m_kept;
     qint64 m_keptSeq = 0;
     quint32 m_indexRevision = 0;
-    QList<RecordingVolume> m_volumes;
     QString m_json;
     quint32 m_revision = 0;
 };

@@ -65,7 +65,7 @@ class AudioEngine;
 /// Lifetime: constructor takes a non-owning AudioEngine pointer. The
 /// VaxTxMicSource holds no state of its own; pullSamples() dispatches
 /// directly to AudioEngine::pullVaxTxMic. Audio-thread-safe (no
-/// allocations, no blocking; just a thread_local scratch buffer inside
+/// allocations, no blocking; just a buffer the engine owns, inside
 /// the engine accessor). Returns 0 on null AudioEngine.
 class VaxTxMicSource : public TxMicRouter {
 public:

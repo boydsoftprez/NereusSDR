@@ -14,6 +14,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-28 - fitLongWords: TUNE fits its longest word in any font.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - AMP, beside TUNE: the output pins ticked for an amplifier
+//                 (RadioModel::requestOutputAmp). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-11-16 - VOICE, the third button in the TUNE / MOX row (the voice
 //                 keyer, recording plan Task 12; VoiceButton drives it).
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -126,6 +131,9 @@ public:
     explicit TxKeyingSection(QWidget* parent, int rowSpacing, const QMargins& outerMargins);
 
     QPushButton* tuneButton() const { return m_tuneBtn; }
+    // AMP: lets the output pins ticked for an amplifier switch. The applet
+    // shows its state and its reason (TxApplet::syncAmpButtons).
+    QPushButton* ampButton() const { return m_ampBtn; }
     QPushButton* moxButton() const { return m_moxBtn; }
     // Recording plan Task 12: VOICE, the voice keyer's button, after MOX.
     // VoiceButton gives it its look and its box.
@@ -154,8 +162,13 @@ public:
     SectionParts& parts() { return m_parts; }
     const SectionParts& parts() const { return m_parts; }
 
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 private:
     void buildUI(int rowSpacing);
+    // Room for TUNE's longest word in the font it has; VOICE is as wide.
+    void fitLongWords();
     // The margins this section gives itself.  The applet's own rows
     // give none, because the applet's column already has them; a copy
     // in a container has no column of its own, so it gives itself the
@@ -164,6 +177,7 @@ private:
     SectionParts m_parts{this};
 
     QPushButton* m_tuneBtn = nullptr;
+    QPushButton* m_ampBtn = nullptr;
     QPushButton* m_moxBtn = nullptr;
     QPushButton* m_voiceBtn = nullptr;
     QLabel*      m_holderLabel = nullptr;

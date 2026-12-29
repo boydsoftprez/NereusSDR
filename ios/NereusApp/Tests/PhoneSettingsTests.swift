@@ -86,6 +86,18 @@ struct PhoneSettingsTests {
         #expect(defaults.stringArray(forKey: "phone.layout.foldedFlags") == ["C"])
     }
 
+    @Test("Driving Mode is off on a new phone, and is kept on the phone")
+    func drivingMode() throws {
+        let defaults = try freshDefaults()
+        let settings = PhoneSettings(defaults: defaults)
+        #expect(!settings.drivingMode)
+        settings.drivingMode = true
+        #expect(PhoneSettings(defaults: defaults).drivingMode)
+        #expect(defaults.object(forKey: "phone.driving.enabled") as? Bool == true)
+        settings.drivingMode = false
+        #expect(!PhoneSettings(defaults: defaults).drivingMode)
+    }
+
     @Test("an unset setting reads its default")
     func defaults() throws {
         let settings = PhoneSettings(defaults: try freshDefaults())

@@ -19,6 +19,8 @@
 //      radio reported (the form has no field for them)
 //   6. editToAnotherMacDropsTheOldRadiosReport — a changed MAC is another
 //      radio, so the old radio's report is not carried to it
+//   7. savedOnAutoWithoutAnAnswerIsNotCalledAHermesLite, and
+//      editOnAutoKeepsTheReportedBoard (2026-12-25)
 // =================================================================
 
 #include <QComboBox>
@@ -125,6 +127,46 @@ private slots:
         QCOMPARE(edited.firmwareVersion, 0);
         QCOMPARE(edited.firmwareBetaVersion, 0);
         QCOMPARE(edited.reportedReceivers, 0);
+    }
+
+    // Saved with the model on Auto and no reply from the radio: nothing is
+    // known about it, and nothing is claimed.
+    void savedOnAutoWithoutAnAnswerIsNotCalledAHermesLite()
+    {
+        AddCustomRadioDialog dlg;
+        fieldWithPlaceholder(dlg, QStringLiteral("e.g."))->setText(QStringLiteral("Shack"));
+        for (QLineEdit* edit : dlg.findChildren<QLineEdit*>()) {
+            if (edit->placeholderText().contains(QStringLiteral("192."))) {
+                edit->setText(QStringLiteral("192.0.2.10"));
+            }
+        }
+        const RadioInfo typed = dlg.result();
+        QCOMPARE(typed.address, QHostAddress(QStringLiteral("192.0.2.10")));
+        QCOMPARE(typed.modelOverride, HPSDRModel::FIRST);
+        QCOMPARE(typed.boardType, HPSDRHW::Unknown);
+        QCOMPARE(typed.firmwareVersion, 0);
+
+        // A model the operator picks is still taken as picked.
+        auto* combo = dlg.findChild<QComboBox*>(QStringLiteral("modelCombo"));
+        combo->setCurrentIndex(combo->findData(static_cast<int>(HPSDRModel::ANAN_G2)));
+        QCOMPARE(dlg.result().boardType, HPSDRHW::Saturn);
+        QCOMPARE(dlg.result().adcCount, 2);
+    }
+
+    // Editing a radio that has reported itself, with the model on Auto,
+    // keeps the board it reported.
+    void editOnAutoKeepsTheReportedBoard()
+    {
+        RadioInfo known = reportedAnvelina();
+        known.modelOverride = HPSDRModel::FIRST;
+        known.adcCount = 2;
+        AddCustomRadioDialog dlg;
+        dlg.setEditTarget(known, false, true);
+        fieldWithPlaceholder(dlg, QStringLiteral("e.g."))->setText(QStringLiteral("Renamed"));
+        const RadioInfo edited = dlg.result();
+        QCOMPARE(edited.boardType, HPSDRHW::OrionMKII);
+        QCOMPARE(edited.adcCount, 2);
+        QCOMPARE(edited.firmwareVersion, 22);
     }
 
 private:

@@ -11,6 +11,7 @@
 #include <QStringList>
 
 #include <functional>
+#include <future>
 
 namespace NereusSDR {
 
@@ -18,7 +19,7 @@ class RadioModel;
 
 // Collects diagnostic information into a zip archive for bug reports.
 // Bundle includes: log files, system info, radio info, sanitized settings,
-// and enabled logging categories.
+// enabled logging categories, and counts and error kinds of the station log.
 //
 // Remote-window parity Task 22 / the iPhone app plan's Task 25 (R-R3-49,
 // R-IOS-18): the Core's own bundle (`support.collect`), a ZIP of at most
@@ -71,6 +72,9 @@ public:
         QJsonObject telemetry;
         /// Runtime values already held by the caller. Never read credential files for this.
         QStringList knownSecrets;
+        /// Counts and error kinds of the station log, never what is in it.
+        /// They come from the log's own thread. Not valid without a log.
+        std::shared_future<QJsonObject> logbook;
         QDateTime stamp;
     };
 
@@ -122,6 +126,7 @@ private:
     static QString bundleDirPath();
     static QByteArray systemInfoJson(const SystemInfo& sys);
     static QByteArray radioInfoJson(const RadioDiagInfo& radio);
+    static QByteArray logbookJson(const Inputs& inputs);
     static QByteArray enabledCategoriesText(const QList<LogCategoryInfo>& categories);
     static QStringList recentLogFiles(const QString& logDir);
     static QString createArchive(const QString& sourceDir, const QString& archiveName);

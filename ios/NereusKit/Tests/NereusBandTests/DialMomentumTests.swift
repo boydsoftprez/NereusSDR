@@ -101,6 +101,29 @@ import Testing
         #expect(feel.coastDuration(from: 0.4) == 0)
     }
 
+    /// The Driving page's wheel (R-IOS-64).
+    @Test func theDrivingWheelCoastsAtMostFifteenDetentsHoweverFastTheFlick() {
+        let feel = DialFeel.driving
+        #expect(feel == DialFeel(friction: 2.5, minimumSpeed: 0.5, maximumSpeed: 7, sampleWindow: 0.1,
+                                 stillBeforeRelease: 0.05, minimumTickInterval: 1.0 / 60))
+        #expect(abs(feel.coastDistance(from: 40) - 2.6) < 1e-12)
+        for speed in [7.0, 40, 4_000] {
+            var momentum = DialMomentum(feel: feel)
+            var dial = DialModel(hz: 7_236_400, stepHz: 1_000)
+            // Just short of a detent as the finger lifts: the most a coast can pass.
+            #expect(dial.rotate(byRadians: Self.detent * 0.99).isEmpty)
+            let coasts = momentum.launch(speed: speed, at: 0)
+            #expect(coasts)
+            var time = 0.0
+            var passed = 0
+            while momentum.isCoasting, time < 10 {
+                time += Self.frame
+                passed += detents(dial.rotate(byRadians: momentum.advance(to: time)))
+            }
+            #expect(passed == 15)
+        }
+    }
+
     @Test func aStrongerFlickRunsFurtherAndLongerThanAGentleOne() {
         let feel = DialFeel.standard
         #expect(feel.coastDuration(from: 30) > feel.coastDuration(from: 3))

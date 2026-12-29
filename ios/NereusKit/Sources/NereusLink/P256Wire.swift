@@ -12,6 +12,8 @@ import Foundation
 public enum P256Wire {
     /// The length of a P-256 SubjectPublicKeyInfo with its point uncompressed.
     public static let spkiLength = 91
+    /// The length of a fingerprint, a SHA-256.
+    static let fingerprintLength = 32
     /// The length of a raw `r || s` signature.
     public static let signatureLength = 64
 
@@ -48,6 +50,37 @@ public enum P256Wire {
     /// A device's id: base64url of its key's fingerprint, 43 characters.
     public static func deviceId(spki: Data) -> String {
         Base64URL.encode(fingerprint(spki: spki))
+    }
+
+    /// The id, as ``deviceId(spki:)`` writes it, of the device whose
+    /// fingerprint `text` writes in hexadecimal (`txState`'s
+    /// `remoteCwDeviceId`); nil for anything but 64 hexadecimal digits.
+    public static func deviceId(fingerprintHex text: String) -> String? {
+        let digits = Array(text.utf8)
+        guard digits.count == 2 * fingerprintLength else {
+            return nil
+        }
+        var bytes = Data(capacity: fingerprintLength)
+        for index in stride(from: 0, to: digits.count, by: 2) {
+            guard let high = hexValue(digits[index]), let low = hexValue(digits[index + 1]) else {
+                return nil
+            }
+            bytes.append(high << 4 | low)
+        }
+        return Base64URL.encode(bytes)
+    }
+
+    private static func hexValue(_ digit: UInt8) -> UInt8? {
+        switch digit {
+        case UInt8(ascii: "0")...UInt8(ascii: "9"):
+            return digit - UInt8(ascii: "0")
+        case UInt8(ascii: "a")...UInt8(ascii: "f"):
+            return digit - UInt8(ascii: "a") + 10
+        case UInt8(ascii: "A")...UInt8(ascii: "F"):
+            return digit - UInt8(ascii: "A") + 10
+        default:
+            return nil
+        }
     }
 
     /// True when `signature`, raw `r || s`, is `spki`'s signature over `message`.

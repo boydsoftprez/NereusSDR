@@ -7,11 +7,10 @@
 //   Dual-ADC boards (OrionMKII)     → 2 badges labeled "OVL₀" / "OVL₁".
 //   Gate: BoardCapabilities::p2PreampPerAdc (added Task 6).
 //
-// Part B — RX1 preamp byte 1403 bit 1:
-//   P2RadioConnection::setRx1Preamp(true)  → buf[1403] & 0x02 != 0.
-//   P2RadioConnection::setRx1Preamp(false) → buf[1403] & 0x02 == 0.
-//   Default (m_rx[1].preamp=0) must leave bit 1 clear — regression-freeze
-//   gate from Task 7 must still PASS.
+// Part B — the P2 preamp bits of byte 1403 on a two-ADC board:
+//   setRx2Preamp(true) sends bit 1 and nothing else (RX2's input).
+//   setPreamp(true)    sends bit 0 and nothing else (RX1's input).
+//   Default (both off) leaves the byte clear.
 
 #include <QtTest/QtTest>
 #include <QApplication>
@@ -65,45 +64,43 @@ private slots:
         QCOMPARE(applet.visibleOvlBadgeCountForTest(), 2);
     }
 
-    // ── Part B: RX1 preamp wires to byte 1403 bit 1 ──────────────────────
+    // ── Part B: byte 1403, bit 1 for RX2 and bit 0 for RX1 ───────────────
 
-    // setRx1Preamp(true) → byte 1403 bit 1 set.
-    void orionmkii_setRx1Preamp_true_writes_byte_1403_bit1()
+    void orionmkii_setRx2Preamp_writes_byte_1403_bit1_alone()
     {
         P2RadioConnection conn(nullptr);
         conn.setBoardForTest(HPSDRHW::OrionMKII);
-        conn.setRx1Preamp(true);
+        conn.setRx2Preamp(true);
 
-        quint8 buf[1444] = {};
-        conn.composeCmdHighPriorityForTest(buf);
-        QVERIFY2((buf[1403] & 0x02) != 0,
-                 "byte 1403 bit 1 must be set when RX1 preamp is enabled");
+        quint8 on[1444] = {};
+        conn.composeCmdHighPriorityForTest(on);
+        QCOMPARE(int(on[1403]), 0x02);
+
+        conn.setRx2Preamp(false);
+        quint8 off[1444] = {};
+        conn.composeCmdHighPriorityForTest(off);
+        QCOMPARE(int(off[1403]), 0x00);
     }
 
-    // setRx1Preamp(false) → byte 1403 bit 1 clear.
-    void orionmkii_setRx1Preamp_false_clears_byte_1403_bit1()
+    void orionmkii_setPreamp_writes_byte_1403_bit0_alone()
     {
         P2RadioConnection conn(nullptr);
         conn.setBoardForTest(HPSDRHW::OrionMKII);
-        conn.setRx1Preamp(false);
+        conn.setPreamp(true);
 
-        quint8 buf[1444] = {};
-        conn.composeCmdHighPriorityForTest(buf);
-        QCOMPARE(int(buf[1403]) & 0x02, 0);
+        quint8 on[1444] = {};
+        conn.composeCmdHighPriorityForTest(on);
+        QCOMPARE(int(on[1403]), 0x01);
     }
 
-    // Default state (m_rx[1].preamp=0) must leave bit 1 clear.
-    // This confirms the regression-freeze baseline is preserved — no drift
-    // from the Task 7 byte-for-byte freeze.
-    void default_rx1Preamp_is_false_byte_1403_bit1_clear()
+    void default_preamps_are_off_byte_1403_clear()
     {
         P2RadioConnection conn(nullptr);
         conn.setBoardForTest(HPSDRHW::OrionMKII);
-        // No setRx1Preamp() call — default state.
 
         quint8 buf[1444] = {};
         conn.composeCmdHighPriorityForTest(buf);
-        QCOMPARE(int(buf[1403]) & 0x02, 0);
+        QCOMPARE(int(buf[1403]), 0x00);
     }
 };
 

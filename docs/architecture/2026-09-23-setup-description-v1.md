@@ -673,7 +673,10 @@ closed bindings are:
   (38.8..100 dB), the nine drive-step adjusts (`driveStep` 0..8, labels
   10%..90%, -10..10 dB), Max W (0..1500 W), each a decimal of step 0.1 and
   one decimal place, and Use Max (a toggle). A column's `tooltip` has `%1`
-  for the row's band. A cell edit sends `paProfile.setGain {band, value}`,
+  for the row's band. Max W and Use Max carry
+  `"availability":{"enabled":false,"reason":...}` (2026-12-25): nothing reads
+  them for power, so a renderer greys the column; an older one ignores the
+  field. A cell edit sends `paProfile.setGain {band, value}`,
   `paProfile.setAdjust {band, step, value}`, `paProfile.setMaxPower {band,
   value}` or `paProfile.setUseMax {band, on}`.
 

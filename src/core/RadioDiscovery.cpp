@@ -60,6 +60,10 @@
 //                 scan, probe and running walk's next attempt waits, then
 //                 the quiet period follows. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - Test builds only: NEREUS_TEST_DISCOVER_LOOPBACK_ONLY keeps
+//                 every scan on 127.0.0.1, for checks against a stand-in
+//                 radio. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 /*  clsRadioDiscovery.cs
@@ -722,6 +726,14 @@ void RadioDiscovery::scanAllNics()
     m_scanNics.clear();
     if (m_scanNicsOverride) {
         m_scanNics = *m_scanNicsOverride;
+#ifdef NEREUS_BUILD_TESTS
+    } else if (qEnvironmentVariableIsSet("NEREUS_TEST_DISCOVER_LOOPBACK_ONLY")) {
+        // Test builds only: the whole app or Core checked against a stand-in
+        // radio on this computer (tests/tools/nereus_stand_in_radio.cpp),
+        // with no probe leaving it.
+        const QHostAddress loopback(QHostAddress::LocalHost);
+        m_scanNics.append({QStringLiteral("loopback"), loopback, loopback, false, kDiscoveryPort});
+#endif
     } else {
         const auto interfaces = QNetworkInterface::allInterfaces();
         for (const QNetworkInterface& iface : interfaces) {

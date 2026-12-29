@@ -1076,11 +1076,17 @@ const QList<ReasonSource>& reasonSources()
           QStringLiteral("sliceHolderWords(taker, WordsPlace::SentenceStart), letter"),
           // Slice control plan Task 17: sliceHolderWords' kind word for a
           // device with no name (DeviceSessionRegistry::kindWord, lowercase).
-          QStringLiteral("kind")},
+          QStringLiteral("kind"),
+          // PA gain calibration: the name of the device, or the Core's own
+          // window, that took the transmitter from a run.
+          QStringLiteral("holder->name.isEmpty() ? deviceNameForStop(holder->deviceId) "
+                         ": holder->name")},
          {// listen(): the Core's own setup error (m_lastError), for its
           // console and log; never sent to an app.
           QStringLiteral("CertificateStore::tlsBackendDiagnostic()"),
           QStringLiteral("m_certificates->lastError()"),
+          // PA gain calibration: RemoteKeying's, TxRefusals' own words.
+          QStringLiteral("m_remoteKeying->calibrationRefusal(keyer)"),
           QStringLiteral("m_openingGate->errorString()"),
           // dropPeer's and sendRejected's parameter, from this file's calls.
           QStringLiteral("reason"),
@@ -1111,6 +1117,11 @@ const QList<ReasonSource>& reasonSources()
           // Fix wave after parity Tasks 19 and 21 (I5): the radio verbs'
           // refusal to a token sign-in, scanned in StationRadios.cpp.
           QStringLiteral("StationRadios::pairedDeviceReason()"),
+          // Station logbook: a constant of this file, its literal scanned
+          // here, and the words notNow is given in handleLogbookExchange.
+          QStringLiteral("QString::fromLatin1(kLogbookRefusal)"),
+          QStringLiteral("second ? QString() : words"),
+          QStringLiteral("accepted ? QString() : QString::fromLatin1(kLogbookRefusal)"),
           QStringLiteral("AccessoryDataModel::readOnlyReason()"),
           QStringLiteral("AccessorySettingsModel::readOnlyReason()"),
           // Literals inserted into `refusals` in this file.
@@ -1163,6 +1174,9 @@ const QList<ReasonSource>& reasonSources()
           QStringLiteral("TxRefusals::appCannotTransmit()"),
           QStringLiteral("refusal.text"),
           QStringLiteral("decision.refusal.text"),
+          // Or, while a PA gain calibration holds the amp pins,
+          // RadioModel::ampPinTicksHeldReason (scanned below).
+          QStringLiteral("held.isEmpty() ? decision.refusal.text : held"),
           // Radio input admission and its synchronous recheck forward the
           // canonical TxRefusal.cpp sentences, including holder refusals.
           QStringLiteral("TxRefusals::notReady().text"),
@@ -1407,6 +1421,15 @@ const QList<ReasonSource>& reasonSources()
           // facade, SliceModel, AlexAntennaFacade, DspAssetService,
           // SliceStreamAllocator), and emitResult's own parameter.
           QStringLiteral("reason"), QStringLiteral("result.reason"),
+          // PA gain calibration: StationServer::paGainCalibrationCommand's
+          // and the run's, both scanned in their own entries.
+          QStringLiteral("m_transmitAccess.paGainCalibration(m_requester, m_sessionOwner, "
+                         "bands, action)"),
+          // setPowerLimit: RadioModel's own refusal, scanned in its entry.
+          QStringLiteral("m_radioModel->setPowerLimitForStation( tune, *band, watts, "
+                         "m_transmitSettingsOnAir)"),
+          // setOutputAmp: the same.
+          QStringLiteral("m_radioModel->requestOutputAmp(on.toBool())"),
           QStringLiteral("refusal"), QStringLiteral("facade->lastActionError()"),
           QStringLiteral("slice->nnrLastError()"), QStringLiteral("accepted ? QString() : reason"),
           // Recording plan Task 11: voiceKeyer.listen's at-once refusal from
@@ -1488,12 +1511,43 @@ const QList<ReasonSource>& reasonSources()
           "RX1_", "DspOptionsBufferSizePhoneRx"},
          2, {},
          {QStringLiteral("m_run->start(levelDbm, frequencyHz)"), QStringLiteral("refused")}},
+        // PA gain calibration: the run's refusals and messages, sent as the
+        // two verbs' results and in radio's paGainCalibration.
+        // The first two texts left out go to the log only. Every insert is a
+        // number of watts, an SWR or a band.
+        {"src/core/PaGainCalibrationRun.cpp", {},
+         {"%1, target %2 W, gain", "[fwd/rev W@ms"}, 20,
+         {QStringLiteral("wattsText(fwd), wattsText(overPower)"),
+          QStringLiteral("wattsText(fwd), wattsText(stepLimit)"),
+          QStringLiteral("targetWatts()"),
+          QStringLiteral("wattsText(fwd), wattsText(rev)"),
+          QStringLiteral("QString::number(m_liveSwr, 'f', 2), QString::number(limit, 'f', 2)"),
+          QStringLiteral("wattsText(m_keyPeakWatts), wattsText(fwd)"),
+          QStringLiteral("wattsText(lastWatts), wattsText(watts)"),
+          QStringLiteral("wattsText(watts)"),
+          QStringLiteral("bandLabel(band)")},
+         {// PaGainCalibrationService's, scanned below; stopFor's parameter,
+          // from its callers there, in RadioModel and in StationServer.
+          QStringLiteral("m_host->prepare()"), QStringLiteral("m_host->keyTune()"),
+          QStringLiteral("reason")}},
+        // Its words are all TxRefusals' (TxRefusal.cpp).
+        {"src/core/session/RemoteKeying.cpp", {QStringLiteral("calibrationRefusal")}, {}, 0, {},
+         {QStringLiteral("m_sessionGate(command)"),
+          QStringLiteral("m_holder->keyRefusalFor(keyer.deviceId)")}},
+        // Left out: the log's supply reading and the new profile's name.
+        {"src/core/PaGainCalibrationService.cpp", {},
+         {" %1V", " %1A", "AutoCal %1 %2", "%1 (%2)"}, 8,
+         {QStringLiteral("bandLabel(band)")},
+         {QStringLiteral("reason"), QStringLiteral("refusal"),
+          QStringLiteral("unavailableReason()"), QStringLiteral("m_run->start(bands)"),
+          // TxRefusals' own words.
+          QStringLiteral("m_modelHost->keyRefusal()")}},
         // Zero beat: the service's refusals, sent as zeroBeat's result.
         {"src/core/ZeroBeatService.cpp", {},
          {// ZeroBeatRIT's stored values, never shown.
           "True", "False"},
          6},
-        {"src/core/safety/TxRefusal.cpp", {}, {}, 15,
+        {"src/core/safety/TxRefusal.cpp", {}, {}, 16,
          {QStringLiteral("holderName"), QStringLiteral("holderShortName")},
          {QStringLiteral("reason"), QStringLiteral("std::move(text)"),
           QStringLiteral("bandPlanReasonIsPlain(reason) ? reason : QStringLiteral(\"The band plan does not allow transmitting here.\")")}},
@@ -1804,6 +1858,13 @@ const QList<ReasonSource>& reasonSources()
         // StationServer and the dispatcher; a remote window shows the same
         // words when its Core is older than the rotor.
         {"src/core/session/IStationLink.h", {QStringLiteral("rotorUnavailableReason")}, {}, 1},
+        // Why the RX1 preamp cannot be switched: in the Core's catalogue and
+        // its answer to a window's RX1 preamp write.
+        {"src/core/BoardCapabilities.h", {QStringLiteral("rx1PreampUnavailableReason")}, {}, 1},
+        // Why a saved radio is not connected when another one answers at its
+        // address: the connect notices, here and while waiting at startup.
+        {"src/core/RadioIdentityCheck.cpp", {QStringLiteral("differentRadioReason")}, {}, 1,
+         {QStringLiteral("reported.macAddress, saved.address.toString()")}},
         // Roundtable plan Tasks 10 and 11: the roundtable.* refusals the
         // Core answers with, and the `roundtable` object's read-only reason
         // (StationServer forwards it).
@@ -1875,7 +1936,10 @@ const QList<ReasonSource>& reasonSources()
           QStringLiteral("RecordingSettings::kQuietMinutesMax"),
           // Recording plan Task 21: the recorder's size limit.
           QStringLiteral("RecordingSettings::kDsrSizeLimitGbMin"),
-          QStringLiteral("RecordingSettings::kDsrSizeLimitGbMax")},
+          QStringLiteral("RecordingSettings::kDsrSizeLimitGbMax"),
+          // The two recording levels' limits, in dB.
+          QStringLiteral("RecordingSettings::kLevelDbMin"),
+          QStringLiteral("RecordingSettings::kLevelDbMax")},
          // The refuse helper's parameter: this function's literals.
          {QStringLiteral("why")}},
         // recordings.rename and recordings.delete pass the store's words on.
@@ -1997,6 +2061,7 @@ const QList<ReasonSource>& reasonSources()
         {"src/core/SpotSourceHost.cpp",
          {QStringLiteral("readOnlyReason"), QStringLiteral("connectSource"),
           QStringLiteral("disconnectSource"), QStringLiteral("sendCommand"),
+          QStringLiteral("sendSpot"),
           QStringLiteral("setFreedvMessage"), QStringLiteral("sendFreedvQsy"),
           QStringLiteral("startFreedvWith"), QStringLiteral("setFreedvHidden"),
           // Roundtable plan Task 12: Roundtable's start (the reason it did
@@ -2027,6 +2092,16 @@ const QList<ReasonSource>& reasonSources()
           // Slice control plan Task 17: the controller's kind word.
           QStringLiteral("kind")}},
         {"src/models/TunerModel.cpp", {QStringLiteral("applyMirroredValue")}, {}, 2},
+        // Station logbook: why the log or a backup of it cannot be used.
+        {"src/core/logbook/LogbookSchema.cpp",
+         {QStringLiteral("damagedReason"), QStringLiteral("plainReason"), QStringLiteral("readCopy"),
+          QStringLiteral("partOfCopy"), QStringLiteral("create")},
+         {}, 1,
+         {// Into statements for the database, never into a reason.
+          QStringLiteral("QLatin1StringView(found >= kVersion ? \"uid\" : \"NULL\")"),
+          QStringLiteral("kVersion")},
+         {// The refuse helper's parameter: these functions' own literals.
+          QStringLiteral("why")}},
         // This exact body constructs the authoritative Diversity summary.
         // Its reasonCode values are wire codes; only reason assignments carry
         // operator words. The two eligibility calls forward that separately
@@ -2086,6 +2161,16 @@ const QList<ReasonSource>& reasonSources()
           QStringLiteral("setRfKitAddressForStation"),
           // R-R3-49 (parity Task 2): the Tune Power slider's command.
           QStringLiteral("setTunePowerForTxBandForStation"),
+          // Power limits: setPowerLimit's command, and the setter it shares
+          // with this window.
+          QStringLiteral("setPowerLimitForStation"),
+          QStringLiteral("requestPowerLimit"),
+          QStringLiteral("powerLimitUnavailableReason"),
+          // The AMP button: setOutputAmp's command is the button's own.
+          QStringLiteral("requestOutputAmp"),
+          QStringLiteral("outputAmpUnavailableReason"),
+          // A PA gain calibration holds the amp ticks and the DX outputs.
+          QStringLiteral("ampPinTicksHeldReason"),
           // R-R3-49 (parity Task 3): the TX profile commands and the RADE
           // vocoder reset.
           QStringLiteral("selectTxProfileForStation"),
@@ -2221,6 +2306,9 @@ const QList<ReasonSource>& reasonSources()
           // the words SliceAccessMirror::listenerReason made (scanned).
           QStringLiteral("slice->readOnlyListenerReason()"),
           QStringLiteral("diversityControlRefusal(requester, id, server)"),
+          // A function of this file scanned here, and IStationLink.h's words.
+          QStringLiteral("powerLimitUnavailableReason(tune)"),
+          QStringLiteral("outputAmpUnavailableReason()"),
           QStringLiteral("server->stationFreezeRefusal(id)"),
           QStringLiteral("frozen.text"), QStringLiteral("this->diversityEligibility(target, &code)"),
           QStringLiteral("diversityEligibility(sliceId)"),
@@ -2264,6 +2352,9 @@ const QList<ReasonSource>& reasonSources()
          {QStringLiteral("hi"),
           // CW transmit: the CW and CWX settings' ranges, numbers.
           QStringLiteral("kCwxRepeatDelaySMin"), QStringLiteral("kCwxRepeatDelaySMax"),
+          QStringLiteral("kPulsedTuneRateMin"), QStringLiteral("kPulsedTuneRateMax"),
+          QStringLiteral("kPulsedTuneOnPercentMin"), QStringLiteral("kPulsedTuneOnPercentMax"),
+          QStringLiteral("kPulsedTuneRampMsMin"), QStringLiteral("kPulsedTuneRampMsMax"),
           QStringLiteral("kCwxSpeedMin"), QStringLiteral("kCwxSpeedMax"),
           QStringLiteral("kCwBreakInDelayMsMin"), QStringLiteral("kCwBreakInDelayMsMax"),
           QStringLiteral("kCwKeyDownDelayMsMin"), QStringLiteral("kCwKeyDownDelayMsMax"),
@@ -2331,6 +2422,16 @@ const QList<AppSideReason>& appSideReasons()
          "the serial CW key's failure, shown on the local CW Setup page only"},
         {"src/models/RadioModel.h", "cwSerialKeyRefusal",
          "the serial CW key's failure, shown on the local CW Setup page only"},
+        // Receive plugins phase 2: why FX is disabled in this window; the
+        // Core only asks whether it is empty. And a window passing on the
+        // Core's refusal of a plugin command (handleRxPlugins, scanned).
+        {"src/models/RxPluginController.cpp", "cannotRunReason",
+         "why FX is disabled, shown on its own window only"},
+        {"src/models/RxPluginController.cpp", "reportRefusal",
+         "a remote window passes on the Core's own refusal"},
+        // Receive plugins: why this window did not send a press.
+        {"src/core/session/RemoteTransmitClient.cpp", "notSentReason",
+         "this window's own reason for a press it did not send"},
         // Hot keys: a knob binding's refusal, shown on this window's Knobs
         // Setup page only; never sent to an app.
         {"src/core/hotkeys/HotKeyDeviceBindings.cpp", "turnRefusal",
@@ -2417,6 +2518,41 @@ const QList<AppSideReason>& appSideReasons()
          "stores a probe the Core installs, not text"},
         {"src/models/RadioModel.h", "otherDeviceHoldsRefusal",
          "returns what that probe says"},
+        // Issue 785: why the automatic notch's settings are disabled on a
+        // Core without them.
+        {"src/models/RadioModel.cpp", "anfTuningUnavailableReason",
+         "a remote window's own reason its ANF settings are disabled"},
+        // The same for the CW peak filter's type, bandwidth and gain.
+        {"src/models/RadioModel.cpp", "apfShapeUnavailableReason",
+         "a remote window's own reason its CW peak filter settings are disabled"},
+        // The same for the PA gain calibration.
+        {"src/models/RadioModel.cpp", "paGainCalibrationUnavailableReason",
+         "a window's own reason its PA gain calibration is disabled"},
+        {"src/core/session/IStationLink.h", "paGainCalibrationUnavailableReason",
+         "a remote window's own reason when its Core cannot take the request"},
+        // The same for the power limits.
+        {"src/models/RadioModel.cpp", "powerLimitUnavailableReason",
+         "a window's own reason its power limits are disabled"},
+        {"src/core/session/IStationLink.h", "powerLimitsUnavailableReason",
+         "a remote window's own reason when its Core cannot take the request"},
+        // The same for pulsed TUNE.
+        {"src/models/RadioModel.cpp", "pulsedTuneUnavailableReason",
+         "a remote window's own reason its pulsed TUNE settings are disabled"},
+        {"src/core/session/IStationLink.h", "pulsedTuneUnavailableReason",
+         "a remote window's own reason when its Core cannot pulse TUNE"},
+        // The same for the output pins.
+        {"src/core/session/IStationLink.h", "outputPinsUnavailableReason",
+         "a remote window's own reason when its Core cannot take the choice"},
+        {"src/core/session/IStationLink.h", "outputAmpUnavailableReason",
+         "a remote window's own reason when its Core cannot take the press"},
+        // "Penny Ext Control enabled": the page's own words, never sent.
+        {"src/core/session/IStationLink.h", "pennyExtCtrlUnavailableReason",
+         "a remote window's own reason when its Core does not use the setting"},
+        {"src/models/RadioModel.cpp", "pennyExtCtrlLockedReason",
+         "a window's own reason the box is disabled with an N2ADR filter board"},
+        // The same for the watt meter correction for each band.
+        {"src/models/RadioModel.cpp", "wattMeterCorrectionUnavailableReason",
+         "a remote window's own reason its watt meter corrections are disabled"},
         // transmitSettingsVersion 11: why Disable HF PA is disabled on a
         // radio without the switch, the window's own words.
         {"src/models/RadioModel.cpp", "hfPaSwitchUnavailableReason",
@@ -2514,6 +2650,10 @@ const QList<AppSideReason>& appSideReasons()
         // Zero beat: a remote window's zero beat on a Core without zeroBeat.
         {"src/core/session/IStationLink.h", "zeroBeatUnavailableReason",
          "a remote window's own reason when its Core cannot take the request"},
+        // Receive plugins phase 2: a remote window's FX on a Core without
+        // rxPlugins.
+        {"src/core/session/IStationLink.h", "rxPluginsUnavailableReason",
+         "a remote window's own reason when its Core cannot take the request"},
         // R-SPK-06 / R-SPK-14: the radio speaker (RADIO and the amplifier
         // choice) on a Core without radioSpeakerVersion 1.
         {"src/core/session/IStationLink.h", "radioSpeakerUnavailableReason",
@@ -2577,6 +2717,16 @@ const QList<AppSideReason>& appSideReasons()
          "a window shows the Core's Roundtable refusal it was given"},
         // Band stack plan Task 6: the window's access classes. Their words
         // are BandStackAccess.h's (scanned) or a refusal they were given.
+        {"src/models/logbook/LocalLogbookAccess.cpp", "unavailableReason",
+         "the reason shown on a disabled control of the logbook"},
+        {"src/models/logbook/RemoteLogbookAccess.cpp", "unavailableReason",
+         "the reason shown on a disabled control of the logbook"},
+        {"src/models/logbook/ActivationInProgress.cpp", "unavailableReason",
+         "the reason shown on a disabled control of Parks and summits"},
+        {"src/models/logbook/ContestInProgress.cpp", "unavailableReason",
+         "the reason shown on a disabled control of the Contest panel"},
+        {"src/core/logbook/SummitList.cpp", "spotsReason",
+         "the reason beside SOTAwatch on the Spots page"},
         {"src/models/bandstack/LocalBandStackAccess.cpp", "unavailableReason",
          "the reason shown on a disabled control, in BandStackAccess.h's words"},
         {"src/models/bandstack/RemoteBandStackAccess.cpp", "unavailableReason",

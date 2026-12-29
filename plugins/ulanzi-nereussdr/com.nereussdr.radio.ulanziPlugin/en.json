@@ -19,6 +19,14 @@
       "Tooltip": "Tune down ten steps"
     },
     {
+      "Name": "Tune up 100 kHz",
+      "Tooltip": "Tune up 100 kHz"
+    },
+    {
+      "Name": "Tune down 100 kHz",
+      "Tooltip": "Tune down 100 kHz"
+    },
+    {
       "Name": "Tune step larger",
       "Tooltip": "Tune step larger"
     },
@@ -39,6 +47,10 @@
       "Tooltip": "Zero beat"
     },
     {
+      "Name": "CTUN on or off",
+      "Tooltip": "CTUN on or off"
+    },
+    {
       "Name": "Next slice",
       "Tooltip": "Next slice"
     },
@@ -51,6 +63,38 @@
       "Tooltip": "Filter previous"
     },
     {
+      "Name": "Filter wider",
+      "Tooltip": "Filter wider"
+    },
+    {
+      "Name": "Filter narrower",
+      "Tooltip": "Filter narrower"
+    },
+    {
+      "Name": "Filter shift up",
+      "Tooltip": "Filter shift up"
+    },
+    {
+      "Name": "Filter shift down",
+      "Tooltip": "Filter shift down"
+    },
+    {
+      "Name": "Filter high edge up",
+      "Tooltip": "Filter high edge up"
+    },
+    {
+      "Name": "Filter high edge down",
+      "Tooltip": "Filter high edge down"
+    },
+    {
+      "Name": "Filter low edge up",
+      "Tooltip": "Filter low edge up"
+    },
+    {
+      "Name": "Filter low edge down",
+      "Tooltip": "Filter low edge down"
+    },
+    {
       "Name": "Volume up",
       "Tooltip": "Volume up"
     },
@@ -61,6 +105,18 @@
     {
       "Name": "Mute",
       "Tooltip": "Mute"
+    },
+    {
+      "Name": "Binaural",
+      "Tooltip": "Binaural"
+    },
+    {
+      "Name": "Balance right",
+      "Tooltip": "Balance right"
+    },
+    {
+      "Name": "Balance left",
+      "Tooltip": "Balance left"
     },
     {
       "Name": "Band stack next",
@@ -79,6 +135,54 @@
       "Tooltip": "Previous band"
     },
     {
+      "Name": "Band 160 m",
+      "Tooltip": "Band 160 m"
+    },
+    {
+      "Name": "Band 80 m",
+      "Tooltip": "Band 80 m"
+    },
+    {
+      "Name": "Band 60 m",
+      "Tooltip": "Band 60 m"
+    },
+    {
+      "Name": "Band 40 m",
+      "Tooltip": "Band 40 m"
+    },
+    {
+      "Name": "Band 30 m",
+      "Tooltip": "Band 30 m"
+    },
+    {
+      "Name": "Band 20 m",
+      "Tooltip": "Band 20 m"
+    },
+    {
+      "Name": "Band 17 m",
+      "Tooltip": "Band 17 m"
+    },
+    {
+      "Name": "Band 15 m",
+      "Tooltip": "Band 15 m"
+    },
+    {
+      "Name": "Band 12 m",
+      "Tooltip": "Band 12 m"
+    },
+    {
+      "Name": "Band 10 m",
+      "Tooltip": "Band 10 m"
+    },
+    {
+      "Name": "Band 6 m",
+      "Tooltip": "Band 6 m"
+    },
+    {
+      "Name": "Band 2 m",
+      "Tooltip": "Band 2 m"
+    },
+    {
       "Name": "Add band stack entry",
       "Tooltip": "Add band stack entry"
     },
@@ -93,6 +197,50 @@
     {
       "Name": "Mode previous",
       "Tooltip": "Mode previous"
+    },
+    {
+      "Name": "Mode LSB",
+      "Tooltip": "Mode LSB"
+    },
+    {
+      "Name": "Mode USB",
+      "Tooltip": "Mode USB"
+    },
+    {
+      "Name": "Mode AM",
+      "Tooltip": "Mode AM"
+    },
+    {
+      "Name": "Mode SAM",
+      "Tooltip": "Mode SAM"
+    },
+    {
+      "Name": "Mode DSB",
+      "Tooltip": "Mode DSB"
+    },
+    {
+      "Name": "Mode FM",
+      "Tooltip": "Mode FM"
+    },
+    {
+      "Name": "Mode DIGU",
+      "Tooltip": "Mode DIGU"
+    },
+    {
+      "Name": "Mode DIGL",
+      "Tooltip": "Mode DIGL"
+    },
+    {
+      "Name": "Mode DRM",
+      "Tooltip": "Mode DRM"
+    },
+    {
+      "Name": "Mode CWL",
+      "Tooltip": "Mode CWL"
+    },
+    {
+      "Name": "Mode CWU",
+      "Tooltip": "Mode CWU"
     },
     {
       "Name": "Zoom in",
@@ -115,12 +263,140 @@
       "Tooltip": "Auto notch"
     },
     {
+      "Name": "Noise reduction NR1",
+      "Tooltip": "Noise reduction NR1"
+    },
+    {
+      "Name": "Noise reduction NR2",
+      "Tooltip": "Noise reduction NR2"
+    },
+    {
+      "Name": "Noise reduction NR3",
+      "Tooltip": "Noise reduction NR3"
+    },
+    {
+      "Name": "Noise reduction NR4",
+      "Tooltip": "Noise reduction NR4"
+    },
+    {
+      "Name": "Noise blanker NB1",
+      "Tooltip": "Noise blanker NB1"
+    },
+    {
+      "Name": "Noise blanker NB2",
+      "Tooltip": "Noise blanker NB2"
+    },
+    {
+      "Name": "Spectral noise blanker",
+      "Tooltip": "Spectral noise blanker"
+    },
+    {
+      "Name": "AGC threshold automatic",
+      "Tooltip": "AGC threshold automatic"
+    },
+    {
+      "Name": "AGC fixed",
+      "Tooltip": "AGC fixed"
+    },
+    {
+      "Name": "AGC long",
+      "Tooltip": "AGC long"
+    },
+    {
+      "Name": "AGC slow",
+      "Tooltip": "AGC slow"
+    },
+    {
+      "Name": "AGC medium",
+      "Tooltip": "AGC medium"
+    },
+    {
+      "Name": "AGC fast",
+      "Tooltip": "AGC fast"
+    },
+    {
+      "Name": "AGC threshold up",
+      "Tooltip": "AGC threshold up"
+    },
+    {
+      "Name": "AGC threshold down",
+      "Tooltip": "AGC threshold down"
+    },
+    {
+      "Name": "Squelch on or off",
+      "Tooltip": "Squelch on or off"
+    },
+    {
+      "Name": "Squelch up",
+      "Tooltip": "Squelch up"
+    },
+    {
+      "Name": "Squelch down",
+      "Tooltip": "Squelch down"
+    },
+    {
       "Name": "RIT on or off",
       "Tooltip": "RIT on or off"
     },
     {
       "Name": "XIT on or off",
       "Tooltip": "XIT on or off"
+    },
+    {
+      "Name": "RIT up",
+      "Tooltip": "RIT up"
+    },
+    {
+      "Name": "RIT down",
+      "Tooltip": "RIT down"
+    },
+    {
+      "Name": "RIT clear",
+      "Tooltip": "RIT clear"
+    },
+    {
+      "Name": "XIT up",
+      "Tooltip": "XIT up"
+    },
+    {
+      "Name": "XIT down",
+      "Tooltip": "XIT down"
+    },
+    {
+      "Name": "XIT clear",
+      "Tooltip": "XIT clear"
+    },
+    {
+      "Name": "CW peak filter on or off",
+      "Tooltip": "CW peak filter on or off"
+    },
+    {
+      "Name": "CW peak filter type",
+      "Tooltip": "CW peak filter type"
+    },
+    {
+      "Name": "CW peak filter tune up",
+      "Tooltip": "CW peak filter tune up"
+    },
+    {
+      "Name": "CW peak filter tune down",
+      "Tooltip": "CW peak filter tune down"
+    },
+    {
+      "Name": "CW peak filter wider",
+      "Tooltip": "CW peak filter wider"
+    },
+    {
+      "Name": "CW peak filter narrower",
+      "Tooltip": "CW peak filter narrower"
+    },
+    {
+      "Name": "CW peak filter gain up",
+      "Tooltip": "CW peak filter gain up"
+    },
+    {
+      "Name": "CW peak filter gain down",
+      "Tooltip": "CW peak filter gain down"
     },
     {
       "Name": "Hold to talk",
@@ -189,6 +465,22 @@
     {
       "Name": "CW straight key",
       "Tooltip": "CW straight key"
+    },
+    {
+      "Name": "CW break-in off or semi",
+      "Tooltip": "CW break-in off or semi"
+    },
+    {
+      "Name": "CW break-in semi or QSK",
+      "Tooltip": "CW break-in semi or QSK"
+    },
+    {
+      "Name": "CW speed up",
+      "Tooltip": "CW speed up"
+    },
+    {
+      "Name": "CW speed down",
+      "Tooltip": "CW speed down"
     },
     {
       "Name": "Voice message 1",

@@ -9,6 +9,9 @@
 // (see https://github.com/ten9876/AetherSDR/blob/main/LICENSE).
 //
 // Modification history (NereusSDR):
+//   2026-12-28  J.J. Boyd / KG4VCF  modeOf: the mode a spot's source says
+//                                    comes before the one in its comment.
+//                                    AI-assisted via Anthropic Claude Code.
 //   2026-05-11  J.J. Boyd / KG4VCF  Phase 3J-2 Task D2. Initial port.
 //                                    AetherSDR's "AetherSDR" namespace
 //                                    becomes "NereusSDR". Implementation
@@ -36,6 +39,7 @@
 //                                    AI-assisted via Anthropic Claude Code.
 
 #include "SpotTableModel.h"
+#include "core/DxccColorProvider.h"
 
 #include "core/GreatCircle.h"
 #include "models/SpotBeamTurner.h"
@@ -81,6 +85,25 @@ QString SpotTableModel::extractMode(const QString& comment)
     return {};
 }
 
+QString SpotTableModel::modeOf(const DxSpot& spot)
+{
+    return spot.mode.isEmpty() ? extractMode(spot.comment) : spot.mode;
+}
+
+void SpotTableModel::setColorProvider(DxccColorProvider* provider)
+{
+    if (m_colors == provider) { return; }
+    if (m_colors) { disconnect(m_colors, &DxccColorProvider::colorsChanged, this, nullptr); }
+    m_colors = provider;
+    const auto repaint = [this] {
+        if (!m_spots.isEmpty()) {
+            emit dataChanged(index(0, ColDxCall), index(rowCount() - 1, ColDxCall), {Qt::ForegroundRole});
+        }
+    };
+    if (provider) { connect(provider, &DxccColorProvider::colorsChanged, this, repaint); }
+    repaint();
+}
+
 // From AetherSDR src/gui/DxClusterDialog.cpp:90-126 [@0cd4559]
 QVariant SpotTableModel::data(const QModelIndex& index, int role) const
 {
@@ -94,7 +117,7 @@ QVariant SpotTableModel::data(const QModelIndex& index, int role) const
         case ColTime:    return spot.utcTime.toString("HH:mm");
         case ColFreq:    return QString::number(spot.freqMhz * 1000.0, 'f', 1);
         case ColDxCall:  return spot.dxCall;
-        case ColMode:    return extractMode(spot.comment);
+        case ColMode:    return modeOf(spot);
         case ColComment: return spot.comment;
         case ColSpotter: return spot.spotterCall;
         case ColBand:    return bandForFreq(spot.freqMhz);
@@ -121,8 +144,13 @@ QVariant SpotTableModel::data(const QModelIndex& index, int role) const
         }
     }
     if (role == Qt::ForegroundRole) {
-        if (index.column() == ColDxCall)
+        if (index.column() == ColDxCall) {
+            if (m_colors && m_colors->isEnabled()) {
+                const QColor color = m_colors->colorForSpot(spot.dxCall, spot.freqMhz, modeOf(spot));
+                if (color.isValid()) { return color; }
+            }
             return QColor(0x00, 0xb4, 0xd8);  // accent
+        }
         if (index.column() == ColFreq)
             return QColor(0xe0, 0xd0, 0x60);  // yellow-ish
     }

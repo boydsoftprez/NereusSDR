@@ -508,6 +508,19 @@ On a Mac, Ctrl in this list is the Command key.
 
 On a Mac, CW message 5 has no key until you give it one, because Command+F5 turns VoiceOver on or off. A key you set yourself is kept. **VOX on or off** has no key until you give it one. It turns on the same VOX as the TX panel's **VOX** button. **Zero beat** has no key until you give it one either. It listens for about 1 s and moves the slice onto the signal that stays strongest in its filter; with **Zero Beat -  RIT** ticked in **File > Settings... > General > Options**, it moves RIT instead and the transmit frequency stays. **Escape** stops a voice message only when nothing else wants it: in a text field or an open popup it keeps its usual meaning. A voice message imported from a file goes out at a fixed level, whatever the mic gain, and a message recorded on the mic goes out like your live voice.
 
+These actions start with no key, and work from the keyboard, MIDI, knobs and decks once you assign them:
+
+| Category | Actions |
+| --- | --- |
+| **CW** | **CW break-in off or semi**, **CW break-in semi or QSK**, **CW speed up** and **down** (1 WPM). |
+| **DSP** | **CW peak filter**: on or off, type, tune, width and gain. **RIT** and **XIT** up, down (10 Hz) and clear. **NR1** to **NR4**, **NB1**, **NB2** and the spectral noise blanker. AGC speed, AGC threshold and its automatic setting. Squelch on or off, up and down, for the mode in use. |
+| **Filter** | Wider and narrower (50 Hz), shift, high edge and low edge up and down (20 Hz in CW and digital modes, 50 Hz in the others). |
+| **Band and mode** | Each band from 160 m to 2 m, and each mode: LSB, USB, CWL, CWU, AM, SAM, DSB, FM, DIGU, DIGL, DRM. |
+| **Tuning** | Up or down 100 kHz, **CTUN on or off**. |
+| **Audio** | **Binaural**, balance left and right. |
+
+Break-in lets the paddle key the radio, so its two actions go on a key or a button, never on a knob. If the radio can't do QSK, the reason shows and nothing changes. A MIDI fader's full travel covers the whole range of the CW speed and of the peak filter's tune, width and gain.
+
 ### Where keys work
 
 Keys work in the main window, a floating panadapter and a floating container. They do nothing while Setup, another dialog or a menu is open. While a text box, a number box or a list you can type in has the cursor, every key types there. A control you reach with Tab keeps the arrow keys and Space until you move on. Holding a tuning or volume key repeats it; other keys act once per press.
@@ -532,7 +545,7 @@ Space keys the radio while you hold it and unkeys when you let go. If MOX was al
 
 These have not been tried with real devices yet. Each page marks its devices **Untested**.
 
-- **MIDI:** **File > Settings... > Keys and controllers > MIDI**, or **Tools > MIDI Mapping...**. Choose the **Device:** and a **Profile:**. A controller starts empty: choose an action under **Learn:**, then move the control. Each control is a **Button**, **Fader** or **Endless knob**.
+- **MIDI:** **File > Settings... > Keys and controllers > MIDI**, or **Tools > MIDI Mapping...**. Choose the **Device:** and a **Profile:**. A controller starts empty: choose an action under **Learn:**, then move the control. Each control is a **Button**, **Fader** or **Endless knob**. An action list opens with a search field: type part of the name or category, such as `80m` or `filter up`, then press Enter or click.
 - **Knobs:** the **Knobs** page lists the RC-28, PowerMate, ShuttleXpress, ShuttlePro v2, FlexControl, TMate 2, Stream Deck+ and Ulanzi Dial, with each one's state and its actions, which you can change. A knob you turn can't run a transmit action; a button can. On Linux, a knob needs an access rule: copy `60-nereussdr-controllers.rules` to `/etc/udev/rules.d`, then plug the knob in again. The AppImage carries the file in `usr/share/nereussdr/udev/` (run the AppImage with `--appimage-extract` to unpack it), and a build you install yourself puts it in `share/nereussdr/udev/` under its install folder.
 - **Deck plugins:** the **Deck Plugins** page installs plugins for the Stream Deck app and Ulanzi Studio (macOS and Windows) and StreamController (Linux). They connect only to NereusSDR on the same computer. Clear **Let deck plugins connect** to stop them.
 

@@ -1,6 +1,8 @@
 // no-port-check: NereusSDR-original.
 // 2026-10-02 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // Modification history (NereusSDR):
+//   2026-12-26 - American spelling in the words shown. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 // 2026-10-13 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex:
 // Validate the captured rename lease at the command deadline and guard callback retirement.
 #include "gui/CoreRenameController.h"
@@ -316,7 +318,7 @@ void CoreRenameController::acceptedName() {
 }
 void CoreRenameController::cancel() {
     if (!m_operation) { ++m_generation; return; }
-    finish(Outcome::Cancelled, {}, QStringLiteral("Rename cancelled. A command already sent may still have happened on the Core."));
+    finish(Outcome::Cancelled, {}, QStringLiteral("Rename canceled. A command already sent may still have happened on the Core."));
 }
 void CoreRenameController::finish(Outcome outcome, const QString& name, const QString& reason) {
     if (!m_operation) { return; }

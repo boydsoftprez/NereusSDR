@@ -332,6 +332,29 @@ struct MainScreenTests {
         #expect(RxPanelModel.cannotRun(RxPanelModel.nr3Pair, assets: nil, dspAssetVersion: 0) == nil)
     }
 
+    @Test("only the closest CW filter preset is lit, though several are within the tolerance")
+    func onlyTheClosestPresetIsLit() async throws {
+        let (model, station) = try await connected()
+        let rx = model.main.rx
+        // CWL's own list has 600, 500 and 400 Hz within 50 Hz of each other's edges.
+        for (low, high, text) in [(-850, -350, "500"), (-900, -300, "600"), (-800, -400, "400"),
+                                  // Not one of them: nearest 400.
+                                  (-815, -390, "400"),
+                                  // Halfway between 600 and 500: the first in the list.
+                                  (-875, -325, "600"),
+                                  // Beyond every preset's tolerance.
+                                  (-2000, -10, nil)] as [(Int64, Int64, String?)] {
+            await station.deliver(.delta(LinkMessage.Delta(key: "slice:0", properties: [
+                .init(ordinal: 2, name: "dspMode", value: .enumeration(3)),
+                .init(ordinal: 3, name: "filterLow", value: .i64(low)),
+                .init(ordinal: 4, name: "filterHigh", value: .i64(high)),
+            ])))
+            #expect(await settle { rx.filterLowHz == low && rx.filterHighHz == high })
+            #expect(rx.presets.map(\.text).contains("600") && rx.presets.map(\.text).contains("400"))
+            #expect(rx.presets.filter(\.lit).map(\.text) == [text].compactMap { $0 }, "\(low) to \(high)")
+        }
+    }
+
     @Test("each RX panel control's write reaches the Core and the control shows the Core's answer")
     func writesReachTheCore() async throws {
         let (model, station) = try await connected()

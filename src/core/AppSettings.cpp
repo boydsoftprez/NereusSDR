@@ -8,6 +8,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - profileFilePath(): a log or data file of the running
+//                profile. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
+//   2026-12-25 - A typed-in radio remembers the MAC that
+//                 answered (reportedMac). Idea by Joe Torrey (WD5Y). J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-04-18 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -68,6 +74,9 @@
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-25 - keySurvivesFile(); how keys are written and read is
 //                 unchanged. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-25 - keepSpeakerStartVolume(): an upgrade keeps full speaker
+//                 volume where none was saved. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-11-17 - forgetOldDefaultGridTextColor(): a stored grid text
 //                 colour equal to the old yellow default is removed once.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -129,6 +138,7 @@
 #include "core/LogCategories.h"
 #include "core/settings/ISettingsBackend.h"
 #include "core/SettingsFileWriter.h"
+#include "core/WdspTypes.h"
 #include "core/spectrum/ClarityLevels.h"
 
 #include <QCoreApplication>
@@ -203,6 +213,14 @@ QString AppSettings::resolveConfigDir(const QString& profile)
         return root;
     }
     return root + QStringLiteral("/profiles/") + profile;
+}
+
+QString AppSettings::profileFilePath(const QString& fileName)
+{
+    const QString dir = isValidProfileName(s_profileOverride)
+        ? resolveConfigDir(s_profileOverride)
+        : QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+    return dir + QLatin1Char('/') + fileName;
 }
 
 QString AppSettings::resolveSettingsPath(const QString& profile)
@@ -717,6 +735,7 @@ void AppSettings::load()
     m_wasCorruptedOnLoad       = false;
     m_preservedCorruptFilePath.clear();
     m_recoveredFromBackup      = false;
+    m_hadSavedSettings         = false;
 
     const QString bakPath = m_filePath + QStringLiteral(".bak");
 
@@ -734,6 +753,7 @@ void AppSettings::load()
         // reference, not a series of individually-meaningful mutations
         // through setValue().
         if (parseSettingsXml(sanitized, m_settings, m_stationSettings, m_stationName)) {
+            m_hadSavedSettings = true;
             migrateLegacyNnrSettings();
             logLoadedSummary(m_settings, m_stationSettings.size());
             return;
@@ -814,6 +834,7 @@ void AppSettings::load()
             if (parseSettingsXml(sanitized, m_settings, m_stationSettings, m_stationName)) {
                 migrateLegacyNnrSettings();
                 m_recoveredFromBackup = true;
+                m_hadSavedSettings = true;
                 qWarning() << "Recovered settings from backup file" << bakPath;
                 logLoadedSummary(m_settings, m_stationSettings.size());
                 return;
@@ -1542,6 +1563,13 @@ void AppSettings::saveRadio(const RadioInfo& info, bool pinToMac, bool autoConne
         : info.macAddress;
 
     const QString prefix = radioKeyPrefix(macKey);
+    // Another address is another radio until it answers there.
+    const QString reportedMacKey = prefix + QStringLiteral("reportedMac");
+    if (contains(reportedMacKey)
+        && (value(prefix + QStringLiteral("ipAddress")).toString() != info.address.toString()
+            || value(prefix + QStringLiteral("port")).toString() != QString::number(info.port))) {
+        remove(reportedMacKey);
+    }
     setValue(prefix + QStringLiteral("name"),            info.name);
     setValue(prefix + QStringLiteral("ipAddress"),       info.address.toString());
     setValue(prefix + QStringLiteral("port"),            QString::number(info.port));
@@ -1579,7 +1607,14 @@ void AppSettings::saveRadioOnConnect(const RadioInfo& info)
               .arg(info.port)
         : info.macAddress;
     const auto existing = savedRadio(macKey);
-    saveRadio(info, existing ? existing->pinToMac : false,
+    RadioInfo entry = info;
+    if (existing && !existing->reportedMac.isEmpty()) {
+        // Found on the network by its MAC, maybe at another address: the
+        // entry keeps the address the operator typed.
+        entry.address = existing->info.address;
+        entry.port = existing->info.port;
+    }
+    saveRadio(entry, existing ? existing->pinToMac : false,
               existing ? existing->autoConnect : true);
 }
 
@@ -1604,6 +1639,15 @@ bool AppSettings::refreshRadioReportedReceivers(const QString& macKey, int repor
     }
     setValue(key, QString::number(reportedReceivers));
     return true;
+}
+
+void AppSettings::setRadioReportedMac(const QString& macKey, const QString& reportedMac)
+{
+    const QString prefix = radioKeyPrefix(macKey);
+    if (!contains(prefix + QStringLiteral("name"))) {
+        return;  // not a saved radio
+    }
+    setValue(prefix + QStringLiteral("reportedMac"), reportedMac);
 }
 
 void AppSettings::forgetRadio(const QString& macKey)
@@ -1701,6 +1745,9 @@ std::optional<SavedRadio> AppSettings::savedRadio(const QString& macKey) const
     if (!lastSeenStr.isEmpty()) {
         sr.lastSeen = QDateTime::fromString(lastSeenStr, Qt::ISODate);
     }
+
+    // Absent until a radio answers a typed-in entry (2026-12-25).
+    sr.reportedMac = value(prefix + QStringLiteral("reportedMac")).toString();
 
     // Model override (Phase 3I-RP)
     const QString moStr = value(prefix + QStringLiteral("modelOverride"),
@@ -2302,6 +2349,17 @@ void AppSettings::forgetOldDefaultGridTextColor(AppSettings& settings)
     }
 }
 
+void AppSettings::keepSpeakerStartVolume(AppSettings& settings)
+{
+    const QString key = QStringLiteral("audio/Master/StartVolume");
+    if (settings.contains(key)) {
+        return;
+    }
+    settings.setValue(key, settings.hadSavedSettings() ? QStringLiteral("1.0")
+                                                       : QStringLiteral("0.5"));
+    settings.save();
+}
+
 // ---------------------------------------------------------------------------
 // v0.3.0 / v0.3.x settings schema migrations
 // ---------------------------------------------------------------------------
@@ -2536,6 +2594,54 @@ void AppSettings::ensureSettingsAtVersion(int currentVersion)
             qDebug() << "Settings v10:" << key << "from" << saved << "to" << 0.0;
         }
         qDebug() << "Settings migration to schema v10 complete";
+    }
+
+    // v10 -> v11 migration: RADE V2 has its own 1000 Hz passband. Until now it
+    // shared V1's 1700 Hz, and every band used in RADE2 saved that width,
+    // which would win over the new default. Once, a saved RADE2 filter that is
+    // exactly the old default becomes the new one; any other width the
+    // operator set stays. Both places SliceModel::captureBandSettings writes:
+    //   - Slice<N>/Band<key>/Mode<RADE2-U|RADE2-L>/FilterLow, FilterHigh;
+    //   - Slice<N>/Band<key>/FilterLow, FilterHigh where DspMode is RADE2.
+    if (storedVersion < 11 && currentVersion >= 11) {
+        qDebug() << "Migrating settings to schema v11 (RADE V2 passband)";
+        static const QRegularExpression filterLowKey(
+            QStringLiteral("^(Slice\\d+/Band[^/]+/)(?:Mode(RADE2-[UL])/)?FilterLow$"));
+        for (const QString& lowKey : allKeys()) {
+            const QRegularExpressionMatch match = filterLowKey.match(lowKey);
+            if (!match.hasMatch()) {
+                continue;
+            }
+            DSPMode mode = DSPMode::RADE2_U;
+            if (!match.captured(2).isEmpty()) {
+                mode = match.captured(2) == QLatin1String("RADE2-L") ? DSPMode::RADE2_L
+                                                                      : DSPMode::RADE2_U;
+            } else {
+                bool modeOk = false;
+                const int saved = value(match.captured(1) + QStringLiteral("DspMode"))
+                                      .toString().toInt(&modeOk);
+                if (!modeOk || !isRade2DspMode(static_cast<DSPMode>(saved))) {
+                    continue;
+                }
+                mode = static_cast<DSPMode>(saved);
+            }
+            const QString highKey = lowKey.chopped(3) + QStringLiteral("High");
+            const std::pair<int, int> oldFilter = radeSlicePassband(
+                isRadeLowerDspMode(mode) ? DSPMode::RADE_L : DSPMode::RADE_U);
+            bool lowOk = false;
+            bool highOk = false;
+            const int low = value(lowKey).toString().toInt(&lowOk);
+            const int high = value(highKey).toString().toInt(&highOk);
+            if (!lowOk || !highOk || std::pair<int, int>{low, high} != oldFilter) {
+                continue;
+            }
+            const auto [newLow, newHigh] = radeSlicePassband(mode);
+            setValue(lowKey, newLow);
+            setValue(highKey, newHigh);
+            qDebug() << "Settings v11:" << lowKey << "from" << low << high
+                     << "to" << newLow << newHigh;
+        }
+        qDebug() << "Settings migration to schema v11 complete";
     }
 
     setValue(versionKey, QString::number(currentVersion));

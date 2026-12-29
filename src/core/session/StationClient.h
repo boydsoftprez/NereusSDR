@@ -208,6 +208,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: PA gain calibration run by the Core for this window.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-21: Receive plugins phase 2: rxPluginsAvailable and
+//               sendRxPluginsCommand. Brian Sutton (W4KZO), AI-assisted via
+//               Anthropic Claude Code.
 //   2026-12-07: Zero beat: declares zeroBeat; zeroBeatAvailable and
 //               requestZeroBeat (verb zeroBeat, zeroBeatVersion 1). Simo
 //               (IU3QEZ), AI-assisted via Anthropic Claude Code.
@@ -565,6 +570,7 @@ class ClientDeviceIdentity;
 class DataChannelTransport;
 class IceConfiguration;
 class RelayLeg;
+class LogbookFacade;
 class RadioModel;
 class RendezvousDialer;
 class SessionTransport;
@@ -1456,6 +1462,11 @@ public:
     // Recording plan Task 5: see IStationLink.
     int recordingsVersion() const override;
     CommandOutcome sendRecordingsCommand(const QString& verb, const QJsonObject& arguments) override;
+    // logbookVersion 2: see IStationLink. The answer is a commandResponse.
+    int logbookVersion() const override;
+    quint32 requestLogbook(const QString& batch) override;
+    /// The state of the Core's station log, as last sent. Empty without one.
+    LogbookFacade* stationLogbook() const { return m_stationLogbook; }
     bool sliceControlledHere(int sliceId) const override;
     // Slice control plan Task 5 (sliceAccessVersion 1 at minor 11): listen
     // to, stop listening to, take control of and release a slice. The
@@ -1639,10 +1650,27 @@ public:
     CommandOutcome requestStartLevelCalibration(float levelDbm, double frequencyHz,
                                                 int sliceId) override;
     CommandOutcome requestCancelLevelCalibration() override;
+    /// PA gain calibration: the Core runs it for this window
+    /// (paGainCalibrationVersion 1, sent only to one that declared
+    /// paGainCalibration).
+    bool paGainCalibrationAvailable() const override;
+    CommandOutcome requestStartPaGainCalibration(const QString& bands) override;
+    CommandOutcome requestPaGainCalibrationAction(const QString& action) override;
+    /// The output pins (outputPinsVersion 1, sent only to a client that
+    /// declared outputPins).
+    bool outputPinsAvailable() const override;
+    CommandOutcome requestOutputAmp(bool on) override;
+    /// Power limits: the Core takes setPowerLimit (powerLimitsVersion 1,
+    /// sent only to a client that declared powerLimits).
+    bool powerLimitsAvailable() const override;
+    CommandOutcome requestPowerLimit(bool tune, const QString& band, int watts) override;
     /// Zero beat: the Core offers the zeroBeat verb (zeroBeatVersion 1, sent
     /// only to a window that declared zeroBeat).
     bool zeroBeatAvailable() const override;
     CommandOutcome requestZeroBeat(int sliceId) override;
+    // Receive plugins phase 2: see IStationLink.
+    bool rxPluginsAvailable() const override;
+    CommandOutcome sendRxPluginsCommand(const QString& verb, const QJsonObject& arguments) override;
     /// Level Cal: the Core's stepAtt carries rx2PreampMode
     /// (radioHardwareVersion 12).
     bool rx2PreampModeAvailable() const override;
@@ -2104,6 +2132,7 @@ private:
     std::function<QString()> m_candidateUnavailableReasonSource;
     quint64 m_connectionRequestGeneration = 0;
     QPointer<RadioModel> m_radioModel;
+    LogbookFacade* const m_stationLogbook; // A child of this.
     quint32 m_hygieneValidateId{0};
     quint32 m_hygieneValidateEpoch{0};
     QString m_hygieneValidateMac;
@@ -2140,6 +2169,8 @@ private:
     // Recording plan Task 11: keepalives while the Core's voice keyer sends
     // this window's message (voiceKeyer.sending names it).
     void followVoiceMessageSending();
+    // PA gain calibration: the same for a run this window started.
+    void followPaGainCalibration();
     bool m_tokenSliceAccessForTest = false;
     /// Take-over parity: the sliceAccess version the hello declares.
     /// Core-slice take-over: 3, the Core's own slice may be taken.
@@ -2270,6 +2301,10 @@ private:
     /// echo-guard section.
     bool m_applyingInbound = false;
     bool m_voxArmedHere = false;   // fix wave M6
+    /// The Core stopped this window's key: its reason, where a refused press
+    /// shows. `live`: it came during the session, not with its snapshot.
+    void tellCoreStop(bool live);
+    quint32 m_toldStopSerial = 0;
 
     /// True once the snapshot-complete marker has arrived. Until then no
     /// local change is forwarded: everything moving is the station's own

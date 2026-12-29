@@ -1,11 +1,16 @@
 // no-port-check: NereusSDR-original. Task 48 desktop hosting seam; no radio opened.
 #include "UnusedLoopbackPort.h"
+#include "FakePaGainCalibrationHost.h"
 #include "gui/DesktopStationController.h"
 
 #include "core/AppSettings.h"
 #include "core/MoxController.h"
+#include "core/PaGainCalibrationService.h"
+#include "core/RadioConnection.h"
 #include "core/SliceOwnership.h"
 #include "core/StepAttenuatorController.h"
+#include "core/TwoToneController.h"
+#include "core/TxChannel.h"
 #include "core/safety/TransmitHolder.h"
 #include "core/session/DeviceSessionRegistry.h"
 #include "core/session/StationServer.h"
@@ -20,6 +25,43 @@
 #include <memory>
 
 using namespace NereusSDR;
+
+// Records every key that would reach the radio.
+class MockConnection : public RadioConnection {
+    Q_OBJECT
+public:
+    explicit MockConnection(QObject* parent = nullptr)
+        : RadioConnection(parent)
+    {
+        setState(ConnectionState::Connected);
+    }
+
+    void init() override {}
+    void connectToRadio(const NereusSDR::RadioInfo&) override {}
+    void disconnect() override {}
+    void setReceiverFrequency(int, quint64) override {}
+    void setTxFrequency(quint64) override {}
+    void setActiveReceiverCount(int) override {}
+    void setSampleRate(int) override {}
+    void setAttenuator(int) override {}
+    void setPreamp(bool) override {}
+    void setTxDrive(int) override {}
+    void sendTxIq(const float*, int) override {}
+    void setWatchdogEnabled(bool) override {}
+    void setAntennaRouting(AntennaRouting) override {}
+    void setMox(bool on) override { mox.append(on); }
+    QList<bool> mox;
+    void setTrxRelay(bool) override {}
+    void setMicBoost(bool) override {}
+    void setLineIn(bool) override {}
+    void setMicTipRing(bool) override {}
+    void setMicBias(bool) override {}
+    void setLineInGain(int) override {}
+    void setUserDigOut(quint8) override {}
+    void setPuresignalRun(bool) override {}
+    void setMicPTTDisabled(bool) override {}
+    void setMicXlr(bool) override {}
+};
 
 namespace {
 StationHostOptions optionsFor(AppSettings& settings, const QString& directory)
@@ -205,6 +247,125 @@ private slots:
         controller.requestMox(false);
         controller.requestTune(false);
         QVERIFY(holder->isHeldBy(peer.deviceId));
+        controller.stop();
+    }
+
+    // MOX, TUNE or 2-Tone here while PA gain is calibrated ends the
+    // calibration and keys nothing. Another device's ends as this computer
+    // takes transmit from it; this computer's own, started before Run Core
+    // was turned on, ends by the press itself.
+    void takingFromACalibrationKeysNothing_data()
+    {
+        QTest::addColumn<int>("key");
+        QTest::addColumn<bool>("own");
+        using Key = DesktopStationController::Key;
+        for (const bool own : {false, true}) {
+            const char* whose = own ? "this computer's" : "another device's";
+            QTest::addRow("MOX, %s", whose) << int(Key::Mox) << own;
+            QTest::addRow("TUNE, %s", whose) << int(Key::Tune) << own;
+            QTest::addRow("2-Tone, %s", whose) << int(Key::TwoTone) << own;
+        }
+    }
+    void takingFromACalibrationKeysNothing()
+    {
+        if (!QSslSocket::supportsSsl()) {
+            QSKIP("Qt reports no working TLS backend.");
+        }
+        QFETCH(int, key);
+        QFETCH(bool, own);
+        using Key = DesktopStationController::Key;
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        AppSettings settings(directory.filePath(QStringLiteral("station.settings")));
+        MockConnection connection;
+        TxChannel channel(1);
+        PaGainCalTest::FakePaHost fake;
+        RadioModel model;
+        model.injectConnectionForTest(&connection);
+        model.injectTxChannelForTest(&channel);
+        TwoToneController* const tones = model.twoToneController();
+        tones->setTxChannel(&channel);
+        tones->setPowerOn(true);
+        const auto unwire = qScopeGuard([&] {
+            tones->setTxChannel(nullptr);
+            model.injectTxChannelForTest(nullptr);
+            model.injectConnectionForTest(nullptr);
+        });
+        model.moxController()->setMoxCheck({});
+        model.moxController()->setTimerIntervals(0, 0, 0, 0, 0, 0);
+        model.addSlice();
+        model.activeSlice()->setFrequency(14200000.0);
+        model.activeSlice()->setDspMode(DSPMode::USB);
+        PaGainCalibrationService* const calibration = model.paGainCalibrationService();
+        calibration->setHostForTest(&fake);
+        // Left at its first question.
+        if (own) { QCOMPARE(calibration->start({Band::Band40m}), QString()); }
+        DesktopStationController controller(&model, optionsFor(settings, directory.path()));
+        QVERIFY(controller.start(true));
+        StationServer* const server = controller.server();
+        QVERIFY(server != nullptr);
+        QObject peerSession;
+        DeviceSessionRegistry::Entry peer;
+        peer.deviceId = QByteArray("token:desktop-test");
+        peer.kind = DeviceSessionRegistry::Kind::Token;
+        peer.name = QStringLiteral("Phone");
+        peer.shortName = QStringLiteral("Phone");
+        peer.deviceKind = QStringLiteral("phone");
+        QCOMPARE(server->deviceSessions()->admit(peer, &peerSession).admission,
+                 DeviceSessionRegistry::Admission::Admitted);
+        TransmitHolder* const holder = server->transmitHolder();
+        TransmitHolder::KeyRequest request;
+        request.deviceId = peer.deviceId;
+        if (!own) {
+            QCOMPARE(holder->askKey(request).verdict, KeyingVerdict::Admit);
+            KeyerIdentity phone;
+            phone.deviceId = peer.deviceId;
+            QCOMPARE(calibration->startFor(phone, {Band::Band40m}), QString());
+        }
+        QVERIFY(calibration->isActive());
+        QVERIFY(calibration->holdsTuneSettings());
+        QCOMPARE(calibration->starter().isStation(), own);
+
+        QSignalSpy accepted(model.moxController(), &MoxController::requestAccepted);
+        QStringList said;
+        connect(model.moxController(), &MoxController::moxRefused, &controller,
+                [&said](const TxRefusal& refusal) { said.append(refusal.text); });
+        const auto press = [&] {
+            return key == int(Key::Mox)  ? controller.requestMox(true)
+                 : key == int(Key::Tune) ? controller.requestTune(true)
+                                         : controller.requestTwoTone(true);
+        };
+        connection.mox.clear();
+        const auto pressed = press();
+        if (own) {
+            QCOMPARE(pressed.state, DesktopStationController::RequestState::Pending);
+        } else {
+            QCOMPARE(pressed.state, DesktopStationController::RequestState::Ask);
+            QVERIFY(calibration->isActive());
+            QCOMPARE(controller.confirmTake(*pressed.question).state,
+                     DesktopStationController::RequestState::Pending);
+        }
+        QTRY_VERIFY(holder->isHeldBy(SliceOwnership::stationDevice()));
+        QTRY_VERIFY(!calibration->isActive());
+        QTRY_COMPARE(said, QStringList{MoxController::stoppedCalibrationText()});
+        // Past the 200 ms and 300 ms waits: not one key reaches the radio.
+        QTest::qWait(900);
+        QVERIFY(!connection.mox.contains(true));
+        QVERIFY(!model.mox());
+        QVERIFY(!model.isTune());
+        QVERIFY(!tones->isActive() && !tones->isActivationInFlight());
+        QCOMPARE(accepted.count(), 0);
+
+        // The next press is an ordinary one: no question, no calibration.
+        QCOMPARE(press().state, DesktopStationController::RequestState::Pending);
+        QCOMPARE(said.count(MoxController::stoppedCalibrationText()), 1);
+        if (key == int(Key::TwoTone)) { QTRY_VERIFY(connection.mox.contains(true)); }
+        controller.requestMox(false);
+        controller.requestTune(false);
+        controller.requestTwoTone(false);
+        QTRY_VERIFY(!model.mox());
+        QTRY_VERIFY(!tones->isActive() && !tones->isActivationInFlight());
+        calibration->setHostForTest(nullptr);
         controller.stop();
     }
 

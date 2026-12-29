@@ -1,6 +1,8 @@
 #pragma once
 // no-port-check: NereusSDR-original application shutdown boundary.
 // Modification history (NereusSDR):
+//   2026-12-26 - J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code:
+//                 installs ChildWindowDpiFilter on Windows.
 //   2026-10-04 — J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-22 - J.J. Boyd (KG4VCF), AI-assisted via Claude Code: a
 //                 main-thread stall trace (slow event deliveries and a
@@ -18,9 +20,15 @@
 #include <QString>
 #include <QStringList>
 
+#include <memory>
+
 class QTimer;
 
 namespace NereusSDR {
+
+#ifdef Q_OS_WIN
+class ChildWindowDpiFilter;
+#endif
 
 class GuiApplication : public QApplication
 {
@@ -28,6 +36,7 @@ class GuiApplication : public QApplication
 
 public:
     GuiApplication(int& argc, char** argv);
+    ~GuiApplication() override;
     static bool applicationQuitInProgress();
 
     // With NEREUS_TRACE_MAIN_STALLS=1 (read once at construction), times
@@ -79,6 +88,10 @@ private:
     void rollStallTraceWindow();
     void logStallTraceLine(const QString& line);
     void logPaintRateSummary();
+
+#ifdef Q_OS_WIN
+    std::unique_ptr<ChildWindowDpiFilter> m_childWindowDpiFilter;
+#endif
 
     // Either trace on: notify takes the traced path.
     bool m_traceNotify = false;

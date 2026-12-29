@@ -13,6 +13,14 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - The automatic notch's Taps, Delay, Gain, Leak and Position
+//                (issue 785). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                Claude Code.
+//   2026-12-23 - apfType, apfBandwidthHz, apfGain, last on the wire. Simo
+//                 (IU3QEZ), AI-assisted via Anthropic Claude Code.
+//   2026-12-23 - rxPluginStateKey: a plugin's state is no longer saved under
+//                 a Slice key. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-12 - Track the pending WDSP gain source.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Track a Max Gain edit awaiting its threshold.
@@ -176,6 +184,14 @@
 //                 Anthropic Claude Code.
 //   2026-11-05 - savedBandSpot, for the band stack.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-19 - Receive plugin (FX) state: rxPluginId, rxPluginOn,
+//                 rxPluginState (saved as RxPluginId, RxPluginOn,
+//                 RxPluginState) and the runtime rxPluginStatus, kept out
+//                 of the mirror until phase 2 (receive plugins plan Task 7).
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic Claude
+//                 Code.
+//   2026-12-20 - rxPluginStatus Loading. Brian Sutton (W4KZO),
+//                 AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -872,6 +888,21 @@ private:
     // Append so existing mirror ordinals stay stable.
     Q_PROPERTY(bool nnrModel2Available READ nnrModel2Available NOTIFY nnrDiagnosticsChanged)
     Q_PROPERTY(bool nnrModel3Available READ nnrModel3Available NOTIFY nnrDiagnosticsChanged)
+    // The automatic notch's tuning (issue 785), in WDSP's units like NR1's.
+    // Appended so existing mirror ordinals stay stable; they go only to a
+    // peer that declared anfTuning (anfTuningVersion 1).
+    Q_PROPERTY(int    anfTaps     READ anfTaps     WRITE setAnfTaps     NOTIFY anfTapsChanged)
+    Q_PROPERTY(int    anfDelay    READ anfDelay    WRITE setAnfDelay    NOTIFY anfDelayChanged)
+    Q_PROPERTY(double anfGain     READ anfGain     WRITE setAnfGain     NOTIFY anfGainChanged)
+    Q_PROPERTY(double anfLeakage  READ anfLeakage  WRITE setAnfLeakage  NOTIFY anfLeakageChanged)
+    Q_PROPERTY(NereusSDR::NrPosition anfPosition READ anfPosition WRITE setAnfPosition NOTIFY anfPositionChanged)
+    // APF filter type (ControlRanges::kApfType*), bandwidth in Hz and gain in
+    // tenths of a dB. Appended after every earlier property so each keeps
+    // its wire ordinal; apfEnabled and apfTuneHz are above. They go only to a
+    // peer that declared apfShape (apfShapeVersion 1).
+    Q_PROPERTY(int apfType READ apfType WRITE setApfType NOTIFY apfTypeChanged)
+    Q_PROPERTY(int apfBandwidthHz READ apfBandwidthHz WRITE setApfBandwidthHz NOTIFY apfBandwidthHzChanged)
+    Q_PROPERTY(int apfGain READ apfGain WRITE setApfGain NOTIFY apfGainChanged)
 
 public:
     // Receive-layout admission bounds: general receive defaults, not a
@@ -1334,6 +1365,9 @@ public:
     bool   ritEnabled()      const { return m_ritEnabled; }
     void   setRitEnabled(bool v);
 
+    /// How far RIT and XIT may move, either way: the VFO flag's range. The
+    /// setters hold every caller (keys, CAT, remote windows) to it.
+    static constexpr int kRitXitLimitHz = 10000;
     int    ritHz()           const { return m_ritHz; }
     void   setRitHz(int hz);
 
@@ -1544,6 +1578,45 @@ public:
     double dfnrPostFilterBeta() const { return m_dfnrPostFilterBeta; }
     void   setDfnrPostFilterBeta(double v);
 
+    // ── Receive plugin (FX) — receive plugins plan Task 7 ──────────────────
+    // Not Q_PROPERTYs on purpose: the station link mirrors every
+    // Q_PROPERTY, and remote plugin control is phase 2 (design 4.6), which
+    // adds them with their MirrorPolicy entries. Saved with the slice,
+    // band-agnostic: RxPluginId, RxPluginOn ("True"/"False"), and under
+    // rxPluginStateKey the state (base64).
+    // The plugin's identifier ("vst3:<class id>"); empty for none.
+    QString rxPluginId() const { return m_rxPluginId; }
+    void setRxPluginId(const QString& id);
+    bool rxPluginOn() const { return m_rxPluginOn; }
+    void setRxPluginOn(bool on);
+    // The plugin's own saved state (AudioPlugin::saveState).
+    QByteArray rxPluginState() const { return m_rxPluginState; }
+    void setRxPluginState(const QByteArray& state);
+    // Where the state is saved. Not a Slice key: the Core sends those to
+    // every device, and only the computer running the plugin reads this. By
+    // plugin, so a device layout that brings the slice another plugin does
+    // not hand it this one's state.
+    static QString rxPluginStateKey(int sliceIndex, const QString& pluginId);
+
+    // What the slot is doing, set by RxPluginController (not saved).
+    enum class RxPluginStatus {
+        None,          // no plugin chosen
+        Off,           // chosen and loaded, FX off
+        On,            // running
+        Bypassed,      // loaded and on, but bypassed; rxPluginStatusText says why
+        NotInstalled,  // chosen, not installed on this Core (design V12)
+        Unavailable,   // cannot run here; rxPluginStatusText says why
+        Loading,       // chosen, its load about to start or running
+        Skipped,       // its last start never finished (PluginLoadGuard)
+    };
+    RxPluginStatus rxPluginStatus() const { return m_rxPluginStatus; }
+    QString rxPluginStatusText() const { return m_rxPluginStatusText; }
+    // The plugin's display name and maker, when loaded or known.
+    QString rxPluginName() const { return m_rxPluginName; }
+    QString rxPluginVendor() const { return m_rxPluginVendor; }
+    void setRxPluginStatus(RxPluginStatus status, const QString& text,
+                           const QString& name, const QString& vendor);
+
     // BNR + MNR
     double bnrStrength() const { return m_bnrStrength; }
     void   setBnrStrength(double v);
@@ -1565,6 +1638,18 @@ public:
 
     bool   anfEnabled()      const { return m_anfEnabled; }
     void   setAnfEnabled(bool v);
+    // The automatic notch's tuning, per slice. Gain and leakage are raw
+    // WDSP values (ControlRanges::kAnfGain and kAnfLeak scale the controls).
+    int    anfTaps()    const { return m_anfTaps; }
+    void   setAnfTaps(int v);
+    int    anfDelay()   const { return m_anfDelay; }
+    void   setAnfDelay(int v);
+    double anfGain()    const { return m_anfGain; }
+    void   setAnfGain(double v);
+    double anfLeakage() const { return m_anfLeakage; }
+    void   setAnfLeakage(double v);
+    NereusSDR::NrPosition anfPosition() const { return m_anfPosition; }
+    void   setAnfPosition(NereusSDR::NrPosition p);
 
     // NB1 / NB2 tuning: per-slice storage, stream-shared behaviour (mirrored
     // by RadioModel across slicesOnStream). SNB tuning: genuinely per slice.
@@ -1591,6 +1676,12 @@ public:
 
     int    apfTuneHz()       const { return m_apfTuneHz; }
     void   setApfTuneHz(int hz);
+    int    apfType()         const { return m_apfType; }
+    void   setApfType(int type);
+    int    apfBandwidthHz()  const { return m_apfBandwidthHz; }
+    void   setApfBandwidthHz(int hz);
+    int    apfGain()         const { return m_apfGain; }
+    void   setApfGain(int gain);
 
     bool   binauralEnabled() const { return m_binauralEnabled; }
     void   setBinauralEnabled(bool v);
@@ -2031,6 +2122,11 @@ signals:
     void nr4AlgoChanged(NereusSDR::SbnrAlgo v);
     void dfnrAttenLimitChanged(double v);
     void dfnrPostFilterBetaChanged(double v);
+    // Receive plugin (FX), plan Task 7.
+    void rxPluginIdChanged(const QString& id);
+    void rxPluginOnChanged(bool on);
+    void rxPluginStateChanged();
+    void rxPluginStatusChanged();
     void bnrStrengthChanged(double v);
     void mnrStrengthChanged(double v);
     void mnrOversubChanged(double v);
@@ -2040,6 +2136,11 @@ signals:
     void mnrGsmoothChanged(double v);
     void snbEnabledChanged(bool v);
     void anfEnabledChanged(bool v);
+    void anfTapsChanged(int v);
+    void anfDelayChanged(int v);
+    void anfGainChanged(double v);
+    void anfLeakageChanged(double v);
+    void anfPositionChanged(NereusSDR::NrPosition v);
     void nb1ThresholdChanged(int v);
     void nb1TransitionMsChanged(double v);
     void nb1LeadMsChanged(double v);
@@ -2050,6 +2151,9 @@ signals:
     void snbOutputBandwidthHzChanged(int v);
     void apfEnabledChanged(bool v);
     void apfTuneHzChanged(int hz);
+    void apfTypeChanged(int type);
+    void apfBandwidthHzChanged(int hz);
+    void apfGainChanged(int gain);
     void binauralEnabledChanged(bool v);
     void fmCtcssModeChanged(int mode);
     void fmCtcssValueHzChanged(double hz);
@@ -2306,6 +2410,15 @@ private:
     double m_dfnrAttenLimit     = ControlRanges::kDfnrAttenLimit.defaultValue;      // 100
     double m_dfnrPostFilterBeta = ControlRanges::kDfnrPostFilterBeta.defaultValue;  // 0
 
+    // Receive plugin (FX), plan Task 7: off and empty by default (design V3).
+    QString m_rxPluginId;
+    bool m_rxPluginOn{false};
+    QByteArray m_rxPluginState;
+    RxPluginStatus m_rxPluginStatus{RxPluginStatus::None};
+    QString m_rxPluginStatusText;
+    QString m_rxPluginName;
+    QString m_rxPluginVendor;
+
     // BNR + MNR — AetherSDR filter defaults (post-WDSP, not in Thetis).
     double m_bnrStrength = 1.0;
     // MNR: MacNRFilter's DEF_* values, from ControlRanges.h.
@@ -2318,6 +2431,13 @@ private:
 
     bool   m_snbEnabled{false};       // Neutral default — feature off at start
     bool   m_anfEnabled{false};       // Neutral default, feature off at start
+    // What WDSP creates the notch with (RXA.c create_anf).
+    int    m_anfTaps    = static_cast<int>(ControlRanges::kAnfTaps.defaultValue);
+    int    m_anfDelay   = static_cast<int>(ControlRanges::kAnfDelay.defaultValue);
+    double m_anfGain    = ControlRanges::kAnfGain.defaultValue;
+    double m_anfLeakage = ControlRanges::kAnfLeak.defaultValue;
+    NereusSDR::NrPosition m_anfPosition =
+        static_cast<NereusSDR::NrPosition>(ControlRanges::kAnfPositionDefault);
     // NB1 / NB2 / SNB detailed tuning. Defaults are Thetis's own widget
     // defaults, carried over verbatim from the radio-global AppSettings keys
     // the NB/SNB setup page used to write: udDSPNB=30, udDSPNBTransition /
@@ -2336,6 +2456,9 @@ private:
     int    m_snbOutputBandwidthHz{6000};
     bool   m_apfEnabled{false};       // Neutral default — feature off at start
     int    m_apfTuneHz{0};            // Neutral default — zero tune offset
+    int    m_apfType{ControlRanges::kApfTypeDefault};
+    int    m_apfBandwidthHz{ControlRanges::kApfBandwidthDefaultHz};
+    int    m_apfGain{ControlRanges::kApfGainDefault};
     bool   m_binauralEnabled{false};  // Neutral default — feature off at start
     int    m_fmCtcssMode{0};          // Neutral default — Off (0 = disabled)
     double m_fmCtcssValueHz{100.0};   // From Thetis console.cs:40500 — ctcss_freq = 100.0; radio.cs:2899 — ctcss_freq_hz = 100.0

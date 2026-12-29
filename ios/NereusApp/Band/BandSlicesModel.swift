@@ -17,6 +17,8 @@
 // 2026-11-22: the live RXL gain is a meter reading: a new one refreshes
 // rxlLifts from the readings and no longer builds the slices again. J.J. Boyd
 // (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-22: Station logbook plan Task 34, where every flag is, for the iPad's entry card to keep off.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Combine
 import Foundation
@@ -25,6 +27,33 @@ import NereusLink
 import NereusMirror
 import NereusModels
 import os
+
+/// How the Core answered this phone's choice of its transmit slice.
+enum TransmitSliceAnswer: Equatable {
+    case accepted
+    /// Refused, in the Core's words.
+    case refused(String)
+    /// The Core holds the request for its own question.
+    case asked
+    /// Nothing was sent, or no answer came.
+    case notReached
+}
+
+/// The one answer a choice of transmit slice gives its caller.
+@MainActor
+private final class OneTransmitSliceAnswer {
+    private var answered: ((TransmitSliceAnswer) -> Void)?
+
+    init(_ answered: ((TransmitSliceAnswer) -> Void)?) {
+        self.answered = answered
+    }
+
+    func tell(_ answer: TransmitSliceAnswer) {
+        let waiting = answered
+        answered = nil
+        waiting?(answer)
+    }
+}
 
 /// The slices one band shows (R-IOS-11, R-IOS-12): each `SliceModel` the
 /// Core mirrors on this pan, with what its flag reads, and which one is
@@ -51,6 +80,9 @@ final class BandSlicesModel: ObservableObject {
         /// The Core pan that owns this slice.
         var panKey: String?
         var stepHz: Double?
+        /// How far off its frequency it listens and transmits, 0 while that is off.
+        var ritHz: Double = 0
+        var xitHz: Double = 0
         var sampleRateHz: Double?
         var locked: Bool
         var muted: Bool
@@ -357,6 +389,15 @@ final class BandSlicesModel: ObservableObject {
     /// round buttons, in the band's points: the band's notices keep clear
     /// of the flags' buttons and of Take control on a listened slice's flag.
     @Published var flagRects: [CGRect] = []
+    /// Every flag on the band with whose it is, a folded one too, in the
+    /// band's points: the iPad's entry card keeps off them. Not published:
+    /// it moves with each tuning step, and only the card follows it.
+    let flagPlaces = CurrentValueSubject<[FlagPlace], Never>([])
+
+    struct FlagPlace: Equatable {
+        let id: Int
+        let rect: CGRect
+    }
     /// For each slice in `takenHere`, the control revision the take made:
     /// until the mirror reaches it the slice may still read as listened.
     private var takenAtRevision: [Int: Int64] = [:]
@@ -1129,23 +1170,44 @@ final class BandSlicesModel: ObservableObject {
     /// transmit slice. `taken` lets through a slice this phone took whose
     /// control the mirror has not caught up with (``takenHere``), as the
     /// flag's TX badge sends it once its take of transmit is done.
-    func sendTransmitSlice(_ sliceId: Int, taken: Bool = false) {
+    ///
+    /// `evenIfShown` sends it for a slice whose badge is already lit: the
+    /// Core refuses the first key on a slice this phone took until it is
+    /// named, or keys another one in its place. `answered` runs once, after
+    /// this model has taken the answer in; at once with `.notReached` when
+    /// nothing can be sent, and not at all once a later choice has replaced
+    /// this one. A late answer, after `.notReached`, is not told again.
+    func sendTransmitSlice(_ sliceId: Int, taken: Bool = false, evenIfShown: Bool = false,
+                           answered: ((TransmitSliceAnswer) -> Void)? = nil) {
         guard canSelectTransmitSlice, let commands,
-              let entry = entries.first(where: { $0.id == sliceId }), !entry.slice.txSlice,
+              let entry = entries.first(where: { $0.id == sliceId }), evenIfShown || !entry.slice.txSlice,
               !entry.listening || (taken && takenHere.contains(sliceId)) else {
+            answered?(.notReached)
             return
         }
+        let answer = OneTransmitSliceAnswer(answered)
         // The TX badge moves at the touch and stays until the Core answers
-        // (StationClient.cpp:1040-1068).
-        let shows = entries.filter { $0.slice.txSlice && $0.id != sliceId }
-            .map { CommandHoldQueue.Shown("slice:\($0.id)", "txSlice", .bool(false)) }
+        // (StationClient.cpp:1040-1068). A choice that will key takes the
+        // badge off a slice on another pan too.
+        let lit = evenIfShown ? litTransmitSlices : entries.filter(\.slice.txSlice).map(\.id)
+        // An earlier choice the Core never answered left its slices marked not
+        // confirmed: this newer choice's answer settles those too.
+        let unsettled = store.objects(ofClass: Self.sliceClass)
+            .filter { store.isUnconfirmed($0.key, property: "txSlice") }.compactMap(Self.sliceId)
+        let shows = Set(lit + unsettled).subtracting([sliceId]).sorted()
+            .map { CommandHoldQueue.Shown("slice:\($0)", "txSlice", .bool(false)) }
             + [CommandHoldQueue.Shown("slice:\(sliceId)", "txSlice", .bool(true))]
         commandHolds.send(Self.setTxSliceVerb, shows: shows, invokeWithLate: { late in
-            try await commands.invokeHeld(Self.setTxSliceVerb, arguments: [
+            let result = try await commands.invokeHeld(Self.setTxSliceVerb, arguments: [
                 CommandArgument(name: "sliceId", value: .int(Int64(sliceId))),
             ], timeout: Self.commandTimeout, onLateOutcome: { outcome in
                 await MainActor.run { late(outcome) }
             })
+            if !result.accepted, SeveralDevices.waitsForConfirmation(result) {
+                // The queue says nothing of a held request, so it is told here.
+                answer.tell(.asked)
+            }
+            return result
         }, onOutcome: { [weak self] outcome in
             guard let self else {
                 return
@@ -1156,9 +1218,10 @@ final class BandSlicesModel: ObservableObject {
                 break
             case .success(let result):
                 if result.accepted {
-                    self.takenHere.remove(sliceId)
-                    self.takenAtRevision[sliceId] = nil
+                    self.transmitSliceChosen(sliceId)
+                    self.transmitSliceAccepted?(sliceId)
                     self.refusal = nil
+                    answer.tell(.accepted)
                 } else {
                     Self.logger.info("The Core refused the transmit slice: \(result.reason, privacy: .private)")
                     var fix = ""
@@ -1166,12 +1229,53 @@ final class BandSlicesModel: ObservableObject {
                         fix = text
                     }
                     self.refused(result.reason, takeOver: true, fix: fix, sliceId: sliceId)
+                    answer.tell(.refused(result.reason.isEmpty ? Self.refusedText : result.reason))
                 }
             case .failure(let error):
                 Self.logger.info("\(Self.setTxSliceVerb, privacy: .public) did not reach the Core: \(String(describing: error), privacy: .public)")
                 self.note(PropertyWriteOutcome(outcome))
+                answer.tell(.notReached)
             }
         })
+    }
+
+    /// Told the slice of each `tx.setTxSlice` the Core accepted, before the
+    /// caller hears its answer: every open pan drops its "taken here" mark
+    /// (``PanStackModel/transmitSliceAccepted``).
+    var transmitSliceAccepted: ((Int) -> Void)?
+
+    /// The Core took the slice as this phone's transmit slice: its first
+    /// key no longer waits for that.
+    func transmitSliceChosen(_ sliceId: Int) {
+        takenHere.remove(sliceId)
+        takenAtRevision[sliceId] = nil
+    }
+
+    /// Whether a key now goes out on this slice: its badge is lit and no
+    /// other slice's is, no choice of transmit slice waits for its answer or
+    /// went without one, this phone did not take it without naming it
+    /// since, and the Core's `txSliceId`, where it sends one, names it.
+    /// Read from the mirror itself, which the flags follow a turn later.
+    func transmitSliceIsSettled(_ sliceId: Int) -> Bool {
+        guard store.isSnapshotComplete, !store.isStale, litTransmitSlices == [sliceId],
+              !commandHolds.isSending(Self.setTxSliceVerb), !takenHere.contains(sliceId),
+              !store.objects(ofClass: Self.sliceClass).contains(where: {
+                  store.isUnconfirmed($0.key, property: "txSlice")
+              }) else {
+            return false
+        }
+        // The Core accepts a new transmit slice while the radio is still
+        // leaving transmit, and moves to it once the radio is off the air.
+        // It may also drop that move: only its own word says where transmit is.
+        guard let bound = store.object("txState")?["txSliceId"]?.number else {
+            return true
+        }
+        return Int(bound) == sliceId
+    }
+
+    /// Every slice on the Core whose TX badge is lit, on any pan.
+    private var litTransmitSlices: [Int] {
+        store.objects(ofClass: Self.sliceClass).filter { $0["txSlice"]?.flag == true }.compactMap(Self.sliceId)
     }
 
     // MARK: Inside
@@ -1479,6 +1583,8 @@ final class BandSlicesModel: ObservableObject {
                               modeLabel: modeLabel,
                               panKey: slicePanKey,
                               stepHz: object["stepHz"]?.number,
+                              ritHz: object["ritEnabled"]?.flag == true ? object["ritHz"]?.number ?? 0 : 0,
+                              xitHz: object["xitEnabled"]?.flag == true ? object["xitHz"]?.number ?? 0 : 0,
                               sampleRateHz: object["sampleRateHz"]?.number, locked: object["locked"]?.flag ?? false,
                               muted: object["muted"]?.flag ?? false,
                               receiverPinned: object["streamCtunPinned"]?.flag ?? false,
@@ -1529,12 +1635,14 @@ final class BandSlicesModel: ObservableObject {
         }
         // The first-key mark goes with the slice, and when control moves
         // away after the take (a listened slice below the take's revision
-        // is a take the mirror has not caught up with).
+        // is a take the mirror has not caught up with). A slice on another
+        // pan keeps it: the Core still waits for the choice.
         let stillTaken = takenHere.filter { id in
-            guard let entry = next.first(where: { $0.id == id }) else {
+            guard present.contains(id) else {
                 return false
             }
-            return !entry.listening || (entry.access?.controlRevision ?? .max) < (takenAtRevision[id] ?? 0)
+            return control(access[id], devices: devices) == .here
+                || (access[id]?.controlRevision ?? .max) < (takenAtRevision[id] ?? 0)
         }
         if stillTaken != takenHere {
             takenHere = stillTaken

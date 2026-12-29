@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 — ADC overload reports reach the main thread through an
+//                 EventBacklog, not one posted event each. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-25 — Key-down store-through: onMoxHardwareFlipped writes the
 //                 key's TX ATT (31 when forced) to the TX band's slot via
 //                 setAttOnTxValue, as Thetis console.cs:29619 [v2.10.3.15]
@@ -142,6 +145,7 @@
 #include "StepAttenuatorController.h"
 #include "AppSettings.h"
 #include "BoardCapabilities.h"
+#include "EventBacklog.h"
 #include "RadioConnection.h"
 #include "P2RadioConnection.h"
 #include "ReceiverManager.h"
@@ -214,12 +218,12 @@ void StepAttenuatorController::setRx1Preamp(bool on)
         return;
     }
     m_rx1Preamp = on;
-    // Same route as the local RX applet's toggle (RxApplet.cpp, Phase 3P-B
-    // Task 10): P2RadioConnection::setRx1Preamp on the connection thread.
-    // Only P2 dual-ADC boards have it; any other connection ignores it.
+    // RX1's preamp bit (byte 1403 bit 0) on the connection thread, the same
+    // route as the local RX applet's check box. Callers check
+    // BoardCapabilities::rx1PreampSwitchable first; no board has it today.
     if (auto* conn = qobject_cast<P2RadioConnection*>(m_connection.get())) {
         QMetaObject::invokeMethod(conn, [conn, on]() {
-            conn->setRx1Preamp(on);
+            conn->setPreamp(on);
         });
     }
     emit rx1PreampChanged(on);
@@ -2384,8 +2388,16 @@ void StepAttenuatorController::setRadioConnection(RadioConnection* conn)
     m_connection = conn;
 
     if (conn) {
-        m_adcOverflowConn = connect(conn, &RadioConnection::adcOverflow,
-                                    this, &StepAttenuatorController::onAdcOverflow);
+        // An overloaded or keyed radio reports up to once per ms; the 100 ms
+        // tick needs only that it happened.
+        constexpr std::size_t kOverflowsHeld = 256;
+        const auto overflows = makeEventBacklog<int>(this, kOverflowsHeld,
+                                                     [this](int adc) { onAdcOverflow(adc); });
+        m_adcOverflowConn = connect(conn, &RadioConnection::adcOverflow, this,
+                                    [overflows](int adc) {
+            // Connection thread: takes no lock.
+            overflows->push(adc);
+        }, Qt::DirectConnection);
         m_tickTimer.start();
         // R-R3-46 / R-R3-11: a new connection's other ADC starts at 0 dB;
         // give it its own value now (nothing else would until it changes).

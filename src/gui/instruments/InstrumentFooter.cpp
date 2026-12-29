@@ -56,6 +56,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - The limit, then the peak, is left out where it does not
+//                 fit whole. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-10-07 - Ported in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-12 - Each label's style sheet carries the pixel size its
@@ -76,6 +79,7 @@
 
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QResizeEvent>
 
 namespace NereusSDR {
 
@@ -128,6 +132,9 @@ InstrumentFooter::InstrumentFooter(QWidget* parent)
     // NereusSDR: labelSheet() adds the font's own size, see above.
     m_middle->setStyleSheet(Style::themed(
         labelSheet(m_middle, Instrument::measuredDim().name())));
+    // NereusSDR: its text never holds the footer wider than its place; what
+    // does not fit is left out (fitMiddle).
+    m_middle->setMinimumWidth(1);
     lay->addWidget(m_middle, 1, Qt::AlignBaseline);
 
     m_value = new QLabel(this);
@@ -141,6 +148,7 @@ InstrumentFooter::InstrumentFooter(QWidget* parent)
 // From Longpath src/gui/instruments/InstrumentFooter.cpp:56 [@551576e3]
 void InstrumentFooter::setCaption(const QString& text)
 {
+    if (m_caption->text() != text) { m_peakWidth = 0; }   // NereusSDR: another reading
     m_caption->setText(text);
 }
 
@@ -172,16 +180,46 @@ void InstrumentFooter::setValueColour(const QColor& c)
 void InstrumentFooter::setPeakAndLimit(const QString& peakText,
                                        const QString& limitText)
 {
-    QStringList parts;
     // PK und LIM statt "Spitze" und "Grenze": die Ueberschrift darueber
     // ist Thetis-woertlich englisch ("RX: Signal Avg"), und "SIGNAL AVE
     // · Spitze S9" in einer Zeile war zwei Sprachen in einem Feld (Foto
     // vom 2026-09-17). Die Kuerzel sind die des Hausstils (Pegel: "MIC"
     // oben, "PK" darunter) und in beiden Sprachen lesbar.
-    if (!peakText.isEmpty())  { parts << QStringLiteral("PK %1").arg(peakText); }
-    if (!limitText.isEmpty()) { parts << QStringLiteral("LIM %1").arg(limitText); }
-    // NereusSDR: empty when the detail is switched off, see setDetailVisible().
-    m_middle->setText(m_detailVisible ? parts.join(QStringLiteral(" · ")) : QString());
+    m_peakPart = peakText.isEmpty() ? QString() : QStringLiteral("PK %1").arg(peakText);
+    m_limitPart = limitText.isEmpty() ? QString() : QStringLiteral("LIM %1").arg(limitText);
+    fitMiddle();
+}
+
+// NereusSDR: a part that does not fit whole goes, the limit first (its mark
+// is on the scale). Judged by the widest peak so far, so the limit does not
+// come and go with the reading.
+void InstrumentFooter::fitMiddle()
+{
+    // Empty when the detail is switched off, see setDetailVisible().
+    if (!m_detailVisible) {
+        m_middle->clear();
+        return;
+    }
+    const QString separator = QStringLiteral(" · ");
+    QStringList parts{m_peakPart, m_limitPart};
+    parts.removeAll(QString());
+    if (m_fitWidth >= 0) {
+        const QFontMetrics metrics = m_middle->fontMetrics();
+        m_peakWidth = qMax(m_peakWidth, metrics.horizontalAdvance(m_peakPart));
+        const int room = m_fitWidth - m_caption->sizeHint().width() - 2 * layout()->spacing()
+            - qMax(m_value->minimumWidth(), m_value->sizeHint().width());
+        const int both = m_peakWidth + metrics.horizontalAdvance(separator + m_limitPart);
+        if (parts.size() == 2 && both > room) { parts.removeLast(); }
+        if (parts.size() == 1 && metrics.horizontalAdvance(parts.first()) > room) { parts.clear(); }
+    }
+    m_middle->setText(parts.join(separator));
+}
+
+void InstrumentFooter::resizeEvent(QResizeEvent* event)
+{
+    QWidget::resizeEvent(event);
+    m_fitWidth = event->size().width();
+    fitMiddle();
 }
 
 // NereusSDR: the middle label stays in the layout (its stretch keeps the

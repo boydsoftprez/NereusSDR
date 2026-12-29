@@ -27,7 +27,10 @@
 #include <QTemporaryDir>
 #include <QSplitter>
 #include <QScrollArea>
+#include <QFontComboBox>
+#include <QScrollArea>
 #include <QScrollBar>
+#include <QSizeGrip>
 #include <QLineEdit>
 #include <QDoubleSpinBox>
 #include <QSpinBox>
@@ -44,6 +47,7 @@
 #include <QTabBar>
 #include <QMenu>
 #include "gui/styles/WorkspacePreview.h"
+#include "gui/containers/meter_property_editors/TextOverlayItemEditor.h"
 #include "gui/containers/ContainerContentHost.h"
 #include <QDir>
 #include <QJsonArray>
@@ -240,6 +244,106 @@ private slots:
         }
     }
     dialog.reject();QCOMPARE(store.snapshot(),original);QCOMPARE(poller.targetCountForTest(),0);
+ }
+ // The resize grip is in the corner from the first show.
+ void theResizeGripOpensInTheCorner() {
+    QTemporaryDir dir;AppSettings settings(dir.filePath("settings"));ContainerWorkspaceStore store(settings);
+    ContainerContentRegistry registry;QWidget root;QSplitter splitter(&root);
+    ContainerManager manager(&root,&splitter);manager.setWorkspaceAdapter(&store,&registry);
+    WorkspaceDocument document;document.mainContainerId="A";ContainerDocument container;container.id="A";
+    container.layout=ContentLayout::VerticalStack;document.containers={container};
+    QCOMPARE(manager.commitWorkspace(document,0).status,CommitStatus::Saved);
+    ContainerSettingsDialog dialog(manager.container("A"),nullptr,&manager);
+    // Not made before the window is on its monitor: a monitor of another
+    // scale would leave it where the main monitor's scale put it.
+    QVERIFY(!dialog.findChild<QSizeGrip*>());
+    dialog.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+    QTRY_VERIFY(dialog.findChild<QSizeGrip*>());
+    auto* grip=dialog.findChild<QSizeGrip*>();QTRY_VERIFY(grip->isVisible());
+    QTRY_COMPARE(grip->geometry().bottomRight(),dialog.rect().bottomRight());
+    dialog.reject();
+ }
+ // The wheel over a drop-down or a number box in Properties scrolls the
+ // page and leaves the control alone. A number box clicked into still steps.
+ void theWheelOverPropertiesScrollsThePage_data() {
+    QTest::addColumn<QString>("type");
+    QTest::newRow("a composite meter")<<"meter.historyGraph";
+    QTest::newRow("a text overlay, with font pickers")<<"TEXTOVERLAY";
+ }
+ void theWheelOverPropertiesScrollsThePage() {
+    QFETCH(QString,type);
+    QTemporaryDir dir;AppSettings settings(dir.filePath("settings"));ContainerWorkspaceStore store(settings);
+    ContainerContentRegistry registry;MeterPoller poller;QWidget root;QSplitter splitter(&root);
+    ContainerManager manager(&root,&splitter);manager.setWorkspaceAdapter(&store,&registry);manager.setPreviewPoller(&poller);
+    WorkspaceDocument document;document.mainContainerId="A";ContainerDocument container;container.id="A";
+    container.layout=ContentLayout::VerticalStack;container.contents={registry.makeEntry(type)};document.containers={container};
+    QCOMPARE(manager.commitWorkspace(document,0).status,CommitStatus::Saved);
+    ContainerSettingsDialog dialog(manager.container("A"),nullptr,&manager);
+    dialog.findChild<QListWidget*>("containerDraftContents")->setCurrentRow(0);
+    dialog.show();QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+    auto* editor=dialog.findChild<ContentPropertyEditor*>();QVERIFY(editor);
+    auto* scroll=qobject_cast<QScrollArea*>(editor->parentWidget()->parentWidget());QVERIFY(scroll);
+    QScrollBar* bar=scroll->verticalScrollBar();QTRY_VERIFY(bar->maximum()>0);
+    int combos=0,boxes=0,fonts=0;
+    const auto wheel=[&](QWidget* over,int turn) {
+        QTest::wheelEvent(dialog.windowHandle(),over->mapTo(&dialog,over->rect().center()),QPoint(0,turn));
+        QCoreApplication::processEvents();
+    };
+    for(QWidget* control:editor->findChildren<QWidget*>()) {
+        auto* combo=qobject_cast<QComboBox*>(control);auto* box=qobject_cast<QAbstractSpinBox*>(control);
+        if((!combo && !box) || !control->isVisible() || !control->isEnabled() || (combo && combo->count()<2)) {continue;}
+        scroll->ensureWidgetVisible(control,0,20);QCoreApplication::processEvents();
+        dialog.setFocus();
+        const bool down=bar->value()<bar->maximum();const int place=bar->value();
+        const QVariant before=combo?QVariant(combo->currentIndex()):QVariant(box->text());
+        wheel(control,down?-120:120);
+        QVERIFY2((combo?QVariant(combo->currentIndex()):QVariant(box->text()))==before,qPrintable(control->objectName()));
+        QVERIFY2(down?bar->value()>place:bar->value()<place,qPrintable(control->objectName()));
+        combo?++combos:++boxes;if(qobject_cast<QFontComboBox*>(control)) {++fonts;}
+    }
+    QVERIFY(combos>0);QVERIFY(boxes>0);QCOMPARE(fonts>0,type=="TEXTOVERLAY");
+ }
+ // "Text" and "Text box" in the add list: the item lands on the canvas
+ // with its text editor open.
+ void addingATextBoxOpensItsEditor() {
+    const bool before=WorkspacePreview::enabled();
+    WorkspacePreview::setEnabledForTest(true);
+    const auto restore=qScopeGuard([before] {WorkspacePreview::setEnabledForTest(before);});
+    const QString capture=qEnvironmentVariable("TASK_EDITOR_CAPTURE_DIR");
+    if(!capture.isEmpty()) {applyDarkPalette(*qApp);applyAppBaselineQss(*qApp);applyWorkspacePalette(*qApp);}
+    QTemporaryDir dir;AppSettings settings(dir.filePath("settings"));ContainerWorkspaceStore store(settings);
+    ContainerContentRegistry registry;MeterPoller poller;QWidget root;QSplitter splitter(&root);
+    ContainerManager manager(&root,&splitter);manager.setWorkspaceAdapter(&store,&registry);manager.setPreviewPoller(&poller);
+    WorkspaceDocument document;document.mainContainerId="A";ContainerDocument container;container.id="A";
+    container.layout=ContentLayout::FreeCanvas;document.containers={container};
+    QCOMPARE(manager.commitWorkspace(document,0).status,CommitStatus::Saved);
+    ContainerSettingsDialog dialog(manager.container("A"),nullptr,&manager);dialog.resize(1300,900);dialog.show();
+    auto* list=dialog.findChild<QListWidget*>("containerAvailableContents");QVERIFY(list);
+    QPushButton* add=nullptr;
+    for(auto* button:dialog.findChildren<QPushButton*>()) {if(button->text()==QStringLiteral("Add →")) {add=button;}}
+    QVERIFY(add);
+    for(const QString& title:{QStringLiteral("Text"),QStringLiteral("Text box")}) {
+        const auto found=list->findItems(title,Qt::MatchExactly|Qt::MatchCaseSensitive);QCOMPARE(found.size(),1);
+        list->setCurrentItem(found.first());add->click();
+        const auto entry=dialog.editSession()->draft().containers.first().contents.last();
+        QCOMPARE(entry.typeId,QStringLiteral("TEXTOVERLAY"));QCOMPARE(entry.name,title);
+        QVERIFY(entry.freeCanvasRect().has_value());QCOMPARE(entry.freeCanvasRect()->size(),QSizeF(260,120));
+        QVERIFY(dialog.findChild<TextOverlayItemEditor*>());
+    }
+    list->scrollToItem(list->currentItem(),QAbstractItemView::PositionAtCenter);
+    QCoreApplication::processEvents();
+    if(!capture.isEmpty()) {QVERIFY(QDir().mkpath(capture));QTest::qWait(300);QVERIFY(dialog.grab().save(capture+"/add-text-items.png"));
+        // The offscreen platform draws no meter surface: paint the two items.
+        QImage sheet(560,140,QImage::Format_ARGB32_Premultiplied);sheet.fill(WorkspacePreview::roleColour(Qt::black,"panel"));
+        QPainter painter(&sheet);painter.translate(10,10);
+        for(const auto& entry:dialog.editSession()->draft().containers.first().contents) {
+            const std::unique_ptr<MeterItem> item(registry.createMeterItem(entry,nullptr,ContentRenderMode::Preview));QVERIFY(item);
+            item->setRect(0,0,1,1);item->paint(painter,260,120);painter.translate(280,0);
+        }
+        painter.end();QVERIFY(sheet.save(capture+"/text-items-drawn.png"));
+    }
+    dialog.reject();
  }
  void individualControlCatalogCreatesOrdinaryIndependentEntries() {
     ContainerContentRegistry registry;

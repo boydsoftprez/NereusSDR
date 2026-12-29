@@ -1,9 +1,9 @@
 # NereusSDR User Manual
 
-This manual covers NereusSDR 2026.12.2. If you are updating a station,
-start with the [2026.12.2 upgrade guide](https://nereussdr.com/guides/upgrading-to-2026.12.2.html).
-Follow the steps to update the desktop and Core, check FreeDV transmit
-settings and try the voice keyer recording level. The
+This manual covers NereusSDR 2026.12.3. If you are updating a station,
+start with the [2026.12.3 upgrade guide](https://nereussdr.com/guides/upgrading-to-2026.12.3.html).
+Follow the steps to update the desktop and Core, then check your transmit
+audio and power before your first contact. The
 [changelog](https://github.com/boydsoftprez/NereusSDR/blob/main/CHANGELOG.md) lists the changes in each release.
 
 The iPhone and iPad app updates separately. Install TestFlight on your
@@ -70,6 +70,7 @@ when you need a specific answer.
 | [19. Amplifiers and tuners](19-amplifiers-tuners.md) | Configure and operate supported PGXL, TGXL and RF-Kit accessories with their interlocks and readbacks, and set up and turn a rotor. |
 | [20. Phone preferences and session care](20-phone-preferences.md) | Choose touch/audio routes, manage background listening, screen/sleep/data use and time-outs, choose whether tuning to a spot turns the beam, and recover interruptions. |
 | [21. Recordings, the voice keyer and the Digital Spectrum Recorder](21-recordings.md) | Record contacts and play them back, send a recording on the air, send voice messages, and go back in time on the band. |
+| [22. Station logbook](22-logbook.md) (new in 2026.12.3) | Log, correct and back up contacts, set up Wavelog, QRZ, LoTW and eQSL, and use contests, parks and summits. |
 
 ## Follow a complete operating workflow
 
@@ -91,11 +92,13 @@ procedures and explains missing or disabled features. Use
 
 ## Finding your way around the iPhone app
 
-Once connected to a Core, the app has five tabs:
+Once connected to a Core, the app has five tabs, and a sixth, **Driving**, when
+you turn on **Driving Mode** in **Setup > General > Navigation**:
 
 | Tab | Use it for |
 | --- | --- |
 | **Panadapter** | View the band and operate from the main spectrum and waterfall screen. |
+| **Driving** | With Driving Mode on: tune, change band, mode and volume, and transmit from a few large controls. |
 | **Modes** | Open the selected slice's operating controls. |
 | **Tools** | Open station tools such as Spot Hub and FreeDV Reporter. |
 | **Radio** | Open radio management and status pages. |

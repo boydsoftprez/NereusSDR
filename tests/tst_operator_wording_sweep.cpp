@@ -31,6 +31,12 @@
 // 2026-10-27: CW transmit final fix wave F4: the QSK protocol reason is
 // plain now, so its exemption is gone. J.J. Boyd (KG4VCF), AI-assisted via
 // Claude Code.
+// 2026-12-23: the name of one tick box in Wavelog is shown as Wavelog has it.
+// J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-27: the refusal above 61.44 MHz. J.J. Boyd (KG4VCF), AI-assisted via
+// Anthropic Claude Code.
+// 2026-12-28: the C-Tune refusal in American spelling. J.J. Boyd (KG4VCF),
+// AI-assisted via Anthropic Claude Code.
 
 #include <QtTest/QtTest>
 
@@ -604,6 +610,16 @@ private slots:
         QCOMPARE(OperatorReasonText::forDisplay(QStringLiteral(
                      "Update this app to set up the Tuner Genius XL on this Core.")),
                  QStringLiteral("Update this app to set up the Tuner Genius on this Core."));
+    }
+
+    void theCTuneRefusalReadsInAmericanSpelling()
+    {
+        const QString shown = QStringLiteral(
+            "C-Tune cannot center there while other receivers share this spectrum.");
+        QCOMPARE(OperatorReasonText::forDisplay(shown), shown);
+        // As a Core up to 2026.12.2 sends it.
+        QCOMPARE(OperatorReasonText::forDisplay(QStringLiteral(
+                     "C-Tune cannot centre there while other receivers share this spectrum.")), shown);
     }
 
     void anUnknownReasonInUserWordsIsShownAsSent()
@@ -1240,7 +1256,8 @@ private slots:
              {"FM transmit is not available on this Core",
               "DRM transmit is not available on this Core",
               "Transmit would be on %1 while another slice you have open is on %2, and Setup "
-              "is set to prevent transmitting on a different band."}},
+              "is set to prevent transmitting on a different band.",
+              "This radio does not transmit above 61.44 MHz."}},
             {"src/gui/applets/TxApplet.cpp", true,
              {"coming in Phase"},
              {"FM transmit is not available on this Core",
@@ -1790,6 +1807,13 @@ private slots:
             // never shown.
             {"src/core/roundtable/RoundtableWire.cpp", "a station id"},
         };
+        // Shown, but Wavelog's words and not ours: the name of a tick box on
+        // its API key page, which the operator has to find there. Only this
+        // whole text in this one file.
+        const auto isWavelogsTickBox = [](const QString& file, const QString& literal) {
+            return file == QLatin1String("src/core/wavelog/WavelogV2Client.cpp")
+                && literal == QLatin1String("Read station locations");
+        };
         static const QRegularExpression placeholder(QStringLiteral("%[0-9]"));
         static const QRegularExpression stationWord(QStringLiteral("\\bstations?\\b"),
                                                     QRegularExpression::CaseInsensitiveOption);
@@ -1813,7 +1837,7 @@ private slots:
                         return file == QLatin1String(entry.file)
                             && literal.startsWith(QLatin1String(entry.start));
                     });
-                if (exempt) {
+                if (exempt || isWavelogsTickBox(file, literal)) {
                     continue;
                 }
                 ++checked;

@@ -16,6 +16,9 @@
 //   2026-11-16 - J.J. Boyd (KG4VCF), recording plan Task 13: voice messages and
 //                F1 to F8 (runVoiceMessage). AI-assisted via Anthropic Claude Code.
 // no-port-check: NereusSDR-original.
+// Independently implemented from Thetis interface: this header only declares
+// what the hot keys do in the window; the ported step sizes and break-in
+// switching, and their licences, are in MainWindowHotKeyTargets.cpp.
 // What hot keys do in the real window: the same entry points the on-screen
 // controls use, so local, hosting and remote windows behave as those do.
 #pragma once
@@ -23,6 +26,7 @@
 #include "gui/NereusGuiExport.h"
 #include "gui/hotkeys/HotKeyStateFeed.h"
 #include "gui/hotkeys/HotKeyTargets.h"
+#include "gui/meters/OtherButtonItem.h"
 
 #include <QElapsedTimer>
 #include <QList>
@@ -63,7 +67,10 @@ public:
     bool tuneOrTwoToneOn() const override;
     bool keyHold(bool down) override;
     void runTransmitAction(const QString& id) override;
+    bool transmitPressTurnsOff(const QString& id) const override;
+    bool endCalibration() override;
     void runCwMessage(const QString& id) override;
+    void runCwSetting(const QString& id);   // cw.breakin, cw.qsk, cw.speed.up, cw.speed.down
     // voice.msgN sends Mn and voice.stop stops this window's message (Escape
     // with nothing going out says nothing). msg.N is CW message N in CW and
     // voice message N in a voice mode.
@@ -95,6 +102,9 @@ public:
     // reason until `window` has the slots.
     static QString bandStackReason(const QObject* window, const QString& id);
     static bool runBandStack(QObject* window, const QString& id);
+    // The hot key action a container's MOX, TUNE or 2TONE button is. Empty for
+    // the others.
+    static QString transmitActionOf(OtherButtonItem::ButtonId button);
 
 private:
     VfoWidget* flagOf(const SliceModel* slice) const;

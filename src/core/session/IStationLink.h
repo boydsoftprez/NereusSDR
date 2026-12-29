@@ -46,6 +46,17 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: Pulsed TUNE: why an older Core cannot.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25: PA gain calibration: its availability, start and answers.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25: Power limits: their availability and requestPowerLimit.
+//   2026-12-25: The output pins: outputPinsAvailable and the reasons without,
+//               and the AMP button (requestOutputAmp).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-21: Receive plugins phase 2: rxPluginsAvailable and
+//               sendRxPluginsCommand (rxPluginsVersion 1). Brian Sutton
+//               (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-12-07: Zero beat: zeroBeatAvailable and requestZeroBeat (zeroBeatVersion 1).
 //               Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
 //   2026-11-17: requestTxProfileImport. Brian Sutton (W4KZO), AI-assisted
@@ -369,6 +380,13 @@ public:
     virtual CommandOutcome sendRecordingsCommand(const QString& /*verb*/,
                                                  const QJsonObject& /*arguments*/)
     { return { false, QStringLiteral("This Core needs an update for recordings.") }; }
+
+    /// logbookVersion 2: the Core has one station log for every device. 0 when
+    /// this link did not negotiate it. requestLogbook sends the text of one
+    /// logbook.exchange.v2 request (LogbookWire) and returns its command id, or
+    /// 0 when it was not sent. The answer comes later as that command's result.
+    virtual int logbookVersion() const { return 0; }
+    virtual quint32 requestLogbook(const QString& /*batch*/) { return 0; }
 
     /// Slice control plan Task 5 (sliceAccessVersion 1 at minor 11): the
     /// Core shares slices between devices with this window. Verbs
@@ -888,6 +906,48 @@ public:
     { return { false, levelCalibrationRunUnavailableReason() }; }
     virtual CommandOutcome requestCancelLevelCalibration()
     { return { false, levelCalibrationRunUnavailableReason() }; }
+    // PA gain calibration (paGainCalibrationVersion 1), verbs
+    // "startPaGainCalibration" (bands: "160m,80m") and "paGainCalibration"
+    // (action: go, skip, stop, keep, revert). The Core runs it and keys as
+    // this device; its progress comes back as the radio's paGainCalibration
+    // property. The default refuses, and the window shows the calibration
+    // disabled with the reason.
+    virtual bool paGainCalibrationAvailable() const { return false; }
+    static QString paGainCalibrationUnavailableReason()
+    { return QStringLiteral("This Core cannot calibrate PA gain for this app. Update the Core to use it."); }
+    virtual CommandOutcome requestStartPaGainCalibration(const QString& /*bands*/)
+    { return { false, paGainCalibrationUnavailableReason() }; }
+    virtual CommandOutcome requestPaGainCalibrationAction(const QString& /*action*/)
+    { return { false, paGainCalibrationUnavailableReason() }; }
+    // Power limits (powerLimitsVersion 1), verb "setPowerLimit" (slider:
+    // "rfPower" or "tune", band: "20m", watts: 0 to 100, 100 off). The Core
+    // saves it and holds the drive to it; it comes back on the mirrored
+    // `transmit` object. The default refuses, and the window shows the
+    // limits disabled with the reason.
+    virtual bool powerLimitsAvailable() const { return false; }
+    static QString powerLimitsUnavailableReason()
+    { return QStringLiteral("This Core cannot set power limits for this app. Update the Core to use them."); }
+    virtual CommandOutcome requestPowerLimit(bool /*tune*/, const QString& /*band*/, int /*watts*/)
+    { return { false, powerLimitsUnavailableReason() }; }
+    // Pulsed TUNE (pulsedTuneVersion 1): plain `transmit` properties, no verb.
+    static QString pulsedTuneUnavailableReason()
+    { return QStringLiteral("This Core cannot pulse TUNE for this app. Update the Core to use it."); }
+    // The output pins (outputPinsVersion 1): the Core's OC table takes the
+    // Anvelina's DX OUT 7 to 10 and its `radio` object carries their lamps.
+    // The default says no, and the window shows the choice disabled with
+    // the reason.
+    virtual bool outputPinsAvailable() const { return false; }
+    static QString outputPinsUnavailableReason()
+    { return QStringLiteral("This Core cannot switch these outputs by band for this app. Update the Core to use it."); }
+    // An older Core saves "Penny Ext Control enabled" and does nothing with it.
+    static QString pennyExtCtrlUnavailableReason()
+    { return QStringLiteral("This Core does not use this setting. Update the Core to use it."); }
+    // And the AMP button, verb "setOutputAmp" (on). The Core owns it; its
+    // state comes back as radio's outputAmpInUse and outputAmpOn.
+    static QString outputAmpUnavailableReason()
+    { return QStringLiteral("This Core cannot switch amplifier pins for this app. Update the Core to use it."); }
+    virtual CommandOutcome requestOutputAmp(bool /*on*/)
+    { return { false, outputAmpUnavailableReason() }; }
     // Level Cal (radioHardwareVersion 12): the Core's stepAtt carries
     // rx2PreampMode, RX2's own preamp mode, which a slice on the other ADC
     // uses. The default says no, and the window shows that slice's preamp
@@ -905,6 +965,16 @@ public:
     { return QStringLiteral("This Core cannot zero beat for this app. Updating the Core may help."); }
     virtual CommandOutcome requestZeroBeat(int /*sliceId*/)
     { return { false, zeroBeatUnavailableReason() }; }
+
+    // Receive plugins phase 2 (rxPluginsVersion 1): the Core's plugins, the
+    // rxPlugins object and verbs. `arguments` holds a verb's arguments by
+    // name (RxPluginController). The defaults refuse.
+    virtual bool rxPluginsAvailable() const { return false; }
+    static QString rxPluginsUnavailableReason()
+    { return QStringLiteral("This Core cannot run plugins for this app. Updating the Core may help."); }
+    virtual CommandOutcome sendRxPluginsCommand(const QString& /*verb*/,
+                                                const QJsonObject& /*arguments*/)
+    { return { false, rxPluginsUnavailableReason() }; }
 
     // Radio speaker (R-SPK-06, R-SPK-14, radioSpeakerVersion 1): the Core
     // sends radio's RADIO level, mute, amplifier choice and the two reports

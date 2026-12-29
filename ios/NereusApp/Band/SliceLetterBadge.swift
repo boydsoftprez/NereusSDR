@@ -3,18 +3,19 @@
 
 import SwiftUI
 
-/// The slice's letter in white on the slice's colour, 18 points square
+/// The slice's letter, white unless told, on the slice's colour, 18 points square
 /// (24 on a flag in large type, the letter at 19 points).
 struct SliceLetterBadge: View {
     let letter: String
     let colour: Color
     var size: CGFloat = 18
     var points: CGFloat = 11
+    var letterColour: Color = .white
 
     var body: some View {
         Text(letter)
             .font(.system(size: points, weight: .bold))
-            .foregroundStyle(.white)
+            .foregroundStyle(letterColour)
             .frame(width: size, height: size)
             .background(colour, in: RoundedRectangle(cornerRadius: 3)) // kept-radius: swatch
     }

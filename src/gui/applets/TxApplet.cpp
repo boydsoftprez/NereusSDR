@@ -12,6 +12,33 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-28 - After a band change while transmitting, the panel shows and
+//                 sets the new band's limits from the unkey on, as the
+//                 radio does. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-26 - Checked by software instead of a press, AMP and the
+//                 transmit slice letters act as pressed, and 2-TONE and
+//                 PS-A no longer stay lit when nothing took the request.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//                 Code.
+//   2026-12-26 - A remote window's SWR Prot light follows the Core's
+//                 protection. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-25 - AMP shows, disabled with the reason, before a radio connects
+//                and on one without output pins. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - The Tune slider's number during a PA gain calibration is the
+//                 power the run uses; the TUNE button says when TUNE pulses.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - AMP, beside TUNE: the output pins ticked for an amplifier
+//                 (RadioModel::requestOutputAmp). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - Power limits for each band: a Limit menu on the RF Power and
+//                 Tune sliders, their red marks and their numbers.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - The audio stage lights row and its panel menu switch, off by
+//                default. Idea by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-11-16 - VOICE in each keying row (recording plan Task 12): a
 //                 VoiceButton per row on the model's recordings access,
@@ -405,6 +432,7 @@
 #include "TxEqDialog.h"
 #include "TxCfcDialog.h"
 #include "TxChainSection.h"
+#include "TxStageLights.h"
 #include "TxProcessingSection.h"
 #include "TxFilterSection.h"
 #include "TxKeyingSection.h"
@@ -414,8 +442,12 @@
 #include "TxPowerSection.h"
 #include "TxVoxSection.h"
 #include "gui/HGauge.h"
+#include "gui/containers/ContainerContentRegistry.h"
+#include "core/AppSettings.h"
 #include "gui/StyleConstants.h"
 #include "gui/ComboStyle.h"
+#include "gui/containers/OwnedMenu.h"
+#include "gui/styles/PopupMenuStyle.h"
 #include "gui/styles/WorkspacePreview.h"
 #include "gui/widgets/DexpPeakMeter.h"
 #include "gui/widgets/InsetValueLabelFit.h"
@@ -425,6 +457,8 @@
 #include "core/audio/CompositeTxMicRouter.h"
 #include "core/MicProfileManager.h"
 #include "core/MoxController.h"
+#include "core/PaGainCalibrationStatus.h"
+#include "core/session/TransmitStateFacade.h"
 #include "core/PureSignal.h"
 #include "models/MainPowerMeter.h"
 #include "gui/applets/AccessoryReadouts.h"
@@ -442,11 +476,13 @@
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
 
+#include <QAction>
 #include <QComboBox>
 #include <QContextMenuEvent>
 #include <QEvent>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMenu>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSlider>
@@ -457,6 +493,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 
 namespace NereusSDR {
 
@@ -586,6 +623,47 @@ void TxApplet::setCompactDock(bool compact)
     }
 }
 
+void TxApplet::addStageLights()
+{
+    m_stageLights = new TxStageLights(m_model, m_chainSection);
+    m_chainSection->insertUnderButtons(m_stageLights);
+    connect(m_stageLights, &TxStageLights::clicked, this, &TxApplet::audioChainRequested);
+
+    m_stageLightsAction = new QAction(tr("Show audio stage lights"), this);
+    m_stageLightsAction->setObjectName(QStringLiteral("actTxStageLights"));
+    m_stageLightsAction->setCheckable(true);
+    m_stageLightsAction->setProperty(ContainerContentRegistry::kPanelMenuActionProperty, true);
+    const bool shown = AppSettings::instance()
+        .value(QLatin1String(kStageLightsKey), QStringLiteral("False")).toString() == QLatin1String("True");
+    m_stageLightsAction->setChecked(shown);
+    m_stageLights->setVisible(shown);
+    connect(m_stageLightsAction, &QAction::toggled, this, [this](bool on) {
+        AppSettings::instance().setValue(QLatin1String(kStageLightsKey),
+                                         on ? QStringLiteral("True") : QStringLiteral("False"));
+        m_stageLights->setVisible(on);
+    });
+    addAction(m_stageLightsAction);
+    setStageLightsAvailable(true);
+}
+
+void TxApplet::setStageLightsAvailable(bool available, const QString& reason)
+{
+    const QString why = available ? QString() : reason.isEmpty() ? stageLightsNeedNewerCoreText() : reason;
+    m_stageLightsAction->setEnabled(available);
+    m_stageLightsAction->setToolTip(available
+        ? tr("Shows five small lights for the leveler, EQ, CFC, compressor and ALC while you transmit.") : why);
+    m_stageLights->setUnavailableReason(why);
+    // The CFC window's live spectrum comes from the same readings.
+    m_liveSpectrumReason = available ? QString()
+        : reason.isEmpty() ? tr("This Core does not send the transmit spectrum. Update the Core to use this.") : reason;
+    if (m_cfcDialog) { m_cfcDialog->setLiveSpectrumUnavailable(m_liveSpectrumReason); }
+}
+
+QString TxApplet::stageLightsNeedNewerCoreText()
+{
+    return tr("This Core does not send audio stage levels. Update the Core to use this.");
+}
+
 void TxApplet::buildUI()
 {
     // Outer layout: zero margins (title bar flush to edges)
@@ -687,6 +765,7 @@ void TxApplet::buildUI()
     // spacing so the rows inside it keep the same gap they had here.
     m_chainSection = new TxChainSection(body, vbox->spacing(), txRowMargins());
     vbox->addWidget(m_chainSection);
+    addStageLights();
 
     // ── 4f. The TX bandpass filter cutoff spinboxes and the filter status
     // label — all moved to TxFilterSection. The section is given this
@@ -725,6 +804,13 @@ void TxApplet::wireControls()
 
     wirePowerSection(m_powerSection);
     wireKeyingSection(m_keyingSection);
+    // AMP follows the table, the connection and the air.
+    connect(m_model, &RadioModel::outputAmpChanged, this, &TxApplet::syncAmpButtons);
+    connect(m_model, &RadioModel::coreOnAirChanged, this, &TxApplet::syncAmpButtons);
+    connect(m_model, &RadioModel::connectionStateChanged, this, &TxApplet::syncAmpButtons);
+    connect(m_model, &RadioModel::stationLinkStateChanged, this, &TxApplet::syncAmpButtons);
+    connect(m_model, &RadioModel::currentRadioChanged, this, &TxApplet::syncAmpButtons);
+    syncAmpButtons();
 
     // The slider TUNE or the two-tone test is not using is grayed; Thetis
     // reruns setupTuneDriveSlider on each source change and on TUN and 2TONE
@@ -737,6 +823,36 @@ void TxApplet::wireControls()
             this, [this](bool) { applyDriveSourceGate(); });
     connect(&tx, &TransmitModel::twoToneActiveChanged,
             this, [this](bool) { applyDriveSourceGate(); });
+
+    // A pulsed TUNE says so on every copy of the TUNE button.
+    connect(&tx, &TransmitModel::tunePulsingChanged, this, [this](bool) {
+        for (TxKeyingSection* s : allKeyingSections()) {
+            if (s->tuneButton()) {
+                s->tuneButton()->setText(tuneButtonText(s->tuneButton()->isChecked()));
+            }
+        }
+    });
+
+    // The transmit band's power limits, wherever they were set.
+    connect(&tx, &TransmitModel::limitPowerByBandJsonChanged,
+            this, &TxApplet::refreshPowerLimits);
+    connect(&tx, &TransmitModel::limitTunePowerByBandJsonChanged,
+            this, &TxApplet::refreshPowerLimits);
+    // From its first step to its last, a PA gain calibration sets the tune
+    // power itself, past the band's limit: the slider's number shows that.
+    // The run reports every meter sample, so only the change repaints.
+    const auto followCalibration = [this] {
+        using State = PaGainCalibrationStatus::State;
+        const State state = m_model->paGainCalibrationStatus().state;
+        const bool sets = state == State::StepsKeying || state == State::AwaitFull
+            || state == State::FullKeying;
+        if (sets != m_calibrationSetsTunePower) {
+            m_calibrationSetsTunePower = sets;
+            refreshPowerLimits();
+        }
+    };
+    connect(m_model, &RadioModel::paGainCalStateChanged, this, followCalibration);
+    followCalibration();
 
     // ── K.2: MOX button tooltip override ← SliceModel::dspModeChanged ─────────
     // Phase 3M-1b K.2: update MOX button tooltip when DSP mode changes.
@@ -754,6 +870,13 @@ void TxApplet::wireControls()
         refreshTransmitSliceChoices();
         connect(m_model, &RadioModel::activeSliceChanged,
                 this, [this](int) { followTransmitSlice(); });
+        // The band held while transmitting is let go with the key, or when a
+        // key asked for during the release takes the new band's drive.
+        connect(m_model, &RadioModel::transmittingChanged, this, [this](bool on) {
+            if (!on) { takeTransmitSliceBand(); }
+        });
+        connect(m_model, &RadioModel::transmitBandChanged,
+                this, &TxApplet::takeTransmitSliceBand);
         if (TxSliceArbiter* arbiter = m_model->txSliceArbiter()) {
             connect(arbiter, &TxSliceArbiter::txBoundSliceChanged, this, [this](int, int) {
                 followTransmitSlice();
@@ -1011,7 +1134,7 @@ void TxApplet::syncRemoteIndicators()
             if (s->tuneButton()) {
                 QSignalBlocker b(s->tuneButton());
                 s->tuneButton()->setChecked(tuning);
-                s->tuneButton()->setText(tuning ? QStringLiteral("TUNING...") : QStringLiteral("TUNE"));
+                s->tuneButton()->setText(tuneButtonText(tuning));
             }
         }
     }
@@ -1158,7 +1281,7 @@ void TxApplet::syncFromModel()
 
             QSignalBlocker bt(s->tuneButton());
             s->tuneButton()->setChecked(isManual);
-            s->tuneButton()->setText(isManual ? QStringLiteral("TUNING...") : QStringLiteral("TUNE"));
+            s->tuneButton()->setText(tuneButtonText(isManual));
         }
     }
 
@@ -1228,10 +1351,13 @@ void TxApplet::refreshTransmitSliceChoicesIn(TxKeyingSection* s)
             : availability.toolTip;
         QPushButton* button = s->addTransmitSliceButton(
             slice->sliceLetter(), id, slice == current, availability.enabled, toolTip);
-        connect(button, &QPushButton::clicked, this, [this, button, id](bool) {
+        // toggled, not clicked: a screen reader toggles without a click.
+        connect(button, &QPushButton::toggled, this, [this, button, id](bool) {
             // The model's answer checks the row; the press alone does not.
-            if (button) { button->setChecked(transmitSlice()
-                                             && transmitSlice()->sliceIndex() == id); }
+            {
+                const QSignalBlocker blocker(button);
+                button->setChecked(transmitSlice() && transmitSlice()->sliceIndex() == id);
+            }
             if (m_txSliceChoose) {
                 m_txSliceChoose(id);
             } else if (m_model) {
@@ -1240,6 +1366,14 @@ void TxApplet::refreshTransmitSliceChoicesIn(TxKeyingSection* s)
             }
         });
     }
+}
+
+// "PULSING..." while TUNE sends pulses (its option on, and the pulse fits).
+QString TxApplet::tuneButtonText(bool tuning) const
+{
+    if (!tuning) { return QStringLiteral("TUNE"); }
+    return m_model && m_model->transmitModel().tunePulsing() ? QStringLiteral("PULSING...")
+                                                             : QStringLiteral("TUNING...");
 }
 
 void TxApplet::syncDesktopKeyState()
@@ -1256,7 +1390,7 @@ void TxApplet::syncDesktopKeyState()
         const QSignalBlocker tuneBlock(s->tuneButton());
         s->moxButton()->setChecked(moxOn);
         s->tuneButton()->setChecked(tuning);
-        s->tuneButton()->setText(tuning ? QStringLiteral("TUNING...") : QStringLiteral("TUNE"));
+        s->tuneButton()->setText(tuneButtonText(tuning));
     }
 }
 
@@ -1330,8 +1464,8 @@ void TxApplet::applyDriveSourceGate()
 {
     const QList<TxPowerSection*> sections = allPowerSections();
     if (sections.isEmpty()) { return; }
-    const QString rfTooltip = QString::fromLatin1(kRfPowerTooltip);
-    const QString tuneTooltip = QString::fromLatin1(kTunePowerTooltip);
+    const QString rfTooltip = QString::fromLatin1(kRfPowerTooltip) + powerLimitTooltip(false);
+    const QString tuneTooltip = QString::fromLatin1(kTunePowerTooltip) + powerLimitTooltip(true);
     if (!m_model) {
         for (TxPowerSection* s : sections) {
             setDriveSourceEnabled(s->rfPowerSlider(), true, rfTooltip, QString());
@@ -1387,9 +1521,124 @@ void TxApplet::applyDriveSourceGate()
 
 void TxApplet::updatePowerSliderLabels()
 {
+    // The transmit band's limits first: the numbers stop at them.
+    int rfLimit = TransmitModel::kPowerLimitOff;
+    int tuneLimit = TransmitModel::kPowerLimitOff;
+    if (m_model) {
+        const TransmitModel& tx = m_model->transmitModel();
+        // Off while TUNE or the two-tone test drives a fixed power.
+        if (tx.powerSliderLimitEnabled()) { rfLimit = tx.limitPowerForBand(txBand()); }
+        // A PA gain calibration keys past the band's Tune limit.
+        if (!m_calibrationSetsTunePower) { tuneLimit = tx.limitTunePowerForBand(txBand()); }
+    }
     for (TxPowerSection* s : allPowerSections()) {
+        s->setPowerLimits(rfLimit, tuneLimit);
         s->updatePowerSliderLabels();
     }
+}
+
+// ── Power limits ─────────────────────────────────────────────────────────────
+
+void TxApplet::refreshPowerLimits()
+{
+    updatePowerSliderLabels();
+    applyDriveSourceGate();   // the tooltips name the limits
+}
+
+QString TxApplet::powerLimitText(bool tune, int limit) const
+{
+    const HPSDRModel model = m_model ? m_model->hardwareProfile().model : HPSDRModel::FIRST;
+    const double shown = tune ? tuneSliderShownFor(model, limit) : rfPowerShownFor(model, limit);
+    const QString number = QString::number(shown, 'f', powerSliderShownDecimalsFor(model));
+    const QString unit = QString::fromLatin1(powerSliderShownUnitFor(model));
+    return unit.isEmpty() ? number : number + QLatin1Char(' ') + unit;
+}
+
+QString TxApplet::powerLimitTooltip(bool tune) const
+{
+    if (!m_model) { return {}; }
+    if (tune && m_calibrationSetsTunePower) {
+        return QStringLiteral("\n\n") + m_model->powerLimitUnavailableReason(true);
+    }
+    const TransmitModel& tx = m_model->transmitModel();
+    const Band band = txBand();
+    const int limit = tune ? tx.limitTunePowerForBand(band) : tx.limitPowerForBand(band);
+    const HPSDRModel model = m_model->hardwareProfile().model;
+    const int top = tune ? tuneSliderMaxFor(model) : rfPowerSliderMaxFor(model);
+    if (limit >= top) {
+        return QStringLiteral("\n\n") + tr("Right-click to set a limit for this band.");
+    }
+    return QStringLiteral("\n\n")
+        + tr("Limited to %1 on %2. Right-click to change it.")
+              .arg(powerLimitText(tune, limit), bandLabel(band));
+}
+
+void TxApplet::fillPowerLimitMenu(QMenu& menu, bool tune)
+{
+    menu.setStyleSheet(WorkspacePreview::lookQss(QString::fromLatin1(kPopupMenu), &menu));
+    menu.setToolTipsVisible(true);
+    const Band band = txBand();
+    QMenu* limits = menu.addMenu(tr("Limit on %1").arg(bandLabel(band)));
+    limits->setToolTipsVisible(true);
+    if (!m_model || m_powerSection == nullptr) {
+        limits->setEnabled(false);
+        return;
+    }
+    QString reason = m_transmitChainSettingsPermitted ? m_model->powerLimitUnavailableReason(tune)
+                                                      : m_transmitChainSettingsReason;
+    if (reason.isEmpty() && !hasPerBandState(band)) {
+        reason = tr("There is no limit for %1. Tune the transmit slice to a ham band.")
+                     .arg(bandLabel(band));
+    }
+    if (!reason.isEmpty()) {
+        limits->menuAction()->setEnabled(false);
+        limits->menuAction()->setToolTip(reason);
+        return;
+    }
+    const TransmitModel& tx = m_model->transmitModel();
+    const HPSDRModel model = m_model->hardwareProfile().model;
+    const int top = tune ? tuneSliderMaxFor(model) : rfPowerSliderMaxFor(model);
+    const int step = tune ? tuneSliderStepFor(model) : rfPowerSliderStepFor(model);
+    const int current = tune ? tx.limitTunePowerForBand(band) : tx.limitPowerForBand(band);
+    const auto add = [this, limits, tune, band](const QString& text, int limit) {
+        return limits->addAction(text, this, [this, tune, band, limit] {
+            // Refused meanwhile: the mark still shows the limit in force.
+            m_model->requestPowerLimit(tune, band, limit);
+        });
+    };
+    QAction* off = add(tr("Off"), TransmitModel::kPowerLimitOff);
+    off->setCheckable(true);
+    off->setChecked(current >= top);
+    const QSlider* slider = tune ? m_powerSection->tunePowerSlider()
+                                 : m_powerSection->rfPowerSlider();
+    const int here = slider->value();
+    if (here < top) {
+        add(tr("At the slider's place (%1)").arg(powerLimitText(tune, here)), here);
+    }
+    limits->addSeparator();
+    // Tenths of the slider, on its own steps, and the limit in force.
+    QList<int> values;
+    constexpr int kTenths = 10;
+    for (int tenth = kTenths - 1; tenth >= 1; --tenth) {
+        values.append(qRound(double(top) * tenth / kTenths / step) * step);
+    }
+    if (current < top && !values.contains(current)) {
+        values.append(current);
+        std::sort(values.begin(), values.end(), std::greater<>());
+    }
+    for (const int value : std::as_const(values)) {
+        QAction* action = add(powerLimitText(tune, value), value);
+        action->setCheckable(true);
+        action->setChecked(value == current);
+    }
+}
+
+void TxApplet::showPowerLimitMenu(bool tune, const QPoint& globalPos)
+{
+    OwnedMenu owned(this);
+    QMenu& menu = owned.menu();
+    fillPowerLimitMenu(menu, tune);
+    menu.exec(globalPos);
 }
 
 // Canonical TX band — derived from the active slice's frequency (which
@@ -1452,8 +1701,8 @@ void TxApplet::setCurrentBand(Band band)
         // Issue #175 Task 7: HL2 dB / non-HL2 integer — replaces the
         // bare m_powerSection->tunePowerLabel()->setText(QString::number(tunePwr)) so HL2
         // operators see the dB-attenuator label rather than a raw 0..99
-        // slider integer.
-        updatePowerSliderLabels();
+        // slider integer. The band's limits come with it.
+        refreshPowerLimits();
         m_updatingFromModel = false;
     }
 
@@ -1543,9 +1792,10 @@ QString TxApplet::tooltipForMode(DSPMode mode)
 // From Thetis console.cs:6512-6513 [v2.10.3.15]
 //     //[2.10.3.6]MW0LGE no band change on TX fix
 //     if (MOX) return;
-// Nothing re-evaluates on the unkey; the next retune carries the band, as
-// in Thetis. A move of the binding is not gated: a keyed move unkeys
-// first (ruling 8.10).
+// The unkey carries the band, as in Thetis and in RadioModel's drive
+// (console.cs:29144, 29976-29979, 31681 [v2.10.3.15]; wireControls connects
+// it to takeTransmitSliceBand). A move of the binding is not gated: a keyed
+// move unkeys first (ruling 8.10).
 void TxApplet::followTransmitSlice()
 {
     SliceModel* slice = transmitSlice();
@@ -1570,16 +1820,27 @@ void TxApplet::followTransmitSlice()
         refreshTxFilterStatus();
     });
     m_txFreqConnection = connect(slice, &SliceModel::frequencyChanged,
-                                 this, [this](double hz) {
+                                 this, [this](double) {
         if (m_model && m_model->isTransmitting()) { return; }
-        const Band band = bandFromFrequency(hz);
-        m_txBand = band;
-        m_txBandKnown = true;
-        if (band != m_currentBand) { setCurrentBand(band); }
+        takeTransmitSliceBand();
     });
     onMoxModeChanged(slice->dspMode());
     if (moved) {
         setCurrentBand(bandFromFrequency(slice->frequency()));
+    }
+}
+
+void TxApplet::takeTransmitSliceBand()
+{
+    const SliceModel* const slice = m_followedTxSlice.data();
+    if (!slice) { return; }
+    const Band band = bandFromFrequency(slice->frequency());
+    m_txBand = band;
+    m_txBandKnown = true;
+    if (band != m_currentBand) {
+        setCurrentBand(band);
+    } else {
+        refreshPowerLimits();
     }
 }
 
@@ -1825,6 +2086,36 @@ QPushButton* TxApplet::moxButton() const
 QPushButton* TxApplet::tuneButton() const
 {
     return m_keyingSection ? m_keyingSection->tuneButton() : nullptr;
+}
+
+QPushButton* TxApplet::ampButton() const
+{
+    return m_keyingSection ? m_keyingSection->ampButton() : nullptr;
+}
+
+void TxApplet::syncAmpButtons()
+{
+    if (!m_model) { return; }
+    // Transmit permission first, as TUNE and MOX beside it.
+    const QString reason = m_transmitPermitted ? m_model->outputAmpUnavailableReason()
+                                               : m_transmitPermissionReason;
+    for (TxKeyingSection* s : allKeyingSections()) {
+        QPushButton* const amp = s->ampButton();
+        // The state that holds, not the press: a window waits for its Core.
+        // Blocked: showing it asks for nothing.
+        {
+            const QSignalBlocker blocker(amp);
+            amp->setChecked(m_model->outputAmpOn());
+        }
+        amp->setEnabled(reason.isEmpty());
+        const QString words = !reason.isEmpty() ? reason
+            : tr("Let the output pins ticked for an amplifier in Setup switch. "
+                 "This works on amplifiers keyed from an open-collector pin, "
+                 "not from the PTT output jack or the network. "
+                 "Right-click to choose the pins.");
+        amp->setToolTip(words);
+        amp->setAccessibleDescription(words);
+    }
 }
 
 QPushButton* TxApplet::takeTransmitButton() const
@@ -2095,6 +2386,7 @@ void TxApplet::requestOpenCfcDialog()
             &m_model->transmitModel(),
             m_model->txChannel(),
             this);
+        m_cfcDialog->setLiveSpectrumSource(m_model);
         // Setup publication (CFC band editor): a remote window sends the
         // whole table to a Core that takes it, and hears the answer. The
         // link is looked up on every call, so a dialog built before the
@@ -2137,6 +2429,7 @@ void TxApplet::requestOpenCfcDialog()
         m_cfcDialog->setTxChannel(m_model->txChannel());
     }
     m_cfcDialog->setSettingsPermitted(m_txProcessingPermitted, m_txProcessingReason);
+    m_cfcDialog->setLiveSpectrumUnavailable(m_liveSpectrumReason);
     // Parity Task 33: a remote window's chart reads the Core's stream.
     if (m_stationCfcBarChart) {
         m_cfcDialog->setStationBarChart(m_stationCfcBarChart);
@@ -2145,6 +2438,18 @@ void TxApplet::requestOpenCfcDialog()
     m_cfcDialog->show();
     m_cfcDialog->raise();
     m_cfcDialog->activateWindow();
+}
+
+void TxApplet::followStationSwr(TransmitState* state)
+{
+    if (state == nullptr) { return; }
+    const auto follow = [this, state]() {
+        if (state->highSwr() == m_stationHighSwr) { return; }
+        m_stationHighSwr = state->highSwr();
+        emit stationHighSwrChanged(m_stationHighSwr);
+    };
+    connect(state, &TransmitState::swrChanged, this, follow);
+    follow();
 }
 
 void TxApplet::setStationCfcBarChart(std::function<void(bool)> setWanted)
@@ -2232,6 +2537,7 @@ void TxApplet::setTransmitPermitted(bool permitted, const QString& unavailableRe
     for (TxProcessingSection* s : allProcessingSections()) {
         apply(s->twoToneButton());
     }
+    syncAmpButtons();
     // Task 16: the receive-only lock back on top (checkpoint join).
     applyCwLock();
     applyReceiveOnlyLock();
@@ -2788,12 +3094,13 @@ void TxApplet::wirePowerSection(TxPowerSection* s)
     //       the visible digits stable even when RadioStatus::powerChanged
     //       fires twice per hardware sample (documented in
     //       RadioModel.cpp:572).  Without this throttle the digit
-    //       characters update too fast to read.
+    //       characters update too fast to read.  powerChanged comes only
+    //       with a new number, so the timer also finishes the smoothing
+    //       when the reading stands still (settleForwardReading).
     connectRow(s, &m_model->radioStatus(), &RadioStatus::powerChanged,
             [this, s](double fwdW, double /*revW*/, double /*swr*/) {
         if (!m_model->mainPowerMeter()->onAmplifier()) {
-            constexpr double kAlpha = 0.30;
-            s->setSmoothedForwardPowerW(kAlpha * fwdW + (1.0 - kAlpha) * s->smoothedForwardPowerW());
+            s->takeForwardReading(fwdW);
         }
     });
     // One refresh for every power row: refreshPowerReadouts walks the
@@ -2801,8 +3108,15 @@ void TxApplet::wirePowerSection(TxPowerSection* s)
     if (s == m_powerSection) {
         auto* fwdGaugeRefreshTimer = new QTimer(this);
         fwdGaugeRefreshTimer->setInterval(50);   // 20 Hz UI refresh
-        connect(fwdGaugeRefreshTimer, &QTimer::timeout,
-                this, &TxApplet::refreshPowerReadouts);
+        connect(fwdGaugeRefreshTimer, &QTimer::timeout, this, [this] {
+            if (m_model->isTransmitting() && !m_model->mainPowerMeter()->onAmplifier()) {
+                const double watts = m_model->radioStatus().forwardPowerWatts();
+                for (TxPowerSection* row : allPowerSections()) {
+                    row->settleForwardReading(watts);
+                }
+            }
+            refreshPowerReadouts();
+        });
         fwdGaugeRefreshTimer->start();
     }
 
@@ -2870,6 +3184,9 @@ void TxApplet::wirePowerSection(TxPowerSection* s)
         rescalePowerSlidersForModel(model);
     }
 
+
+    connectRow(s, s, &TxPowerSection::powerLimitMenuRequested,
+            [this](bool tune, const QPoint& globalPos) { showPowerLimitMenu(tune, globalPos); });
 
     // ── RF Power slider → TransmitModel::setPower(int) ──────────────────────
     // From Thetis chkMOX_CheckedChanged2 power flow [v2.10.3.13]:
@@ -3645,8 +3962,10 @@ void TxApplet::wireProcessingSection(TxProcessingSection* s)
         connectRow(s, &m_model->swrProt(),
                 &safety::SwrProtectionController::highSwrChanged,
                 updateSwrProtLed);
+        // A remote window's own controller measures nothing; the Core says.
+        connectRow(s, this, &TxApplet::stationHighSwrChanged, updateSwrProtLed);
         // Initialise to current state.
-        updateSwrProtLed(m_model->swrProt().highSwr());
+        updateSwrProtLed(m_model->swrProt().highSwr() || m_stationHighSwr);
     }
 
 
@@ -3670,8 +3989,12 @@ void TxApplet::wireProcessingSection(TxProcessingSection* s)
             }
             return;
         }
-        if (!m_twoToneCtrl) { return; }
-        m_twoToneCtrl->setActive(on);
+        if (m_twoToneCtrl) { m_twoToneCtrl->setActive(on); }
+        // A start refused without a signal must not leave the button lit.
+        const QSignalBlocker blocker(s->twoToneButton());
+        s->twoToneButton()->setChecked(m_twoToneCtrl
+            && (m_twoToneCtrl->isActive() ? !m_twoToneCtrl->isDeactivationInFlight()
+                                          : m_twoToneCtrl->isActivationInFlight()));
     });
 
 
@@ -3700,7 +4023,11 @@ void TxApplet::wireProcessingSection(TxProcessingSection* s)
         // The checked state expresses automatic-calibration intent. Turning
         // it off uses the acknowledged Off/reset action.
         connectRow(s, s->psaButton(), &QPushButton::toggled, [this](bool on) {
-            if (m_updatingFromModel || !m_psFacade) {
+            if (m_updatingFromModel) {
+                return;
+            }
+            if (!m_psFacade) {
+                syncPsaFromFacade();
                 return;
             }
             const Ps3Action action = on
@@ -3768,6 +4095,20 @@ void TxApplet::wireKeyingSection(TxKeyingSection* s)
         s->tuneButton()->setText(QStringLiteral("TUNE"));
         m_updatingFromModel = false;
     });
+
+    // ── AMP → RadioModel::requestOutputAmp ──────────────────────────────────
+    // toggled, not clicked: a screen reader toggles without a click. The
+    // button then shows the state that holds (syncAmpButtons, which blocks
+    // its own changes).
+    connectRow(s, s->ampButton(), &QPushButton::toggled, [this](bool on) {
+        const QString reason = m_model->requestOutputAmp(on);
+        syncAmpButtons();
+        if (!reason.isEmpty()) { emit ampRefused(reason); }
+    });
+    // From Thetis console.cs:46243-46246 [v2.10.3.15] chkExternalPA_MouseDown:
+    // a right-click shows Setup's OC tab.
+    connectRow(s, s->ampButton(), &QPushButton::customContextMenuRequested,
+               [this](const QPoint&) { emit outputPinsSetupRequested(); });
 
     // ── MOX button → RadioModel::setMoxFromButton(bool) ─────────────────────
     // B.5 setter: drives state machine through RX→TX or TX→RX transitions.
@@ -3848,9 +4189,7 @@ void TxApplet::wireKeyingSection(TxKeyingSection* s)
             QSignalBlocker b(s->tuneButton());
             m_updatingFromModel = true;
             s->tuneButton()->setChecked(isManual);
-            s->tuneButton()->setText(isManual
-                ? QStringLiteral("TUNING...")
-                : QStringLiteral("TUNE"));
+            s->tuneButton()->setText(tuneButtonText(isManual));
             m_updatingFromModel = false;
         });
     }
@@ -3945,8 +4284,9 @@ void TxApplet::reapplyGates()
     setTxProfilePermitted(m_txProfilePermitted, m_txProfileReason);
     setPureSignalArmingPermitted(m_psArmingPermitted, m_psArmingReason);
     // The power slider TUNE or the two-tone test is not using is grayed in a
-    // new copy too: the copy joins the list after it is wired.
-    applyDriveSourceGate();
+    // new copy too: the copy joins the list after it is wired. So do the
+    // power limits.
+    refreshPowerLimits();
 }
 
 } // namespace NereusSDR

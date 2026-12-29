@@ -109,6 +109,7 @@ void SpectrumOverlayMenu::buildUI()
         "  border-radius: 3px; padding: 2px 6px; font-size: 11px;"
         "}"
         "QComboBox::drop-down { border: none; }"
+        "QComboBox::down-arrow { image: url(:/icons/spin-down.svg); width: 10px; height: 10px; }"
         "QComboBox QAbstractItemView {"
         "  background: #1a2a3a; color: #c8d8e8; selection-background-color: #00b4d8;"
         "}"

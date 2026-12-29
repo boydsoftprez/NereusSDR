@@ -70,7 +70,7 @@ void CoreAddressProbe::start(const QUrl& endpoint, const QByteArray& pairedIdent
 
 void CoreAddressProbe::cancel()
 {
-    if (m_pending) { finish(Outcome::Cancelled, QStringLiteral("Address check cancelled.")); }
+    if (m_pending) { finish(Outcome::Cancelled, QStringLiteral("Address check canceled.")); }
 }
 
 void CoreAddressProbe::releaseRace()

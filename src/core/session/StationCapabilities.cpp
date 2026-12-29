@@ -7,6 +7,26 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: pulsedTuneVersion.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25: paGainCalibrationVersion.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25: powerLimitsVersion.
+//   2026-12-25: outputPinsVersion.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25: The watt meter correction for each band:
+//               wattMeterCorrectionVersion, after apfShapeVersion, for a
+//               peer that declared wattMeterCorrection. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
+//   2026-12-25: The CW peak filter's shape: apfShapeVersion, after
+//               anfTuningVersion, for a peer that declared apfShape. J.J.
+//               Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25: The automatic notch: anfTuningVersion, after manualRadioModel
+//               and before coreBuildInfo, for a peer that declared anfTuning.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-21: Receive plugins phase 2: rxPluginsVersion, last,
+//               right before coreBuildInfo. Brian Sutton
+//               (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-12-07: Zero beat: zeroBeatVersion, after txSsbModMonitorVersion and before
 //               coreBuildInfo, for a peer that declared zeroBeat.
 //               Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
@@ -704,6 +724,40 @@ QList<MirrorUpdate> StationCapabilities::toUpdates() const
     if (radioIdentityEntries && manualRadioModel) {
         updates.append(boolEntry("manualRadioModel", true));
     }
+    if (anfTuningVersion > 0) {
+        updates.append(intEntry("anfTuningVersion", anfTuningVersion));
+    }
+    if (apfShapeVersion > 0) {
+        updates.append(intEntry("apfShapeVersion", apfShapeVersion));
+    }
+    if (wattMeterCorrectionVersion > 0) {
+        updates.append(intEntry("wattMeterCorrectionVersion", wattMeterCorrectionVersion));
+    }
+    if (paGainCalibrationVersion > 0) {
+        updates.append(intEntry("paGainCalibrationVersion", paGainCalibrationVersion));
+    }
+    if (powerLimitsVersion > 0) {
+        updates.append(intEntry("powerLimitsVersion", powerLimitsVersion));
+    }
+    if (waveNodeUsbVersion > 0) {
+        updates.append(intEntry("waveNodeUsbVersion", waveNodeUsbVersion));
+    }
+    if (hfAutoControlVersion > 0) {
+        updates.append(intEntry("hfAutoControlVersion", hfAutoControlVersion));
+    }
+    if (pulsedTuneVersion > 0) {
+        updates.append(intEntry("pulsedTuneVersion", pulsedTuneVersion));
+    }
+    if (outputPinsVersion > 0) {
+        updates.append(intEntry("outputPinsVersion", outputPinsVersion));
+    }
+    // Receive plugins phase 2: only for a peer that declared rxPlugins.
+    if (rxPluginsVersion > 0) {
+        updates.append(intEntry("rxPluginsVersion", rxPluginsVersion));
+    }
+    if (logbookVersion > 0) {
+        updates.append(intEntry("logbookVersion", logbookVersion));
+    }
     if (coreBuildInfo) {
         const QByteArray json = coreBuildInfo->toJson();
         if (!json.isEmpty()) updates.append(stringEntry("coreBuildInfo", QString::fromUtf8(json)));
@@ -730,13 +784,24 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
     int hfAutoEntries = 0;
     int audioToolsEntries = 0;
     int rxMeterStampsEntries = 0;
+    int anfTuningEntries = 0;
+    int apfShapeEntries = 0;
+    int wattMeterCorrectionEntries = 0;
+    int paGainCalibrationEntries = 0;
+    int powerLimitsEntries = 0;
+    int waveNodeUsbEntries = 0;
+    int hfAutoControlEntries = 0;
+    int pulsedTuneEntries = 0;
+    int outputPinsEntries = 0;
     int nnrLoadWarningEntries = 0;
     int usbBcdEntries = 0;
     int displayCodecEntries = 0;
     int stationRoundtableEntries = 0;
     int bandStackEntries = 0;
+    int logbookEntries = 0;
     int recordingsEntries = 0;
     int zeroBeatEntries = 0;
+    int rxPluginsEntries = 0;
     int stationCatEntries = 0;
     int radioSpeakerEntries = 0;
     int coreSpeakerEntries = 0;
@@ -787,6 +852,10 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
             caps.usbBcdVersion = ++usbBcdEntries == 1 && u.ordinal == 0
                 && u.kind == MirrorWireKind::Int64 && u.value.typeId() == QMetaType::LongLong
                 && u.value.toLongLong() == 1 ? 1 : 0;
+        } else if (u.name == "logbookVersion") {
+            const qlonglong version = u.value.typeId() == QMetaType::LongLong ? u.value.toLongLong() : 0;
+            caps.logbookVersion = ++logbookEntries == 1 && u.ordinal == 0 && u.kind == MirrorWireKind::Int64
+                && version > 0 && version <= 65535 ? static_cast<int>(version) : 0;
         } else if (u.name == "nnrLoadWarningVersion") {
             if (++nnrLoadWarningEntries == 1 && u.ordinal == 0
                 && u.kind == MirrorWireKind::Int64
@@ -822,6 +891,15 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
                 caps.zeroBeatVersion = version > 0 && version <= 65535
                     ? static_cast<int>(version) : 0;
             }
+        } else if (u.name == "rxPluginsVersion") {
+            // Receive plugins phase 2: one entry, an Int64 of 1 or more.
+            if (++rxPluginsEntries == 1 && u.ordinal == 0
+                && u.kind == MirrorWireKind::Int64
+                && u.value.typeId() == QMetaType::LongLong) {
+                const qlonglong version = u.value.toLongLong();
+                caps.rxPluginsVersion = version > 0 && version <= 65535
+                    ? static_cast<int>(version) : 0;
+            }
         } else if (u.name == "hfAutoVersion") {
             caps.hfAutoVersion = ++hfAutoEntries == 1 && u.ordinal == 0
                 && u.kind == MirrorWireKind::Int64 && u.value.typeId() == QMetaType::LongLong
@@ -830,6 +908,76 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
             caps.audioToolsVersion = ++audioToolsEntries == 1 && u.ordinal == 0
                 && u.kind == MirrorWireKind::Int64 && u.value.typeId() == QMetaType::LongLong
                 && u.value.toLongLong() == 1 ? 1 : 0;
+        } else if (u.name == "anfTuningVersion") {
+            // The automatic notch's tuning: one entry, an Int64 of 1 or more.
+            if (++anfTuningEntries == 1 && u.ordinal == 0
+                && u.kind == MirrorWireKind::Int64
+                && u.value.typeId() == QMetaType::LongLong) {
+                const qlonglong version = u.value.toLongLong();
+                caps.anfTuningVersion = version > 0 && version <= 65535
+                    ? static_cast<int>(version) : 0;
+            }
+        } else if (u.name == "apfShapeVersion") {
+            // The CW peak filter's shape: one entry, an Int64 of 1 or more.
+            if (++apfShapeEntries == 1 && u.ordinal == 0
+                && u.kind == MirrorWireKind::Int64
+                && u.value.typeId() == QMetaType::LongLong) {
+                const qlonglong version = u.value.toLongLong();
+                caps.apfShapeVersion = version > 0 && version <= 65535
+                    ? static_cast<int>(version) : 0;
+            }
+        } else if (u.name == "wattMeterCorrectionVersion") {
+            // The watt meter correction: one entry, an Int64 of 1 or more.
+            if (++wattMeterCorrectionEntries == 1 && u.ordinal == 0
+                && u.kind == MirrorWireKind::Int64
+                && u.value.typeId() == QMetaType::LongLong) {
+                const qlonglong version = u.value.toLongLong();
+                caps.wattMeterCorrectionVersion = version > 0 && version <= 65535
+                    ? static_cast<int>(version) : 0;
+            }
+        } else if (u.name == "hfAutoControlVersion") {
+            caps.hfAutoControlVersion = ++hfAutoControlEntries == 1 && u.ordinal == 0
+                && u.kind == MirrorWireKind::Int64 && u.value.typeId() == QMetaType::LongLong
+                && u.value.toLongLong() == 1 ? 1 : 0;
+        } else if (u.name == "outputPinsVersion") {
+            caps.outputPinsVersion = 0;
+            if (++outputPinsEntries == 1 && u.ordinal == 0
+                && u.kind == MirrorWireKind::Int64 && u.value.typeId() == QMetaType::LongLong) {
+                const qlonglong version = u.value.toLongLong();
+                caps.outputPinsVersion = version > 0 && version <= 65535
+                    ? static_cast<int>(version) : 0;
+            }
+        } else if (u.name == "waveNodeUsbVersion") {
+            caps.waveNodeUsbVersion = ++waveNodeUsbEntries == 1 && u.ordinal == 0
+                && u.kind == MirrorWireKind::Int64 && u.value.typeId() == QMetaType::LongLong
+                && u.value.toLongLong() == 1 ? 1 : 0;
+        } else if (u.name == "paGainCalibrationVersion") {
+            // The PA gain calibration: one entry, an Int64 of 1 or more.
+            if (++paGainCalibrationEntries == 1 && u.ordinal == 0
+                && u.kind == MirrorWireKind::Int64
+                && u.value.typeId() == QMetaType::LongLong) {
+                const qlonglong version = u.value.toLongLong();
+                caps.paGainCalibrationVersion = version > 0 && version <= 65535
+                    ? static_cast<int>(version) : 0;
+            }
+        } else if (u.name == "pulsedTuneVersion") {
+            // Pulsed TUNE: one entry, an Int64 of 1 or more.
+            if (++pulsedTuneEntries == 1 && u.ordinal == 0
+                && u.kind == MirrorWireKind::Int64
+                && u.value.typeId() == QMetaType::LongLong) {
+                const qlonglong version = u.value.toLongLong();
+                caps.pulsedTuneVersion = version > 0 && version <= 65535
+                    ? static_cast<int>(version) : 0;
+            }
+        } else if (u.name == "powerLimitsVersion") {
+            // Power limits: one entry, an Int64 of 1 or more.
+            if (++powerLimitsEntries == 1 && u.ordinal == 0
+                && u.kind == MirrorWireKind::Int64
+                && u.value.typeId() == QMetaType::LongLong) {
+                const qlonglong version = u.value.toLongLong();
+                caps.powerLimitsVersion = version > 0 && version <= 65535
+                    ? static_cast<int>(version) : 0;
+            }
         } else if (u.name == "rxMeterStampsVersion") {
             // RX meter stamps: one entry, an Int64 of 1 or more.
             if (++rxMeterStampsEntries == 1 && u.ordinal == 0
@@ -966,7 +1114,9 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
             } else {
                 budget.spectrumSampleUnitsPerSecond = static_cast<quint64>(value);
             }
-        } else if (u.name == "stationName") {
+        }
+        // A chain of its own: MSVC allows 128 else-ifs in one. No name is in both.
+        if (u.name == "stationName") {
             caps.stationName = u.value.toString();
         } else if (u.name == "radioModel") {
             caps.radioModelName = u.value.toString();

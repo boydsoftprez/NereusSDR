@@ -375,8 +375,8 @@ pages instead of two.
 | `btnCopyPAProfile` | `m_btnCopy` (QPushButton) | ✅ Phase 6 |
 | `btnDeletePAProfile` | `m_btnDelete` (QPushButton) | ✅ Phase 6 |
 | `btnResetPAProfile` (Reset Defaults) | `m_btnReset` (QPushButton) | ✅ Phase 6 |
-| `chkAutoPACalibrate` | `m_autoCalibrateCheck` (QCheckBox) | ✅ Phase 6 |
-| `panelAutoPACalibrate` (sweep config) | `m_autoCalPanel` (QGroupBox: target W spinbox + status label + progress bar + cancel button) | ⚠️ Partial (Phase 7) — 4 of 17 sub-controls ported; per-band selectors, all-vs-selected radio pair, ANAN bypass, explicit Calibrate trigger deferred to F1. |
+| `chkAutoPACalibrate` | none: the panel below is always shown where calibration is allowed | Replaced (2026-12-08) |
+| `panelAutoPACalibrate` + `btnPAGainCalibration` | `m_calPanel` (QGroupBox: per-band ticks, Start, Go / Skip / Stop, prompt, progress line, keep or revert, per-band results), driving `PaGainCalibrationService` on the Core | ✅ F1 done (2026-12-08). The Phase 7 passive sweep is removed. Thetis `CalibratePAGain` (console.cs:10241 [v2.10.3.15]) is ported as `PaGainCalibrationRun`: TUNE is keyed band by band, from low to high power. The 10 W to 90 W drive steps below the band's Max Power come first, then Max Power after a second Go. Each reading is repeated with a corrected drive until it is within tolerance; the base gain and the adjust cells are calculated when the band is done. Not ported: the all-vs-selected radio pair (ticks replace it) and the ANAN bypass. Disabled with the reason on the HL2, the ANAN-G2E and a radio with no PA power reading. A remote window with transmit permission runs it on the Core (2026-12-25). |
 
 NereusSDR-spin densification: Thetis ships only the row for the
 currently-selected band via `panelAdjustGain`. NereusSDR exposes the

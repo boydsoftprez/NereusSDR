@@ -4,6 +4,9 @@
 #include <QListWidget>
 #include <QPushButton>
 #include "gui/AboutDialog.h"
+#ifdef HAVE_WDSP
+#include "core/wdsp_api.h"
+#endif
 
 using namespace NereusSDR;
 
@@ -81,6 +84,17 @@ private slots:
         }
     }
 
+    static QString wdspName()
+    {
+#ifdef HAVE_WDSP
+        char info[128] = {};
+        GetWDSPBuildInfo(info, sizeof(info));
+        return QString::fromUtf8(info).section(QLatin1Char(' '), 0, 1);
+#else
+        return QStringLiteral("WDSP");
+#endif
+    }
+
     void hasLibraryCards()
     {
         AboutDialog dlg;
@@ -89,7 +103,8 @@ private slots:
         QStringList libs = {
             QStringLiteral("Qt 6"),
             QStringLiteral("FFTW3"),
-            QStringLiteral("WDSP v1.29"),
+            // "WDSP 2.2.0", as WDSP's own build line begins.
+            wdspName(),
         };
 
         for (const auto& lib : libs) {

@@ -92,9 +92,14 @@ struct DsrTimeSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Go to a time (UTC)")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(WorkspacePalette.textBright)
+            HStack(spacing: 8) {
+                Text("Go to a time (UTC)")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(WorkspacePalette.textBright)
+                Spacer(minLength: 0)
+                // The sheet covers PTT.
+                SheetStop()
+            }
             Text(model.keptText)
                 .font(.system(size: 13))
                 .foregroundStyle(WorkspacePalette.textSecondary)
@@ -143,6 +148,7 @@ struct DsrTimeSheet: View {
                 Text("Cancel").font(.system(size: 16, weight: .semibold)).frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(WorkspaceButtonStyle(.raised))
+            .accessibilityIdentifier("dsr.timeCancel")
         }
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

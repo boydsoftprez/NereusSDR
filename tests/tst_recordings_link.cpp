@@ -76,18 +76,23 @@
 #include <QFileInfo>
 #include <QLoggingCategory>
 #include <QRandomGenerator>
+#include <QScopeGuard>
+#include <QSemaphore>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QThread>
 #include <QTimeZone>
 
+#include <atomic>
 #include <memory>
 #include <optional>
 #include <vector>
 
 #include "core/recordings/AudioFileWriter.h"
 #include "core/recordings/OnAirSource.h"
-#include "core/recordings/RecordingService.h"
+#include "core/recordings/RecordingDiskWatch.h"
 #include "core/recordings/RecordingDisks.h"
+#include "core/recordings/RecordingService.h"
 #include "core/recordings/RecordingStore.h"
 #include "core/recordings/VoiceKeyer.h"
 #include "core/recordings/dsr/DsrRecorder.h"
@@ -423,7 +428,7 @@ private slots:
             }
         }
         QCOMPARE(found, expected);
-        QCOMPARE(RecordingsFacade::kVersion, 4);
+        QCOMPARE(RecordingsFacade::kVersion, 5);
     }
 
     // A device's send keys the radio as that device and its stop unkeys;
@@ -908,7 +913,7 @@ private slots:
         QCOMPARE(names.count(QStringLiteral("recordingsVersion")), 1);
         QCOMPARE(capabilityEntriesAfter(names, QStringLiteral("bandStackVersion")),
                  QStringList{QStringLiteral("recordingsVersion")} + kCapabilitiesAfterPeerGated);
-        QCOMPARE(capability(app->received(), QStringLiteral("recordingsVersion")), std::optional<qint64>(4));
+        QCOMPARE(capability(app->received(), QStringLiteral("recordingsVersion")), std::optional<qint64>(5));
         QCOMPARE(capabilityBytesWithout(caps, {QStringLiteral("recordingsVersion")}),
                  capabilityBytesWithout(golden));
     }
@@ -941,9 +946,9 @@ private slots:
         core.pair(phone);
         LoopbackTransport* app = core.signIn(phone, kRecordings);
         QVERIFY(admitted(app));
-        QCOMPARE(capability(app->received(), QStringLiteral("recordingsVersion")), std::optional<qint64>(4));
+        QCOMPARE(capability(app->received(), QStringLiteral("recordingsVersion")), std::optional<qint64>(5));
         const QJsonObject document = mirrored(app);
-        QCOMPARE(document.value(QStringLiteral("version")).toInt(), 4);
+        QCOMPARE(document.value(QStringLiteral("version")).toInt(), 5);
         QCOMPARE(stateIn(document, 0), QStringLiteral("idle"));
         for (const char* key : {"slices", "kept", "index", "settings", "voiceKeyer", "dsr"}) {
             QVERIFY2(document.contains(QLatin1String(key)), key);
@@ -988,6 +993,17 @@ private slots:
         QCOMPARE(reasonOf(core.invoke(app, "recordings.setSettings", {int64("quietMinutes", 0)})),
                  QStringLiteral("Quiet can be 1 to 60 minutes."));
 
+        // Version 5: how loud each side goes into a recording.
+        QCOMPARE(settings.value(QStringLiteral("receiveLevelDb")).toInt(), -3);
+        QCOMPARE(settings.value(QStringLiteral("myVoiceLevelDb")).toInt(), -3);
+        QCOMPARE(refusalOf(core.invoke(app, "recordings.setSettings",
+                                       {int64("receiveLevelDb", -12), int64("myVoiceLevelDb", 10)})),
+                 QString());
+        QCOMPARE(core.model->recordingService()->settings().receiveLevelDb, -12);
+        QCOMPARE(core.model->recordingService()->settings().myVoiceLevelDb, 10);
+        QCOMPARE(reasonOf(core.invoke(app, "recordings.setSettings", {int64("receiveLevelDb", 11)})),
+                 QStringLiteral("A recording level can be -20 to 10 dB."));
+
         // Version 4: the Digital Spectrum Recorder, on at 10 GB on the
         // Core's own disk by default, writing while the radio streams.
         const QJsonObject dsr = document.value(QStringLiteral("dsr")).toObject();
@@ -1015,6 +1031,64 @@ private slots:
         QCOMPARE(reasonOf(core.invoke(app, "recordings.setSettings",
                                       {utf8("dsrDisk", QStringLiteral("/no/such/disk"))})),
                  QStringLiteral("That disk is not on the Core now."));
+    }
+
+    // The first sign-in asks for every drive, and one that is gone can take
+    // the system seconds to answer for. The Core does not wait for it: the
+    // device is in with the Core's own disk, a request is answered, and the
+    // drives follow when they come.
+    void aDriveThatDoesNotAnswerHoldsUpNothing()
+    {
+        // Held by the asking thread too, which may end after this test.
+        struct Drives {
+            QSemaphore answer;
+            std::atomic<int> asks{0};
+            std::atomic<bool> askedOnCoreThread{false};
+        };
+        const auto drives = std::make_shared<Drives>();
+        const auto open = qScopeGuard([drives] { drives->answer.release(1000); });
+        Core core;
+        useTestDisk(core);
+        RecordingService* service = core.model->recordingService();
+        QThread* const coreThread = QThread::currentThread();
+        const RecordingVolume own = pastVolume(QStringLiteral("/own"), true);
+        const RecordingVolume other = pastVolume(QStringLiteral("/other"), false);
+        const auto here = [drives, coreThread] {
+            if (QThread::currentThread() == coreThread) {
+                drives->askedOnCoreThread = true;
+            }
+        };
+        service->diskWatchForTest()->setProbeForTest(
+            {[own, here] { here(); return std::optional<RecordingVolume>(own); },
+             [own, other, here, drives] {
+                 here();
+                 ++drives->asks;
+                 drives->answer.tryAcquire(1, 60000);
+                 return QList<RecordingVolume>{own, other};
+             },
+             [here](const QString&) { here(); return qint64(4321); }});
+        const auto disksAt = [](const LoopbackTransport* app) {
+            return mirrored(app).value(QStringLiteral("settings")).toObject()
+                .value(QStringLiteral("disks")).toArray().size();
+        };
+
+        Device phone;
+        core.pair(phone);
+        LoopbackTransport* app = core.signIn(phone, kRecordings);
+        QVERIFY(admitted(app));
+        QTRY_COMPARE(drives->asks.load(), 1);
+        QTRY_COMPARE(disksAt(app), 1);
+        QTRY_COMPARE(mirrored(app).value(QStringLiteral("index")).toObject()
+                         .value(QStringLiteral("freeBytes")).toInteger(), 4321);
+        // A change asks again, without waiting either.
+        QCOMPARE(refusalOf(core.invoke(app, "recordings.setSettings", {int64("quietMinutes", 7)})), QString());
+        QCOMPARE(disksAt(app), 1);
+        QCOMPARE(drives->asks.load(), 1);
+
+        drives->answer.release(1);
+        QTRY_COMPARE(disksAt(app), 2);
+        QTRY_COMPARE(drives->asks.load(), 2);
+        QVERIFY(!drives->askedOnCoreThread.load());
     }
 
     // A1: one device starts Slice A; the other sees it recording and stops it.

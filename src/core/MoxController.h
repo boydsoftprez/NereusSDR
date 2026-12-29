@@ -38,6 +38,22 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-27: keyDropped. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//               Claude Code.
+//   2026-12-27: reportDropped: why a key already on was ended. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-27: setBandDriveSettle: a key right after a band change has the
+//               new band's drive. J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
+//   2026-12-26: requireNewMicPress: the radio's PTT held through a lost
+//               link keys only on a new press. J.J. Boyd (KG4VCF), with
+//               AI-assisted implementation via Anthropic Claude Code.
+//   2026-12-25: reportAudioCheckPress: a mic, CAT, TCI or CW key press the
+//               TX Audio Check refuses says why. The block is unchanged.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-25: setKeyIntercept: a key press while the PA gain calibration
+//                runs ends the run and keys nothing. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-10-27: isMicPttHeld, isCatPttHeld, isVoxPttHeld (TGXL tune lane,
 //                PR 670). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                Claude Code.
@@ -592,6 +608,14 @@ public:
     // contract.
     using MoxCheckFn = std::function<safety::BandPlanGuard::MoxCheckResult()>;
     void setMoxCheck(MoxCheckFn check);
+    // The MOX check no longer passes for a key that was on, and it has been
+    // ended: tells why, as a refused key is told.
+    void reportDropped(const safety::BandPlanGuard::MoxCheckResult& result);
+    // Called ahead of every key asked for while the last one is still being
+    // released (TxToRxInFlight, TxToRxFlush), before the key is checked or
+    // its power read. RadioModel sets the drive of a band changed to
+    // meanwhile, which otherwise waits for receive.
+    void setBandDriveSettle(std::function<void()> settle);
 
     // ── iPhone app plan Task 34: the keying gate (rulings 8.8, 8.13) ────────
     //
@@ -623,6 +647,26 @@ public:
     /// while another keyer's key is on.
     using OtherDeviceHoldsFn = std::function<bool()>;
     void setOtherDeviceHolds(OtherDeviceHoldsFn probe);
+
+    /// PA gain calibration: asked as an admitted key press of any source is
+    /// about to act (the MOX button, TUNE, two-tone, a PTT, CAT, TCI, VOX, a
+    /// device's key). True when the press ended a running calibration: it
+    /// then transmits nothing, is refused with stoppedCalibrationText(), and
+    /// one that is still held waits for its release. While TUNE is on, when
+    /// PollPTT looks at no source, the press edge of a station source asks
+    /// it. RadioModel installs it with its calibration service.
+    using KeyInterceptFn = std::function<bool()>;
+    void setKeyIntercept(KeyInterceptFn intercept) { m_keyIntercept = std::move(intercept); }
+    /// Asks it, and reports the refusal when the press was used up.
+    bool interceptKey();
+    /// A press of `line` that waited out a hold-up and was let go in it. It
+    /// never keys, but ends what a press made now would end: a calibration,
+    /// or, while transmitting, what a quick tap ends (a voice message).
+    void onPressAlreadyOver(void (MoxController::*line)(bool pressed));
+    /// The same refusal, for a press that ended a calibration another way
+    /// (taking transmit from the device that ran it).
+    void reportStoppedCalibration();
+    static QString stoppedCalibrationText();
 
     // The keyer of the key now on (station() while unkeyed).
     const KeyerIdentity& currentKeyer() const noexcept { return m_currentKeyer; }
@@ -875,6 +919,12 @@ public slots:
     // only while the radio is on (console.cs:25465 [v2.10.3.15]), and no
     // source reports a release after the connection is gone.
     void clearPttSources();
+
+    // requireNewMicPress: the link to the radio was lost and is being
+    // rebuilt. The rebuilt link's first PTT report decides: a PTT that is
+    // down then was held through the loss, and keys nothing until it is let
+    // go and pressed again.
+    void requireNewMicPress() { m_micNeedsNewPress = true; }
 
     // setTxInhibited: Thetis console.TXInhibit (console.cs:15341-15363
     // [v2.10.3.15]). RadioModel feeds it from TxInhibitMonitor. While set,
@@ -1407,6 +1457,10 @@ signals:
     // Emitted right after moxRejected, or alone when a held source's repeat
     // refusal is quiet.
     void moxRefused(const NereusSDR::TxRefusal& refusal);
+
+    // reportDropped ended a key that was on, just before moxRejected gives
+    // the same reason. TransmitState passes it to remote windows and phones.
+    void keyDropped(const QString& reason);
     /// TGXL tune lane (ruling 8.9 for the tuner's front-panel TUNE): the
     /// take a tunerPress key asked for has ended; `took` says whether the
     /// station now holds transmit.
@@ -1655,6 +1709,9 @@ private:
     // Task 34: a refusal, as moxRejected(reason) and moxRefused(refusal);
     // `quiet` (a held source's repeat, M3) records it and says nothing.
     void reportRefusal(const QString& reason, const TxRefusal& refusal, bool quiet);
+    // A mic, CAT, TCI or CW press the TX Audio Check refused: says so. Words
+    // only; the other blocks stay silent for these sources, as PollPTT is.
+    void reportAudioCheckPress();
     static TxRefusal refusalForCheck(const safety::BandPlanGuard::MoxCheckResult& result);
     // isVoiceMode: true for the 8 voice-family DSP modes.
     //
@@ -1722,6 +1779,8 @@ private:
     // setMox(true) consults this BEFORE Codex P2 safety effects. If the check
     // returns !ok, moxRejected is emitted and setMox returns early.
     MoxCheckFn m_moxCheck;
+    void settleBandDrive();
+    std::function<void()> m_bandDriveSettle;
 
     // ── Phase 3P-II Task 87: TxInterlockPolicy gate ───────────────────────────
     // Non-owning pointer. Null by default; set by RadioModel after both
@@ -2000,6 +2059,7 @@ private:
     // waits on (kRefused* bits). A bit clears when its source is no longer
     // held (sweepStopAllTxWait); pollPtt skips only the sources still in it.
     quint8 m_stopAllTxWait{0};
+    bool m_micNeedsNewPress{false};   // requireNewMicPress
     // The kRefused* bits of the sources whose levels are held now.
     quint8 heldSourceBits() const noexcept;
     // Drops from m_stopAllTxWait every source that is no longer held.
@@ -2009,6 +2069,9 @@ private:
     // and the keyer a gate-admitted setMox(true) keys for.
     KeyingGateFn  m_keyingGate;
     OtherDeviceHoldsFn m_otherDeviceHolds;
+    KeyInterceptFn m_keyIntercept;
+    // PA gain calibration: a station source pressed while TUNE is on.
+    bool interceptPressDuringTune(quint8 heldBit);
     bool m_lastAdmitTook{false};   // TGXL tune lane: see lastAdmitTook()
     KeyerIdentity m_currentKeyer{KeyerIdentity::station(PttMode::None)};
     std::optional<KeyerIdentity> m_keyAttemptIdentity;

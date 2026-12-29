@@ -8,6 +8,10 @@
 //   2026-10-26: CW transmit, every high-priority and DUC (CmdTx) packet
 //               kept whole, for the CW wire tests. J.J. Boyd (KG4VCF),
 //               AI-assisted via Claude Code.
+//   2026-12-25: a discovery reply, a datagram observer, caller made DDC,
+//               status and mic packets, and an optional log, for the
+//               stand-in radio program (tests/tools/nereus_stand_in_radio.cpp).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 #pragma once
 
@@ -18,6 +22,7 @@
 #include <QVector>
 
 #include <array>
+#include <functional>
 
 class QUdpSocket;
 
@@ -86,6 +91,31 @@ public:
     const QVector<QByteArray>& txPackets() const { return m_txPackets; }
     int lastGeneralWatchdog() const { return m_lastGeneralWatchdog; }
 
+    // For the stand-in radio program. A test that calls none of these gets
+    // the fake as it always was.
+    //
+    // A whole discovery reply. With one set, a Protocol 2 probe at the
+    // outbound base port is answered with it (byte 4 set to 0x03 while a
+    // client is running the radio), a Protocol 1 probe is ignored, and
+    // neither makes its sender the client.
+    void setDiscoveryReply(const QByteArray& reply) { m_discoveryReply = reply; }
+    // Called with every datagram but a discovery probe: its offset from the
+    // outbound base port, and the datagram.
+    void setDatagramObserver(std::function<void(int, const QByteArray&)> observer)
+    {
+        m_observer = std::move(observer);
+    }
+    // Off: no packet is kept, for a run that lasts hours. On by default.
+    void setKeepLogs(bool keep) { m_keepLogs = keep; }
+    // One DDC packet of 238 I24/Q24 pairs (1428 bytes), numbered per DDC.
+    void sendDdcSamples(int ddc, const QByteArray& iq24);
+    // One status packet: the 56 bytes after the sequence number.
+    void sendStatusBody(const QByteArray& body);
+    // One mic packet: 64 big-endian 16-bit samples (128 bytes).
+    void sendMic(const QByteArray& samples);
+    // As a radio does when its host has gone: forget the client.
+    void dropClient();
+
 private:
     static constexpr int kRoleSocketCount = 18; // outbound base .. base+17
 
@@ -119,6 +149,11 @@ private:
     quint32 m_ddcSequence{0};
     quint32 m_statusSequence{0};
     std::array<quint32, 8> m_widebandSequence{};
+    QByteArray m_discoveryReply;
+    std::function<void(int, const QByteArray&)> m_observer;
+    bool m_keepLogs{true};
+    std::array<quint32, 7> m_ddcSampleSequence{};
+    quint32 m_micSequence{0};
 };
 
 } // namespace NereusSDR::Test

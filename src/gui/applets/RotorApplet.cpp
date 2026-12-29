@@ -87,7 +87,8 @@ constexpr const char* kPresetStyle =
 constexpr const char* kCallStyle =
     "QLineEdit { background: #1a2a3a; border: 1px solid #304050; color: #c8d8e8;"
     " border-radius: 3px; padding: 4px 6px; font-size: 12px; }"
-    "QLineEdit:disabled { background: #141c26; border-color: #253040; color: #506070; }";
+    "QLineEdit:disabled { background: #141c26; border-color: #253040; color: #506070;"
+    " placeholder-text-color: #506070; }";
 constexpr const char* kSectionStyle =
     "QLabel { color: #607080; font-size: 10px; letter-spacing: 1px; }";
 constexpr const char* kStatusStyle = "QLabel { color: #8090a0; font-size: 11px; }";

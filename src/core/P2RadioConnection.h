@@ -157,6 +157,9 @@
 //   2026-10-26 - CW transmit early fix wave I1: onTransmitCutCleared
 //                sends CmdTx and high priority with the restored CW
 //                state. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-26 - kMaxDatagramsPerRead, the limit on one onReadyRead call.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                Claude Code.
 // =================================================================
 
 /*
@@ -405,6 +408,7 @@ public slots:
     void setCwWireState(const NereusSDR::CwWireState& s) override;
     void setAntennaRouting(AntennaRouting routing) override;
     void setAlexRxBpf(AlexRxBpf bpf) override;
+    void applyReceiverUpdate(const NereusSDR::ReceiverUpdate& update) override;
     // Level Cal: the Alex receive attenuator (Thetis SetAlexAtten).
     void setAlexAtten(int bits) override;
     void setWatchdogEnabled(bool enabled) override;
@@ -478,13 +482,10 @@ public:
 
 public slots:
 
-    // Phase 3P-B Task 10: per-ADC RX1 preamp control for OrionMKII family.
-    // Routes to m_rx[1].preamp → CodecContext.p2Rx1Preamp →
-    // P2CodecOrionMkII::composeCmdHighPriority byte 1403 bit 1.
-    // ADC0 preamp uses the existing setPreamp(bool) (byte 1403 bit 0).
-    void setRx1Preamp(bool enabled);
-    // Level Cal: Thetis SetRX2Preamp is the same prn->rx[1].preamp.
-    void setRx2Preamp(bool enabled) override { setRx1Preamp(enabled); }
+    // Level Cal: Thetis SetRX2Preamp, prn->rx[1].preamp →
+    // CodecContext.p2Rx2Preamp → byte 1403 bit 1. RX1's preamp is
+    // setPreamp(bool), byte 1403 bit 0.
+    void setRx2Preamp(bool enabled) override;
 
     // Wire RadioModel's OcMatrix so buildCodecContext() can set ctx.ocByte
     // from maskFor(currentBand, mox).  No P2 codec reads ocByte yet — this
@@ -614,6 +615,11 @@ private:
     // --- Command senders (compose + UDP dispatch) ---
     void sendCmdGeneral();       // network.c:821 → port 1024
     void sendCmdHighPriority();  // network.c:913 → port 1027
+    // While applyReceiverUpdate runs, a high-priority packet or a band
+    // outputs check asked for is noted, and made once at its end.
+    bool m_receiverUpdateOpen{false};
+    bool m_receiverUpdateSend{false};
+    bool m_receiverUpdateBandOutputs{false};
     void sendCmdRx();            // network.c:1066 → port 1025
     void sendCmdTx();            // network.c:1181 → port 1026
 
@@ -1343,6 +1349,9 @@ private:
     quint64 ocBandFrequencyHz() const;
     // The OC byte byte 1401 carries (buildCodecContext's ctx.ocByte).
     quint8 composedOcByte() const;
+    // The DX byte for byte 1397: the hand switches, or the band's DX ticks on
+    // an Anvelina PRO III set to follow the band.
+    quint8 composedDxByte() const;
     // Plan Task 14 fix wave (M2, M3): a high-priority packet when that byte
     // differs from the one last sent, as Thetis's SetOCBits.
     void pushBandOutputsIfChanged();
@@ -1353,6 +1362,17 @@ private:
     // --- I/Q buffers and packet counters ---
     std::array<QVector<float>, kMaxDdc> m_iqBuffers;
     int m_totalIqPackets{0};
+    // Most datagrams onReadyRead() reads in one call. Without a limit a
+    // thread short of CPU never emptied the socket and never returned, and
+    // an unkey posted to it waited for as long as that lasted. A packet
+    // carries 238 samples, so one receiver at 1536 kHz sends 6,454 a second,
+    // four 25,815 and all seven DDCs 45,177: 64 is 2.5 ms of four receivers
+    // or 1.4 ms of seven, about the 3 ms Protocol 1's limit of 16 stands
+    // for. In normal running a call finds fewer; where it is reached all the
+    // time, seven DDCs make some 700 event loop passes a second.
+    // A NereusSDR scheduling bound, not a Thetis value: Thetis reads on a
+    // thread of its own (network.c ReadThreadMainLoop).
+    static constexpr int kMaxDatagramsPerRead = 64;
     // Connection thread only: inside onReadyRead's drain, processIqPacket
     // marks frameReceived pending and the drain emits it once at its end.
     bool m_inIqDrain{false};
@@ -1512,6 +1532,14 @@ public:
     // Deliver the established-silence wakeup now, as if the Qt timer had
     // been dispatched ahead of any readyRead work already queued behind it.
     void runEstablishedSilenceWakeupForTest() { onEstablishedSilenceTimeout(); }
+
+    // One onReadyRead() call, and whether datagrams are still waiting after
+    // it, so a test can show the read loop is bounded.
+    void onReadyReadForTest() { onReadyRead(); }
+    static constexpr int maxDatagramsPerReadForTest() { return kMaxDatagramsPerRead; }
+    bool socketHasPendingDatagramsForTest() const {
+        return m_socket && m_socket->hasPendingDatagrams();
+    }
 
 #endif
 };

@@ -164,10 +164,10 @@ struct CodecContext {
     // Phase F.
     int     p2RxAnt[3]{0, 0, 0};
 
-    // Per-ADC RX1 preamp toggle (OrionMKII-family + Saturn-family
-    // dual-ADC boards). Phase B Task 10 wires the RxApplet UI for this;
-    // P2CodecOrionMkII reads it for byte 1403 bit 1 in CmdHighPriority.
-    bool    p2Rx1Preamp{false};
+    // RX2's preamp bit (Thetis prn->rx[1].preamp, SetRX2Preamp), which
+    // P2CodecOrionMkII sends as byte 1403 bit 1 in CmdHighPriority. RX1's
+    // is rxPreamp[0], bit 0.
+    bool    p2Rx2Preamp{false};
 
     // The speaker amplifier mute, high-priority byte 1400 bit 1 (R-SPK-09).
     // P2RadioConnection::buildCodecContext sets it from speakerAmplifierOff

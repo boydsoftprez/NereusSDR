@@ -1,5 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Modification history (NereusSDR):
+//   2026-12-26 - transmitPressTurnsOff, endCalibration and transmitActionOf. J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - The peak filter's type, width and gain keys say why on an
+//                older Core. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                Claude Code.
+//   2026-12-23 - The band, mode, noise, AGC, squelch, audio, CTUN and 100 kHz
+//                actions. Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
+//   2026-12-23 - Break-in, QSK, CW speed, APF, RIT, XIT, filter and CW mode
+//                actions. Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
 //   2026-11-05 - J.J. Boyd (KG4VCF), hot keys plan Task 3.
 //                AI-assisted implementation via Anthropic Claude Code.
 //   2026-11-05 - J.J. Boyd (KG4VCF), hot keys plan Task 4: the transmit keys.
@@ -20,7 +29,115 @@
 //                slice's mode. AI-assisted implementation via Anthropic Claude Code.
 //   2026-12-07 - Simo (IU3QEZ), zero beat step 4: tune.zerobeat presses the
 //                container's 0 Beat button. AI-assisted via Anthropic Claude Code.
-// no-port-check: NereusSDR-original.
+// =================================================================
+// The step actions' sizes, which filter edge a width step keeps, and the
+// break-in and QSK switching are ported from Thetis; the rest is
+// NereusSDR-original. Ported from Thetis sources:
+//   Project Files/Source/Console/Midi2CatCommands.cs
+//   Project Files/Source/Console/console.cs
+// original licences from Thetis sources are included below.
+// =================================================================
+
+// --- From Midi2CatCommands.cs ---
+/*  Midi2Cat
+
+Description: A subsystem that facilitates mapping Windows MIDI devices to CAT commands.
+ 
+Copyright (C) 2016 Andrew Mansfield, M0YGG
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program; if not, write to the Free Software
+Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+
+The author can be reached by email at:  midi2cat@cametrix.com
+
+Modifications to support the Behringer Midi controllers
+by Chris Codella, W2PA, April 2017.  Indicated by //-W2PA comment lines.
+// Modfied - Copyright (C) 2019-2026 Richard Samphire (MW0LGE)
+
+ */
+//
+//============================================================================================//
+// Dual-Licensing Statement (Applies Only to Author's Contributions, Richard Samphire MW0LGE) //
+// ------------------------------------------------------------------------------------------ //
+// For any code originally written by Richard Samphire MW0LGE, or for any modifications       //
+// made by him, the copyright holder for those portions (Richard Samphire) reserves the       //
+// right to use, license, and distribute such code under different terms, including           //
+// closed-source and proprietary licences, in addition to the GNU General Public License      //
+// granted above. Nothing in this statement restricts any rights granted to recipients under  //
+// the GNU GPL. Code contributed by others (not Richard Samphire) remains licensed under      //
+// its original terms and is not affected by this dual-licensing statement in any way.        //
+// Richard Samphire can be reached by email at :  mw0lge@grange-lane.co.uk                    //
+//============================================================================================//
+
+// --- From console.cs ---
+//=================================================================
+// console.cs
+//=================================================================
+// Thetis is a C# implementation of a Software Defined Radio.
+// Copyright (C) 2004-2009  FlexRadio Systems 
+// Copyright (C) 2010-2020  Doug Wigley
+// Credit is given to Sizenko Alexander of Style-7 (http://www.styleseven.com/) for the Digital-7 font.
+//
+// This program is free software; you can redistribute it and/or
+// modify it under the terms of the GNU General Public License
+// as published by the Free Software Foundation; either version 2
+// of the License, or (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program; if not, write to the Free Software
+// Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+//
+// You may contact us via email at: sales@flex-radio.com.
+// Paper mail may be sent to: 
+//    FlexRadio Systems
+//    8900 Marybank Dr.
+//    Austin, TX 78750
+//    USA
+//
+//=================================================================
+// Modifications to support the Behringer Midi controllers
+// by Chris Codella, W2PA, May 2017.  Indicated by //-W2PA comment lines. 
+// Modifications for using the new database import function.  W2PA, 29 May 2017
+// Support QSK, possible with Protocol-2 firmware v1.7 (Orion-MkI and Orion-MkII), and later.  W2PA, 5 April 2019 
+// Modfied heavily - Copyright (C) 2019-2026 Richard Samphire (MW0LGE)
+// ApacheLabs G2E support added throughout Thetis in various files, all changes marked  //N1GP G2E added
+//
+//============================================================================================//
+// Dual-Licensing Statement (Applies Only to Author's Contributions, Richard Samphire MW0LGE) //
+// ------------------------------------------------------------------------------------------ //
+// For any code originally written by Richard Samphire MW0LGE, or for any modifications       //
+// made by him, the copyright holder for those portions (Richard Samphire) reserves the       //
+// right to use, license, and distribute such code under different terms, including           //
+// closed-source and proprietary licences, in addition to the GNU General Public License      //
+// granted above. Nothing in this statement restricts any rights granted to recipients under  //
+// the GNU GPL. Code contributed by others (not Richard Samphire) remains licensed under      //
+// its original terms and is not affected by this dual-licensing statement in any way.        //
+// Richard Samphire can be reached by email at :  mw0lge@grange-lane.co.uk                    //
+//============================================================================================//
+//
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// Final modifictions by MW0LGE Richard Samphire - 19th April 2026
+// Nothing further added by him after this date, and his repo is now in archive https://github.com/ramdor/Thetis
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+// Migrated to VS2026 - 18/12/25 MW0LGE v2.10.3.12
+
 #include "gui/hotkeys/MainWindowHotKeyTargets.h"
 
 #include "gui/hotkeys/HotKeyDispatcher.h"
@@ -29,9 +146,12 @@
 #include "core/CwxSender.h"
 #include "core/LogCategories.h"
 #include "core/MoxController.h"
+#include "core/PaGainCalibrationStatus.h"
 #include "core/WdspTypes.h"
+#include "core/hotkeys/HotKeyActionList.h"
 #include "core/safety/TxRefusal.h"
 #include "core/session/IStationLink.h"
+#include "core/session/StationCapabilities.h"
 #include "core/session/RemoteTransmitClient.h"
 #include "core/session/StationClient.h"
 #include "gui/DesktopStationController.h"
@@ -53,9 +173,11 @@
 #include "models/FilterPresetStore.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
+#include "models/TransmitModel.h"
 #include "models/recordings/RecordingsAccess.h"
 
 #include <QApplication>
+#include <QHash>
 #include <QList>
 #include <QMetaObject>
 #include <QPair>
@@ -83,6 +205,200 @@ constexpr double kZoomInFactor = 1.0 / 1.5;
 // A filter matches a preset within this many Hz per edge, as the RX applet's
 // buttons light (RxApplet::updateFilterButtons).
 constexpr int kPresetMatchHz = 50;
+
+// RIT and XIT move this much a step, as Thetis's MIDI wheel does.
+// From Thetis Midi2CatCommands.cs:338, 345 [v2.10.3.15]:
+//   freq = freq + 10;  //-W2PA Changed to operate in all modes.
+constexpr int kRitStepHz = 10;
+
+constexpr double kBigStepHz = 100'000.0;
+
+// From Thetis Midi2CatCommands.cs:548 [v2.10.3.15] (FilterBandwidth):
+//   FilterBW = FilterBW + 50;
+constexpr int kFilterWidthStepHz = 50;
+// From Thetis Midi2CatCommands.cs:4312-4319 [v2.10.3.15] (FilterHigh, FilterLow):
+// 20 Hz in the narrow modes, 50 in the others.
+constexpr int kFilterEdgeNarrowStepHz = 20;
+constexpr int kFilterEdgeStepHz = 50;
+// The width slider's least width. From Thetis console.cs:35363 [v2.10.3.15]:
+//   new_bw = Math.Max(new_bw, 10); //10 step minimum
+constexpr int kLeastFilterWidthHz = 10;
+
+int filterEdgeStepHz(DSPMode mode)
+{
+    const bool narrow = mode == DSPMode::CWL || mode == DSPMode::CWU || mode == DSPMode::DIGL
+        || mode == DSPMode::DIGU;
+    return narrow ? kFilterEdgeNarrowStepHz : kFilterEdgeStepHz;
+}
+
+// One width step, keeping what Thetis's width slider keeps: the inner edge on
+// LSB and USB, the centre in the other modes, where AM, SAM, FM and DSB move
+// each side by the step. From Thetis console.cs:35391-35418 [v2.10.3.15].
+void stepFilterWidth(SliceModel* slice, int direction)
+{
+    const int low = slice->filterLow();
+    const int high = slice->filterHigh();
+    const DSPMode mode = slice->dspMode();
+    if (mode == DSPMode::LSB) {
+        slice->setFilter(std::min(low - direction * kFilterWidthStepHz, high - kLeastFilterWidthHz), high);
+        return;
+    }
+    if (mode == DSPMode::USB) {
+        slice->setFilter(low, std::max(high + direction * kFilterWidthStepHz, low + kLeastFilterWidthHz));
+        return;
+    }
+    const bool twoSided = mode == DSPMode::AM || mode == DSPMode::SAM || mode == DSPMode::FM
+        || mode == DSPMode::DSB;
+    const int change = direction * (twoSided ? 2 : 1) * kFilterWidthStepHz;
+    const int width = std::max(high - low + change, kLeastFilterWidthHz);
+    const int newLow = (low + high) / 2 - width / 2;
+    slice->setFilter(newLow, newLow + width);
+}
+
+// One mode or band action's target.
+std::optional<DSPMode> modeOf(const QString& id)
+{
+    static const QHash<QString, DSPMode> kModes = {
+        {QStringLiteral("mode.lsb"), DSPMode::LSB},
+        {QStringLiteral("mode.usb"), DSPMode::USB},
+        {QStringLiteral("mode.am"), DSPMode::AM},
+        {QStringLiteral("mode.sam"), DSPMode::SAM},
+        {QStringLiteral("mode.dsb"), DSPMode::DSB},
+        {QStringLiteral("mode.fm"), DSPMode::FM},
+        {QStringLiteral("mode.digu"), DSPMode::DIGU},
+        {QStringLiteral("mode.digl"), DSPMode::DIGL},
+        {QStringLiteral("mode.drm"), DSPMode::DRM},
+        {QStringLiteral("mode.cwl"), DSPMode::CWL},
+        {QStringLiteral("mode.cwu"), DSPMode::CWU},
+    };
+    const auto found = kModes.constFind(id);
+    return found != kModes.constEnd() ? std::optional<DSPMode>(*found) : std::nullopt;
+}
+
+std::optional<Band> bandOf(const QString& id)
+{
+    static const QHash<QString, Band> kBands = {
+        {QStringLiteral("band.160m"), Band::Band160m},
+        {QStringLiteral("band.80m"), Band::Band80m},
+        {QStringLiteral("band.60m"), Band::Band60m},
+        {QStringLiteral("band.40m"), Band::Band40m},
+        {QStringLiteral("band.30m"), Band::Band30m},
+        {QStringLiteral("band.20m"), Band::Band20m},
+        {QStringLiteral("band.17m"), Band::Band17m},
+        {QStringLiteral("band.15m"), Band::Band15m},
+        {QStringLiteral("band.12m"), Band::Band12m},
+        {QStringLiteral("band.10m"), Band::Band10m},
+        {QStringLiteral("band.6m"), Band::Band6m},
+        {QStringLiteral("band.2m"), Band::Band2m},
+    };
+    const auto found = kBands.constFind(id);
+    return found != kBands.constEnd() ? std::optional<Band>(*found) : std::nullopt;
+}
+
+// Which squelch the slice's mode uses, as Thetis's one control follows the mode.
+enum class SquelchKind { Voice, Am, Fm };
+SquelchKind squelchKindOf(DSPMode mode)
+{
+    switch (mode) {
+    case DSPMode::FM:
+        return SquelchKind::Fm;
+    case DSPMode::AM:
+    case DSPMode::SAM:
+    case DSPMode::DSB:
+        return SquelchKind::Am;
+    default:
+        return SquelchKind::Voice;
+    }
+}
+
+void toggleSquelch(SliceModel* slice)
+{
+    switch (squelchKindOf(slice->dspMode())) {
+    case SquelchKind::Fm:
+        slice->setFmsqEnabled(!slice->fmsqEnabled());
+        break;
+    case SquelchKind::Am:
+        slice->setAmsqEnabled(!slice->amsqEnabled());
+        break;
+    case SquelchKind::Voice:
+        slice->setSsqlEnabled(!slice->ssqlEnabled());
+        break;
+    }
+}
+
+void stepSquelch(SliceModel* slice, int direction)
+{
+    using namespace ControlRanges;
+    // The dB ranges cross in as many steps as the SSB slider has units.
+    constexpr double kSteps = kSsqlThreshMax - kSsqlThreshMin;
+    switch (squelchKindOf(slice->dspMode())) {
+    case SquelchKind::Fm:
+        slice->setFmsqThresh(std::clamp(
+            slice->fmsqThresh() + direction * (kFmsqThreshMaxDb - kFmsqThreshMinDb) / kSteps,
+            double(kFmsqThreshMinDb), double(kFmsqThreshMaxDb)));
+        break;
+    case SquelchKind::Am:
+        slice->setAmsqThresh(std::clamp(
+            slice->amsqThresh() + direction * (kAmsqThreshMaxDb - kAmsqThreshMinDb) / kSteps,
+            double(kAmsqThreshMinDb), double(kAmsqThreshMaxDb)));
+        break;
+    case SquelchKind::Voice:
+        slice->setSsqlThresh(std::clamp(slice->ssqlThresh() + direction * kSsqlThreshStep,
+                                        double(kSsqlThreshMin), double(kSsqlThreshMax)));
+        break;
+    }
+}
+
+// The new slice actions of one step. False when `id` is none of them.
+bool runSliceStep(const QString& id, SliceModel* slice)
+{
+    using namespace ControlRanges;
+    const int up = id.endsWith(QLatin1String(".down")) ? -1 : 1;
+    if (id == QLatin1String("rit.up") || id == QLatin1String("rit.down")) {
+        slice->setRitHz(slice->ritHz() + up * kRitStepHz);
+    } else if (id == QLatin1String("rit.clear")) {
+        slice->setRitHz(0);
+    } else if (id == QLatin1String("xit.up") || id == QLatin1String("xit.down")) {
+        slice->setXitHz(slice->xitHz() + up * kRitStepHz);
+    } else if (id == QLatin1String("xit.clear")) {
+        slice->setXitHz(0);
+    } else if (id == QLatin1String("apf.toggle")) {
+        slice->setApfEnabled(!slice->apfEnabled());
+    } else if (id == QLatin1String("apf.type.next")) {
+        slice->setApfType((slice->apfType() + 1) % static_cast<int>(kApfTypeNames.size()));
+    } else if (id.startsWith(QLatin1String("apf.tune."))) {
+        slice->setApfTuneHz(slice->apfTuneHz() + up * kApfTuneStepHz);
+    } else if (id.startsWith(QLatin1String("apf.width."))) {
+        slice->setApfBandwidthHz(slice->apfBandwidthHz() + up * kApfBandwidthStepHz);
+    } else if (id.startsWith(QLatin1String("apf.gain."))) {
+        slice->setApfGain(slice->apfGain() + up * kApfGainStep);
+    } else if (id == QLatin1String("filter.wider")) {
+        stepFilterWidth(slice, 1);
+    } else if (id == QLatin1String("filter.narrower")) {
+        stepFilterWidth(slice, -1);
+    } else if (id.startsWith(QLatin1String("filter.shift."))) {
+        const int step = up * filterEdgeStepHz(slice->dspMode());
+        slice->shiftFilter(slice->filterLow() + step, slice->filterHigh() + step);
+    } else if (id.startsWith(QLatin1String("filter.high."))) {
+        const int high = slice->filterHigh() + up * filterEdgeStepHz(slice->dspMode());
+        slice->setFilter(slice->filterLow(), std::max(high, slice->filterLow() + kLeastFilterWidthHz));
+    } else if (id.startsWith(QLatin1String("filter.low."))) {
+        const int low = slice->filterLow() + up * filterEdgeStepHz(slice->dspMode());
+        slice->setFilter(std::min(low, slice->filterHigh() - kLeastFilterWidthHz), slice->filterHigh());
+    } else if (const std::optional<DSPMode> mode = modeOf(id)) {
+        slice->setDspMode(*mode);
+    } else if (id == QLatin1String("squelch.toggle")) {
+        toggleSquelch(slice);
+    } else if (id == QLatin1String("squelch.up") || id == QLatin1String("squelch.down")) {
+        stepSquelch(slice, up);
+    } else if (id.startsWith(QLatin1String("agc.threshold."))) {
+        slice->setAgcThreshold(std::clamp(slice->agcThreshold() + up * kAgcThresholdStepDb,
+                                          kAgcThresholdMinDb, kAgcThresholdMaxDb));
+    } else {
+        return false;
+    }
+    return true;
+}
 
 // The RX applet's mode list and order (RxApplet.cpp, m_modeCombo).
 constexpr std::array<DSPMode, 15> kModeWalk = {
@@ -151,6 +467,57 @@ std::optional<OtherButtonItem::ButtonId> containerButtonFor(const QString& id)
     }
     if (id == QLatin1String("tune.zerobeat")) {
         return Id::ZeroBeat;
+    }
+    if (id == QLatin1String("nr1.toggle")) {
+        return Id::Nr1;
+    }
+    if (id == QLatin1String("nr2.toggle")) {
+        return Id::Nr2;
+    }
+    if (id == QLatin1String("nr3.toggle")) {
+        return Id::Nr3;
+    }
+    if (id == QLatin1String("nr4.toggle")) {
+        return Id::Nr4;
+    }
+    if (id == QLatin1String("nb1.toggle")) {
+        return Id::Nb1;
+    }
+    if (id == QLatin1String("nb2.toggle")) {
+        return Id::Nb2;
+    }
+    if (id == QLatin1String("snb.toggle")) {
+        return Id::Snb;
+    }
+    if (id == QLatin1String("agc.auto")) {
+        return Id::AgcAuto;
+    }
+    if (id == QLatin1String("agc.fixed")) {
+        return Id::AgcFixed;
+    }
+    if (id == QLatin1String("agc.long")) {
+        return Id::AgcLong;
+    }
+    if (id == QLatin1String("agc.slow")) {
+        return Id::AgcSlow;
+    }
+    if (id == QLatin1String("agc.medium")) {
+        return Id::AgcMedium;
+    }
+    if (id == QLatin1String("agc.fast")) {
+        return Id::AgcFast;
+    }
+    if (id == QLatin1String("binaural.toggle")) {
+        return Id::Bin;
+    }
+    if (id == QLatin1String("balance.right")) {
+        return Id::BalP5;
+    }
+    if (id == QLatin1String("balance.left")) {
+        return Id::BalM5;
+    }
+    if (id == QLatin1String("ctun.toggle")) {
+        return Id::Ctun;
     }
     return std::nullopt;
 }
@@ -314,7 +681,14 @@ void MainWindowHotKeyTargets::runSliceAction(const QString& id, SliceModel* slic
         walkBand(slice, 1);
     } else if (id == QLatin1String("band.previous")) {
         walkBand(slice, -1);
-    } else {
+    } else if (const std::optional<Band> band = bandOf(id)) {
+        if (RadioModel* const model = m_window->m_radioModel) {
+            model->onBandButtonClicked(slice, *band);
+        }
+    } else if (id == QLatin1String("tune.up100k") || id == QLatin1String("tune.down100k")) {
+        // From Thetis CatCmdDb.cs MoveVFOAUp100Khz, MoveVFOADown100Khz [v2.10.3.15].
+        tuneTo(slice, slice->frequency() + (id == QLatin1String("tune.up100k") ? kBigStepHz : -kBigStepHz));
+    } else if (!runSliceStep(id, slice)) {
         qCWarning(lcHotKeys) << "No slice action for:" << id;
     }
 }
@@ -324,7 +698,9 @@ void MainWindowHotKeyTargets::runWindowAction(const QString& id)
     if (m_window->m_shuttingDown) {
         return;
     }
-    if (id == QLatin1String("slice.next")) {
+    if (HotKeyActionList::isCwSetting(id)) {
+        runCwSetting(id);
+    } else if (id == QLatin1String("slice.next")) {
         selectNextSlice();
     } else if (id == QLatin1String("zoom.in") || id == QLatin1String("zoom.out")) {
         if (SpectrumWidget* const spectrum = zoomTarget(QApplication::activeWindow())) {
@@ -335,8 +711,55 @@ void MainWindowHotKeyTargets::runWindowAction(const QString& id)
     }
 }
 
+void MainWindowHotKeyTargets::runCwSetting(const QString& id)
+{
+    RadioModel* const model = m_window->m_radioModel;
+    if (model == nullptr) {
+        return;
+    }
+    TransmitModel& tx = model->transmitModel();
+    if (id.startsWith(QLatin1String("cw.speed."))) {
+        // The setter keeps 1 to 60 WPM.
+        tx.setCwKeyerSpeed(tx.cwKeyerSpeed() + (id.endsWith(QLatin1String(".down")) ? -1 : 1));
+        return;
+    }
+    const int off = static_cast<int>(CwBreakInMode::Off);
+    const int semi = static_cast<int>(CwBreakInMode::Semi);
+    const int qsk = static_cast<int>(CwBreakInMode::Qsk);
+    // From Thetis Midi2CatCommands.cs:2821-2865 [v2.10.3.15] over ZZCB and ZZQK:
+    // break-in turns Semi and QSK off, and Off to Semi; QSK goes to Semi, and
+    // anything else to QSK.
+    const int wanted = id == QLatin1String("cw.qsk") ? (tx.cwBreakInMode() == qsk ? semi : qsk)
+                                                     : (tx.cwBreakInMode() == off ? semi : off);
+    // Only the Core knows what its radio can do; it falls back on its own.
+    const CwKeyerController* const keyer = model->ownsLocalDsp() ? model->cwKeyerController() : nullptr;
+    const QString refusal = keyer == nullptr || wanted == off ? QString()
+        : wanted == qsk ? keyer->qskUnavailableReason() : keyer->semiUnavailableReason();
+    if (!refusal.isEmpty()) {
+        toast(refusal);
+        return;
+    }
+    tx.setCwBreakInMode(wanted);
+}
+
 QString MainWindowHotKeyTargets::unavailableReason(const QString& id) const
 {
+    // The band grid's own reason for its 2 m button.
+    if (id == QLatin1String("band.2m")) {
+        const IStationLink* const link = m_window->m_radioModel != nullptr
+            ? m_window->m_radioModel->stationLink() : nullptr;
+        return link != nullptr ? link->band2mUnavailableReason() : QString();
+    }
+    // An older Core has the peak filter's switch and tune, not its shape.
+    if (id == QLatin1String("apf.type.next") || id.startsWith(QLatin1String("apf.width."))
+        || id.startsWith(QLatin1String("apf.gain."))) {
+        return m_window->m_radioModel != nullptr
+            ? m_window->m_radioModel->apfShapeUnavailableReason() : QString();
+    }
+    // The CW settings' own gate in a remote window (PhoneCwApplet's).
+    if (HotKeyActionList::isCwSetting(id)) {
+        return m_window->transmitSettingsReason(kTransmitSettingsCwVersion);
+    }
     // Stop with nothing to stop does nothing, so Escape says nothing either.
     if (id == QLatin1String("voice.stop")) {
         return {};
@@ -424,6 +847,14 @@ bool MainWindowHotKeyTargets::transmitOn(const QString& id) const
 {
     if (id == QLatin1String("tx.hold")) {
         return m_window->m_hotKeyDispatcher && m_window->m_hotKeyDispatcher->transmitHoldOn();
+    }
+    if (HotKeyActionList::isCwSetting(id)) {
+        if (m_window->m_radioModel == nullptr) {
+            return false;
+        }
+        const int mode = m_window->m_radioModel->transmitModel().cwBreakInMode();
+        return id == QLatin1String("cw.qsk") ? mode == static_cast<int>(CwBreakInMode::Qsk)
+                                             : mode != static_cast<int>(CwBreakInMode::Off);
     }
     if (!m_window->m_containerButtons) {
         return false;
@@ -602,6 +1033,51 @@ void MainWindowHotKeyTargets::runTransmitAction(const QString& id)
     if (!reason.isEmpty()) {
         toast(reason);
     }
+}
+
+// Read as the button's own next press would be (ContainerButtonDispatcher::click).
+bool MainWindowHotKeyTargets::transmitPressTurnsOff(const QString& id) const
+{
+    if (id == QLatin1String("tx.mox")) {
+        return moxOn();
+    }
+    if (id == QLatin1String("tx.tune")) {
+        return m_window->m_radioModel != nullptr && m_window->m_containerButtons
+            && !m_window->m_radioModel->tunePressAsksOn(!transmitOn(id));
+    }
+    // Two-tone, VOX and the break-in settings. A message has no "on".
+    return transmitOn(id);
+}
+
+QString MainWindowHotKeyTargets::transmitActionOf(OtherButtonItem::ButtonId button)
+{
+    for (const auto* const id : {"tx.mox", "tx.tune", "tx.twotone"}) {
+        if (transmitButtonFor(QString::fromLatin1(id)) == button) {
+            return QString::fromLatin1(id);
+        }
+    }
+    return {};
+}
+
+bool MainWindowHotKeyTargets::endCalibration()
+{
+    RadioModel* const model = m_window->m_radioModel;
+    if (model == nullptr || m_window->m_shuttingDown) {
+        return false;
+    }
+    if (model->ownsLocalDsp()) {
+        // Whoever started it, as the radio's own PTT and the page's Stop.
+        return model->moxController() != nullptr && model->moxController()->interceptKey();
+    }
+    // The Core lets only the device that started a run stop it. Its Stop and
+    // not a key: should the run be over by then, a key would transmit.
+    if (!model->paGainCalibrationMine()
+        || model->paGainCalibrationStatus().state == PaGainCalibrationStatus::State::AskKeep) {
+        return false;
+    }
+    model->requestPaGainCalibrationStop();
+    toast(MoxController::stoppedCalibrationText());
+    return true;
 }
 
 bool MainWindowHotKeyTargets::transmitSliceInCw() const

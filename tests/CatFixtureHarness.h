@@ -198,7 +198,7 @@ struct CatDspFixtureHarness {
  }
  QJsonObject snapshot(RadioModel& model) {
   QJsonObject state; state["masterVolume"]=model.audioEngine()->volume();
-  const QList<QByteArray> properties{"agcMode","nbMode","activeNr","anfEnabled","snbEnabled","apfEnabled","binauralEnabled","muted","autoAgcEnabled","agcThreshold","apfTuneHz","afGain","audioPan","nr4Reduction","nb1Threshold","diglOffsetHz","diguOffsetHz","ssqlEnabled","fmsqEnabled","amsqEnabled","amsqThresh","ssqlThresh","fmsqThresh","diversityPhaseDeg","locked"};
+  const QList<QByteArray> properties{"agcMode","nbMode","activeNr","anfEnabled","snbEnabled","apfEnabled","binauralEnabled","muted","autoAgcEnabled","agcThreshold","apfTuneHz","apfGain","apfBandwidthHz","apfType","afGain","audioPan","nr4Reduction","nb1Threshold","diglOffsetHz","diguOffsetHz","ssqlEnabled","fmsqEnabled","amsqEnabled","amsqThresh","ssqlThresh","fmsqThresh","diversityPhaseDeg","locked"};
   for (int id : {0,2}) {
    SliceModel* slice=model.sliceById(id); const QString prefix=id==0 ? "primary." : "secondary.";
    for (const QByteArray& property : properties) { state[prefix+QString::fromLatin1(property)]=QJsonValue::fromVariant(slice->property(property)); }
@@ -248,7 +248,7 @@ struct CatTask7FixtureHarness {
   state["tx.eqPreamp"]=tx.txEqPreamp(); for(int i=0;i<10;++i){state[QStringLiteral("tx.eq%1").arg(i)]=tx.txEqBand(i);state[QStringLiteral("tx.freq%1").arg(i)]=tx.txEqFreq(i);}
   state["tx.profile"]=model.micProfileManager() ? model.micProfileManager()->activeProfileName() : QString();
   state["connected"]=model.isConnected(); state["rxOnly"]=model.isRxOnly(); state["tune"]=model.isTune(); state["identity"]=model.catService()->globalConfig().rigIdentity; state["ai"]=model.catService()->autoInformationActive(); state["serial"]=model.catService()->globalConfig().serialNumber;
-  state["tx.cwxSpeed"]=tx.cwxSpeed(); state["tx.cwKeyerSpeed"]=tx.cwKeyerSpeed(); state["tx.cwKeyerMode"]=tx.cwKeyerMode(); state["tx.cwBreakInMode"]=tx.cwBreakInMode(); state["tx.cwBreakInDelayMs"]=tx.cwBreakInDelayMs(); state["cw.pitchHz"]=model.cwPitchHz();
+  state["tx.cwxSpeed"]=tx.cwxSpeed(); state["tx.cwKeyerSpeed"]=tx.cwKeyerSpeed(); state["tx.cwKeyerMode"]=tx.cwKeyerMode(); state["tx.cwBreakInMode"]=tx.cwBreakInMode(); state["tx.cwBreakInDelayMs"]=tx.cwBreakInDelayMs(); state["tx.cwRadioSidetone"]=tx.cwRadioSidetone(); state["cw.pitchHz"]=model.cwPitchHz();
   state["primary.rxAntenna"]=model.sliceById(0)->rxAntenna(); state["primary.txAntenna"]=model.sliceById(0)->txAntenna(); return state;
  }
  void run(const QJsonObject& fixture) {

@@ -14,6 +14,7 @@ Use this chapter to locate common commands and distinguish which part of the sta
 | Enable TCI server | **Tools > TCI Server...** or **File > Settings... > CAT & Network > TCI Server** | **Tools > TCI Server** | This computer on desktop; Core on phone |
 | Spot sources and filters | **Tools > Spot Hub...** | **Tools > Spot Hub** | Core station data |
 | FreeDV station list | **Tools > FreeDV Reporter...** | **Tools > FreeDV Reporter** | Core station service |
+| Audio plugins on receive (FX) | **FX** on the slice flag; **File > Settings... > DSP > NR/ANF > Plugins** | **FX** on the RX panel and the **Modes** tab | Runs on the Core's computer; see [chapter 13](13-receiver-dsp.md#run-an-audio-plugin-on-receive-fx) |
 | Link and audio diagnostics | **Tools > Network Diagnostics...** | **Tools > Connection and performance** | Desktop network view / phone and Core measurements |
 | PureSignal status and controls | **Tools > PureSignal...** | **Tools > PureSignal** | Radio/Core; requires compatible capability |
 | Control NereusSDR from a CAT program | **Tools > CAT Control...**, **File > Settings... > CAT & Network > Serial Ports / TCP/IP CAT / CAT Options / CAT PTT**; **CAT** applet | **Tools > CAT Control** (needs a 2026.10.1 Core) | CAT channels and their transmit rules; see [chapter 9](09-tools.md#control-nereussdr-from-cat-programs) |
@@ -34,7 +35,10 @@ Use this chapter to locate common commands and distinguish which part of the sta
 | Filter bank | **File > Settings... > DSP > Filter Presets** | Offered Core-described Setup page; quick presets in Modes | Shared Core bank; choosing a preset applies to one slice |
 | Advanced receive DSP | **File > Settings... > DSP > AGC/ALC, NR/ANF, NB/SNB, CW, TNF, Options** | **Modes**, then offered Core Setup pages | Core receive processing; some pages include separate TX groups |
 | Antennas and radio hardware | **File > Settings... > Hardware > Hardware Config** | **Radio**, **Setup > Hardware** as offered | Physical radio/front end, often shared by several slices |
-| PA calibration and readings | **File > Settings... > PA > PA Gain / Watt Meter / PA Values** | Offered Core Setup pages | Radio/Core; compatible PA profile required |
+| PA calibration and readings | **File > Settings... > PA > PA Gain / Watt Meter / PA Values** | Offered Core Setup pages, with **Watt Meter Correction by Band** in **Setup > PA > Watt Meter**; no calibration run | Radio/Core; compatible PA profile required |
+| PA gain calibration into a dummy load | **File > Settings... > PA > PA Gain > PA Gain Calibration** | Desktop only | Keys TUNE; a remote window needs transmit permission. See [Calibrate PA gain](17-hardware-antennas-calibration.md#calibrate-pa-gain-into-a-dummy-load). |
+| Noise reduction models and ANF settings | **DSP > NR**; VFO **NNR** popup; **File > Settings... > DSP > NR/ANF** | **Modes**, **RX** panel, offered Core Setup pages | Per receiver; see [Receiver DSP](13-receiver-dsp.md). |
+| Container text | **Containers > New / Edit Container**, **Text** and **Text box** | No desktop container designer on phone | Desktop layout |
 | Voice processor, expander, VOX | **File > Settings... > Transmit > Speech Processor / DEXP/VOX**; **File > Settings... > DSP > CFC** | Offered Core controls, Modes transmit section | Core TX, subject to transmit-settings permission |
 | External amplifiers and tuners | **File > Settings... > CAT & Network > 4O3A / RF-Kit**, accessory applets | **Radio** accessory pages, offered Core Setup | Core station accessories |
 | Waterfall history and 3D | Band display; **File > Settings... > Display > Waterfall / View** | Main Display; **Setup > Display > On this phone** | Local picture/history; Core capability governs feeds |
@@ -168,15 +172,15 @@ These actions are present in the desktop menus of the source build covered by th
 | --- | --- | --- |
 | Desktop numeric frequency. | Double-click the frequency, enter explicit units, Enter. | Final VFO frequency. |
 | Desktop quick tune. | Click empty spectrum/waterfall; wheel over frequency/band. | Active slice and selected step. |
-| Desktop pan. | Drag empty band horizontally. | View centre/span, not an assumed VFO change. |
+| Desktop pan. | Drag empty band horizontally. | View center/span, not an assumed VFO change. |
 | Desktop filter/tune. | Drag an edge to resize; drag inside the passband to tune. | Both filter edges or VFO frequency as appropriate. |
 | Desktop band zoom. | Ctrl/Command+wheel. | Frequency span. |
 | Desktop reference level. | Shift+wheel over band. | Level window. |
 | Desktop dBm ruler. | Wheel changes range; left-drag moves it; right-drag stretches it. | Minimum/maximum level and visibility of signals. |
 | Desktop RX-to-TX filter match. | Shift-click a preset. | RX passband and TX BW separately; the TX request can be refused. |
-| Desktop manual notch. | Add from spectrum context menu; drag centre/edge; wheel adjusts width, Shift for fine width. | Marker, TNF master and audible result. |
+| Desktop manual notch. | Add from spectrum context menu; drag center/edge; wheel adjusts width, Shift for fine width. | Marker, TNF master and audible result. |
 | Phone selection/tuning. | Tap flag to select; use enabled tap/drag/number-pad/dial gestures. | Ownership and final frequency. |
-| Phone zoom/pan. | Pinch where enabled; drag empty band; use minus/plus. | Span/centre and live/history state. |
+| Phone zoom/pan. | Pinch where enabled; drag empty band; use minus/plus. | Span/center and live/history state. |
 | Phone gestures. | Choose them in Setup > General > Navigation. | Verify the chosen action in receive. |
 | Phone PTT. | Tap on-screen PTT to key, tap again to unkey. | TX badge, owner, keying indication and final receive state. |
 
@@ -198,7 +202,7 @@ The operator-facing exclusions below explain common missing controls.
 | Transverters and VHF band/OC pages. | Current implemented band selection and HF hardware controls. |
 | Minimal Mode, UI Scale/Theme page, desktop Navigation editor and skins. | Supported layout/colors and phone Navigation. |
 | Receive DSP Equalizer. | TX Equalizer is a separate implemented feature. |
-| SAM advanced options and APF bandwidth/gain fields. | SAM demodulation and APF enable/frequency have their own implemented paths. |
+| SAM advanced options. | SAM demodulation has its own implemented path. |
 | Container Var1/Var2, RX2/Sub RX/Pan Swap, macros, Voice, Click Box. | Slices and ordinary filter presets; only wired designer items should be used. |
 | FDX and container RX/TX antenna-split switch. | Display duplex **DUP** is implemented separately and is not full-duplex transmit support. |
 | Container AVG, Multimeter averaging/holds/global history-enable checkbox and PBSNR. | Spectrum averaging, S-meter peak hold and a bound container History Graph first series are implemented; History duration updates existing graphs. The graph's second-axis editor has no live update path. |

@@ -10,6 +10,12 @@
 // unusedLoopbackPort() (UnusedLoopbackPort.h), below the kernel's ephemeral
 // range, so a parallel test cannot take one between the pick and the listen.
 // J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-25: a radio typed in with the model on Auto is asked what it is.
+// J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-26: Cancel retry ends the look for a lost radio. J.J. Boyd (KG4VCF),
+// AI-assisted via Anthropic Claude Code.
+// 2026-12-25: --station for a Core that is not saved. J.J. Boyd (KG4VCF),
+// AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "UnusedLoopbackPort.h"
@@ -30,6 +36,8 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
 #include <QWebSocketServer>
 #include <QWebSocket>
 
@@ -40,6 +48,7 @@
 #include "core/AppSettings.h"
 #include "core/station/StationHandover.h"
 #include "core/security/PairingWindow.h"
+#include "core/RadioConnection.h"
 #include "core/RadioDiscovery.h"
 #include "core/WdspEngine.h"
 #include "core/session/PathRacer.h"
@@ -53,7 +62,13 @@
 #include "gui/GuiConnectionController.h"
 #include "gui/GuiSessionCoordinator.h"
 #include "gui/MainWindow.h"
+#include "gui/TitleBar.h"
 #include "gui/RemoteConnectionController.h"
+#include "core/BoardCapabilities.h"
+#include "core/RadioIdentityCheck.h"
+#include "core/StartupRadioWait.h"
+#include "gui/styles/AppTheme.h"
+#include "gui/widgets/StatusToast.h"
 #include "models/RadioModel.h"
 #include "fakes/MainWindowTestSettings.h"
 #include "fakes/UpgradedCoreToken.h"
@@ -176,6 +191,20 @@ private slots:
     void localRadioSuccessDismissesOnlyItsRequestedConnection();
     void automaticLocalStartupDoesNotOpenSelector_data();
     void automaticLocalStartupDoesNotOpenSelector();
+    void typedInRadioIsConnectedAsWhatItReports_data();
+    void typedInRadioIsConnectedAsWhatItReports();
+    void typedInRadioThatIsOffIsNotGuessed_data();
+    void typedInRadioThatIsOffIsNotGuessed();
+    void aConnectWithNoAnswerSaysSoOnce();
+    void startupWaitsForARadioThatIsStillBooting();
+    void cancelRetryEndsTheLookForALostRadio();
+    void aLostLinkOpensConnectionsAndClosesIt_data();
+    void aLostLinkOpensConnectionsAndClosesIt();
+    void theOperatorEndsTheStartupWait_data();
+    void theOperatorEndsTheStartupWait();
+    void stopWaitingEndsAConnectionUnderWay();
+    void aRadioForgottenWhileItIsAskedStaysForgotten();
+    void aRadioTypedInAndFoundIsOneRow();
     void staleAttemptCannotDismissSelector_data();
     void staleAttemptCannotDismissSelector();
     void pendingAndTransportFailureKeepSelectorOpen();
@@ -183,6 +212,9 @@ private slots:
     void disconnectCancelsRetryWithoutUsingHighlightedB();
     void connectionsDisconnectReopensConnectionsOnceWithoutDialling();
     void aManualReconnectReadsTheStoresLastAddresses();
+    void aCoresRadioIsNamedByItsModel_data();
+    void aCoresRadioIsNamedByItsModel();
+    void commandLineCoreThatIsNotSavedConnects();
     void savedRowShowsLastAuthenticatedAddress();
     void verifiedPathWinnerIsKeptWithoutAnotherSnapshot();
     void persistentLocalChoiceReturnsToEmbeddedCoreWithoutRadioAutoconnect();
@@ -461,6 +493,493 @@ void TestGuiConnectionController::automaticLocalStartupDoesNotOpenSelector()
     controller.selector()->close();
     model->setConnectionStateForTest(ConnectionState::Disconnected);
     QTRY_VERIFY(controller.selector()->isVisible());
+    controller.shutdown();
+}
+
+namespace {
+
+// Every window the controller makes: DSP starts at once, scans stay on the
+// loopback (port 9 answers nothing) and probes are let through once they do.
+void keepRadioTrafficOnLoopback(GuiConnectionController& controller)
+{
+    QObject::connect(controller.sessions(), &GuiSessionCoordinator::windowChanged, &controller,
+        [](MainWindow* window) {
+            RadioDiscovery::clearHoldOffForTest();
+            if (!window) {
+                RadioDiscovery discovery;
+                discovery.holdOffScans(std::chrono::minutes{5});
+                return;
+            }
+            window->radioModel()->wdspEngine()->setSynchronousInitForTest(true);
+            Test::useNoCaptureHelper(*window->radioModel());
+            RadioDiscovery::ScanNic nic;
+            nic.name = QStringLiteral("loopback-test");
+            nic.local = QHostAddress::LocalHost;
+            nic.directed = QHostAddress::LocalHost;
+            nic.generalBroadcast = false;
+            nic.port = 9;
+            window->radioModel()->discovery()->setScanNicsForTest({nic});
+        });
+}
+
+// A radio typed in by address with the model on Auto, saved while it was
+// off: as saved now, or as saved before 2026.12.3 (called a Hermes Lite).
+RadioInfo typedInRadio(const Test::P1FakeRadio& fake, bool oldRecord)
+{
+    RadioInfo radio;
+    radio.name = QStringLiteral("Shack radio");
+    radio.address = fake.localAddress();
+    radio.port = fake.localPort();
+    radio.macAddress = QStringLiteral("MANUAL:127.0.0.1:%1").arg(fake.localPort());
+    radio.boardType = oldRecord ? HPSDRHW::HermesLite : HPSDRHW::Unknown;
+    radio.protocol = ProtocolVersion::Protocol2;
+    return radio;
+}
+
+} // namespace
+
+void TestGuiConnectionController::typedInRadioIsConnectedAsWhatItReports_data()
+{
+    QTest::addColumn<bool>("oldRecord");
+    QTest::addColumn<bool>("automatic");
+    QTest::newRow("Connect button") << false << false;
+    QTest::newRow("Connect button, saved by an older version") << true << false;
+    QTest::newRow("auto-connect") << false << true;
+    QTest::newRow("auto-connect, saved by an older version") << true << true;
+}
+
+void TestGuiConnectionController::typedInRadioIsConnectedAsWhatItReports()
+{
+    QFETCH(bool, oldRecord);
+    QFETCH(bool, automatic);
+    Test::P1FakeRadio fake;
+    fake.setBoardByte(0x04);   // Angelia: two ADCs, not a Hermes Lite
+    fake.start();
+    const RadioInfo typed = typedInRadio(fake, oldRecord);
+    AppSettings& settings = AppSettings::instance();
+    settings.saveRadio(typed, false, automatic);
+    settings.setLastConnected(typed.macAddress);
+    QVERIFY(settings.save());
+
+    GuiConnectionController controller;
+    keepRadioTrafficOnLoopback(controller);
+    controller.start({});
+    if (!automatic) {
+        QTRY_VERIFY(controller.selector()->isVisible());
+        controller.selector()->connectRequested(QStringLiteral("radio:") + typed.macAddress);
+    }
+    QTRY_COMPARE_WITH_TIMEOUT(controller.sessions()->window()->radioModel()->connectionState(),
+                              ConnectionState::Connected, 10000);
+    RadioModel* model = controller.sessions()->window()->radioModel();
+    QCOMPARE(model->connection()->radioInfo().boardType, HPSDRHW::Angelia);
+    QCOMPARE(model->connection()->radioInfo().protocol, ProtocolVersion::Protocol1);
+    QCOMPARE(model->connection()->radioInfo().adcCount, 2);
+    QTRY_VERIFY(!controller.selector()->isVisible());
+
+    // Saved as reported, under the same entry, with the operator's choices.
+    const auto saved = settings.savedRadio(typed.macAddress);
+    QVERIFY(saved.has_value());
+    QCOMPARE(saved->info.boardType, HPSDRHW::Angelia);
+    QCOMPARE(saved->info.protocol, ProtocolVersion::Protocol1);
+    QCOMPARE(saved->info.firmwareVersion, 72);
+    QCOMPARE(saved->info.modelOverride, HPSDRModel::FIRST);
+    QCOMPARE(saved->info.name, typed.name);
+    QCOMPARE(saved->info.port, typed.port);
+    QCOMPARE(saved->autoConnect, automatic);
+    controller.shutdown();
+}
+
+void TestGuiConnectionController::typedInRadioThatIsOffIsNotGuessed_data()
+{
+    QTest::addColumn<bool>("automatic");
+    QTest::newRow("Connect button") << false;
+    QTest::newRow("auto-connect") << true;
+}
+
+void TestGuiConnectionController::typedInRadioThatIsOffIsNotGuessed()
+{
+    QFETCH(bool, automatic);
+    Test::P1FakeRadio fake;
+    fake.start();
+    fake.goSilent();
+    const RadioInfo typed = typedInRadio(fake, false);
+    AppSettings& settings = AppSettings::instance();
+    settings.saveRadio(typed, false, automatic);
+    QVERIFY(settings.save());
+
+    // Auto-connect looks for it for a short while here, then gives up.
+    StartupRadioWait::setTimingForTest(300, 20);
+    const auto timing = qScopeGuard([] {
+        StartupRadioWait::setTimingForTest(StartupRadioWait::kWaitMs, StartupRadioWait::kPauseMs);
+    });
+    GuiConnectionController controller;
+    keepRadioTrafficOnLoopback(controller);
+    bool dialled = false;
+    connect(controller.sessions(), &GuiSessionCoordinator::windowChanged, &controller,
+        [&dialled](MainWindow* window) {
+            if (!window) { return; }
+            connect(window->radioModel(), &RadioModel::connectionStateChanged, window,
+                [&dialled, window] {
+                    dialled |= window->radioModel()->connectionState()
+                        != ConnectionState::Disconnected;
+                });
+        });
+    controller.start({});
+    auto* notice = controller.selector()->findChild<QLabel*>(
+        QStringLiteral("connectionSelectorNotice"));
+    QVERIFY(notice);
+    QTRY_VERIFY_WITH_TIMEOUT(controller.selector()->isVisible(), 15000);
+    QVERIFY(controller.sessions()->window()->startupRadioWaitText().isEmpty());
+    if (!automatic) {
+        controller.selector()->connectRequested(QStringLiteral("radio:") + typed.macAddress);
+        QTRY_VERIFY(notice->text().contains(QStringLiteral("did not answer")));
+        QVERIFY2(OperatorWording::isPlain(notice->text()), qPrintable(notice->text()));
+    }
+    QVERIFY(controller.selector()->isVisible());
+    QVERIFY(!dialled);
+    const auto saved = settings.savedRadio(typed.macAddress);
+    QVERIFY(saved.has_value());
+    QCOMPARE(saved->info.boardType, HPSDRHW::Unknown);
+    QCOMPARE(saved->autoConnect, automatic);
+    controller.shutdown();
+}
+
+// Connect in Connections to a radio that never sends data: the window says so
+// once, and an automatic try after it says nothing.
+void TestGuiConnectionController::aConnectWithNoAnswerSaysSoOnce()
+{
+    Test::P1FakeRadio fake;
+    fake.setStartsToIgnore(1000);
+    fake.start();
+    RadioInfo radio = typedInRadio(fake, false);
+    radio.macAddress = QStringLiteral("AA:BB:CC:93:60:02");
+    radio.boardType = HPSDRHW::HermesLite;
+    radio.protocol = ProtocolVersion::Protocol1;
+    radio.firmwareVersion = 72;
+    AppSettings& settings = AppSettings::instance();
+    settings.saveRadio(radio, false, false);
+    QVERIFY(settings.save());
+
+    GuiConnectionController controller;
+    keepRadioTrafficOnLoopback(controller);
+    controller.start({});
+    QTRY_VERIFY(controller.selector()->isVisible());
+    controller.selector()->connectRequested(QStringLiteral("radio:") + radio.macAddress);
+    // Connect runs from the event loop and may replace the window.
+    QTRY_VERIFY(controller.sessions()->window()->radioModel()->connection());
+    MainWindow* window = controller.sessions()->window();
+    RadioModel* model = window->radioModel();
+    const auto said = [window] {
+        int count = 0;
+        for (const StatusToast* toast : window->findChildren<StatusToast*>()) {
+            count += toast->message() == QStringLiteral(
+                "The radio did not answer. Check that it is on and that no other program is using it.") ? 1 : 0;
+        }
+        return count;
+    };
+    QSignalSpy failures(model, &RadioModel::operatorConnectFailed);
+    QTRY_COMPARE_WITH_TIMEOUT(said(), 1, 10000);
+    QCOMPARE(failures.count(), 1);
+    QTRY_COMPARE(fake.metisStopCount(), 1);
+
+    model->connectToRadio(radio);
+    QTRY_COMPARE_WITH_TIMEOUT(fake.metisStopCount(), 2, 10000);
+    QTRY_COMPARE(model->connectionState(), ConnectionState::Disconnected);
+    QTest::qWait(100);
+    QCOMPARE(failures.count(), 1);
+    QCOMPARE(said(), 1);
+    controller.shutdown();
+}
+
+void TestGuiConnectionController::startupWaitsForARadioThatIsStillBooting()
+{
+    Test::P1FakeRadio fake;
+    fake.setBoardByte(0x04);
+    fake.start();
+    fake.goSilent();
+    const RadioInfo typed = typedInRadio(fake, false);
+    AppSettings& settings = AppSettings::instance();
+    settings.saveRadio(typed, false, true);
+    QVERIFY(settings.save());
+
+    GuiConnectionController controller;
+    keepRadioTrafficOnLoopback(controller);
+    controller.start({});
+    MainWindow* window = controller.sessions()->window();
+    QTRY_VERIFY_WITH_TIMEOUT(!window->startupRadioWaitText().isEmpty(), 10000);
+    QVERIFY(window->startupRadioWaitText().contains(typed.name));
+    QVERIFY2(OperatorWording::isPlain(window->startupRadioWaitText()),
+             qPrintable(window->startupRadioWaitText()));
+    // Connections says so too, and opening it does not end the wait.
+    controller.showConnections();
+    const auto* summary = controller.selector()->findChild<QLabel*>(
+        QStringLiteral("connectionSelectorCurrentSummary"));
+    QVERIFY(summary);
+    QTRY_COMPARE(summary->text(), window->startupRadioWaitText());
+    if (const QString folder = qEnvironmentVariable("NEREUS_DSP_UI_CAPTURE_DIR"); !folder.isEmpty()) {
+        applyDarkPalette(*qApp);
+        applyAppBaselineQss(*qApp);
+        applyWorkspacePalette(*qApp);
+        window->resize(1400, 850);
+        QTest::qWait(300);
+        QVERIFY(window->grab().save(folder + QStringLiteral("/startup-wait-window.png")));
+        QVERIFY(controller.selector()->grab().save(folder + QStringLiteral("/startup-wait-connections.png")));
+    }
+
+    fake.resume();
+    QTRY_COMPARE_WITH_TIMEOUT(window->radioModel()->connectionState(),
+                              ConnectionState::Connected, 20000);
+    QVERIFY(window->startupRadioWaitText().isEmpty());
+    controller.shutdown();
+}
+
+// A lost radio that is being looked for: Connections says so and can end it.
+void TestGuiConnectionController::cancelRetryEndsTheLookForALostRadio()
+{
+    GuiConnectionController controller;
+    keepRadioTrafficOnLoopback(controller);
+    controller.start({});
+    RadioModel* model = controller.sessions()->window()->radioModel();
+    controller.showConnections();
+    auto* summary = controller.selector()->findChild<QLabel*>(
+        QStringLiteral("connectionSelectorCurrentSummary"));
+    auto* disconnect = button(controller.selector(), QStringLiteral("connectionSelectorDisconnect"));
+    QVERIFY(summary && disconnect);
+    model->onConnectionStateChangedForTest(ConnectionState::LinkLost);
+    model->retireConnectionForRecovery();
+    const QString waiting = QStringLiteral("The Core is reconnecting to its radio.");
+    model->setStationRadioWaiting(waiting);
+    QTRY_COMPARE(summary->text(), waiting);
+    QCOMPARE(disconnect->text(), QStringLiteral("Cancel retry"));
+    QVERIFY(disconnect->isEnabled());
+    disconnect->click();
+    QVERIFY(!model->isRadioLinkDown());
+    QTRY_VERIFY(summary->text() != waiting);
+    controller.shutdown();
+}
+
+void TestGuiConnectionController::aLostLinkOpensConnectionsAndClosesIt_data()
+{
+    QTest::addColumn<QString>("operatorDoes");
+    QTest::newRow("not used") << QString();
+    QTest::newRow("used") << QStringLiteral("clicks");
+    QTest::newRow("open before") << QStringLiteral("opened it");
+}
+
+void TestGuiConnectionController::aLostLinkOpensConnectionsAndClosesIt()
+{
+    QFETCH(QString, operatorDoes);
+    GuiConnectionController controller;
+    keepRadioTrafficOnLoopback(controller);
+    controller.start({});
+    MainWindow* window = controller.sessions()->window();
+    RadioModel* model = window->radioModel();
+    auto* title = window->findChild<ConnectionSegment*>();
+    QVERIFY(title);
+    model->setNameForTest(QStringLiteral("Bench"));
+    controller.selector()->hide();
+    if (operatorDoes == QLatin1String("opened it")) { controller.showConnections(); }
+
+    model->onConnectionStateChangedForTest(ConnectionState::LinkLost);
+    model->retireConnectionForRecovery();
+    model->setStationRadioWaiting(QStringLiteral("The Core is reconnecting to its radio."));
+    QTRY_VERIFY(controller.selector()->isVisible());
+    QCOMPARE(title->remoteStatusText(), QStringLiteral("Waiting for radio"));
+    QTest::qWait(50);   // the loss asks for Connections twice; the radio is never back this soon
+    if (operatorDoes == QLatin1String("clicks")) {
+        QTest::mouseClick(controller.selector()->findChild<QTreeWidget*>()->viewport(), Qt::LeftButton);
+    }
+    model->onConnectionStateChangedForTest(ConnectionState::Connected);
+    QTest::qWait(50);
+    QCOMPARE(controller.selector()->isVisible(), !operatorDoes.isEmpty());
+    QVERIFY(title->remoteStatusText().isEmpty());
+    controller.shutdown();
+}
+
+void TestGuiConnectionController::theOperatorEndsTheStartupWait_data()
+{
+    QTest::addColumn<QString>("how");
+    QTest::newRow("Cancel retry") << QStringLiteral("cancel");
+    QTest::newRow("Connect to something else") << QStringLiteral("connect");
+    QTest::newRow("Stop waiting") << QStringLiteral("stop");
+}
+
+void TestGuiConnectionController::theOperatorEndsTheStartupWait()
+{
+    QFETCH(QString, how);
+    Test::P1FakeRadio fake;
+    fake.start();
+    fake.goSilent();
+    const RadioInfo typed = typedInRadio(fake, false);
+    AppSettings& settings = AppSettings::instance();
+    settings.saveRadio(typed, false, true);
+    QVERIFY(settings.save());
+
+    GuiConnectionController controller;
+    keepRadioTrafficOnLoopback(controller);
+    controller.start({});
+    QPointer<MainWindow> window = controller.sessions()->window();
+    QTRY_VERIFY_WITH_TIMEOUT(!window->startupRadioWaitText().isEmpty(), 10000);
+    controller.showConnections();
+    if (how == QLatin1String("cancel")) {
+        auto* disconnect = button(controller.selector(), QStringLiteral("connectionSelectorDisconnect"));
+        QVERIFY(disconnect && disconnect->isEnabled());
+        QCOMPARE(disconnect->text(), QStringLiteral("Cancel retry"));
+        disconnect->click();
+    } else if (how == QLatin1String("connect")) {
+        controller.selector()->connectRequested(QStringLiteral("saved:missing"));
+    } else {
+        window->stopStartupRadioWait();
+    }
+    QTRY_VERIFY(!window || window->startupRadioWaitText().isEmpty());
+    // The radio comes up; nothing connects to it.
+    fake.resume();
+    QTest::qWait(StartupRadioWait::kPauseMs + 1000);
+    MainWindow* now = controller.sessions()->window();
+    QCOMPARE(now->radioModel()->connectionState(), ConnectionState::Disconnected);
+    QVERIFY(now->startupRadioWaitText().isEmpty());
+    controller.shutdown();
+}
+
+// Stop waiting while the window is already connecting: the radio answers a
+// moment later and must not be connected.
+void TestGuiConnectionController::stopWaitingEndsAConnectionUnderWay()
+{
+    Test::P1FakeRadio fake;
+    fake.setBoardByte(0x04);
+    fake.start();
+    fake.goSilent();
+    RadioInfo known = typedInRadio(fake, false);
+    known.boardType = HPSDRHW::Angelia;
+    known.protocol = ProtocolVersion::Protocol1;
+    known.firmwareVersion = 72;
+    known.adcCount = 2;
+    AppSettings& settings = AppSettings::instance();
+    settings.saveRadio(known, false, true);
+    QVERIFY(settings.save());
+
+    GuiConnectionController controller;
+    keepRadioTrafficOnLoopback(controller);
+    controller.start({});
+    MainWindow* window = controller.sessions()->window();
+    RadioModel* model = window->radioModel();
+    QTRY_VERIFY(model->connectionState() == ConnectionState::Connecting
+                || model->connectionState() == ConnectionState::Probing);
+    window->stopStartupRadioWait();
+    QCOMPARE(model->connectionState(), ConnectionState::Disconnected);
+    fake.resume();
+    QTest::qWait(StartupRadioWait::kPauseMs + 1000);
+    QCOMPARE(model->connectionState(), ConnectionState::Disconnected);
+    QVERIFY(window->startupRadioWaitText().isEmpty());
+    controller.shutdown();
+}
+
+// Connect asks a typed-in radio what it is first. Forgotten before it
+// answers, it is neither connected nor saved again.
+void TestGuiConnectionController::aRadioForgottenWhileItIsAskedStaysForgotten()
+{
+    Test::P1FakeRadio fake;
+    fake.setBoardByte(0x04);
+    fake.start();
+    const RadioInfo typed = typedInRadio(fake, false);
+    AppSettings& settings = AppSettings::instance();
+    settings.saveRadio(typed, false, false);
+    QVERIFY(settings.save());
+
+    GuiConnectionController controller;
+    keepRadioTrafficOnLoopback(controller);
+    controller.start({});
+    QTRY_VERIFY(controller.selector()->isVisible());
+    const QString key = QStringLiteral("radio:") + typed.macAddress;
+    QString asked;
+    controller.selector()->connectRequested(key);
+    // Runs right after the queued Connect, before the radio's answer is read.
+    QTimer::singleShot(0, &controller, [&] {
+        asked = controller.selector()->findChild<QLabel*>(
+            QStringLiteral("connectionSelectorNotice"))->text();
+        controller.selector()->forgetRequested(key);
+    });
+    QTRY_VERIFY(!asked.isEmpty());
+    QVERIFY2(asked.contains(QStringLiteral("Asking the radio")), qPrintable(asked));
+    QTest::qWait(1500);
+    QCOMPARE(controller.sessions()->window()->radioModel()->connectionState(),
+             ConnectionState::Disconnected);
+    QVERIFY(!settings.savedRadio(typed.macAddress).has_value());
+    controller.shutdown();
+}
+
+void TestGuiConnectionController::aRadioTypedInAndFoundIsOneRow()
+{
+    Test::P1FakeRadio fake;
+    fake.start();
+    const RadioInfo typed = typedInRadio(fake, false);
+    AppSettings& settings = AppSettings::instance();
+    settings.saveRadio(typed, false, false);
+    // Another saved radio with no name of its own, and one with a chosen model.
+    RadioInfo g2;
+    g2.macAddress = QStringLiteral("02:00:00:00:00:02");
+    g2.address = QHostAddress(QStringLiteral("192.0.2.20"));
+    g2.boardType = HPSDRHW::Saturn;
+    g2.protocol = ProtocolVersion::Protocol2;
+    g2.firmwareVersion = 27;
+    g2.name = QString::fromLatin1(BoardCapsTable::forBoard(g2.boardType).displayName);
+    settings.saveRadio(g2, false, false);
+    RadioInfo anvelina = g2;
+    anvelina.macAddress = QStringLiteral("02:00:00:00:00:03");
+    anvelina.address = QHostAddress(QStringLiteral("192.0.2.21"));
+    anvelina.boardType = HPSDRHW::OrionMKII;
+    anvelina.name = QString::fromLatin1(BoardCapsTable::forBoard(anvelina.boardType).displayName);
+    anvelina.modelOverride = HPSDRModel::ANVELINAPRO3;
+    settings.saveRadio(anvelina, false, false);
+    QVERIFY(settings.save());
+
+    GuiConnectionController controller;
+    keepRadioTrafficOnLoopback(controller);
+    controller.start({});
+    controller.showConnections();
+    const auto typedModel = [&controller, &typed] {
+        for (QTreeWidgetItemIterator it(controller.selector()->findChild<QTreeWidget*>()); *it; ++it) {
+            if ((*it)->text(0) == typed.name) { return (*it)->text(4); }
+        }
+        return QString();
+    };
+    QTRY_COMPARE(typedModel(), QStringLiteral("Unknown"));
+    RadioDiscovery* discovery = controller.sessions()->window()->radioModel()->discovery();
+    QSignalSpy heard(discovery, &RadioDiscovery::radioDiscovered);
+    // Its own address and port are asked, then it is found again.
+    RadioIdentityCheck check(discovery, typed);
+    QSignalSpy answered(&check, &RadioIdentityCheck::answered);
+    check.start();
+    QTRY_COMPARE_WITH_TIMEOUT(answered.count(), 1, 10000);
+    discovery->probeAddress(typed.address, typed.port, std::chrono::milliseconds(1500));
+    QTRY_VERIFY_WITH_TIMEOUT(heard.count() >= 2, 10000);
+    const QString mac = heard.first().at(0).value<RadioInfo>().macAddress;
+    QVERIFY(!mac.isEmpty());
+
+    auto* tree = controller.selector()->findChild<QTreeWidget*>(QStringLiteral("connectionSelectorTargets"));
+    QVERIFY(tree);
+    const auto names = [tree] {
+        QStringList found;
+        for (QTreeWidgetItemIterator it(tree); *it; ++it) { found << (*it)->text(0); }
+        return found;
+    };
+    QTRY_COMPARE(settings.savedRadio(typed.macAddress)->reportedMac, mac);
+    QTRY_COMPARE(names().filter(typed.name).size(), 1);
+    QTRY_COMPARE(typedModel(), QString::fromLatin1(displayName(HPSDRModel::HERMESLITE)));
+    const QStringList rows = names();
+    qInfo().noquote() << rows.join(QStringLiteral(" | "));
+    QCOMPARE(rows.filter(QStringLiteral("Hermes")).size(), 0);   // no second row for it
+    QVERIFY(rows.contains(QString::fromLatin1(displayName(HPSDRModel::ANAN_G2))));
+    QVERIFY(rows.contains(QString::fromLatin1(displayName(HPSDRModel::ANVELINAPRO3))));
+    QCOMPARE(settings.savedRadios().size(), 3);
+    if (const QString folder = qEnvironmentVariable("NEREUS_DSP_UI_CAPTURE_DIR"); !folder.isEmpty()) {
+        applyDarkPalette(*qApp);
+        applyAppBaselineQss(*qApp);
+        applyWorkspacePalette(*qApp);
+        controller.selector()->resize(900, 640);
+        QCoreApplication::processEvents();
+        QVERIFY(controller.selector()->grab().save(folder + QStringLiteral("/radio-list.png")));
+    }
     controller.shutdown();
 }
 
@@ -802,6 +1321,99 @@ void TestGuiConnectionController::aManualReconnectReadsTheStoresLastAddresses()
         QVERIFY2(Test::Rendezvous::waitForHandshake(*client, 5000, &handshakeWhy),
                  qPrintable(handshakeWhy));
     }
+    controller.shutdown();
+}
+
+void TestGuiConnectionController::aCoresRadioIsNamedByItsModel_data()
+{
+    QTest::addColumn<QString>("coreName");
+    QTest::addColumn<QString>("shown");
+    const QString board =
+        QString::fromLatin1(BoardCapsTable::forBoard(HPSDRHW::OrionMKII).displayName);
+    QTest::newRow("the board's name")
+        << board << QString::fromLatin1(displayName(HPSDRModel::ANVELINAPRO3));
+    QTest::newRow("a typed name") << QStringLiteral("Shack radio") << QStringLiteral("Shack radio");
+}
+
+// The Core's row and "Current connection" name its radio's model, as the
+// radio list on this computer does. A board name saved before is replaced.
+void TestGuiConnectionController::aCoresRadioIsNamedByItsModel()
+{
+    QFETCH(QString, coreName);
+    QFETCH(QString, shown);
+    LoopbackCores cores;
+    RadioInfo radio;
+    radio.name = coreName;
+    radio.macAddress = QStringLiteral("02:00:00:00:00:01");
+    radio.boardType = HPSDRHW::OrionMKII;
+    cores.firstStation.setHpsdrModelForTest(HPSDRModel::ANVELINAPRO3);
+    cores.firstStation.setLastRadioInfoForTest(radio);
+    cores.firstStation.setNameForTest(coreName);
+    cores.firstStation.setConnectionStateForTest(ConnectionState::Connected);
+    QVERIFY(cores.start());
+    SavedCoreTarget saved = cores.firstTarget();
+    saved.lastRadioName =
+        QString::fromLatin1(BoardCapsTable::forBoard(HPSDRHW::OrionMKII).displayName);
+    saved.lastRadioMac = radio.macAddress;
+    QVERIFY(installTargets({saved}, QStringLiteral("a")));
+
+    GuiConnectionController controller;
+    controller.start({});
+    auto* remoteControls =
+        controller.sessions()->window()->findChild<RemoteConnectionController*>();
+    QVERIFY(remoteControls);
+    QTRY_COMPARE(remoteControls->radioText(), QStringLiteral("Radio: %1").arg(shown));
+    const auto savedName = [] {
+        CoreTargetStore store(AppSettings::instance());
+        return store.load() && store.target(QStringLiteral("a"))
+            ? store.target(QStringLiteral("a"))->lastRadioName : QString();
+    };
+    QTRY_COMPARE(savedName(), shown);
+    controller.shutdown();
+}
+
+// --station for a Core that is not in the saved list. With what it needs it
+// connects, and connects again after Disconnect; with the address alone it is
+// refused with the reason, and nothing is sent to the Core.
+void TestGuiConnectionController::commandLineCoreThatIsNotSavedConnects()
+{
+    LoopbackCores cores;
+    QVERIFY(cores.start());
+    StationStartupRequest request;
+    request.stationSpecified = true;
+    request.connection.url = cores.firstTarget().connection.url;
+    {
+        QSignalSpy dialled(&cores.firstListener, &QWebSocketServer::newConnection);
+        GuiConnectionController controller;
+        controller.start(request);
+        auto* client = controller.sessions()->window()->findChild<StationClient*>();
+        auto* remoteControls =
+            controller.sessions()->window()->findChild<RemoteConnectionController*>();
+        QVERIFY(client && remoteControls);
+        QTRY_VERIFY(client->lastError().contains(QStringLiteral("fingerprint")));
+        QVERIFY(remoteControls->detailText().contains(QStringLiteral("Last failure")));
+        QVERIFY(!client->isConnectionActive());
+        QCOMPARE(dialled.count(), 0);
+        controller.shutdown();
+    }
+
+    request.tokenSpecified = true;
+    request.connection.token = cores.firstServer.token();
+    request.allowUnpinnedSpecified = true;
+    GuiConnectionController controller;
+    controller.start(request);
+    auto* client = controller.sessions()->window()->findChild<StationClient*>();
+    auto* remoteControls =
+        controller.sessions()->window()->findChild<RemoteConnectionController*>();
+    QVERIFY(client && remoteControls);
+    QString why;
+    QVERIFY2(Test::Rendezvous::waitForHandshake(*client, 5000, &why), qPrintable(why));
+    QVERIFY(controller.sessions()->selection().savedId.isEmpty());
+    remoteControls->disconnectFromStation();
+    QTRY_VERIFY(!client->isConnectionActive());
+    QVERIFY(remoteControls->canConnect());
+    remoteControls->connectToStation();
+    QVERIFY2(Test::Rendezvous::waitForHandshake(*client, 5000, &why), qPrintable(why));
     controller.shutdown();
 }
 
@@ -1197,8 +1809,8 @@ int main(int argc, char** argv)
     QTEST_SET_MAIN_SOURCE_PATH
     // 88 s by itself on a hosted CI runner, and past ctest's 120 s with
     // every case still passing when the runner ran four tests at once (CI
-    // run 38999633360). Two groups run as their own ctest entries,
-    // tst_gui_connection_controller_selector and _reconnect
+    // run 38999633360). Three groups run as their own ctest entries,
+    // tst_gui_connection_controller_selector, _reconnect and _typedradio
     // (tests/CMakeLists.txt); the rest, with the pairing dialog cases, as
     // tst_gui_connection_controller. The limit is not raised.
     const std::optional<QStringList> arguments = NereusSDR::TestFunctionGroups::arguments(
@@ -1216,8 +1828,18 @@ int main(int argc, char** argv)
            QStringLiteral("disconnectCancelsRetryWithoutUsingHighlightedB"),
            QStringLiteral("connectionsDisconnectReopensConnectionsOnceWithoutDialling"),
            QStringLiteral("aManualReconnectReadsTheStoresLastAddresses"),
+           QStringLiteral("commandLineCoreThatIsNotSavedConnects"),
            QStringLiteral("savedRowShowsLastAuthenticatedAddress"),
-           QStringLiteral("verifiedPathWinnerIsKeptWithoutAnotherSnapshot")}}});
+           QStringLiteral("verifiedPathWinnerIsKeptWithoutAnotherSnapshot")}},
+         {QStringLiteral("typedradio"),
+          {QStringLiteral("typedInRadioIsConnectedAsWhatItReports"),
+           QStringLiteral("typedInRadioThatIsOffIsNotGuessed"),
+           QStringLiteral("aConnectWithNoAnswerSaysSoOnce"),
+           QStringLiteral("startupWaitsForARadioThatIsStillBooting"),
+           QStringLiteral("cancelRetryEndsTheLookForALostRadio"),
+           QStringLiteral("aLostLinkOpensConnectionsAndClosesIt"),
+           QStringLiteral("theOperatorEndsTheStartupWait"),
+           QStringLiteral("aRadioTypedInAndFoundIsOneRow")}}});
     return arguments ? QTest::qExec(&test, *arguments) : 1;
 }
 

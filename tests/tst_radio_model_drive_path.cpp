@@ -41,6 +41,10 @@
 //   console.cs:46720-46751 [v2.10.3.13] — dBm math kernel.
 //   clsHardwareSpecific.cs:655-683 [v2.10.3.13] — ANAN-8000D row (80m=50.5).
 //   clsHardwareSpecific.cs:769-797 [v2.10.3.13-beta2] — HL2 row.
+//
+// Modification history (NereusSDR):
+//   2026-12-27 - The unkey after a keyed retune takes the new band's power.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -1491,12 +1495,9 @@ private slots:
         slice->setFrequency(7100000.0);
         pump();
         QCOMPARE(tx.tunePowerForTxBand(), 20);
+        // The unkey loads the new band's tune power (HdwMOXChanged,
+        // updateVFOFreqs, console.cs:29144 [v2.10.3.15]).
         mox->setMox(false);
-        pump();
-        QCOMPARE(tx.tunePowerForTxBand(), 20);
-
-        // The next band change after unkey loads the new band's tune power.
-        slice->setFrequency(7150000.0);
         pump();
         QCOMPARE(tx.tunePowerForTxBand(), 60);
     }
@@ -1548,7 +1549,7 @@ private slots:
         pump();
         QVERIFY2(!conn->txDriveLog.isEmpty(), "the 20 m gain edit moved no drive");
 
-        // After unkey the next band change moves the row.
+        // The unkey moves the row, once.
         mox->setMox(false);
         pump();
         slice->setFrequency(18110000.0);
@@ -1558,10 +1559,11 @@ private slots:
     }
 
     // Keys on 80 m, retunes the slice to 40 m while keyed and unkeys. The
-    // TXBand setter returned while MOX (//[2.10.3.6]MW0LGE no band change on
-    // TX fix), so _tx_band stays 80 m until the next band change. The 40 m
+    // TXBand setter returns while MOX (//[2.10.3.6]MW0LGE no band change on
+    // TX fix), so _tx_band stays 80 m until the unkey, which runs the VFO
+    // handler again (updateVFOFreqs, console.cs:29144 [v2.10.3.15]). The 40 m
     // row gets a gain of its own so a drive on the wrong band shows.
-    static void holdEightyWithSliceOnForty(RadioModel& model)
+    static void retuneEightyToFortyKeyed(RadioModel& model)
     {
         SliceModel* slice = model.activeSlice();
         QVERIFY(slice != nullptr);
@@ -1576,10 +1578,11 @@ private slots:
         pump();
         slice->setFrequency(7100000.0);
         pump();
+        QCOMPARE(model.paOnAirBandIndex(), static_cast<int>(Band::Band80m));
         mox->setMox(false);
         pump();
         QCOMPARE(bandFromFrequency(slice->frequency()), Band::Band40m);
-        QCOMPARE(model.paOnAirBandIndex(), static_cast<int>(Band::Band80m));
+        QCOMPARE(model.paOnAirBandIndex(), static_cast<int>(Band::Band40m));
     }
 
     // TUNE-on drive reads _tx_band. From Thetis console.cs:30098
@@ -1590,9 +1593,9 @@ private slots:
     // SetPowerUsingTargetDBM (console.cs:46762-46808 [v2.10.3.15]) takes the
     // tune slider's value (ptbTune, set to the TXBand's tune power) and
     //   gbb = GainByBand(TXBand, new_pwr);
-    //   25 W at the 80m gain 50.5 dB: wire 33..35 (tuneEngage above).
-    //   60 W at the 40m gain 40.5 dB would be about 168.
-    void tuneOn_afterKeyedRetune_drivesTheHeldTxBand()
+    //   60 W at the 40m gain 40.5 dB: wire about 168.
+    //   25 W at the 80m gain 50.5 dB would be 33..35 (tuneEngage above).
+    void tuneOn_afterKeyedRetune_drivesTheNewTxBand()
     {
         RadioModel model;
         MockConnection* conn = nullptr;
@@ -1604,15 +1607,15 @@ private slots:
         tx.setTunePowerForBand(Band::Band80m, 25);
         tx.setTunePowerForBand(Band::Band40m, 60);
         pump();
-        holdEightyWithSliceOnForty(model);
-        QCOMPARE(tx.tunePowerForTxBand(), 25);
+        retuneEightyToFortyKeyed(model);
+        QCOMPARE(tx.tunePowerForTxBand(), 60);
 
         conn->txDriveLog.clear();
         model.setTune(true);
         pump();
         QVERIFY2(!conn->txDriveLog.isEmpty(), "TUN-on pushed no drive");
         const int wireByte = conn->txDriveLog.last();
-        QVERIFY2(wireByte >= 33 && wireByte <= 35, qPrintable(QString::number(wireByte)));
+        QVERIFY2(wireByte >= 166 && wireByte <= 170, qPrintable(QString::number(wireByte)));
 
         model.setTune(false);
         pump();
@@ -1624,10 +1627,10 @@ private slots:
     //   case 0: //normal
     //       new_pwr = ptbPWR.Value;
     //       power_by_band[(int)_tx_band] = new_pwr;
-    // and GainByBand(TXBand, new_pwr), so it drives the held transmit band.
-    //   100 W at the 80m gain 50.5 dB: wire 66..70 (pwrSlider tests above).
-    //   100 W at the 40m gain 40.5 dB would be about 217.
-    void firstMoxSeed_afterKeyedRetune_drivesTheHeldTxBand()
+    // and GainByBand(TXBand, new_pwr), so it drives the transmit band.
+    //   100 W at the 40m gain 40.5 dB: wire about 217.
+    //   100 W at the 80m gain 50.5 dB would be 66..70 (pwrSlider tests above).
+    void firstMoxSeed_afterKeyedRetune_drivesTheNewTxBand()
     {
         RadioModel model;
         MockConnection* conn = nullptr;
@@ -1638,8 +1641,9 @@ private slots:
         tx.setPower(50);
         pump();
         tx.setPower(100);
+        tx.setPowerForBand(Band::Band40m, 100);
         pump();
-        holdEightyWithSliceOnForty(model);
+        retuneEightyToFortyKeyed(model);
         QCOMPARE(tx.power(), 100);
 
         conn->txDriveLog.clear();
@@ -1647,7 +1651,7 @@ private slots:
         pump();
         QVERIFY2(!conn->txDriveLog.isEmpty(), "the seed pushed no drive");
         const int wireByte = conn->txDriveLog.last();
-        QVERIFY2(wireByte >= 66 && wireByte <= 70, qPrintable(QString::number(wireByte)));
+        QVERIFY2(wireByte >= 215 && wireByte <= 219, qPrintable(QString::number(wireByte)));
     }
 
     // ── The two-tone start drives through the PA gain ────────────────────────
@@ -1684,7 +1688,7 @@ private slots:
         model.moxController()->setMoxCheck({});
     }
 
-    void twoToneStart_drivesThePaGainForTheHeldTxBand()
+    void twoToneStart_afterKeyedRetune_drivesTheNewTxBand()
     {
         RadioModel model;
         MockConnection* conn = nullptr;
@@ -1706,7 +1710,7 @@ private slots:
         pump();
         tx.setPower(100);
         pump();
-        holdEightyWithSliceOnForty(model);
+        retuneEightyToFortyKeyed(model);
 
         // console.TwoTone = true before console.MOX = true.
         bool activeAtKey = false;
@@ -1722,7 +1726,7 @@ private slots:
         QVERIFY(activeAtKey);
         QVERIFY2(!conn->txDriveLog.isEmpty(), "two-tone start pushed no drive");
         const int wireByte = conn->txDriveLog.last();
-        QVERIFY2(wireByte >= 33 && wireByte <= 35, qPrintable(QString::number(wireByte)));
+        QVERIFY2(wireByte >= 166 && wireByte <= 170, qPrintable(QString::number(wireByte)));
 
         stopTwoTone(model);
         QVERIFY(!model.twoToneController()->isActive());

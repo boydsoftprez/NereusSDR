@@ -40,6 +40,22 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - A connect that times out stops the radio it started.
+//                J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
+//   2026-12-26 - Every send looks for a stop of the whole program first
+//                (noteSending), so none goes out keyed after one.
+//                J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - The output pins' band is found with the SWL bands
+//                (BandDefaults::outputPinBandFromFrequency), so the SWL
+//                tab's ticks are sent. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
+//   2026-12-25 - Byte 1397 follows the band on an Anvelina PRO III set to it
+//                (composedDxByte). J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
+//   2026-12-22: Exclude pending P2 speaker packets from drift detection.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-01 - Keep radio-speaker audio clocked with zero PCM when the
 //                mixer has no output, independently of computer sidetone.
 //                NereusSDR-original transport repair; J.J. Boyd KG4VCF,
@@ -230,6 +246,11 @@
 //   2026-10-26 - CW transmit early fix wave I1: clearing the cut sends
 //                CmdTx and high priority with the restored CW state.
 //                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-26 - onReadyRead reads at most kMaxDatagramsPerRead datagrams a
+//                call and then lets the calls posted to its thread run, so
+//                an unkey never waits behind received packets.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                Claude Code.
 // =================================================================
 
 //
@@ -439,6 +460,7 @@ warren@wpratt.com
 #include "codec/P2CodecOrionMkII.h"
 #include "codec/P2CodecSaturn.h"
 #include "models/Band.h"
+#include "models/BandDefaults.h"
 #include "platform/ThreadPlacement.h"
 #include "TxIqNativeDest.h"
 
@@ -1629,13 +1651,14 @@ void P2RadioConnection::setPreamp(bool enabled)
     }
 }
 
-void P2RadioConnection::setRx1Preamp(bool enabled)
+void P2RadioConnection::setRx2Preamp(bool enabled)
 {
-    // Phase 3P-B Task 10: per-ADC RX1 preamp for OrionMKII family.
-    // Routes to byte 1403 bit 1 in CmdHighPriority via buildCodecContext():
-    //   ctx.p2Rx1Preamp = (m_rx[1].preamp != 0)
+    // Level Cal: Thetis SetRX2Preamp sets prn->rx[1].preamp, byte 1403
+    // bit 1 in CmdHighPriority, via buildCodecContext():
+    //   ctx.p2Rx2Preamp = (m_rx[1].preamp != 0)
     // P2CodecOrionMkII::composeCmdHighPriority:
-    //   buf[1403] = p2Rx1Preamp << 1 | rxPreamp[0]
+    //   buf[1403] = p2Rx2Preamp << 1 | rxPreamp[0]
+    // RX1's preamp is bit 0 (setPreamp).
     m_rx[1].preamp = enabled ? 1 : 0;
     if (m_running) {
         sendCmdHighPriority();
@@ -1653,6 +1676,7 @@ void P2RadioConnection::setTxDrive(int level)
 
 void P2RadioConnection::setMox(bool enabled)
 {
+    if (enabled) { noteSending(); }   // a key from before a stop is refused below
     // Once a generation is terminal, late queued control work may still call
     // this slot. It must neither emit another packet nor latch keyed state
     // that a later connection generation could inherit.
@@ -2057,6 +2081,26 @@ void P2RadioConnection::setLiveReceiverSlots(quint32 slotMask)
 }
 
 // ---------------------------------------------------------------------------
+// applyReceiverUpdate: every setter below sends its own high-priority packet,
+// and between the first and the last of them the packet mixed old and new
+// receivers: the band outputs (bytes 1401 and 1397) went to 0 or to another
+// band for some milliseconds. One packet, once all of it is in.
+// ---------------------------------------------------------------------------
+void P2RadioConnection::applyReceiverUpdate(const ReceiverUpdate& update)
+{
+    m_receiverUpdateOpen = true;
+    m_receiverUpdateSend = false;
+    m_receiverUpdateBandOutputs = false;
+    RadioConnection::applyReceiverUpdate(update);
+    m_receiverUpdateOpen = false;
+    if (m_receiverUpdateSend) {
+        sendCmdHighPriority();
+    } else if (m_receiverUpdateBandOutputs) {
+        pushBandOutputsIfChanged();
+    }
+}
+
+// ---------------------------------------------------------------------------
 // setHpfBypassOnTx: "HPF Bypass on TX" (plan Task 14). Stored by the base
 // and read by buildCodecContext; sent at once, because Thetis's setter
 // re-applies the high-pass immediately (console.cs:18754-18762
@@ -2312,7 +2356,7 @@ quint64 P2RadioConnection::ocBandFrequencyHz() const
 quint8 P2RadioConnection::composedOcByte() const
 {
     if (m_ocMatrix && m_caps && m_caps->ocOutputCount > 0) {
-        const Band currentBand = bandFromFrequency(static_cast<double>(ocBandFrequencyHz()));
+        const Band currentBand = BandDefaults::outputPinBandFromFrequency(double(ocBandFrequencyHz()));
         // 3M-1a E.7: was m_tx[0].pttOut != 0
         // Keyed, each TX pin is masked by its TX pin action against MOX,
         // TUNE and two-tone (OcMatrix::maskFor, Penny.cs UpdateExtCtrl):
@@ -2322,6 +2366,17 @@ quint8 P2RadioConnection::composedOcByte() const
         return m_ocMatrix->maskFor(currentBand, m_mox, ocTune(), ocTwoTone());
     }
     return 0;
+}
+
+quint8 P2RadioConnection::composedDxByte() const
+{
+    if (m_ocMatrix && m_hardwareProfile.model == HPSDRModel::ANVELINAPRO3
+        && m_ocMatrix->dxFollowsBand()) {
+        return m_ocMatrix->dxMaskFor(
+            BandDefaults::outputPinBandFromFrequency(double(ocBandFrequencyHz())),
+            m_mox, ocTune(), ocTwoTone());
+    }
+    return ocExtrasByte();
 }
 
 // ---------------------------------------------------------------------------
@@ -2337,20 +2392,28 @@ quint8 P2RadioConnection::composedOcByte() const
 //             if (listenSock != INVALID_SOCKET && prn->sendHighPriority != 0)
 //                 CmdHighPriority();
 // A band change that leaves the byte alone sends nothing; the band shown
-// with the byte is still updated.
+// with the byte is still updated. The Anvelina's DX byte counts the same way
+// (SetOCExtraBits, onOcExtrasChanged below).
 // ---------------------------------------------------------------------------
 void P2RadioConnection::pushBandOutputsIfChanged()
 {
     if (!m_running) {
         return;
     }
+    if (m_receiverUpdateOpen) {
+        m_receiverUpdateBandOutputs = true;
+        return;
+    }
     const quint8 byte = (m_useLegacyP2Codec || !m_codec) ? quint8(0) : composedOcByte();
-    if (int(byte) != publishedOcByte()) {
+    const bool dxChanged = !m_useLegacyP2Codec && m_codec
+        && m_hardwareProfile.model == HPSDRModel::ANVELINAPRO3
+        && int(composedDxByte()) != publishedDxOutputs();
+    if (int(byte) != publishedOcByte() || dxChanged) {
         sendCmdHighPriority();
         return;
     }
     publishBandOutputs(byte,
-                       int(bandFromFrequency(static_cast<double>(ocBandFrequencyHz()))),
+                       int(BandDefaults::outputPinBandFromFrequency(double(ocBandFrequencyHz()))),
                        m_mox);
 }
 
@@ -2859,6 +2922,7 @@ void P2RadioConnection::noteTxIqPadding(qint64 nowNs, int underrunSamples)
 
 int P2RadioConnection::serviceTxIqSend(qint64 nowNs, TxIqFrameSink sink, void* ctx)
 {
+    noteSending();
     // The transmit cut (2026-10-15) reads as unkeyed.
     const bool keyed = wireMox();
     qint64 gapNs = 0;
@@ -3037,7 +3101,13 @@ int P2RadioConnection::serviceRadioAudioSend(qint64 nowNs, TxIqFrameSink sink, v
     int sent = 0;
     float lr[2 * kRadioAudioSpp];
     char packet[kRadioAudioPacketBytes];
+    // A late wake leaves several packets in the ring that would already
+    // have been sent on time. Once the estimated lead runs out, keep the
+    // original refill and drift policy for the whole pass.
+    const bool hasLead = m_radioAudioLead > 0.0;
     while (m_radioAudioLead + kRadioAudioSpp <= kRadioAudioTargetLeadFrames) {
+        const int room = static_cast<int>(kRadioAudioTargetLeadFrames - m_radioAudioLead);
+        const int otherDueFrames = hasLead ? (room / kRadioAudioSpp - 1) * kRadioAudioSpp : 0;
         // Keep the radio codec clocked even when no mixer source contributes
         // PCM (for example, the only slice is transmitting with MON off).
         // ANAN-200D P2 v1.8 gates hardware sidetone's I2S output on the host
@@ -3046,7 +3116,7 @@ int P2RadioConnection::serviceRadioAudioSend(qint64 nowNs, TxIqFrameSink sink, v
         // powered: console.cs:27749-27771 [v2.10.3.15]. This is an original
         // sender-side repair; the mixer, key state and audio ownership stay
         // unchanged. takeRadioAudio retains its cushion/re-prime contract.
-        if (!takeRadioAudio(lr, kRadioAudioSpp)) {
+        if (!takeRadioAudio(lr, kRadioAudioSpp, otherDueFrames)) {
             std::fill_n(lr, 2 * kRadioAudioSpp, 0.0f);
         }
         composeRadioAudioPacket(lr, packet);
@@ -3886,9 +3956,10 @@ void P2RadioConnection::setTxStepAttenuation(int dB)
 
 void P2RadioConnection::onReadyRead()
 {
-    // One drain is one batch: ReceiverManager holds the stamped I/Q it
-    // queues to the DSP worker until iqBatchFinished, and frameReceived is
-    // emitted once at the end, so the drain costs one post per stream and
+    // One read is one batch (a drain, unless kMaxDatagramsPerRead ends it
+    // first): ReceiverManager holds the stamped I/Q it queues to the DSP
+    // worker until iqBatchFinished, and frameReceived is emitted once at
+    // the end, so the read costs one post per stream and
     // one to the main thread rather than one of each per packet. Samples
     // and their order per stream are unchanged.
     const bool outerDrain = !m_inIqDrain;
@@ -3908,7 +3979,13 @@ void P2RadioConnection::onReadyRead()
             emit frameReceived();
         }
     });
-    while (m_socket && m_socket->hasPendingDatagrams()) {
+    // At most kMaxDatagramsPerRead, then back to the event loop so the calls
+    // posted to this thread run (setMox, the transmit cut) and the heartbeat
+    // with them; the read notifier calls back for the rest.
+    int datagramsRead = 0;
+    while (datagramsRead < kMaxDatagramsPerRead
+           && m_socket && m_socket->hasPendingDatagrams()) {
+        ++datagramsRead;
         QNetworkDatagram datagram = m_socket->receiveDatagram();
         QByteArray data = datagram.data();
         quint16 sourcePort = datagram.senderPort();
@@ -4065,6 +4142,10 @@ void P2RadioConnection::onReadyRead()
                                   << "from" << datagram.senderAddress().toString();
             break;
         }
+    }
+    if (datagramsRead == kMaxDatagramsPerRead
+        && m_socket && m_socket->hasPendingDatagrams()) {
+        letPostedCallsRunBeforeNextRead();
     }
 }
 
@@ -4547,7 +4628,7 @@ CodecContext P2RadioConnection::buildCodecContext() const
     // Per-RX preamp (index 0 = RX1 preamp at byte 1403 bit 0,
     // m_rx[1].preamp = RX2 preamp at byte 1403 bit 1)
     ctx.rxPreamp[0]  = (m_rx[0].preamp != 0);
-    ctx.p2Rx1Preamp  = (m_rx[1].preamp != 0);  // "Mercury Attenuator" byte bit 1
+    ctx.p2Rx2Preamp  = (m_rx[1].preamp != 0);  // "Mercury Attenuator" byte bit 1
 
     // RX per-DDC state (up to 7 DDCs)
     for (int i = 0; i < 7; ++i) {
@@ -4751,7 +4832,7 @@ CodecContext P2RadioConnection::buildCodecContext() const
     // carries it, as byte 1401 carries the OC byte. The codec's gate reads
     // the model, which this context did not carry before (no compose read
     // it; the DDC assignment takes RadioModel::currentCodecContext's).
-    ctx.ocExtrasByte = ocExtrasByte();
+    ctx.ocExtrasByte = composedDxByte();
     ctx.model        = m_hardwareProfile.model;
 
     // The speaker amplifier mute, high-priority byte 1400 bit 1, only on a
@@ -4788,6 +4869,10 @@ void P2RadioConnection::composeCmdGeneral(char buf[60]) const
     memcpy(buf, tmp, 60);
 }
 
+// The Anvelina PRO III's DX outputs in the high-priority packet (Spec:
+// Open_Collector_Anvelina_DX for Thetis (EU2AV, 2026-05-21), page 2).
+static constexpr int kDxOutputsOffset = 1397;
+
 void P2RadioConnection::composeCmdHighPriority(char buf[kBufLen]) const
 {
     // Plan Task 14 fix wave (R-R3-49): byte 1401 of this packet is the band
@@ -4795,7 +4880,7 @@ void P2RadioConnection::composeCmdHighPriority(char buf[kBufLen]) const
     // window shows it (RadioModel::bandOutputsByte), as Thetis's LED strip
     // shows the bits UpdateExtCtrl returned (console.cs:29106-29107
     // [v2.10.3.15]).
-    const int band = int(bandFromFrequency(static_cast<double>(ocBandFrequencyHz())));
+    const int band = int(BandDefaults::outputPinBandFromFrequency(double(ocBandFrequencyHz())));
     if (m_useLegacyP2Codec || !m_codec) {
         composeCmdHighPriorityLegacy(buf);
         // The rollback compose does not write byte 1401: the radio gets 0.
@@ -4807,6 +4892,9 @@ void P2RadioConnection::composeCmdHighPriority(char buf[kBufLen]) const
     m_codec->composeCmdHighPriority(ctx, tmp);
     memcpy(buf, tmp, kBufLen);
     publishBandOutputs(ctx.ocByte, band, m_mox);
+    if (ctx.model == HPSDRModel::ANVELINAPRO3) {
+        publishDxOutputs(tmp[kDxOutputsOffset]);
+    }
 }
 
 void P2RadioConnection::composeCmdRx(char buf[kBufLen]) const
@@ -5071,6 +5159,7 @@ QByteArray P2RadioConnection::buildCmdGeneralPacket()
 
 void P2RadioConnection::sendCmdGeneral()
 {
+    noteSending();
     const QByteArray pkt = buildCmdGeneralPacket();
     // From Thetis network.c:910
     // sendPacket(listenSock, packetbuf, sizeof(packetbuf), prn->base_outbound_port);
@@ -5105,6 +5194,11 @@ QByteArray P2RadioConnection::buildCmdHighPriorityPacket()
 
 void P2RadioConnection::sendCmdHighPriority()
 {
+    if (m_receiverUpdateOpen) {
+        m_receiverUpdateSend = true;
+        return;
+    }
+    noteSending();
     const QByteArray pkt = buildCmdHighPriorityPacket();
     // From Thetis network.c:1062
     // sendPacket(listenSock, packetbuf, BUFLEN, prn->base_outbound_port + 3);
@@ -5140,6 +5234,7 @@ QByteArray P2RadioConnection::buildCmdRxPacket()
 
 void P2RadioConnection::sendCmdRx()
 {
+    noteSending();
     const QByteArray pkt = buildCmdRxPacket();
     // From Thetis network.c:1178
     m_socket->writeDatagram(pkt, m_radioInfo.address, m_baseOutboundPort + 1);
@@ -5159,6 +5254,7 @@ QByteArray P2RadioConnection::buildCmdTxPacket()
 
 void P2RadioConnection::sendCmdTx()
 {
+    noteSending();
     const QByteArray pkt = buildCmdTxPacket();
     // From Thetis network.c:1247
     m_socket->writeDatagram(pkt, m_radioInfo.address, m_baseOutboundPort + 2);
@@ -5431,7 +5527,6 @@ void P2RadioConnection::onConnectTimeout()
     // TX-IQ, heartbeat, and reconnect timers, close the socket, and clear
     // m_running. m_intentionalDisconnect is set so any straggling datagrams
     // drained later are dropped without re-arming the state machine.
-    m_running = false;
     m_intentionalDisconnect = true;
     m_linkLossLatched = true;
     ++m_connectionGeneration;
@@ -5443,7 +5538,17 @@ void P2RadioConnection::onConnectTimeout()
     if (m_p2HeartbeatTimer) { m_p2HeartbeatTimer->stop(); }
     if (m_reconnectTimer) { m_reconnectTimer->stop(); }
     if (m_establishedSilenceTimer) { m_establishedSilenceTimer->stop(); }
-    if (m_socket) { m_socket->close(); }
+    // The start may have reached a radio whose data does not reach us. Left
+    // running it answers every scan as in use, so our next try would leave it
+    // alone. Stopped as disconnect() does.
+    m_running = false;
+    if (m_socket && !m_radioInfo.address.isNull()) {
+        QThread::msleep(kStopQuiesceMs);
+        sendCmdHighPriority();
+        m_socket->flush();
+        QThread::msleep(kStopDrainMs);
+        m_socket->close();
+    }
     setState(ConnectionState::Disconnected);
 
     emit connectFailed(ConnectFailure::Timeout,

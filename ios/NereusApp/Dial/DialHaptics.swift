@@ -8,7 +8,7 @@ import UIKit
 enum DialImpact: Equatable, Sendable {
     /// Each detent.
     case light
-    /// Each whole kilohertz.
+    /// Each whole kilohertz, or each tenth step on the Driving page.
     case rigid
     /// Each step a flag or passband drag moves its slice: softer than a detent.
     case soft
@@ -27,7 +27,8 @@ protocol DialImpactGenerator: AnyObject {
 /// dial's events come. A fast spin passes many detents a frame, so the
 /// ticks are held to one every ``DialFeel/minimumTickInterval`` (and the
 /// bumps likewise, on their own), keeping a spin a train of ticks rather
-/// than a buzz; a whole kilohertz passed in a frame still bumps.
+/// than a buzz; a whole kilohertz passed in a frame still bumps. On the
+/// Driving page each tenth step bumps in the kilohertz's place.
 @MainActor
 final class DialHaptics {
     private let generator: DialImpactGenerator
@@ -63,13 +64,20 @@ final class DialHaptics {
     /// the interval ago.
     func play(_ events: [DialEvent]) {
         let detent = events.contains { if case .detent = $0 { true } else { false } }
-        let kilohertz = events.contains { if case .wholeKilohertz = $0 { true } else { false } }
+        let bump = events.contains { event in
+            switch event {
+            case .wholeKilohertz, .tenthStep:
+                true
+            case .detent:
+                false
+            }
+        }
         let now = clock()
         if detent, ticksOnDetents, lastLight.map({ now - $0 >= interval }) ?? true {
             lastLight = now
             generator.impact(.light)
         }
-        if kilohertz, bumpsOnKilohertz, lastRigid.map({ now - $0 >= interval }) ?? true {
+        if bump, bumpsOnKilohertz, lastRigid.map({ now - $0 >= interval }) ?? true {
             lastRigid = now
             generator.impact(.rigid)
         }

@@ -13,6 +13,14 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - The CW peak filter (on, type, tune, bandwidth, gain) is kept
+//                across a channel rebuild. J.J. Boyd (KG4VCF), AI-assisted
+//                via Anthropic Claude Code.
+//   2026-12-25 - The automatic notch's tuning, live and across a channel
+//                rebuild (issue 785). J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
+//   2026-12-23 - The plugin slot (FX) is skipped during RADE. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-17 - Preserve requested SNB across a channel rebuild in RADE.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Display-only complex response of the RX passband, isolated
@@ -117,6 +125,11 @@
 //                 Control lane only; no I/Q or audio path changes.
 //                 NereusSDR-original. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-12-19 - The receive plugin slot (FX): m_pluginSlot, run in
+//                 processIq after DFNR and MNR, before the TCI tap
+//                 (receive plugins plan Task 5). NereusSDR-original.
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic Claude
+//                 Code.
 // =================================================================
 
 //=================================================================
@@ -1289,6 +1302,76 @@ void RxChannel::setAnrPosition(NrPosition p)
 }
 
 // ---------------------------------------------------------------------------
+// ANF tuning (issue 785), the same shape as NR1's above.
+// From Thetis Project Files/Source/Console/radio.cs:730-749 [v2.10.3.15]:
+// SetANFVals() hands WDSP.SetRXAANFVals(id, taps, delay, gain, leak) values
+// setup.cs has already scaled (1e-6 x gain, 1e-3 x leak). Thetis's
+// RXANFPosition (radio.cs:1608-1624 [v2.10.3.15]) is set together with every
+// noise reduction's; here only ANF moves.
+// ---------------------------------------------------------------------------
+
+void RxChannel::setAnfTuning(const AnfTuning& t)
+{
+    m_anfTuning = t;
+#ifdef HAVE_WDSP
+    runKeyed(laneParameter("setAnfTuning"), 0, [=, this]() {
+        SetRXAANFVals(m_channelId, t.taps, t.delay, t.gain, t.leakage);
+        SetRXAANFPosition(m_channelId, static_cast<int>(t.position));
+    });
+#endif
+}
+
+void RxChannel::setAnfTaps(int taps)
+{
+    m_anfTuning.taps = taps;
+#ifdef HAVE_WDSP
+    runKeyed(laneParameter("setAnfTaps"), 0, [=, this]() {
+        SetRXAANFTaps(m_channelId, taps);
+    });
+#endif
+}
+
+void RxChannel::setAnfDelay(int delay)
+{
+    m_anfTuning.delay = delay;
+#ifdef HAVE_WDSP
+    runKeyed(laneParameter("setAnfDelay"), 0, [=, this]() {
+        SetRXAANFDelay(m_channelId, delay);
+    });
+#endif
+}
+
+void RxChannel::setAnfGain(double gain)
+{
+    m_anfTuning.gain = gain;
+#ifdef HAVE_WDSP
+    runKeyed(laneParameter("setAnfGain"), 0, [=, this]() {
+        SetRXAANFGain(m_channelId, gain);
+    });
+#endif
+}
+
+void RxChannel::setAnfLeakage(double leakage)
+{
+    m_anfTuning.leakage = leakage;
+#ifdef HAVE_WDSP
+    runKeyed(laneParameter("setAnfLeakage"), 0, [=, this]() {
+        SetRXAANFLeakage(m_channelId, leakage);
+    });
+#endif
+}
+
+void RxChannel::setAnfPosition(NrPosition p)
+{
+    m_anfTuning.position = p;
+#ifdef HAVE_WDSP
+    runKeyed(laneParameter("setAnfPosition"), 0, [=, this]() {
+        SetRXAANFPosition(m_channelId, static_cast<int>(p));
+    });
+#endif
+}
+
+// ---------------------------------------------------------------------------
 // NR2 — EMNR tuning (Sub-epic C-1)
 // Porting from Thetis setup.cs:34711-34748, radio.cs:2062-2213 [v2.10.3.13]
 // All post2 values are raw passthrough to WDSP (verified: radio.cs properties
@@ -2155,6 +2238,7 @@ void RxChannel::setApfFreq(double hz)
 
 void RxChannel::setApfBandwidth(double hz)
 {
+    m_apfBandwidthHz = hz;
 #ifdef HAVE_WDSP
     runKeyed(laneParameter("setApfBandwidth"), 0, [=, this]() {
         // From Thetis Project Files/Source/Console/radio.cs:1948-1965
@@ -2170,6 +2254,7 @@ void RxChannel::setApfBandwidth(double hz)
 
 void RxChannel::setApfGain(double gain)
 {
+    m_apfGainLinear = gain;
 #ifdef HAVE_WDSP
     runKeyed(laneParameter("setApfGain"), 0, [=, this]() {
         // From Thetis Project Files/Source/Console/radio.cs:1967-1984
@@ -2185,6 +2270,7 @@ void RxChannel::setApfGain(double gain)
 
 void RxChannel::setApfSelection(int selection)
 {
+    m_apfSelection = selection;
 #ifdef HAVE_WDSP
     runKeyed(laneParameter("setApfSelection"), 0, [=, this]() {
         // From Thetis Project Files/Source/Console/radio.cs:1986-2008
@@ -3322,6 +3408,24 @@ void RxChannel::processIq(float* inI, float* inQ,
     }
 #endif
 
+#ifdef HAVE_PLUGIN_HOST
+    // Receive plugins plan Task 5 — post-fexchange2 plugin slot (FX).
+    // Runs after DFNR and MNR and before the TCI tap, so the plugin hears
+    // what the operator would hear and its output reaches the speaker, VAX,
+    // TCI and recording alike (design V2). outI/outQ are 48 kHz stereo
+    // float here. The slot does nothing unless a plugin is published, on
+    // and not bypassed; it locks nothing and allocates nothing
+    // (RxPluginSlot.h). Timed for the slow NR call log as the FX stage.
+    // Not during RADE, as the noise reduction above: the decoder is fed
+    // this audio.
+    if (!modemNoiseBypass()) {
+        const qint64 fxNs = m_pluginSlot.process(outI, outQ, postCount);
+        if (fxNs >= 0) {
+            WdspNoteNrCall(m_channelId, fxNs, WDSP_NR_STAGE_FX);
+        }
+    }
+#endif
+
     // Phase 3J-1 Task 16.2 — TCI audio tap.
     // Emit post-DSP stereo audio for any TCI clients subscribed via the
     // TciServer audio binary pipeline (Phase 16 Task 16.3). This fires
@@ -3756,7 +3860,17 @@ RxChannelState RxChannel::captureState() const
     s.activeNr            = activeNr();
     s.nnrTuning           = nnrTuning();
     s.nnrLimit            = nnrLimit();
+    s.anfTaps             = m_anfTuning.taps;
+    s.anfDelay            = m_anfTuning.delay;
+    s.anfGain             = m_anfTuning.gain;
+    s.anfLeakage          = m_anfTuning.leakage;
+    s.anfPosition         = m_anfTuning.position;
     s.anfEnabled          = m_anfEnabled.load();
+    s.apfEnabled          = m_apfEnabled.load();
+    s.apfSelection        = m_apfSelection;
+    s.apfFreqHz           = m_apfFreqHz;
+    s.apfBandwidthHz      = m_apfBandwidthHz;
+    s.apfGainLinear       = m_apfGainLinear;
     s.snbEnabled          = snbEnabled();
 
     // EQ
@@ -3811,7 +3925,17 @@ void RxChannel::applyState(const RxChannelState& s)
     requestNnrLimit(s.nnrLimit);   // before the tuning, which applies it
     setNnrTuning(s.nnrTuning);
     setActiveNr(s.activeNr);
+    setAnfTuning({s.anfTaps, s.anfDelay, s.anfGain, s.anfLeakage, s.anfPosition});
     setAnfEnabled(s.anfEnabled);
+    if (s.apfSelection >= 0) {
+        // The type goes last, as when RadioModel sets up a new receiver, so
+        // the chosen filter is designed once.
+        setApfBandwidth(s.apfBandwidthHz);
+        setApfGain(s.apfGainLinear);
+        setApfFreq(s.apfFreqHz);
+        setApfSelection(s.apfSelection);
+    }
+    setApfEnabled(s.apfEnabled);
     setSnbEnabled(s.snbEnabled);
 
     // EQ

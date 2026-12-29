@@ -53,7 +53,8 @@
 //                          show it (Task 33 follow-up, txReadingsVersion 1)
 //   forwardRawPowerWatts, forwardAdcVolts, reflectedAdcVolts
 //                          Core-scaled PA Values from the current radio's
-//                          model and raw ADC sample (txReadingsVersion 2)
+//                          model and raw ADC sample (txReadingsVersion 2);
+//                          the watts take the band's watt meter correction
 //   eqDb, levelerDb, levelerGainDb, cfcDb, cfcGainDb, alcGainDb, alcGroupDb
 //                          Thetis's EQ, LEVELER, LVL_G, CFC_AV, CFC_G,
 //                          ALC_G and ALC_GROUP readings, with the meters, as

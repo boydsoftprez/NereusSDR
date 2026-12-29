@@ -38,8 +38,9 @@ warren@wpratt.com
 //   1. FIRE ONCE PER TICK: the signal fires exactly once per tickForTest()
 //      call when m_running is true and m_connection is set.
 //
-//   2. CORRECT FRAME COUNT: the second argument (frames) equals
-//      m_outputBufferSize (the kBufSize constructor argument).
+//   2. CORRECT FRAME COUNT: the second argument (frames) is the mic
+//      block's length at the monitor's own rate, 96 kHz, whatever rate the
+//      radio takes its transmit I/Q at.
 //
 //   3. MULTI-CYCLE: the signal fires on every tick over multiple cycles.
 //
@@ -77,6 +78,9 @@ warren@wpratt.com
 //   2026-04-28 — Phase 3M-1c E.1: tickForTest now takes (samples, frames).
 //                 TxMicRouter is no longer the PC-mic source; tests push
 //                 samples directly.  J.J. Boyd (KG4VCF), AI-assisted.
+//   2026-12-22 — The frame count is the 96 kHz monitor block's, not the
+//                 I/Q block's.  J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 // =================================================================
 
 // no-port-check: NereusSDR-original test file. All Thetis source cites are
@@ -168,9 +172,9 @@ private slots:
         QCOMPARE(spy.count(), 1);
     }
 
-    // ── Second signal argument (frames) matches kBufSize ─────────────────────
+    // ── Second signal argument (frames) is the 96 kHz block ──────────────────
 
-    void sip1OutputReady_frameCountMatchesOutputBufferSize()
+    void sip1OutputReady_frameCountIsTheMonitorBlock()
     {
         qRegisterMetaType<const float*>("const float*");
 
@@ -186,7 +190,7 @@ private slots:
         QCOMPARE(spy.count(), 1);
         const QList<QVariant> args = spy.takeFirst();
         // args.at(1) is the `int frames` argument — always capturable.
-        QCOMPARE(args.at(1).value<int>(), kBufSize);
+        QCOMPARE(args.at(1).value<int>(), kBufSize * 2);
     }
 
     // ── Signal fires on every tick across multiple cycles ────────────────────
@@ -244,9 +248,9 @@ private slots:
         QCOMPARE(spy.count(), 0);
     }
 
-    // ── Frame count is correct for non-default outputBufferSize ──────────────
+    // ── The radio's I/Q rate does not change it ──────────────────────────────
 
-    void sip1OutputReady_frameCountMatchesNonDefaultOutputBufferSize()
+    void sip1OutputReady_frameCountIgnoresTheOutputRate()
     {
         qRegisterMetaType<const float*>("const float*");
 
@@ -262,7 +266,7 @@ private slots:
 
         QCOMPARE(spy.count(), 1);
         const QList<QVariant> args = spy.takeFirst();
-        QCOMPARE(args.at(1).value<int>(), kP2OutSize);
+        QCOMPARE(args.at(1).value<int>(), 512);
     }
 };
 

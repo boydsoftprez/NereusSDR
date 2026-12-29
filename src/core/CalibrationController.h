@@ -15,6 +15,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - The watt meter correction for each band (PaBandCorrection.h,
+//                 after Yurij EU2AV). J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//                 Code.
 //   2026-04-20 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -154,13 +157,16 @@
 
 #include "core/NereusCoreExport.h"
 #include "core/HpsdrModel.h"
+#include "core/PaBandCorrection.h"
 #include "core/PaCalProfile.h"
 #include "core/PaTelemetryScaling.h"
 
 #include <QObject>
 #include <QString>
 
+#include <array>
 #include <atomic>
+#include <optional>
 
 namespace NereusSDR {
 
@@ -301,6 +307,28 @@ public:
     //   user-calibrated table.
     float calibratedFwdPowerWatts(float rawAdcWatts) const noexcept;
 
+    // ── Watt meter correction for each band ───────────────────────────────────
+    // k in watts = volts^2 / bridge_volt * k, 160 to 6 m, forward and
+    // reflected alike (PaBandCorrection.h). A band the operator has not set
+    // has the radio's starting value, or 1.00 when he had already changed
+    // the calibration points above before this correction existed, so
+    // nothing is corrected twice. Per radio:
+    //   hardware/<mac>/paCalibration/bandCorrection/<band>  "0.91"
+    //   .../bandCorrection/StartingValues  "True" (the radio's) / "False" (1.00)
+    double wattMeterCorrection(Band band) const noexcept;
+    // Held to 0.50..2.00 in steps of 0.01. No-op outside 160 to 6 m.
+    void setWattMeterCorrection(Band band, double k);
+    // Sets every band to the radio's starting value.
+    void resetWattMeterCorrections();
+    // Re-read only these keys (load() reads them too), so another window's
+    // change applies at once, on the air too.
+    void loadWattMeterCorrections();
+    // The Core, on connect: saves whether the starting values apply, once,
+    // so calibration points changed later do not alter it.
+    void keepWattMeterStartingChoice();
+    // Whether a radio's settings are loaded (its MAC address is known).
+    bool hasRadio() const { return !m_mac.isEmpty(); }
+
     // ── Persistence ───────────────────────────────────────────────────────────
     void setMacAddress(const QString& mac);
     void load();   // hydrate from AppSettings under hardware/<mac>/cal/...
@@ -335,6 +363,10 @@ signals:
     // `setPaCalProfile` (board class change or wholesale table swap).
     // `changed()` also fires.
     void paCalProfileChanged();
+
+    // A watt meter correction, the model whose starting values apply, or
+    // the radio they belong to may have changed.
+    void wattMeterCorrectionsChanged();
 
     // R-R3-49: the Volts/Amps log was turned on or off.
     void logVoltsAmpsChanged(bool on);
@@ -399,6 +431,11 @@ private:
     //   `RadioModel::connectToRadio` swaps in `PaCalProfile::defaults(class)`
     //   on first connect to each MAC. [v2.10.3.13]
     PaCalProfile m_paCalProfile;
+
+    // The bands the operator (or a saved value) set.
+    std::array<std::optional<double>, PaBandCorrection::kBandCount> m_wattMeterCorrection{};
+    // The rest have the radio's starting values, else 1.00.
+    bool m_wattMeterStartingValues{true};
 
     QString m_mac;
 };

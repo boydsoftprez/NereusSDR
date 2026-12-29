@@ -46,6 +46,7 @@ Key with **MOX** or PTT while a recording plays on this device, and the recordin
 - It goes out from where it was playing, not from the start. It stops coming out of your speaker; you hear it through MON the way you hear your own voice.
 - The desktop label turns red with **ON AIR** and the Play ring turns red. The phone and iPad playing bar turns red and reads, for example, **ON AIR · 0:12 / 3:25**.
 - It goes out at a fixed level, whatever your mic gain is set to.
+- With **DEXP** on in a voice mode, it passes through the noise gate like your voice, including the gate's delay.
 - Unkey and it comes back to your speaker and keeps playing from the new spot.
 - If it ends while you are still keyed, your mic takes over. The radio stays keyed until you let go.
 - **TUNE**, VOX and CW do not send it. The recording keeps playing on your speaker.
@@ -92,11 +93,13 @@ Desktop: **File > Settings... > Cores > Recordings**. Phone and iPad: **Setup > 
 
 | Group | Settings | At first |
 | --- | --- | --- |
-| What the Record button keeps | Your own voice when you transmit; **Put the two sides:** **Together, one after the other**, or **Apart: them on the left, you on the right** | On; together |
+| What the Record button keeps | Your own voice when you transmit; a **recording level** for what you hear and one for your voice, -20 to +10 dB; **Put the two sides:** **Together, one after the other**, or **Apart: them on the left, you on the right** | On; -3 dB each; together |
 | Starting and stopping | Start recording by itself when I transmit; Stop by itself after a number of minutes with nothing heard and no transmit | Off; on, 2 minutes |
 | Files | **Save as:** MP3 or WAV (the page shows the size per hour); a name example | MP3 |
 | Where they are kept | Which disk; how many and how much space | The Core's own disk |
 | Playing back | Keying while a recording plays sends it on the air; which of EQ, compressor, leveler, CFC and phase rotator stay on while it goes out | Each off |
+
+The recording levels change the recording only, not your speakers or the transmit monitor. If one side is too loud or too quiet on playback, move its level. Loud peaks are turned down smoothly instead of being cut off. Your voice is recorded as you sent it, without the PureSignal correction that is added for the amplifier.
 
 An SD card is fine for recordings. If MP3 fails for any reason, the recording is kept as WAV and the Kept notice says **Kept as WAV: the MP3 encoder failed**. A Core without an MP3 encoder offers WAV only and says so.
 

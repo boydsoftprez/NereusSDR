@@ -10,6 +10,8 @@
 
 #include <QtTest/QtTest>
 #include <QFile>
+#include <QLayout>
+#include <QPushButton>
 #include <QScopeGuard>
 #include <QStandardPaths>
 #include <memory>
@@ -36,7 +38,11 @@ public:
     {
         return window.showToast(message, ToastSeverity::Warning, 60000);
     }
-
+    static StatusToast* startupWait(MainWindow& window, const QString& text)
+    {
+        window.setStartupRadioWaitText(text);
+        return window.m_startupWaitToast;
+    }
 };
 
 } // namespace NereusSDR
@@ -324,6 +330,35 @@ private slots:
     void activeToastsFollowWindowMove() { checkGeometryChange(true); }
     void activeToastsFollowWindowResize_data() { addToastRows(); }
     void activeToastsFollowWindowResize() { checkGeometryChange(false); }
+
+    // The startup message the way the window raises it: as tall as its words
+    // and Stop waiting need, in its corner, whatever resizes it from outside.
+    void theStartupMessageIsAsTallAsItsWordsNeed()
+    {
+        SettingsProxy proxy;
+        AppSettings::instance().setRemoteBackend(&proxy);
+        const auto dropBackend = qScopeGuard([] { AppSettings::instance().setRemoteBackend(nullptr); });
+        auto window = makeWindow();
+        window->show();
+        settleLayout();
+        for (const QString& text : {QStringLiteral("Waiting for G2."),
+                 QStringLiteral("Waiting for Shack radio to answer. It connects when the radio is ready.")}) {
+            QPointer<StatusToast> toast = DisplaySettingsCorrectnessAccess::startupWait(*window, text);
+            QVERIFY(toast && toast->isVisible());
+            auto* button = toast->findChild<QPushButton*>();
+            settleLayout();
+            QVERIFY(button && button->isVisible());
+            const int needed = toast->layout()->totalHeightForWidth(toast->width());
+            QVERIFY(needed >= button->sizeHint().height());
+            QCOMPARE(toast->height(), needed);
+            QCOMPARE(toast->pos(), expectedPosition(*window, *toast));
+            // What the desktop check did to every window with the app's name.
+            toast->resize(1512, 869);
+            settleLayout();
+            QCOMPARE(toast->height(), needed);
+        }
+        DisplaySettingsCorrectnessAccess::startupWait(*window, {});
+    }
 
     void dismissingNewestRestacksRemainingToast()
     {

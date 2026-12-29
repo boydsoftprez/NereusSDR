@@ -334,7 +334,7 @@ void P2CodecOrionMkII::composeCmdHighPriority(const CodecContext& ctx, quint8 bu
     buf[1400] = ctx.p2SpeakerAmpOff ? 0x02 : 0x00;
 
     // From Thetis network.c:1037-1038 [@501e3f5] — Mercury Attenuator
-    buf[1403] = static_cast<quint8>(ctx.p2Rx1Preamp << 1 | ctx.rxPreamp[0]);
+    buf[1403] = static_cast<quint8>(ctx.p2Rx2Preamp << 1 | ctx.rxPreamp[0]);
 
     // From Thetis network.c:1055-1057 [@501e3f5] — Step Attenuators
     buf[1442] = static_cast<quint8>(ctx.rxStepAttn[1]);

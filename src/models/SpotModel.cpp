@@ -50,6 +50,8 @@
 //                                    tooling: Anthropic Claude Code.
 
 #include "SpotModel.h"
+#include "core/logbook/ParkNames.h"
+#include "core/logbook/SummitList.h"
 #include <QDateTime>
 #include <QTimeZone>
 #include <cmath>
@@ -140,13 +142,17 @@ void SpotModel::applySpotStatus(int index, const QMap<QString, QString>& kvs)
             spot.source = val;
         else if (key == "spotter_callsign")
             spot.spotterCallsign = val;
-        else if (key == "comment")
+        else if (key == "comment") {
             spot.comment = QString(val).replace(QChar(0x7f), ' ');
+            // NereusSDR addition (station logbook).
+            if (const QString park = ParkNames::parksIn(spot.comment); !park.isEmpty()) { spot.park = park; }
+            if (const QString summit = SummitList::summitIn(spot.comment); !summit.isEmpty()) { spot.summit = summit; }
+        }
         else if (key == "timestamp") {
             bool ok;
             qint64 ts = val.toLongLong(&ok);
             if (ok)
-                spot.timestamp = QDateTime::fromSecsSinceEpoch(ts, Qt::UTC);
+                spot.timestamp = QDateTime::fromSecsSinceEpoch(ts, QTimeZone::utc());
         }
         else if (key == "lifetime_seconds")
             spot.lifetimeSeconds = val.toInt();

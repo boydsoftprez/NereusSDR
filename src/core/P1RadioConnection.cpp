@@ -17,6 +17,30 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - No drive goes out above 61.44 MHz (wireTxDrive), as on
+//                Protocol 2. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                Claude Code.
+//   2026-12-27 - A connect sends its start again until the radio's first
+//                data (onStartRepeat). J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
+//   2026-12-26 - A connect that times out stops the radio it started.
+//                J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
+//   2026-12-26 - Every send looks for a stop of the whole program first
+//                (noteSending), so none goes out keyed after one.
+//                J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - The output pins' band is found with the SWL bands
+//                (BandDefaults::outputPinBandFromFrequency), so the SWL
+//                tab's ticks are sent. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
+//   2026-12-25 - Bank 17 follows the band on an Anvelina PRO III set to it
+//                (OcMatrix::dxMaskFor). J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
+//   2026-12-22: Preserve speaker demand across capped sender passes.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-22: Account for queued EP2 speaker demand during sender catch-up.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - #864. Snapshot diversity once per EP6 frame without
 //                delaying any slot. J.J. Boyd (KG4VCF) with OpenAI Codex.
 //   2026-11-19 - The Hermes codec learns the discovery firmware version
@@ -288,6 +312,10 @@
 //   2026-10-26 - CW transmit early fix wave M1: why the HL2 store rule is
 //                applied per frame where mi0bot latches it. J.J. Boyd
 //                (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-26 - onReadyRead lets the calls posted to its thread run when
+//                it leaves datagrams waiting; on Windows returning was not
+//                enough. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                Claude Code.
 // =================================================================
 
 /*
@@ -638,9 +666,12 @@ mw0lge@grange-lane.co.uk
 #include "codec/P1CodecHl2.h"
 #include "codec/AlexFilterMap.h"
 #include "models/Band.h"
+#include "models/BandDefaults.h"
+#include "models/SliceModel.h"
 
 #include <array>
 #include <algorithm>
+#include <limits>
 #include <cerrno>
 #include <chrono>
 #include <cmath>
@@ -649,6 +680,7 @@ mw0lge@grange-lane.co.uk
 #include <cstring>    // memset
 #include <optional>
 #include <thread>
+#include <utility>
 #include <vector>
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -1035,6 +1067,10 @@ void P1RadioConnection::init()
     m_connectWatchdog->setSingleShot(true);
     connect(m_connectWatchdog, &QTimer::timeout, this, &P1RadioConnection::onConnectTimeout);
 
+    m_startRepeatTimer = new QTimer(this);
+    m_startRepeatTimer->setSingleShot(true);
+    connect(m_startRepeatTimer, &QTimer::timeout, this, &P1RadioConnection::onStartRepeat);
+
     qCDebug(lcConnection) << "P1: init() socket port:" << m_socket->localPort();
 }
 
@@ -1332,6 +1368,10 @@ void P1RadioConnection::connectToRadio(const RadioInfo& info)
     if (m_connectWatchdog) {
         m_connectWatchdog->start(kConnectTimeoutMs);
     }
+    m_startsSent = 1;
+    if (m_startRepeatTimer) {
+        m_startRepeatTimer->start(kStartRepeatMs);
+    }
 
     qCDebug(lcConnection) << "P1: Connecting (metis-start sent, awaiting first ep6)";
 }
@@ -1371,6 +1411,9 @@ void P1RadioConnection::disconnect()
     // trigger connectFailed() after the user has already moved on.
     if (m_connectWatchdog) {
         m_connectWatchdog->stop();
+    }
+    if (m_startRepeatTimer) {
+        m_startRepeatTimer->stop();
     }
 
     // Clear reconnect state on explicit disconnect.
@@ -1670,7 +1713,13 @@ void P1RadioConnection::applyReceiveAlexLpf(quint64 rx1Hz, quint64 fallbackHz)
 
 void P1RadioConnection::setTxFrequency(quint64 frequencyHz)
 {
+    const bool hadDrive = wireTxDrive() != 0;
     m_txFreqHz = frequencyHz;
+    // Onto 2 m the drive goes off in the next frame, not when bank 10 next
+    // comes round. Back on HF it waits its turn, behind the frequency.
+    if (hadDrive && wireTxDrive() == 0) {
+        m_forceBank10Next = true;
+    }
     // TX freq drives Alex LPF — recompute on every change.
     // Source: console.cs:7177-7243 [v2.10.3.15]
     //
@@ -2574,6 +2623,18 @@ void P1RadioConnection::setTxDrive(int level)
     m_forceBank10Next = true;
 }
 
+// NereusSDR's own, the part of Protocol 2's drive gate
+// (P2RadioConnection::buildCodecContext) above the radio's 61.44 MHz: it does
+// not transmit there, and on the HL2 the 2 m drive would be full output. By
+// the carrier, which XIT can take past the ends of 2 m. General coverage on
+// HF keeps its drive for extended transmit.
+int P1RadioConnection::wireTxDrive() const
+{
+    const bool tooHigh =
+        static_cast<double>(m_txFreqHz) > SliceModel::kMaxReceiveFrequencyHz;
+    return tooHigh ? 0 : m_txDrive;
+}
+
 // ---------------------------------------------------------------------------
 // setTxStepAttenuation — 3M-1a Task F.2
 //
@@ -2661,6 +2722,7 @@ void P1RadioConnection::setTxStepAttenuation(int dB)
 // ---------------------------------------------------------------------------
 void P1RadioConnection::setMox(bool enabled)
 {
+    if (enabled) { noteSending(); }   // a key from before a stop is refused below
     // Codex P2 safety effect: force bank 0 on next frame so the MOX bit
     // is emitted within ≤1 frame of this call.
     // Source: deskhpsdr/src/old_protocol.c:3595-3599 [@120188f]
@@ -3583,11 +3645,11 @@ bool P1RadioConnection::fillTxZone(quint8* zone63) noexcept
 // EER mode, so that branch is not ported. While the audio ring holds none
 // due (takeRadioAudio), the zone's L/R bytes stay zero.
 // ---------------------------------------------------------------------------
-void P1RadioConnection::fillRadioAudioZone(quint8* zone63) noexcept
+void P1RadioConnection::fillRadioAudioZone(quint8* zone63, int otherDueFrames) noexcept
 {
-    static constexpr int kSamplesPerZone = 63;
+    static constexpr int kSamplesPerZone = kRadioAudioZoneFrames;
     float lr[kSamplesPerZone * 2];
-    if (!takeRadioAudio(lr, kSamplesPerZone)) {
+    if (!takeRadioAudio(lr, kSamplesPerZone, otherDueFrames)) {
         return;
     }
     const bool swap = isHl2() ? m_hl2SwapAudioChannels : true;
@@ -4567,7 +4629,7 @@ CodecContext P1RadioConnection::buildCodecContext() const
                        : (m_sampleRate >= 192000) ? 2
                        : (m_sampleRate >=  96000) ? 1 : 0;
     ctx.activeRxCount  = m_activeRxCount;
-    ctx.txDrive        = m_txDrive;
+    ctx.txDrive        = wireTxDrive();
     ctx.paEnabled      = m_paEnabled;
     ctx.trxRelay       = m_trxRelay;
     ctx.txPaDisabled   = m_paDisabled;  // "Disable HF PA" (setPaDisabled)
@@ -4616,7 +4678,7 @@ CodecContext P1RadioConnection::buildCodecContext() const
     // SharedInputLowPass::hl2ReceivePins, the one RadioModel names in the
     // low-pass reason).
     if (m_ocMatrix) {
-        const Band currentBand = bandFromFrequency(static_cast<double>(ocBandFrequencyHz()));
+        const Band currentBand = BandDefaults::outputPinBandFromFrequency(double(ocBandFrequencyHz()));
         // Keyed, each TX pin is masked by its TX pin action against MOX,
         // TUNE and two-tone (OcMatrix::maskFor, Penny.cs UpdateExtCtrl):
         //   From Thetis console.cs:29106 [v2.10.3.15]
@@ -4641,6 +4703,14 @@ CodecContext P1RadioConnection::buildCodecContext() const
     // over from AnvelinaDxOutputs (setOcExtrasByte); bank 17 is in every
     // frame rotation, so a change needs no forced bank.
     ctx.ocExtrasByte = ocExtrasByte();
+    // Set to follow the band, it is the band's DX ticks by the same rule as
+    // ctx.ocByte instead of the hand switches.
+    if (m_ocMatrix && m_hardwareProfile.model == HPSDRModel::ANVELINAPRO3
+        && m_ocMatrix->dxFollowsBand()) {
+        ctx.ocExtrasByte = m_ocMatrix->dxMaskFor(
+            BandDefaults::outputPinBandFromFrequency(double(ocBandFrequencyHz())),
+            m_mox, ocTune(), ocTwoTone());
+    }
 
     // The HL2 has no Alex board (hasAlexFilters=false, m_caps->hasAlex=
     // false): its RX preselector is the N2ADR board wired through these
@@ -4707,7 +4777,7 @@ CodecContext P1RadioConnection::buildCodecContext() const
         }
         TxEdgeLogLine line;
         line.mox = int(m_mox);
-        line.txDrive = m_txDrive;
+        line.txDrive = wireTxDrive();
         line.txFreqHz = static_cast<unsigned long long>(m_txFreqHz);
         // effectiveAlexLpfBits(), not a raw member: PR #293 split the
         // single m_alexLpfBits this diagnostic was written against
@@ -4722,7 +4792,7 @@ CodecContext P1RadioConnection::buildCodecContext() const
     }
 
     if (ctx.ocByte != m_lastOcByteLogged) {
-        const int bandIdx = int(bandFromFrequency(static_cast<double>(ocBandFrequencyHz())));
+        const int bandIdx = int(BandDefaults::outputPinBandFromFrequency(double(ocBandFrequencyHz())));
         // Kept with the emit beside it, both after the frame lock, as the
         // TX edge above is.
         if (m_pendingOcByteLog) {
@@ -4833,6 +4903,9 @@ void P1RadioConnection::onReadyRead()
             m_socket->receiveDatagram();
             ++drained;
         }
+        if (drained == kMaxEp6DatagramsPerRead && m_socket->hasPendingDatagrams()) {
+            letPostedCallsRunBeforeNextRead();
+        }
         return;
     }
 
@@ -4843,6 +4916,8 @@ void P1RadioConnection::onReadyRead()
     // arriving faster than this thread reads it kept the loop here, and
     // an unkey waited on the wire for seconds. The read notifier calls back
     // for the rest. A NereusSDR scheduling bound, not a Thetis value.
+    // On Windows returning alone does not let the queued setters run: see
+    // letPostedCallsRunBeforeNextRead, called below when datagrams are left.
     int datagramsRead = 0;
     // frameReceived is emitted once per read, after the loop, as P2 emits
     // it once per socket drain (P2RadioConnection::onReadyRead).
@@ -4871,6 +4946,7 @@ void P1RadioConnection::onReadyRead()
             // the radio successfully. Design §4.1.
             if (m_connectWatchdog && m_connectWatchdog->isActive()) {
                 m_connectWatchdog->stop();
+                m_startRepeatTimer->stop();   // armed together
             }
 
             // Per-frame activity signal for TitleBar LED (throttled to 10 Hz
@@ -5001,6 +5077,9 @@ void P1RadioConnection::onReadyRead()
 
             parseEp6Frame(data);
         }
+    }
+    if (datagramsRead == kMaxEp6DatagramsPerRead && m_socket->hasPendingDatagrams()) {
+        letPostedCallsRunBeforeNextRead();
     }
     if (frameReceivedPending) {
         emit frameReceived();
@@ -5235,12 +5314,12 @@ void P1RadioConnection::resetMaxLiveEp2SendersForTest()
 // consult m_hl2Throttled. Thetis never pauses sends, and pausing egress is
 // a weak remedy for an HL2 ingress PHY stall. The throttle flag and
 // bandwidth monitor logic remain in place for future use.
-bool P1RadioConnection::ep2FrameDue(qint64 nowNs)
+qint64 P1RadioConnection::ep2FramesDue(qint64 nowNs)
 {
-    if (!m_running || !m_socket || m_radioInfo.address.isNull()) { return false; }
+    if (!m_running || !m_socket || m_radioInfo.address.isNull()) { return 0; }
 
     const ConnectionState cs = state();
-    if (cs != ConnectionState::Connected && cs != ConnectionState::Connecting) { return false; }
+    if (cs != ConnectionState::Connected && cs != ConnectionState::Connecting) { return 0; }
 
     // Catch-up loop: compute how many packets should have been sent by now at
     // the 380.95 pps target, and emit the missing ones. On Windows the Qt
@@ -5255,7 +5334,7 @@ bool P1RadioConnection::ep2FrameDue(qint64 nowNs)
 
     const qint64 elapsedUs = (nowNs - m_ep2PacerStartNs) / 1000;
     const qint64 due       = elapsedUs / kEp2PacketIntervalUs;
-    return m_ep2PacketsSent < due;
+    return std::max<qint64>(0, due - m_ep2PacketsSent);
 }
 
 int P1RadioConnection::serviceEp2Send(qint64 nowNs, Ep2FrameSink sink, void* ctx,
@@ -5280,10 +5359,23 @@ int P1RadioConnection::serviceEp2Send(qint64 nowNs, Ep2FrameSink sink, void* ctx
             } else {
                 threadLock.emplace(*this);
             }
-            if (!ep2FrameDue(nowNs)) {
+            // With the lock held, so a stop of the program while this waited
+            // for it is found before the frame is built. noteSending holds
+            // its own lock only for a moment and takes no other inside it;
+            // the unkey it makes takes the frame lock on the connection
+            // thread alone, where that nests, and is posted from here.
+            noteSending();
+            const qint64 due = ep2FramesDue(nowNs);
+            if (due == 0) {
                 break;
             }
-            composeCommandFrame(frame);
+            // The cap limits sends per pass. Later passes still owe the
+            // remaining packets, even if the clock has not advanced.
+            // Bound the conversion to two speaker zones per packet.
+            constexpr int kMaxAudioPackets =
+                std::numeric_limits<int>::max() / (2 * kRadioAudioZoneFrames);
+            const int pending = int(std::min<qint64>(due, kMaxAudioPackets));
+            composeCommandFrame(frame, pending - 1);
             ++m_ep2PacketsSent;
             takeComposeLog(composeLog);
         }
@@ -5682,6 +5774,10 @@ void P1RadioConnection::onConnectTimeout()
     stopEp2Sender();  // joined before the socket closes
     drainEp2BytesSent();  // its last frames reach the upload readout
     if (m_reconnectTimer) { m_reconnectTimer->stop(); }
+    if (m_startRepeatTimer) { m_startRepeatTimer->stop(); }
+    // The start may have reached a radio whose data does not reach us; left
+    // running it is in use for our next try.
+    if (!m_radioInfo.address.isNull()) { sendMetisStop(); }
     if (m_socket) { m_socket->close(); }
     setState(ConnectionState::Disconnected);
 
@@ -5689,6 +5785,49 @@ void P1RadioConnection::onConnectTimeout()
                        QStringLiteral("No response from radio within %1 ms. Check the "
                                       "IP address, radio power and network.")
                            .arg(kConnectTimeoutMs));
+}
+
+// ---------------------------------------------------------------------------
+// onStartRepeat: the start again, for a radio that has not sent data yet.
+//
+// From Thetis networkproto1.c:52-62 [v2.10.3.15] (mi0bot-Thetis v2.10.3.13
+// has the same lines):
+//   starting_seq = MetisLastRecvSeq;
+//   for (i = 0; i < 5; i++) {
+//       ForceCandCFrame(1);
+//       sendPacket(listenSock, (char*)&outpacket, sizeof(outpacket), prn->base_outbound_port);// 1024);
+//       MetisReadDirect((unsigned char*)&inpacket);
+//       if (MetisLastRecvSeq != starting_seq) {
+//           break;
+//       }
+//
+//       Sleep(10);
+//   }
+// Ours differs: a timer instead of the blocking read (500 ms at most,
+// network.c:88), and no ForceCandCFrame. The EP2 sender already sends the
+// same C&C frames, unkeyed, all through the wait. A reconnect after a lost
+// link has its own tries (onReconnectTimeout) and does not come here.
+// ---------------------------------------------------------------------------
+void P1RadioConnection::onStartRepeat()
+{
+    FrameLock frameLock(*this);
+    if (m_intentionalDisconnect || !m_running || !m_socket || m_lastEp6At.isValid()
+        || state() != ConnectionState::Connecting || m_startsSent >= kMaxStartSends) {
+        return;
+    }
+    // A key held now must not meet a fresh start, and a datagram not read
+    // yet may be the radio's answer: look again shortly.
+    if (m_mox || m_socket->hasPendingDatagrams()) {
+        m_startRepeatTimer->start(kWatchdogTickMs);
+        return;
+    }
+    ++m_startsSent;
+    qCInfo(lcConnection) << "P1: no data yet; sending the start again, number" << m_startsSent
+                         << "of" << kMaxStartSends;
+    sendMetisStart(false);
+    if (m_startsSent < kMaxStartSends) {
+        m_startRepeatTimer->start(kStartRepeatMs);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -6049,7 +6188,7 @@ void P1RadioConnection::sendCommandFrame()
     notePingSent();
 }
 
-void P1RadioConnection::composeCommandFrame(quint8* frame)
+void P1RadioConnection::composeCommandFrame(quint8* frame, int followingPackets)
 {
     // Phase 3P-D follow-up: drive the bank ceiling from the active codec's
     // maxBank() so HL2 (18) and AnvelinaPro3 (17) both emit their full bank
@@ -6141,8 +6280,11 @@ void P1RadioConnection::composeCommandFrame(quint8* frame)
     applyCwKeyOverlay(frame);
     // Radio codec (2026-09-30): the L/R bytes of both zones carry the
     // receive audio for the radio's own speaker out (fillRadioAudioZone).
-    fillRadioAudioZone(frame + 16);
-    fillRadioAudioZone(frame + 528);
+    // Speaker samples for later zones and passes are already due.
+    // Exclude them from the drift check so a delayed sender can catch up.
+    const int laterFrames = followingPackets * 2 * kRadioAudioZoneFrames;
+    fillRadioAudioZone(frame + 16, laterFrames + kRadioAudioZoneFrames);
+    fillRadioAudioZone(frame + 528, laterFrames);
 }
 
 // ---------------------------------------------------------------------------
@@ -6247,6 +6389,7 @@ void P1RadioConnection::serviceStatusTick(bool hasMicPtt, bool pttEmitted)
             m_statusTelemetryPending = false;
             emit paTelemetryUpdated(m_paFwdRaw, m_paRevRaw, m_paExciterRaw,
                                     m_paUserAdc0Raw, m_paUserAdc1Raw, m_paSupplyRaw);
+            m_paPowersAreNewPair = false;
         }
         if (m_statusSupplyPending) {
             m_statusSupplyPending = false;
@@ -6444,6 +6587,7 @@ void P1RadioConnection::parseEp6Frame(const QByteArray& pkt)
             const quint16 fwd     = static_cast<quint16>((c3 << 8) | c4);
             m_paExciterRaw = exciter;
             m_paFwdRaw     = fwd;
+            m_paForwardIsNew = true;
             telemetryDirty = true;
             break;
         }
@@ -6453,6 +6597,7 @@ void P1RadioConnection::parseEp6Frame(const QByteArray& pkt)
             // From Thetis networkproto1.c:346 [@501e3f5] — user_adc0 AIN3 MKII PA Volts
             const quint16 userAdc0 = static_cast<quint16>((c3 << 8) | c4);
             m_paRevRaw      = rev;
+            m_paPowersAreNewPair |= std::exchange(m_paForwardIsNew, false);
             m_paUserAdc0Raw = userAdc0;
             telemetryDirty  = true;
             // Shell-chrome sub-PR-2 B.3: emit userAdc0Changed for MKII-class boards.
@@ -6831,7 +6976,7 @@ void P1RadioConnection::composeCcForBankLegacy(int bankIdx, quint8 out[5]) const
         // is INVERTED — it asserted "disable" when PA was enabled.  Latent from
         // 3M-0; never surfaced because no TX I/Q was live on EP2 before E.4.
         out[0] = C0base | 0x12;
-        out[1] = static_cast<quint8>(m_txDrive & 0xFF);
+        out[1] = static_cast<quint8>(wireTxDrive() & 0xFF);
         // C2: mic_boost → bit 0 (0x01); line_in → bit 1 (0x02); bit 6 always set per upstream default.
         // From Thetis ChannelMaster/networkproto1.c:581 [v2.10.3.13]
         //   C2 = ((prn->mic.mic_boost & 1) | ((prn->mic.line_in & 1) << 1) | ... | 0b01000000) & 0x7f;
@@ -6965,6 +7110,9 @@ bool P1RadioConnection::composeI2cFrame(quint8 out[5]) const
     return false;
 }
 
+// The bank P1CodecAnvelinaPro3 adds for the DX outputs (C1).
+static constexpr int kAnvelinaDxBank = 17;
+
 void P1RadioConnection::composeBank(int bankIdx, quint8 out[5]) const
 {
     if (m_useLegacyCodec || !m_codec) {
@@ -6980,6 +7128,9 @@ void P1RadioConnection::composeBank(int bankIdx, quint8 out[5]) const
     if (bankIdx == 0) {
         publishBank0BandOutputs(out);
     }
+    if (bankIdx == kAnvelinaDxBank && ctx.model == HPSDRModel::ANVELINAPRO3) {
+        publishDxOutputs(out[1]);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -6993,7 +7144,7 @@ void P1RadioConnection::composeBank(int bankIdx, quint8 out[5]) const
 void P1RadioConnection::publishBank0BandOutputs(const quint8 bank0[5]) const
 {
     publishBandOutputs(static_cast<quint8>(bank0[2] >> 1),
-                       int(bandFromFrequency(static_cast<double>(ocBandFrequencyHz()))),
+                       int(BandDefaults::outputPinBandFromFrequency(double(ocBandFrequencyHz()))),
                        m_mox);
 }
 

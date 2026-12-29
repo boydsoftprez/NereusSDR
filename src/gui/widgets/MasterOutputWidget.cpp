@@ -10,6 +10,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - The stacked volume readouts fit the strip, bottom edge
+//                 too. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//                 Code.
 //   2026-10-22  J.J. Boyd (KG4VCF): the right-click menu is freed only if
 //               it is still there after exec(), since a parent that dies
 //               while it is open takes it along. With AI-assisted
@@ -56,6 +59,11 @@
 //                slider, so the container MAF+ / MAF- buttons take the
 //                slider's own path (engine, audio/Master/Volume, signal).
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - Only a first run starts at 50; an upgrade keeps 100. J.J.
+//                Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - The volume is 50 until one is saved. Found and first fixed
+//                by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 // =================================================================
 
 #include "MasterOutputWidget.h"
@@ -209,6 +217,10 @@ QString chosenNameOf(const AudioRoleStatus& status)
 namespace HeaderVolumeStyle {
 
 namespace {
+// Two stacked rows share the 28 px between the strip's margins. A taller box
+// loses its bottom edge; the font's height counts room no digit uses.
+constexpr int kStackedReadoutMaxHeight = 14;
+
 class ReadoutFit final : public QObject {
 public:
     explicit ReadoutFit(QLabel* readout) : QObject(readout) {
@@ -226,7 +238,8 @@ public:
         // Reserve the widest possible value, both border pixels and padding.
         readout->setFixedWidth(std::max(stacked ? 20 : 22,
                                        metrics.horizontalAdvance(QStringLiteral("100")) + 6));
-        readout->setMinimumHeight(metrics.height() + (stacked ? 2 : 4));
+        readout->setMinimumHeight(stacked ? std::min(metrics.height() + 2, kStackedReadoutMaxHeight)
+                                          : metrics.height() + 4);
         readout->setMaximumHeight(stacked ? readout->minimumHeight() : QWIDGETSIZE_MAX);
     }
 protected:
@@ -347,8 +360,12 @@ MasterOutputWidget::MasterOutputWidget(AudioEngine* audio, QWidget* parent)
     // belt-and-braces style, but keeping the order correct keeps the
     // signal-flow graph readable.
     auto& s = AppSettings::instance();
+    // Nothing saved yet: a first run starts at half, not at full level; an
+    // upgrade keeps the full level it had (keepSpeakerStartVolume).
     const float savedVolume = s.value(QStringLiteral("audio/Master/Volume"),
-                                      QStringLiteral("1.0")).toString().toFloat();
+                                      s.value(QStringLiteral("audio/Master/StartVolume"),
+                                              QStringLiteral("0.5")))
+                                  .toString().toFloat();
     const bool savedMuted = s.value(QStringLiteral("audio/Master/Muted"),
                                     QStringLiteral("False")).toString()
                             == QStringLiteral("True");

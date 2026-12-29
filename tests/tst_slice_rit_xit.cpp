@@ -198,6 +198,25 @@ private slots:
         QCOMPARE(spy.count(), 0);
     }
 
+    // ── The limits the flag shows hold for every caller ───────────────────────
+
+    void ritAndXitStopAtTenKilohertz() {
+        SliceModel s;
+        s.setRitHz(9995);
+        s.setRitHz(s.ritHz() + 10);   // a key press past the end
+        QCOMPARE(s.ritHz(), 10000);
+        QSignalSpy rit(&s, &SliceModel::ritHzChanged);
+        s.setRitHz(10010);
+        QCOMPARE(rit.count(), 0);
+        s.setRitHz(-20000);
+        QCOMPARE(s.ritHz(), -10000);
+
+        s.setXitHz(10010);
+        QCOMPARE(s.xitHz(), 10000);
+        s.setXitHz(-10010);
+        QCOMPARE(s.xitHz(), -10000);
+    }
+
     // ── Default values ────────────────────────────────────────────────────────
 
     void defaultRitEnabledIsFalse() {

@@ -65,6 +65,11 @@ TxRefusal notReady()
                 QStringLiteral("This device is still connecting to the Core. Try again in a moment."));
 }
 
+TxRefusal pluginStarting()
+{
+    return make(kNotReady, QStringLiteral("A plugin is starting. Transmit again when it has finished."));
+}
+
 TxRefusal appCannotTransmit()
 {
     return make(kNotReady, QStringLiteral("Update this app to transmit through this Core."));

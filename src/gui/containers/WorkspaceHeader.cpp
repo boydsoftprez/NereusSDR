@@ -31,6 +31,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - A title at its own width is no longer shortened: the width
+//                 asked for rounds up. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-01 - The group title can carry a tooltip (QRZ collapse).
 //                 Brian Sutton (W4KZO), AI-assisted via xAI Grok.
 //   2026-10-26 - PR 677 review fix wave (GUI M10): the header title
@@ -73,6 +76,8 @@
 #include "gui/styles/WorkspaceStyle.h"
 #include "gui/widgets/AppIcon.h"
 
+#include <QFontMetricsF>
+#include <QtMath>
 #include <QAbstractButton>
 #include <QFontMetrics>
 #include <QHBoxLayout>
@@ -342,7 +347,9 @@ private:
     int widthFor(const QString& text) const
     {
         const QMargins m = contentsMargins();
-        return fontMetrics().horizontalAdvance(text) + m.left() + m.right() + 2 * margin();
+        // Rounded up: elidedText() measures in fractions of a pixel.
+        const int advance = qCeil(QFontMetricsF(font(), this).horizontalAdvance(text));
+        return advance + m.left() + m.right() + 2 * margin();
     }
     void refresh()
     {

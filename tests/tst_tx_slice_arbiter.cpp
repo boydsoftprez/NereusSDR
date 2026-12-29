@@ -6,6 +6,9 @@
 // Phase 3F Sub-Epic C: TxSliceArbiter single-TX invariant.
 // See docs/architecture/2026-05-26-phase3f-multi-pan-multi-slice-design.md §6.
 // Modification history (NereusSDR):
+//   2026-12-27 The transmit slice closed under a key: the next is bound once
+//              the radio is in receive. J.J. Boyd (KG4VCF), AI-assisted via
+//              Claude Code.
 //   2026-10-14 Preserve saved TX intent until roster restoration completes.
 //              J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-09-28  J.J. Boyd / KG4VCF  Slice control plan Task 2: the
@@ -1018,6 +1021,53 @@ private slots:
         QTRY_COMPARE(stateAtRelease.size(), 1);
         QCOMPARE(stateAtRelease.first(), MoxState::Rx);
         QCOMPARE(arb.txBoundSliceId(), -1);
+    }
+
+    // The transmit slice closed under a key. The next is bound in receive,
+    // even when the move asked for first is refused by then.
+    void closing_the_transmit_slice_while_keyed_binds_in_receive_data()
+    {
+        QTest::addColumn<bool>("taken");
+        QTest::newRow("the move lands") << false;
+        QTest::newRow("the move is refused") << true;
+    }
+    void closing_the_transmit_slice_while_keyed_binds_in_receive()
+    {
+        QFETCH(bool, taken);
+        QVector<SliceModel*> slices;
+        buildSlices(slices, 2);
+        MoxController mox;
+        mox.setTimerIntervals(0, 0, 0, 0, 0, 0);
+        mox.setMox(true);
+        QTRY_COMPARE(mox.state(), MoxState::Tx);
+        UnkeyGate gate(&mox, [&mox]() { mox.setMox(false); }, [](const QString&) {});
+        gate.setScheduler([](int, QObject*, std::function<void()>) {});
+        QByteArray controller = QByteArrayLiteral("A");
+        TxSliceArbiter arb;
+        arb.setSliceList(&slices);
+        arb.setMoxController(&mox);
+        arb.setUnkeyGate(&gate);
+        arb.setTransmitAccess(
+            [&controller](const QByteArray& device, int) { return controller == device; },
+            [](const QByteArray&) { return -1; });
+        arb.setHolderLookup([]() { return QByteArrayLiteral("A"); });
+        QSignalSpy moved(&arb, &TxSliceArbiter::txBoundSliceChanged);
+        QSignalSpy blocked(&arb, &TxSliceArbiter::handoffBlocked);
+
+        QVERIFY(arb.requestHandoff(1));
+        slices.removeFirst();
+        if (taken) { controller = QByteArrayLiteral("B"); }
+        arb.syncToSliceList();
+        arb.syncToSliceList();
+        QVERIFY(mox.state() != MoxState::Rx);
+        QVERIFY(!slices[0]->isTxSlice());
+        QCOMPARE(moved.count(), 0);
+
+        QTRY_COMPARE(mox.state(), MoxState::Rx);
+        QTRY_VERIFY(slices[0]->isTxSlice());
+        QCOMPARE(arb.txBoundSliceId(), 1);
+        QCOMPARE(moved.count(), 1);
+        QCOMPARE(blocked.count(), taken ? 1 : 0);
     }
 
     void releasing_the_binding_while_keyed_without_a_gate_unkeys_first()

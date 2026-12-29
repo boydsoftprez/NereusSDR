@@ -3384,7 +3384,7 @@ private slots:
             : QPointF(widget->width() * 0.2, widget->height() * 0.2);
         const QPointF firstMove = scale ? grab - QPointF(30, 0) : grab + QPointF(300, 0);
         const QString hardReason = QStringLiteral(
-            "C-Tune cannot centre there while other receivers share this spectrum.");
+            "C-Tune cannot center there while other receivers share this spectrum.");
         const auto record = [&](const char* phase, int step) {
             const double captureCentre = latestContext.value(QStringLiteral("centreHz")).toDouble();
             const double captureSpan = latestContext.value(QStringLiteral("spanHz")).toDouble();
@@ -4092,6 +4092,18 @@ private slots:
         RadioInfo protocol1;
         protocol1.protocol = ProtocolVersion::Protocol1;
         station.setLastRadioInfoForTest(protocol1);
+        // Refused is shown at the retire. The one more ask, and the ask a dBm
+        // window still settling makes, may come after: wait until the window
+        // has nothing left to ask, so the next ask is the arrival's.
+        int quietPlans = 0;
+        int traffic = -1;
+        QTRY_VERIFY_WITH_TIMEOUT(([&] {
+            gui.planNowForTest();
+            const int now = subscribes + refusals();
+            quietPlans = now == traffic ? quietPlans + 1 : 0;
+            traffic = now;
+            return quietPlans >= 5;
+        }()), 10000);
         int refused = refusals();
         station.sliceOwnership()->setOwner(sliceId, kDevice);
         QTRY_VERIFY(client.sliceAccess()->controlledHere(sliceId));

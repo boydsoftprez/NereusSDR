@@ -73,15 +73,27 @@ public:
 public slots:
     void showConnections();
 
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 private:
     void attachWindow(MainWindow*);
     void refresh();
     void scan();
     void queueConnect(const QString& key);
     void cancelSelectorDismissal();
+    void setSelectorOpenedByLostLink(bool opened);
+    void stopStartupRadioWait();
     void armSelectorDismissal(const QString& localRadioMac = {});
     void reconnectFromSelector();
     void connectTarget(const QString& key);
+    void connectRadio(const RadioInfo& radio);
+    /// For a radio saved without ever answering: asks it what it is, saves
+    /// that and connects, or says it did not answer.
+    void askThenConnectRadio(const RadioInfo& radio);
+    /// Ends askThenConnectRadio() for `mac`, so a radio forgotten or edited
+    /// meanwhile is not connected and saved again when it answers.
+    void stopAskingRadio(const QString& mac);
     void disconnectCurrent();
     void editCore(const QString& id = {});
     void editRadio(const QString& mac = {});
@@ -112,6 +124,10 @@ private:
     std::unique_ptr<StationPairingClient> m_pairing;
     QPointer<RadioDiscovery> m_discovery;
     QPointer<RemoteConnectionController> m_remoteControls;
+    // The radios to list, by row key: those found, each merged with its
+    // saved entry, and the other saved ones.
+    QMap<QString, RadioInfo> shownRadios(QMap<QString, qint64>* seenAt = nullptr) const;
+
     QMap<QString, RadioInfo> m_radios;
     QMap<QString, qint64> m_seenAt;
     QList<QMetaObject::Connection> m_windowConnections;
@@ -119,6 +135,12 @@ private:
     quint64 m_selectorConnectRequest = 0;
     quint64 m_executingConnectRequest = 0;
     QMetaObject::Connection m_selectorDismissal;
+    // The next showConnections() is the one a lost link asks for.
+    bool m_lostLinkOpensSelector = false;
+    // A lost link opened the window and the operator has not touched it: it
+    // closes when the radio is back.
+    bool m_selectorOpenedByLostLink = false;
+    QString m_askingRadioMac;   // the radio askThenConnectRadio() is asking
     bool m_storeLoaded = false;
     bool m_shuttingDown = false;
     QTimer m_negativeExpiryTimer;

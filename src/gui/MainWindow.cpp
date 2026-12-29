@@ -11,10 +11,61 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-28 - Reset Default Layout keeps the logbook's panels.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-28 - Nothing the closing window owns signals it once it is
+//                being destroyed (~MainWindow). J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
+//   2026-12-28 - A remote window's pan goes to the slice that is left when
+//                the one it showed closes. J.J. Boyd (KG4VCF), AI-assisted
+//                via Anthropic Claude Code.
+//   2026-12-27 - The band map is given the transmit slice's filter.
+//                J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
+//   2026-12-27 - The QRZ panel is told whether the QSO Log is showing. J.J.
+//                Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-27 - The pan's badges keep off Roundtable's details while they are
+//                 dragged.
+//                 J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-27 - After a band change while keyed the pan comes back on the
+//                new band, and a remote window's transmit view no longer
+//                moves twice. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                Claude Code.
+//   2026-12-27 - A Connect that gets no answer says so. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - Closing clears RadioModel's FFT engine pointer with the pool.
+//                Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
+//   2026-12-26 - American spelling in the words shown. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-26 - A new container in a remote window starts on the window's
+//                 active slice. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-12-26 - The flag takes its new side at once when the sideband
+//                 changes, and the container filter buttons light the closest
+//                 preset. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-26 - A click made while the window was held up does not key
+//                 (TransmitButtonGuard). J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-12-25 - Spectrum frames waiting for a held window stop at about 2 s
+//                 of them (FFTEngine::connectAutoAgcFrames, connectDbmFrames).
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - The transmit panel's audio stage lights: off with the reason
+//                on an older Core, and a click opens Audio Chain. J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-23 - The VFO flag's APF type, bandwidth and gain reach the slice.
+//                Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
+//   2026-12-24 - The transmit audio meters follow the TX channel through
+//                every reconnect (RadioModel::txChannelChanged); they were
+//                bound once and stayed blank after the radio dropped. J.J.
+//                Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-23 - A filter display's receive window is centred on the slice's
 //                filter offset 0 (R-CW-24), so a CW signal is drawn inside
 //                its passband. Simo (IU3QEZ), AI-assisted via Anthropic
 //                Claude Code.
+//   2026-12-21 - J.J. Boyd (KG4VCF), assisted by OpenAI Codex. Adapted
+//                Joe Torrey's (WD5Y) PA tile smoothing from #915 (dc94e4a3a).
 //   2026-12-17 - Blank Canvas: the applet controller pops an applet out of
 //                 the hidden Main Panel onto the canvas, Place Free
 //                 (setCanvasPopOut). Brian Sutton (W4KZO), AI-assisted via
@@ -449,6 +500,11 @@
 //               AI-assisted via OpenAI Codex.
 //   2026-10-12: Refresh CTUN container state on mirrored pan changes without
 //               a new pin request. J.J. Boyd / KG4VCF, AI-assisted via Codex.
+//   2026-12-22 - A window with its own radio starts the station logbook's
+//                 service, and one with a paired Core the copy of that Core's
+//                 log. What the Core did not do is shown as a toast. Tools >
+//                 Logbook opens the logbook window. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-07 - Zero beat (step 4): RadioModel::zeroBeatRefused is toasted
 //                 as a container button's refusal. Simo (IU3QEZ), AI-assisted
 //                 via Anthropic Claude Code.
@@ -1410,6 +1466,31 @@
 //   2026-12-05 - J.J. Boyd (KG4VCF), rotor other-programs plan Task 1: the window's
 //                PstRotatorListener, made at startup and handed to Setup > Rotor. AI-assisted
 //                implementation via Anthropic Claude Code (Opus 5.5).
+//   2026-12-25 - Stop waiting also ends a connection already under way.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - Auto-connect keeps trying a radio that is still booting
+//                 for 60 s (StartupRadioWait) and says that it is waiting.
+//                 Idea by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code.
+//   2026-12-25 - The DSP > NR menu lists the four NNR models, as the flag
+//                 and Setup do. Idea by Joe Torrey (WD5Y). J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - Auto-connect asks a radio that was saved without ever
+//                answering what it is, instead of taking it for a Hermes
+//                Lite. Found by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - A remote window's TX badge lights while its Core transmits,
+//                and its banner names the Core for a token sign-in too.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-19 - Routes the FX panel's More Settings to Setup's NR/ANF
+//                 Plugins tab (receive plugins plan Task 9). Brian Sutton
+//                 (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-21 - Covers the window with "Loading FX plugin…" while a
+//                 receive plugin loads (PluginLoadingOverlay). Brian Sutton
+//                 (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-21 - Receive plugins phase 2: a plugin change the Core refused is toasted.
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 /*  MeterManager.cs
@@ -1641,6 +1722,7 @@ warren@wpratt.com
 #include "gui/recordings/RecordingsWindow.h"
 #include "gui/applets/VoiceKeyerApplet.h"
 #include "gui/applets/QrzApplet.h"
+#include "gui/applets/QsoLogApplet.h"
 #include "gui/recordings/LocalMicClipRecorder.h"
 #include "SessionEndSave.h"
 #include "gui/multidevice/DeviceWords.h"
@@ -1673,6 +1755,8 @@ warren@wpratt.com
 #include "core/FFTRouter.h"
 #include "StyleConstants.h"
 #include "models/RadioModel.h"
+#include "models/RxPluginController.h"
+#include "gui/plugins/PluginLoadingOverlay.h"
 #include "models/MainPowerMeter.h"
 #include "models/StationTciModel.h"
 #include "core/session/IStationLink.h"
@@ -1699,6 +1783,8 @@ warren@wpratt.com
 #include "core/PaTempUnit.h"
 #include "core/RadioStatus.h"
 #include "core/PinnedRadioWait.h"
+#include "core/StartupRadioWait.h"
+#include "core/RadioIdentityCheck.h"
 #include "core/RadioDiscovery.h"
 #include "core/WdspEngine.h"
 #include "core/FFTEngine.h"
@@ -1760,16 +1846,19 @@ warren@wpratt.com
 #include <QJsonArray>
 #include "containers/ContainerWidget.h"
 #include "containers/ContainerButtonDispatcher.h"
+#include "core/HeldLoopWatch.h"
 #include "core/hotkeys/HotKeyBindings.h"
 #include "gui/hotkeys/ControllerHost.h"
 #include "gui/hotkeys/devices/AndromedaPanel.h"
 #include "gui/hotkeys/DeckLink.h"
 #include "gui/hotkeys/devices/DeviceInput.h"
 #include "core/accessories/UsbBcdOutput.h"
+#include "core/accessories/WaveNodeUsb.h"
 #include "gui/hotkeys/HotKeyStateFeed.h"
 #include "gui/hotkeys/HotKeyDispatcher.h"
 #include "gui/hotkeys/KeyboardRouter.h"
 #include "gui/hotkeys/MainWindowHotKeyTargets.h"
+#include "gui/hotkeys/TransmitButtonGuard.h"
 #include "containers/ContainerSettingsDialog.h"
 #include "meters/MeterWidget.h"
 #include "meters/FilterDisplayItem.h"
@@ -1843,6 +1932,7 @@ warren@wpratt.com
 #include "core/FreeDVReporterClient.h"
 #include "core/DxClusterClient.h"
 #include "core/WsjtxClient.h"
+#include "core/logbook/WsjtxLogging.h"
 #include "core/SpotCollectorClient.h"
 #include "core/PotaClient.h"
 #include "core/PskReporterClient.h"
@@ -1887,6 +1977,54 @@ warren@wpratt.com
 #endif
 #include "SpectrumOverlayPanel.h"
 #include "SetupDialog.h"
+#include "setup/logbook/WavelogLogPage.h"
+#include "core/wavelog/WavelogSync.h"
+#include "core/wavelog/WavelogUploads.h"
+#include "core/wavelog/WavelogCredentials.h"
+#include "logbook/LogbookLayouts.h"
+#include "logbook/LogbookLinks.h"
+#include "logbook/LogbookPanel.h"
+#include "logbook/LogWorkBar.h"
+#include "logbook/LogbookWindow.h"
+#include "logbook/PanelArea.h"
+#include "logbook/SendSpotDialog.h"
+#include "logbook/SentPanels.h"
+#include "logbook/panels/AwardsPanel.h"
+#include "logbook/panels/BackupsPanel.h"
+#include "logbook/panels/CheckLogPanel.h"
+#include "logbook/panels/ConfirmationsPanel.h"
+#include "logbook/panels/LocationsPanel.h"
+#include "logbook/panels/QrzLogbookPanel.h"
+#include "logbook/panels/ContestPanel.h"
+#include "logbook/panels/LogTablePanel.h"
+#include "logbook/panels/MapPanel.h"
+#include "logbook/panels/NewContactPanel.h"
+#include "logbook/panels/StationPanel.h"
+#include "logbook/panels/StatisticsPanel.h"
+#include "logbook/panels/SyncPanel.h"
+#include "logbook/panels/WsjtxPanel.h"
+#include "logbook/panels/AlertsPanel.h"
+#include "logbook/panels/BandMapPanel.h"
+#include "logbook/panels/OnAirPanel.h"
+#include "logbook/panels/ParksPanel.h"
+#include "models/logbook/ActivationInProgress.h"
+#include "models/logbook/PlaceNames.h"
+#include "models/logbook/LiveSpots.h"
+#include "models/logbook/ContactInProgress.h"
+#include "core/logbook/EqslService.h"
+#include "core/logbook/QrzLogbook.h"
+#include "core/logbook/LogbookService.h"
+#include "core/logbook/ServiceQueue.h"
+#include "core/logbook/ParkNames.h"
+#include "core/logbook/SummitList.h"
+#include "core/logbook/LogbookWorker.h"
+#include "core/logbook/LotwService.h"
+#include "models/logbook/LotwSigner.h"
+#include "core/qrz/QrzLookupService.h"
+#include "models/logbook/RemoteLogbookAccess.h"
+#include "models/logbook/SecondCopy.h"
+#include "models/logbook/StationPlaces.h"
+#include "photo/SmallPhoto.h"
 #include "UnbuiltFeatures.h"
 // Remote-daemon R2 Task 20: the wss client and the settings backend it
 // writes through. Both are used only on the m_station.isRemote() path.
@@ -1924,6 +2062,7 @@ warren@wpratt.com
 #include "widgets/AdcOverloadBadge.h"
 #include "widgets/OverflowChip.h"
 #include "widgets/SystemTile.h"
+#include "widgets/PaRowDisplay.h"
 #include "gui/chrome/ChromeBarController.h"
 #include "gui/chrome/ChromeBarItems.h"
 #include "core/AudioDeviceConfig.h"
@@ -1939,6 +2078,7 @@ warren@wpratt.com
 #include <QCloseEvent>
 #include <QMoveEvent>
 #include <QResizeEvent>
+#include <QScopeGuard>
 #include <QEvent>
 #include <QHelpEvent>
 #include <QMouseEvent>
@@ -2013,13 +2153,16 @@ constexpr char kInitialOwnedPanCtunProperty[] = "initialOwnedPanPreservesCtun";
 void followRemoteSliceFrequency(SpectrumWidget* spectrum, double frequencyHz)
 {
     if (!spectrum) { return; }
-    const double halfSpan = spectrum->bandwidth() / 2.0;
-    const bool offScreen = frequencyHz < spectrum->centerFrequency() - halfSpan
-        || frequencyHz > spectrum->centerFrequency() + halfSpan;
+    // The receive view: while keyed the carrier moves the transmit view.
+    const double span = spectrum->receiveBandwidth();
+    const double center = spectrum->receiveCenterFrequency();
+    const bool offScreen = frequencyHz < center - span / 2.0
+        || frequencyHz > center + span / 2.0;
     // Core alone moves the DDC and applies the demodulator shift.
     // Following a mirrored VFO must not echo an explicit pan gesture.
-    if (!spectrum->ctunEnabled() || offScreen) {
-        spectrum->setDisplayWindowPreservingHistory(frequencyHz, spectrum->bandwidth());
+    if ((!spectrum->ctunEnabled() || offScreen)
+        && !spectrum->moveParkedReceiveView(frequencyHz, span)) {
+        spectrum->setDisplayWindowPreservingHistory(frequencyHz, span);
     }
     spectrum->setVfoFrequency(frequencyHz);
 }
@@ -2031,7 +2174,7 @@ void armInitialOwnedPanView(SpectrumWidget* sw, bool preservesVisibleCtun = fals
     // Retire this once-only placement on a user gesture; compare the geometry
     // again when ownership arrives so accepted Core crops are preserved.
     sw->setProperty(kInitialOwnedPanViewProperty,
-                          QPointF(sw->centerFrequency(), sw->bandwidth()));
+                          QPointF(sw->receiveCenterFrequency(), sw->receiveBandwidth()));
     sw->setProperty(kInitialOwnedPanCtunProperty, preservesVisibleCtun);
     QObject::connect(sw, &SpectrumWidget::centerChanged, sw,
                      [sw](double) {
@@ -2046,14 +2189,14 @@ void initializeOwnedPanView(SpectrumWidget* spectrum, double frequencyHz)
     if (!initialView.isValid()) { return; }
     spectrum->setProperty(kInitialOwnedPanViewProperty, QVariant());
     const QPointF bornAt = initialView.toPointF();
-    if (qFuzzyCompare(spectrum->centerFrequency(), bornAt.x())
-        && qFuzzyCompare(spectrum->bandwidth(), bornAt.y())) {
+    if (qFuzzyCompare(spectrum->receiveCenterFrequency(), bornAt.x())
+        && qFuzzyCompare(spectrum->receiveBandwidth(), bornAt.y())) {
         // The primary pane already follows the remote CTUN rule: retain an
         // on-window centre. Secondary panes keep their existing first-owned
         // placement, so this does not change that separate policy.
         if (spectrum->property(kInitialOwnedPanCtunProperty).toBool()) {
             followRemoteSliceFrequency(spectrum, frequencyHz);
-        } else {
+        } else if (!spectrum->moveParkedReceiveView(frequencyHz, spectrum->receiveBandwidth())) {
             spectrum->setDisplayWindowPreservingHistory(frequencyHz, spectrum->bandwidth());
         }
         spectrum->updateVfoPositions();
@@ -2307,12 +2450,40 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
 #endif
 
     traceStartup("before building UI");
+    if (!m_station.isRemote()) {
+        // Before anything in the window opens the log, so that an upgrade of it
+        // never keeps the window waiting.
+        const LogbookPlaces places = LogbookPlaces::beside(AppSettings::instance().filePath());
+        if (!places.logPath.isEmpty()) {
+            m_radioModel->setLogbookService(new LogbookService(
+                places, [] { return QDateTime::currentDateTime(); }, m_radioModel));
+            // For this window and the devices paired with it.
+            QrzLookupService::setPhotoMaker(smallPhoto);
+            new QrzLookupService(m_radioModel->logbookService(), SignInStore::forDesktop(), m_radioModel);
+            new EqslService(m_radioModel->logbookService(), SignInStore::forDesktop(), m_radioModel);
+            new QrzLogbook(m_radioModel->logbookService(), SignInStore::forDesktop(), m_radioModel);
+            new LotwService(m_radioModel->logbookService(), SignInStore::forDesktop(), m_radioModel);
+            new ParkNames(m_radioModel->logbookService(), [] { return QDateTime::currentDateTimeUtc(); }, m_radioModel);
+            new SummitList(m_radioModel->logbookService(), m_radioModel);
+        }
+    } else if (m_station.identityFingerprint.size() == 32) {
+        auto* copy = new RemoteLogbookAccess(LogbookStore::replicaPath(m_station.identityFingerprint),
+                                             m_station.identityFingerprint, m_radioModel);
+        m_radioModel->setLogbook(copy);
+        connect(copy, &RemoteLogbookAccess::notice, this, [this](const QString& words) {
+            showToast(words, ToastSeverity::Warning, 6000);
+        });
+    }
+    // Contacts go to LoTW through TQSL on this computer, whichever Core has them.
+    new LotwSigner(m_radioModel->logbook(), m_radioModel);
     buildUI();
 #if defined(Q_OS_WIN) || defined(NEREUS_HAVE_LIBFTDI)
     if (DeviceInput::realDevicesAllowed()) {
         new UsbBcdOutput(m_radioModel);
     }
 #endif
+    // Off until the operator picks a WaveNode in Tools > WaveNode.
+    new WaveNodeUsb(m_radioModel, DeviceInput::realDevicesAllowed() ? WaveNodeUsb::systemInput() : nullptr);
     traceStartup("after building UI");
     // Rotor other-programs plan Task 1: with "Let other programs on this
     // computer turn the rotor" saved on, the window listens from startup.
@@ -2505,12 +2676,23 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
         WorkspacePreview::themeSubtree(m_chromeBarWidget);
     }
 
+    if (!m_station.isRemote()) {
+        if (const LogbookService* logbook = m_radioModel->logbookService()) {
+            connect(logbook->worker(), &LogbookWorker::opened, m_qsoLog, &QsoLogApplet::refreshHistory);
+        }
+    }
+    if (WavelogCredentials::remembered()) { ensureWavelog(); }
+
     // Wire connection state changes to status bar
     connect(m_radioModel, &RadioModel::connectionStateChanged,
             this, &MainWindow::onConnectionStateChanged);
     // TX safety fix round 3 (2026-09-30): the lost-link lock lifts on the
     // operator's disconnect after the model has already reported
     // Disconnected, so Radio > Disconnect follows the lock itself too.
+    connect(m_radioModel, &RadioModel::stationRadioWaitingChanged, this,
+            &MainWindow::updateRadioWaitPrompt);
+    connect(m_radioModel, &RadioModel::radioLinkDownChanged, this,
+            &MainWindow::updateRadioWaitPrompt);
     connect(m_radioModel, &RadioModel::radioLinkDownChanged, this, [this]() {
         if (m_actDisconnect == nullptr || !m_radioModel->ownsLocalDsp()) {
             return;
@@ -2580,10 +2762,6 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
     // and post an 8-second status-bar explanation.
     connect(m_radioModel, &RadioModel::autoConnectFailed,
             this, [this](const QString& mac, NereusSDR::ConnectFailure reason) {
-        showConnectionPanel();
-        if (m_connectionPanel) {
-            m_connectionPanel->highlightMac(mac);
-        }
         const auto saved = AppSettings::instance().savedRadio(mac);
         const QString name = (saved.has_value() && !saved->info.name.isEmpty())
             ? saved->info.name : mac;
@@ -2591,11 +2769,26 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
             (reason == NereusSDR::ConnectFailure::Timeout)
                 ? QStringLiteral("isn't reachable from this network")
                 : QStringLiteral("returned an error");
-        showToast(
+        const QString message =
             QStringLiteral("Auto-connect target %1 %2. Pick a different radio or update the address.")
-                .arg(name, reasonText),
-            ToastSeverity::Warning, 8000);
+                .arg(name, reasonText);
+        if (reason == NereusSDR::ConnectFailure::Timeout && m_startupWait && mac == m_startupWaitKey) {
+            // It may still be booting.
+            startupRadioDidNotAnswer(message);
+            return;
+        }
+        endStartupRadioWait();
+        showConnectionPanel();
+        if (m_connectionPanel) {
+            m_connectionPanel->highlightMac(mac);
+        }
+        showToast(message, ToastSeverity::Warning, 8000);
     });
+    connect(m_radioModel, &RadioModel::operatorConnectFailed, this,
+            &MainWindow::showRadioConnectFailure);
+    // The operator chose Disconnect, which ends the connection itself.
+    connect(m_radioModel, &RadioModel::radioDisconnectRequested, this,
+            &MainWindow::leaveStartupRadioWait);
 
     // autoConnectAmbiguous — multiple radios have AutoConnect = true.
     // The most-recently-connected MAC was chosen; post a 6-second advisory
@@ -2900,6 +3093,9 @@ MainWindow::~MainWindow()
         m_meterPoller->setMainPowerMeter(nullptr);
         m_meterPoller->setPaReadingsModel(nullptr);
         m_meterPoller->setRadioStatus(nullptr);
+        // Nor may the model's own disconnect reach the poller from there.
+        if (m_radioModel) { disconnect(m_radioModel, &RadioModel::txChannelChanged, m_meterPoller, nullptr); }
+        m_meterPoller->setTxChannel(nullptr);
     }
     if (m_radioModel && m_radioModel->meterPoller()==m_meterPoller) { m_radioModel->setMeterPoller(nullptr); }
     // Pan container plan: the containers go first, and each Panadapter item
@@ -2959,6 +3155,18 @@ MainWindow::~MainWindow()
     delete std::exchange(m_remoteConnection, nullptr);
     delete std::exchange(m_stationClient, nullptr);
     if (m_panStack) { m_panStack->prepareShutdown(); }
+    // QWidget deletes the children after this, with their connections to this
+    // window still in place, and some of them signal as they stop: the
+    // WSJT-X listener, CAT, the dashboard. A slot of this window would then
+    // run on what is left of it.
+    const QList<QObject*> children = findChildren<QObject*>();
+    for (QObject* child : children) { QObject::disconnect(child, nullptr, this, nullptr); }
+    if (m_radioModel) {
+        // Parts of the model that have no parent, so they are not among them.
+        QObject::disconnect(&m_radioModel->transmitModel(), nullptr, this, nullptr);
+        QObject::disconnect(&m_radioModel->bandPlanManagerMutable(), nullptr, this, nullptr);
+        if (TxDisplayFeed* feed = m_radioModel->txDisplayFeed()) { QObject::disconnect(feed, nullptr, this, nullptr); }
+    }
 }
 
 bool MainWindow::desktopHosting() const
@@ -3030,8 +3238,9 @@ BandStackView MainWindow::viewForSlice(SliceModel* slice) const
     BandStackView view;
     const SpectrumWidget* spectrum = slice ? spectrumForSlice(slice) : nullptr;
     if (spectrum) {
-        view.centerHz = qRound64(spectrum->centerFrequency());
-        view.spanHz = qRound64(spectrum->bandwidth());
+        // Never the transmit view: the band stack keeps receive views.
+        view.centerHz = qRound64(spectrum->receiveCenterFrequency());
+        view.spanHz = qRound64(spectrum->receiveBandwidth());
     }
     return view;
 }
@@ -3287,7 +3496,7 @@ void MainWindow::applyBandStackRecall()
     constexpr double kMinimumSpanHz = 1000.0;
     const double hz = slice->frequency();
     const double savedSpanHz = static_cast<double>(recall.value(QStringLiteral("spanHz")).toInteger());
-    double spanHz = host->bandwidth();
+    double spanHz = host->receiveBandwidth();
     if (savedSpanHz > 0.0) {
         spanHz = std::max(savedSpanHz, kMinimumSpanHz);
         const double ceilingHz = host->maxZoomOutBandwidthHz();
@@ -3295,7 +3504,7 @@ void MainWindow::applyBandStackRecall()
             spanHz = std::min(spanHz, ceilingHz);
         }
     }
-    const bool zoomChanged = !qFuzzyCompare(spanHz, host->bandwidth());
+    const bool zoomChanged = !qFuzzyCompare(spanHz, host->receiveBandwidth());
 
     // V14: a pan without click tune always sits on its slice. With click tune
     // the saved center comes back, unless the frequency would be off screen.
@@ -3313,7 +3522,11 @@ void MainWindow::applyBandStackRecall()
     if (!local) {
         // Core alone moves the DDC; this is the window's own view, as
         // followRemoteSliceFrequency moves it.
-        host->setDisplayWindowPreservingHistory(viewHz, spanHz);
+        const double centerBefore = host->receiveCenterFrequency();
+        if (!host->moveParkedReceiveView(viewHz, spanHz)) {
+            host->setDisplayWindowPreservingHistory(viewHz, spanHz);
+        }
+        noteRemotePanView(host, slice->sliceIndex(), centerBefore);
     } else if (!clickTune) {
         host->setDisplayWindowClamped(viewHz, spanHz);
     } else if (m_radioModel->requestStreamCentre(sliceId, std::round(viewHz))) {
@@ -3336,7 +3549,7 @@ void MainWindow::applyBandStackRecall()
     host->setVfoFrequency(hz);
     m_handlingBandJump = false;
     if (zoomChanged) {
-        emit host->bandwidthChangeRequested(host->bandwidth());
+        emit host->bandwidthChangeRequested(host->receiveBandwidth());
     }
 }
 
@@ -4151,17 +4364,20 @@ void MainWindow::showSliceOnItsPan(SliceModel* slice)
     if (applet->associatedSlices().contains(id)) { applet->setActiveSliceIndex(id); }
     const double hz = slice->frequency();
     const auto offScreen = [sw, hz] {
-        const double halfSpan = sw->bandwidth() / 2.0;
-        return hz < sw->centerFrequency() - halfSpan || hz > sw->centerFrequency() + halfSpan;
+        const double halfSpan = sw->receiveBandwidth() / 2.0;
+        return hz < sw->receiveCenterFrequency() - halfSpan
+            || hz > sw->receiveCenterFrequency() + halfSpan;
     };
     // A view that already holds the slice is the operator's: it stays.
     if (!offScreen()) { return; }
     if (!m_radioModel->ownsLocalDsp()) {
+        const double centerBefore = sw->receiveCenterFrequency();
         followRemoteSliceFrequency(sw, hz);
+        noteRemotePanView(sw, id, centerBefore);
         return;
     }
     applyStreamWindowToPan(panId, slice->streamIndex());
-    if (offScreen()) { sw->setDisplayWindowClamped(hz, sw->bandwidth()); }
+    if (offScreen()) { sw->setDisplayWindowClamped(hz, sw->receiveBandwidth()); }
 }
 
 void MainWindow::reconcileListenPlacements()
@@ -4459,10 +4675,7 @@ void MainWindow::refreshActiveSlicePresentation()
         m_anfAction->setChecked(slice && slice->anfEnabled());
     }
     if (m_nrGroup) {
-        for (QAction* action : m_nrGroup->actions()) {
-            const QSignalBlocker block(action);
-            action->setChecked(slice && action->data().toInt() == int(slice->activeNr()));
-        }
+        syncNrMenuChecks(*m_nrGroup, slice);
     }
     if (m_nbGroup) {
         const NbMode order[] = {NbMode::Off, NbMode::NB, NbMode::NB2};
@@ -4834,6 +5047,9 @@ void MainWindow::handleDesktopTakeResult(
                  "the 2-tone test starts.")
             : tr("The other device holds transmit. Take it to start the 2-tone test."));
     }
+    if (question.key != DesktopStationController::Key::Take) {
+        TransmitButtonGuard::mark(dialog->takeButton(), QString::fromLatin1(HotKeyDispatcher::kGoesOn));
+    }
     m_desktopTakeDialog = dialog;
     const QPointer<DesktopStationController> controller = m_desktopStationController;
     connect(dialog, &QDialog::accepted, this, [this, controller, question, dialog] {
@@ -5028,6 +5244,7 @@ void MainWindow::wireRemoteTransmitMeters()
     // txCfcCompression stream while it is shown; a Core that does not keep
     // it (txReadingsVersion 0) is named as the reason.
     if (m_txApplet) {
+        m_txApplet->followStationSwr(state);
         m_txApplet->setStationCfcBarChart([this](bool wanted) {
             if (m_stationClient) {
                 m_stationClient->setCfcCompressionWanted(wanted);
@@ -5341,8 +5558,11 @@ void MainWindow::refreshSliceChooser()
             && !markerOnlyPlacement(it.key())) {
             if (SliceModel* slice = m_radioModel->sliceById(it.key());
                 slice && !slice->panKey().isEmpty()) {
-                initializeOwnedPanView(qobject_cast<SpectrumWidget*>(flag->parentWidget()),
-                                       slice->frequency());
+                if (auto* host = qobject_cast<SpectrumWidget*>(flag->parentWidget())) {
+                    const double centerBefore = host->receiveCenterFrequency();
+                    initializeOwnedPanView(host, slice->frequency());
+                    noteRemotePanView(host, it.key(), centerBefore);
+                }
             }
         }
         // TX badge take: what the badge offers follows the slice's access.
@@ -5945,6 +6165,11 @@ void MainWindow::ensureRemoteSession()
         }
 
         m_stationClient = new StationClient(m_radioModel, proxy, this);
+        if (m_station.identityFingerprint.size() == 32) {
+            if (auto* copy = qobject_cast<RemoteLogbookAccess*>(m_radioModel->logbook())) {
+                copy->setClient(m_stationClient);
+            }
+        }
         // Hot keys: the dot and dash this window reported end with its CW.
         if (RemoteTransmitClient* const remote = m_stationClient->remoteTransmit()) {
             connect(remote, &RemoteTransmitClient::cwActivityEnded, this, [this] {
@@ -6608,8 +6833,13 @@ void MainWindow::refreshRemoteConnectionUi()
     }
     if (m_stationBlock) {
         const CoreSettingsContext context = coreSettingsSnapshot();
-        const QString reported = context.authenticated ? context.coreName.trimmed() : QString();
+        // The name the connected Core sent, whichever way this window signed
+        // in. Only the label: the settings pages keep asking for a key.
+        const RemoteCoreDevicesInfo info = m_stationClient && m_stationClient->isHandshakeComplete()
+            ? m_stationClient->remoteDevices()->coreInfo() : RemoteCoreDevicesInfo{};
+        const QString reported = info.stationLabel.trimmed();
         const QString name = !reported.isEmpty() ? reported
+            : info.received ? tr("No Core name")
             : !m_savedCoreName.isEmpty() ? tr("%1 (last known)").arg(m_savedCoreName)
             : tr("Core name not reported");
         m_stationBlock->setRadioName(name);
@@ -7026,7 +7256,9 @@ VfoWidget* MainWindow::createSliceFlag(SliceModel* slice, SpectrumWidget* sw)
     // reused views and additional cohosted flags therefore stay where they are.
     if (sliceAccessClient() && windowControlsSlice(sliceIndex)
         && !slice->panKey().isEmpty() && !markerOnlyPlacement(sliceIndex)) {
+        const double centerBefore = sw->receiveCenterFrequency();
         initializeOwnedPanView(sw, slice->frequency());
+        noteRemotePanView(sw, sliceIndex, centerBefore);
     }
 
     VfoWidget* newFlag = sw->addVfoWidget(sliceIndex);
@@ -7336,7 +7568,9 @@ VfoWidget* MainWindow::createSliceFlag(SliceModel* slice, SpectrumWidget* sw)
                 host->setEdgeMarkedSlice(pendingSlice->sliceIndex(), true);
                 host->refreshSliceFlags();
             } else {
+                const double centerBefore = host->receiveCenterFrequency();
                 followRemoteSliceFrequency(host, hz);
+                noteRemotePanView(host, pendingSlice->sliceIndex(), centerBefore);
             }
         }, Qt::QueuedConnection);
     };
@@ -7380,6 +7614,11 @@ VfoWidget* MainWindow::createSliceFlag(SliceModel* slice, SpectrumWidget* sw)
             host->refreshSliceFlags();
             return;
         }
+        // Whichever way below the view goes to the slice, band zoom included.
+        const auto noteView = qScopeGuard(
+            [this, host, id = slice->sliceIndex(), before = host->receiveCenterFrequency()] {
+                noteRemotePanView(host, id, before);
+            });
         // On a pan that is not the slice's own, the demodulator shift comes
         // from the slice's own stream, never from this pan's view: that pan
         // shows another stream, and its geometry would put the slice off
@@ -7391,7 +7630,10 @@ VfoWidget* MainWindow::createSliceFlag(SliceModel* slice, SpectrumWidget* sw)
             const bool wanted = AppSettings::instance()
                 .value(bandZoomSettingsKey(panIdOfSpectrum(host), hz), false).toBool();
             const bool active = host->zoomPreset() == SpectrumWidget::ZoomPreset::Band;
-            if (wanted != active) {
+            // Keyed, the new band's own zoom is fitted after the unkey.
+            const bool keyed = host->isMoxOverlayActive();
+            if (keyed) { m_bandZoomWaitsForUnkey = wanted; }
+            if (wanted != active && !(keyed && wanted)) {
                 if (wanted) {
                     host->restoreBandZoom(hz);
                 } else {
@@ -7414,9 +7656,18 @@ VfoWidget* MainWindow::createSliceFlag(SliceModel* slice, SpectrumWidget* sw)
         // bindSliceToStream keeps a pinned DDC put whenever the slice is still
         // inside its window, so a tune past the zoomed VIEW moves the DDC here
         // instead (issue #648).
-        const double center = host->centerFrequency();
-        const double halfBw = host->bandwidth() / 2.0;
+        //
+        // The receive view throughout: while the pan shows the transmit view
+        // that is the one kept for the unkey, and the transmit view follows
+        // its carrier (MoxDisplayController::carrierChanged).
+        const double center = host->receiveCenterFrequency();
+        const double halfBw = host->receiveBandwidth() / 2.0;
         const bool offScreen = (hz < center - halfBw) || (hz > center + halfBw);
+        const auto centerReceiveView = [host](double viewHz) {
+            if (!host->moveParkedReceiveView(viewHz, host->receiveBandwidth())) {
+                host->setCenterFrequency(viewHz);
+            }
+        };
         if (!m_radioModel->ownsLocalDsp()) {
             followRemoteSliceFrequency(host, hz);
             return;
@@ -7438,7 +7689,7 @@ VfoWidget* MainWindow::createSliceFlag(SliceModel* slice, SpectrumWidget* sw)
             const bool moved = m_radioModel->requestStreamCentre(
                 slice->sliceIndex(), std::round(hz));
             if (moved) {
-                host->setCenterFrequency(hz);
+                centerReceiveView(hz);
                 host->setDdcCenterFrequency(
                     m_radioModel->streamCentreHz(slice->streamIndex()));
             } else {
@@ -7453,13 +7704,13 @@ VfoWidget* MainWindow::createSliceFlag(SliceModel* slice, SpectrumWidget* sw)
                 // wider than the window centres on the DDC.
                 const double halfWindow =
                     m_radioModel->streamSampleRateHz(slice->streamIndex()) / 2.0;
-                const double halfView = host->bandwidth() / 2.0;
+                const double halfView = host->receiveBandwidth() / 2.0;
                 double viewHz = ddcHz;
                 if (halfWindow > 0.0 && halfView < halfWindow) {
                     viewHz = std::clamp(hz, ddcHz - halfWindow + halfView,
                                         ddcHz + halfWindow - halfView);
                 }
-                host->setCenterFrequency(viewHz);
+                centerReceiveView(viewHz);
             }
             m_handlingBandJump = false;
         } else if (!host->ctunEnabled() || offScreen) {
@@ -7468,7 +7719,7 @@ VfoWidget* MainWindow::createSliceFlag(SliceModel* slice, SpectrumWidget* sw)
             if (m_radioModel->receiverManager()) {
                 m_radioModel->receiverManager()->setDdcFrequencyLocked(false);
             }
-            host->setCenterFrequency(hz);
+            centerReceiveView(hz);
             host->setDdcCenterFrequency(hz);
             // Phase 3F Sub-Epic J Task 11: resolved through RadioModel's
             // accessor rather than wdspEngine()->rxChannel() directly --
@@ -7525,6 +7776,9 @@ VfoWidget* MainWindow::createSliceFlag(SliceModel* slice, SpectrumWidget* sw)
             // Re-push the passband: the sideband, and therefore the sign of
             // the offsets, changes with the mode.
             host->setFilterOffset(slice->filterLow(), slice->filterHigh());
+            // The flag stands on the other side of its line on the other
+            // sideband. Nothing else places it on a mode change.
+            host->refreshSliceFlags();
         }
     };
     hostHooks.filterChanged = [this, slice](int low, int high) {
@@ -7591,6 +7845,9 @@ VfoWidget* MainWindow::createSliceFlag(SliceModel* slice, SpectrumWidget* sw)
     connect(newFlag, &VfoWidget::apfTuneHzChanged, slice, [slice](int hz) {
         slice->setApfTuneHz(hz);
     });
+    connect(newFlag, &VfoWidget::apfTypeChanged, slice, &SliceModel::setApfType);
+    connect(newFlag, &VfoWidget::apfBandwidthHzChanged, slice, &SliceModel::setApfBandwidthHz);
+    connect(newFlag, &VfoWidget::apfGainChanged, slice, &SliceModel::setApfGain);
     connect(newFlag, &VfoWidget::muteChanged, slice, [slice](bool v) {
         slice->setMuted(v);
     });
@@ -7660,6 +7917,22 @@ VfoWidget* MainWindow::createSliceFlag(SliceModel* slice, SpectrumWidget* sw)
         // (Task 18 polish 2026-04-23 — previously always opened NR1).
         if (auto* nrPage = dialog->findChild<NrAnfSetupPage*>()) {
             nrPage->selectSubtab(slot, sliceId);
+        }
+        dialog->show();
+    });
+    // Receive plugins plan Task 9: the FX panel's More Settings opens
+    // Setup's NR/ANF page on its Plugins tab.
+    connect(newFlag, &VfoWidget::openPluginSetupRequested, this, [this](int sliceId) {
+        if (!m_radioModel->sliceById(sliceId)) {
+            return;
+        }
+        auto* dialog = createSetupDialog();
+        if (dialog == nullptr) {
+            return;  // the gate refused and has already said why
+        }
+        dialog->selectPage(QStringLiteral("NR/ANF"));
+        if (auto* nrPage = dialog->findChild<NrAnfSetupPage*>()) {
+            nrPage->selectPluginsTab();
         }
         dialog->show();
     });
@@ -7898,6 +8171,57 @@ void MainWindow::syncZoomBarToActivePan()
                                m_zoomBar->maximum()));
 }
 
+void MainWindow::refreshSpotMarkers()
+{
+    if (!activeSpectrumWidget() || !m_radioModel) { return; }
+    auto* spotModel = m_radioModel->spotModel();
+    if (!spotModel) { return; }
+    auto* dxccColor = m_radioModel->dxccColorProvider();
+
+    // The Spot Hub's "Show FreeDV Reporter spots on the panadapter", this
+    // window's own choice: the model and the Spot List keep every spot.
+    const bool freedvSpots = AppSettings::instance()
+        .value(QStringLiteral("FreeDvSpotsOnPanadapter"), QStringLiteral("True")).toString()
+        == QStringLiteral("True");
+    const auto& spots = spotModel->spots();
+    QVector<SpectrumWidget::SpotMarker> markers;
+    markers.reserve(spots.size());
+    for (auto it = spots.constBegin(); it != spots.constEnd(); ++it) {
+        const SpotData& s = it.value();
+        // By the spot's source now: a call both FreeDV Reporter and
+        // another source spotted is one spot, the last one's.
+        if (!freedvSpots && s.source == QLatin1String("FreeDV")) { continue; }
+        SpectrumWidget::SpotMarker m;
+        m.index            = s.index;
+        m.callsign         = s.callsign;
+        // Prefer the RX (heard-on) frequency so cluster spots
+        // land on the actual TX freq of the DX station.  Fall
+        // back to txFreqMhz when only one is populated (e.g.
+        // POTA / RBN sometimes ship rxFreqMhz only).
+        m.freqMhz          = (s.rxFreqMhz > 0.0)
+                                 ? s.rxFreqMhz
+                                 : s.txFreqMhz;
+        m.color            = s.color;
+        m.mode             = s.mode;
+        m.source           = s.source;
+        m.spotterCallsign  = s.spotterCallsign;
+        m.comment          = s.comment;
+        m.timestampMs      = s.timestamp.isValid()
+                                 ? s.timestamp.toMSecsSinceEpoch()
+                                 : QDateTime::currentMSecsSinceEpoch();
+        // Rotor control plan Task 8: the Core's bearing, for Turn
+        // beam on the spot menu.
+        m.bearingDeg       = s.bearingDeg;
+        if (dxccColor && dxccColor->isEnabled()
+            && !m.callsign.isEmpty() && m.freqMhz > 0.0) {
+            m.dxccColor = dxccColor->colorForSpot(
+                m.callsign, m.freqMhz, m.mode);
+        }
+        markers.append(m);
+    }
+    activeSpectrumWidget()->setSpotMarkers(markers);
+}
+
 void MainWindow::reloadSpotDisplaySettingsOnAllPans()
 {
     if (!m_panStack) { return; }
@@ -8108,7 +8432,7 @@ FFTEngine* MainWindow::ensureStreamWired(int streamIndex)
     auto* nf = new NoiseFloorTracker;
     m_streamNoiseFloors.insert(streamIndex, nf);
     if (m_radioModel) { m_radioModel->setStreamNoiseFloorTracker(streamIndex, nf); }
-    connect(engine, &FFTEngine::autoAgcFrameReady, this,
+    engine->connectAutoAgcFrames(this,
             [this, nf, streamIndex](int, const QVector<float>& binsDbm, quint64 epoch) {
         static constexpr float kFrameIntervalMs = 33.0f;
         nf->feedForEpoch(binsDbm, kFrameIntervalMs, epoch);
@@ -8171,7 +8495,31 @@ void MainWindow::applyStreamWindowToPan(const QString& panId, int streamIndex)
     // same clamp on this branch, each found in a different review round; the
     // shared helper is what stops a fourth. Codex, PR #318.
     if (sw->zoomPreset() != SpectrumWidget::ZoomPreset::Band) {
-        sw->setDisplayWindowClamped(it->centreHz, sw->bandwidth());
+        sw->setDisplayWindowClamped(it->centreHz, sw->receiveBandwidth());
+        scheduleBandZoomRestore(panId);
+    }
+}
+
+void MainWindow::followKeyedPan(const QString& panId)
+{
+    const QString last = std::exchange(m_keyedDisplayPan, panId);
+    if (panId.isEmpty() && !last.isEmpty()) { settlePanAfterKey(last); }
+}
+
+void MainWindow::settlePanAfterKey(const QString& panId)
+{
+    const bool bandZoomWaits = std::exchange(m_bandZoomWaitsForUnkey, false);
+    SpectrumWidget* sw = m_panStack ? m_panStack->spectrum(panId) : nullptr;
+    if (!sw || m_shuttingDown) { return; }
+    // A tune while keyed can leave the pan's DDC center on the slice while
+    // the stream stays put (a held band view): the stream's is the real one.
+    const auto window = m_streamWindows.constFind(m_panShownStream.value(panId, -1));
+    if (window != m_streamWindows.constEnd()) {
+        sw->setDdcCenterFrequency(window->centreHz);
+    }
+    if (sw->zoomPreset() == SpectrumWidget::ZoomPreset::Band) {
+        updateBandZoom(sw, sliceForPan(panId), bandZoomWaits);
+    } else if (bandZoomWaits) {
         scheduleBandZoomRestore(panId);
     }
 }
@@ -8192,6 +8540,10 @@ void MainWindow::scheduleBandZoomRestore(const QString& panId)
         }
         if (!m_radioModel->bandPlanManager().bandViewEdgesHz(slice->frequency())
             || !restoredBandZoom(panId, slice->frequency())) { return; }
+        if (sw->isMoxOverlayActive()) {
+            m_bandZoomWaitsForUnkey = true;  // settlePanAfterKey fits it.
+            return;
+        }
         sw->restoreBandZoom(slice->frequency());
     });
 }
@@ -8270,6 +8622,76 @@ void MainWindow::showOwnStreamOnPan(const QString& panId, const QList<int>& gain
         sw->setTxMode(own->dspMode());
         sw->setFilterOffset(own->filterLow(), own->filterHigh());
     }
+}
+
+void MainWindow::noteRemotePanView(const SpectrumWidget* pan, int sliceId, double centerBefore)
+{
+    if (!pan || !m_radioModel || m_radioModel->ownsLocalDsp()
+        || qFuzzyCompare(pan->receiveCenterFrequency(), centerBefore)) {
+        return;
+    }
+    const QString panId = panIdOfSpectrum(pan);
+    if (!panId.isEmpty()) { m_remotePanView[panId].madeFor = sliceId; }
+}
+
+void MainWindow::followRemotePanSlice(const QString& panId, int closedId)
+{
+    if (m_shuttingDown || !m_panStack || !m_radioModel || m_radioModel->ownsLocalDsp()) { return; }
+    PanadapterApplet* applet = m_panStack->panadapter(panId);
+    SpectrumWidget* sw = m_panStack->spectrum(panId);
+    const int id = applet ? applet->activeSliceIndex() : -1;
+    const SliceModel* slice = id >= 0 ? m_radioModel->sliceById(id) : nullptr;
+    if (!sw || !slice) {
+        m_remotePanView.remove(panId);
+        return;
+    }
+    if (markerOnlyPlacement(id)) { return; }
+    RemotePanView& view = m_remotePanView[panId];
+    const bool first = view.own < 0;
+    const bool ownChanged = view.own != id;
+    view.own = id;
+    if (first && applet->associatedSlices().size() < 2) {
+        // A pan's first slice is placed as it arrives
+        // (initializeOwnedPanView and the panKeyChanged handler).
+        view.madeFor = id;
+        return;
+    }
+    // With the pan's own slice the same, only the close of the slice the view
+    // was made for moves it: a view the operator dragged stays.
+    const bool madeForClosed = closedId >= 0 && view.madeFor == closedId;
+    if (!ownChanged && !madeForClosed) { return; }
+
+    const double hz = slice->frequency();
+    const double span = sw->receiveBandwidth();
+    // The receiver's center, as the Core states it with the slice.
+    const double receiverHz = hz - slice->shiftOffsetHz();
+    if (std::abs(hz - sw->receiveCenterFrequency()) <= span / 2.0) {
+        const SliceModel* before = m_radioModel->sliceById(view.madeFor);
+        const bool sameReceiver = before
+            ? before->streamIndex() == slice->streamIndex()
+            : std::abs(sw->ddcCenterFrequency() - receiverHz) < 1.0;
+        if (sameReceiver || view.madeFor < 0) { view.madeFor = id; }
+        if (sameReceiver || !madeForClosed) { return; }
+    }
+    view.madeFor = id;
+
+    // The other band's own zoom is put back below, if it has one.
+    sw->clearBandZoom();
+    // On the receiver, as applyStreamWindowToPan puts a local pan, then only
+    // as far off it as it takes to show the slice. Neither move is an
+    // operator's gesture, so the Core is asked for nothing but the spectrum.
+    double viewHz = receiverHz;
+    if (std::abs(hz - viewHz) > span / 2.0) {
+        const double room = std::max(0.0, (slice->sampleRateHz() - span) / 2.0);
+        viewHz = std::clamp(hz, receiverHz - room, receiverHz + room);
+    }
+    if (!sw->moveParkedReceiveView(viewHz, span)) {
+        sw->setDisplayWindowPreservingHistory(viewHz, span);
+    }
+    followRemoteSliceFrequency(sw, hz);
+    sw->setTxMode(slice->dspMode());
+    sw->setFilterOffset(slice->filterLow(), slice->filterHigh());
+    scheduleBandZoomRestore(panId);
 }
 
 // Phase 3F: WIDE badge fan-out. See RadioModel::panBypassState for the
@@ -8812,6 +9234,9 @@ void MainWindow::adoptRoundtablePeek(SpectrumWidget* pan)
     // coordinates, so off the pan on a canvas it keeps nothing clear).
     connect(peek, &RoundtableFrequencyPeek::moved, this, [peek, guarded]() {
         if (guarded) { guarded->setRoundtableInspectorRect(peek->inspectorRect()); }
+    });
+    connect(peek, &RoundtableFrequencyPeek::dragMoved, this, [peek, guarded]() {
+        if (guarded) { guarded->setRoundtableInspectorCover(peek->inspectorRect()); }
     });
     // Zoomed by its grip: a view left of the dial lines up by its new width.
     connect(peek, &RoundtableFrequencyPeek::resized, this, &MainWindow::updateRoundtableInspectorSpot);
@@ -9383,19 +9808,56 @@ void MainWindow::onNotchRequestRefused(const QString& reason)
 // R-R3-49, Sub-epic C-1 (tx-followup-4): the DSP > NR menu's entries, in
 // order. BNR (NVIDIA) is not offered (operator, 2026-09-25); NrSlot::BNR
 // keeps its value 6 so no saved or sent selection moves.
-QList<std::pair<QString, NereusSDR::NrSlot>> MainWindow::nrMenuEntries()
+QList<MainWindow::NrMenuEntry> MainWindow::nrMenuEntries()
 {
     using Slot = NereusSDR::NrSlot;
-    return {
+    QList<NrMenuEntry> entries{
         { QStringLiteral("&Off"),  Slot::Off  },
         { QStringLiteral("NR&1"),  Slot::NR1  },
         { QStringLiteral("NR&2"),  Slot::NR2  },
         { QStringLiteral("NR&3"),  Slot::NR3  },
         { QStringLiteral("NR&4"),  Slot::NR4  },
         { QStringLiteral("&DFNR"), Slot::DFNR },
-        { QStringLiteral("&NNR"),  Slot::NNR  },
-        { QStringLiteral("&MNR"),  Slot::MNR  },
     };
+    for (const auto& model : ControlRanges::kNnrModels) {
+        entries.append({ QStringLiteral("NNR %1").arg(QLatin1String(model.label)), Slot::NNR,
+                         model.id });
+    }
+    entries.append({ QStringLiteral("&MNR"), Slot::MNR });
+    return entries;
+}
+
+QString MainWindow::nnrMenuUnavailableReason(const RadioModel& model, const SliceModel& slice,
+                                             int nnrModel)
+{
+    const bool remote = !model.ownsLocalDsp();
+    if (remote) {
+        const IStationLink* link = model.stationLink();
+        if (link && !link->nnrControlAvailable()) {
+            return tr("This Core does not have NNR. Update the Core to use it.");
+        }
+    }
+    if (slice.nnrModelAvailable(nnrModel) && slice.nnrAvailable()) {
+        return {};
+    }
+    if (model.connectionState() != ConnectionState::Connected) {
+        return tr("Connect to a radio to use NNR.");
+    }
+    if (!slice.nnrAvailable()) {
+        return tr("NNR is not ready on this receiver.");
+    }
+    return remote ? tr("This Core does not have this NNR model. Update the Core to use it.")
+                  : tr("This NNR model could not be loaded.");
+}
+
+void MainWindow::syncNrMenuChecks(QActionGroup& nr, const SliceModel* slice)
+{
+    for (QAction* action : nr.actions()) {
+        const QVariant model = action->property(kNnrModelProperty);
+        const QSignalBlocker blocker(action);
+        action->setChecked(slice && action->data().toInt() == static_cast<int>(slice->activeNr())
+                           && (!model.isValid() || model.toInt() == slice->nnrModelSlot()));
+    }
 }
 
 void MainWindow::refreshNoiseMenu(const RadioModel& model, const SliceModel* slice,
@@ -9405,15 +9867,22 @@ void MainWindow::refreshNoiseMenu(const RadioModel& model, const SliceModel* sli
     const QString reason = bypass
         ? tr("Bypassed during RADE to protect the modem signal. Your settings are saved.")
         : QString();
+    syncNrMenuChecks(nr, slice);
     for (QAction* action : nr.actions()) {
         const NrSlot slot = static_cast<NrSlot>(action->data().toInt());
+        const QVariant nnrModel = action->property(kNnrModelProperty);
         const bool clearSaved = bypass && slot == NrSlot::Off && slice->activeNr() != NrSlot::Off
             && !slice->isReadOnlyListener();
-        const QString cannot = bypass && !clearSaved ? reason : model.nrCannotRunReason(slot);
+        QString cannot = bypass && !clearSaved ? reason : model.nrCannotRunReason(slot);
+        if (cannot.isEmpty() && slice && slot == NrSlot::NNR) {
+            cannot = nnrMenuUnavailableReason(model, *slice, nnrModel.isValid() ? nnrModel.toInt()
+                                                                                : slice->nnrModelSlot());
+        }
         const QSignalBlocker blocker(action);
-        action->setChecked(slice && (bypass ? NrSlot::Off : slice->activeNr()) == slot);
-        action->setEnabled(slice && cannot.isEmpty()
-                           && (slot != NrSlot::NNR || slice->nnrAvailable()));
+        if (bypass) {
+            action->setChecked(slot == NrSlot::Off);
+        }
+        action->setEnabled(slice && cannot.isEmpty());
         action->setToolTip(clearSaved ? tr("Clear saved noise reduction. It will stay off after RADE.")
                                      : cannot.isEmpty() ? action->text().remove(QLatin1Char('&')) : cannot);
     }
@@ -9441,6 +9910,23 @@ QString MainWindow::applyNrMenuChoice(SliceModel* slice, NereusSDR::NrSlot slot)
         return {};
     }
     return OperatorReasonText::forDisplay(slice->nnrLastError());
+}
+
+// The model is set before NNR goes on, so NNR never starts with the one it
+// replaces. While the Core holds this receiver back, choosing a model again
+// asks for it again (SliceModel::setNnrModelSlot).
+QString MainWindow::applyNnrMenuChoice(SliceModel* slice, int nnrModel)
+{
+    if (!slice) {
+        return {};
+    }
+    slice->setNnrModelSlot(nnrModel);
+    if (slice->nnrModelSlot() != nnrModel) {
+        // A slice this window only listens to says so itself.
+        return slice->isReadOnlyListener() ? QString()
+                                           : OperatorReasonText::forDisplay(slice->nnrLastError());
+    }
+    return applyNrMenuChoice(slice, NereusSDR::NrSlot::NNR);
 }
 
 // Repaint the status-bar TNF light. Both halves of what it shows can move
@@ -10060,6 +10546,8 @@ void MainWindow::wireDisplayKeyEdges()
         const PanadapterModel* model = m_panModels ? m_panModels->model(panId) : nullptr;
         return model ? static_cast<int>(model->band()) : MoxDisplayController::kNoBandKey;
     });
+    connect(m_moxDisplay, &MoxDisplayController::keyedOwnerCommitted,
+            this, &MainWindow::followKeyedPan, Qt::UniqueConnection);
     // keyedChanged is the first thing an edge does, so both of these run
     // before any pan is told: each pan's hold length is read from its
     // engine as it is now, and every engine drops the samples it holds.
@@ -10148,6 +10636,13 @@ void MainWindow::wireSpectrumSliceControls(SpectrumWidget* sw,
         // its own takes it to that slice's stream.
         connect(applet, &PanadapterApplet::activeSliceChanged, sw,
                 [this](const QString& id, int) { showOwnStreamOnPan(id); });
+        // In a remote window too. Queued: a slice the Core sends is on its
+        // pan before its frequency and receiver have been read.
+        if (!m_radioModel->ownsLocalDsp()) {
+            connect(applet, &PanadapterApplet::activeSliceChanged, sw,
+                    [this](const QString& id, int) { followRemotePanSlice(id); },
+                    Qt::QueuedConnection);
+        }
     }
     refreshStep();
 
@@ -10204,6 +10699,19 @@ void MainWindow::wireSpectrumSliceControls(SpectrumWidget* sw,
         if (SliceModel* slice = sliceForPan(panId); slice && !slice->locked()) {
             m_radioModel->spotModel()->reportClick(slice->sliceIndex(), index, call, hz);
         }
+    });
+    // The station logbook: the station a spot tuned to is the next contact.
+    connect(sw, &SpectrumWidget::spotTuned, this, [this, panId](const QString& call, double, int index, double hz) {
+        const SliceModel* const slice = sliceForPan(panId);
+        if (slice && std::abs(slice->frequency() - hz) < 1.0) {
+            fillContactFromSpot(call, index);
+        } else {
+            const QString refusal = tuneRefusal(slice, hz);
+            showToast(refusal.isEmpty() ? tr("Could not tune to this frequency.") : refusal, ToastSeverity::Warning, 4000);
+        }
+    });
+    connect(sw, &SpectrumWidget::spotHeldForTransmit, this, [this] {
+        showToast(tr("Wait until the radio is receiving to tune."), ToastSeverity::Warning, 4000);
     });
     connect(sw, &SpectrumWidget::spotTriggered, this,
             [this, panId](int spotIndex) {
@@ -11886,6 +12394,19 @@ void MainWindow::buildUI()
     }
     startupStep(StartupStep::AddingControls);
 
+    // Receive plugins: a plugin's load holds this thread for seconds
+    // (Clear: 10-25 s on Windows). Cover the window with what is happening,
+    // drawn before the load starts and taken off when it ends.
+    if (RxPluginController* plugins = m_radioModel->rxPlugins()) {
+        auto* loadingOverlay = new PluginLoadingOverlay(this);
+        connect(plugins, &RxPluginController::pluginLoadStarted, loadingOverlay,
+                [loadingOverlay](SliceModel*, const QString&) {
+                    loadingOverlay->showLoading();
+                });
+        connect(plugins, &RxPluginController::pluginLoadFinished, loadingOverlay,
+                [loadingOverlay](SliceModel*) { loadingOverlay->hideLoading(); });
+    }
+
     // Phase 3F Sub-Epic E Task 3: the badge clicks are armed for every pan
     // from the countChanged hook above, alongside the status-overlay
     // triggers. See wirePanBadgeHandlers.
@@ -11922,58 +12443,28 @@ void MainWindow::buildUI()
     // with a 30-min lifetime).  DxCC-aware coloring uses the same
     // DxccColorProvider the SpotTableModel queries.
     if (auto* spotModel = m_radioModel->spotModel()) {
-        auto refreshSpots = [this]() {
-            if (!activeSpectrumWidget() || !m_radioModel) { return; }
-            auto* spotModel = m_radioModel->spotModel();
-            if (!spotModel) { return; }
-            auto* dxccColor = m_radioModel->dxccColorProvider();
+        const auto refreshSpots = [this] { refreshSpotMarkers(); };
 
-            const auto& spots = spotModel->spots();
-            QVector<SpectrumWidget::SpotMarker> markers;
-            markers.reserve(spots.size());
-            for (auto it = spots.constBegin(); it != spots.constEnd(); ++it) {
-                const SpotData& s = it.value();
-                SpectrumWidget::SpotMarker m;
-                m.index            = s.index;
-                m.callsign         = s.callsign;
-                // Prefer the RX (heard-on) frequency so cluster spots
-                // land on the actual TX freq of the DX station.  Fall
-                // back to txFreqMhz when only one is populated (e.g.
-                // POTA / RBN sometimes ship rxFreqMhz only).
-                m.freqMhz          = (s.rxFreqMhz > 0.0)
-                                         ? s.rxFreqMhz
-                                         : s.txFreqMhz;
-                m.color            = s.color;
-                m.mode             = s.mode;
-                m.source           = s.source;
-                m.spotterCallsign  = s.spotterCallsign;
-                m.comment          = s.comment;
-                m.timestampMs      = s.timestamp.isValid()
-                                         ? s.timestamp.toMSecsSinceEpoch()
-                                         : QDateTime::currentMSecsSinceEpoch();
-                // Rotor control plan Task 8: the Core's bearing, for Turn
-                // beam on the spot menu.
-                m.bearingDeg       = s.bearingDeg;
-                if (dxccColor && dxccColor->isEnabled()
-                    && !m.callsign.isEmpty() && m.freqMhz > 0.0) {
-                    m.dxccColor = dxccColor->colorForSpot(
-                        m.callsign, m.freqMhz, m.mode);
-                }
-                markers.append(m);
-            }
-            activeSpectrumWidget()->setSpotMarkers(markers);
+        // Each spot used to rebuild every marker. Hundreds in a second now
+        // rebuild them a few times.
+        constexpr int kSpotsSettleMs = 50;
+        auto* spotsSoon = new QTimer(this);
+        spotsSoon->setSingleShot(true);
+        spotsSoon->setInterval(kSpotsSettleMs);
+        connect(spotsSoon, &QTimer::timeout, this, refreshSpots);
+        const auto refreshSoon = [spotsSoon] {
+            if (!spotsSoon->isActive()) { spotsSoon->start(); }
         };
-
-        connect(spotModel, &SpotModel::spotAdded,
-                this, [refreshSpots](const SpotData&) { refreshSpots(); });
-        connect(spotModel, &SpotModel::spotUpdated,
-                this, [refreshSpots](const SpotData&) { refreshSpots(); });
-        connect(spotModel, &SpotModel::spotRemoved,
-                this, [refreshSpots](int) { refreshSpots(); });
+        connect(spotModel, &SpotModel::spotAdded, this, refreshSoon);
+        connect(spotModel, &SpotModel::spotUpdated, this, refreshSoon);
+        connect(spotModel, &SpotModel::spotRemoved, this, refreshSoon);
         connect(spotModel, &SpotModel::spotsCleared,
                 this, refreshSpots);
         connect(spotModel, &SpotModel::spotsRefreshed,
                 this, refreshSpots);
+        if (auto* colors = m_radioModel->dxccColorProvider()) {
+            connect(colors, &DxccColorProvider::colorsChanged, this, refreshSpots);
+        }
 
         // 2026-05-12 bench fix (Gap #3 follow-on).  Right-click → Remove
         // Spot on the panadapter emits spotRemoveRequested(idx) → purge
@@ -12035,6 +12526,18 @@ void MainWindow::buildUI()
     // can't drop a key made since.
     connect(m_radioModel, &RadioModel::transmitKeyWentOff,
             m_hotKeyDispatcher.get(), &HotKeyDispatcher::onTransmitWentOff);
+    connect(m_radioModel, &RadioModel::stopAllTxRequested,
+            m_hotKeyDispatcher.get(), &HotKeyDispatcher::dropOldHolds);
+    // Transmit presses made while this window was held up. Only in the
+    // application, as for real devices: a test holds its loop up all the time.
+    m_heldLoopWatch = std::make_unique<HeldLoopWatch>();
+    m_hotKeyDispatcher->setOldPressCheck(
+        [watch = m_heldLoopWatch.get()] { return watch->pressMayBeOld(); });
+    if (DeviceInput::realDevicesAllowed()) {
+        m_heldLoopWatch->start();
+    }
+    // Before the router, which sees a key first then and may take it.
+    m_transmitButtonGuard = std::make_unique<TransmitButtonGuard>(m_hotKeyDispatcher.get());
     // Before ArrangeHoldFilter below. Qt calls the last installed application
     // filter first, and that filter must see each key before the router eats it.
     m_keyboardRouter = std::make_unique<KeyboardRouter>(
@@ -12051,6 +12554,7 @@ void MainWindow::buildUI()
         connect(&m_radioModel->transmitModel(), &TransmitModel::tuneChanged, feed, &HotKeyStateFeed::refresh);
         // VOX, as the TX applet's button and the container's light from it.
         connect(&m_radioModel->transmitModel(), &TransmitModel::voxEnabledChanged, feed, &HotKeyStateFeed::refresh);
+        connect(&m_radioModel->transmitModel(), &TransmitModel::cwBreakInModeChanged, feed, &HotKeyStateFeed::refresh);
         if (MoxController* mox = m_radioModel->moxController()) {
             connect(mox, &MoxController::moxStateChanged, feed, &HotKeyStateFeed::refresh);
             connect(mox, &MoxController::manualMoxChanged, feed, &HotKeyStateFeed::refresh);
@@ -12723,13 +13227,9 @@ void MainWindow::buildUI()
     // without it every spot resolved to no country.
     // Rotor control plan Task 4a: the resource is now NereusCore's
     // (resources/cty.qrc), and the window shares the one table the Core's
-    // rotor and spot bearings read; ensureCtyDatLoaded parses it only once.
-    if (DxccColorProvider* dxcc = m_radioModel->dxccColorProvider()) {
-        if (!dxcc->ensureCtyDatLoaded()) {
-            qCWarning(lcSpots) << "DXCC country table (:/cty.dat) did not load;"
-                               << "spots will not be colored by country";
-        }
-    }
+    // rotor and spot bearings read; it is parsed only once, and the window
+    // does not wait for it.
+    if (DxccColorProvider* dxcc = m_radioModel->dxccColorProvider()) { dxcc->loadCtyDatSoon(); }
 
     // Default splitter sizes on first run: ~80% spectrum, ~20% panel
     // (Workspace preview: the edge area sizes its strips itself.)
@@ -13034,6 +13534,7 @@ void MainWindow::buildUI()
             // and accepted Core crops, exactly as a newly owned flag does.
             if (dest && !m_radioModel->ownsLocalDsp()
                 && !markerOnlyPlacement(idx)) {
+                const double centerBefore = dest->receiveCenterFrequency();
                 if (sliceAccessClient() && windowControlsSlice(idx)) {
                     initializeOwnedPanView(dest, slice->frequency());
                 }
@@ -13045,6 +13546,7 @@ void MainWindow::buildUI()
                 } else {
                     followRemoteSliceFrequency(dest, slice->frequency());
                 }
+                noteRemotePanView(dest, idx, centerBefore);
             }
             // Phase 3F Sub-Epic I Task 9: the slice now feeds a different
             // pan, so the FFT topology has to follow. Unconditional: the
@@ -13063,8 +13565,22 @@ void MainWindow::buildUI()
     connect(m_radioModel, &RadioModel::sliceRemoved, this,
             [this](int sliceIndex) {
         if (m_panStack) {
+            const VfoWidget* flag = m_vfoWidgetsBySlice.value(sliceIndex, nullptr);
             for (auto* applet : m_panStack->allApplets()) {
-                if (applet) { applet->removeSlice(sliceIndex); }
+                if (!applet) { continue; }
+                // A remote pan goes along with any slice tuned on it, so the
+                // one closing may have its view though it was not the pan's
+                // own. A view the operator moved somewhere else stays.
+                const SpectrumWidget* sw = applet->spectrumWidget();
+                if (flag && sw && !m_radioModel->ownsLocalDsp()
+                    && applet->associatedSlices().contains(sliceIndex)
+                    && std::abs(flag->frequency() - sw->receiveCenterFrequency())
+                        <= sw->receiveBandwidth() / 2.0) {
+                    QMetaObject::invokeMethod(this, [this, sliceIndex, panId = applet->panId()] {
+                        followRemotePanSlice(panId, sliceIndex);
+                    }, Qt::QueuedConnection);
+                }
+                applet->removeSlice(sliceIndex);
             }
         }
         // Phase 3F hotfix 2026-05-27: remove the per-slice VfoWidget
@@ -13270,7 +13786,7 @@ void MainWindow::buildUI()
                 // ordinary case is unchanged. Codex, PR #318. That is the rate
                 // the widget was just given, so the ceiling follows the stream
                 // this pan shows, not the wire.
-                sw->setDisplayWindowClamped(sw->centerFrequency(), sw->bandwidth());
+                sw->setDisplayWindowClamped(sw->receiveCenterFrequency(), sw->receiveBandwidth());
             }
         }
         reconcileClarityBindings();
@@ -13611,8 +14127,8 @@ void MainWindow::buildUI()
     auto* nfTracker = new NoiseFloorTracker;
     m_radioModel->setNoiseFloorTracker(nfTracker);
 
-    connect(primaryFftEngine(), &FFTEngine::autoAgcFrameReady,
-            this, [nfTracker](int /*rxId*/, const QVector<float>& binsDbm, quint64 epoch) {
+    primaryFftEngine()->connectAutoAgcFrames(this,
+            [nfTracker](int /*rxId*/, const QVector<float>& binsDbm, quint64 epoch) {
         static constexpr float kFrameIntervalMs = 33.0f;
         nfTracker->feedForEpoch(binsDbm, kFrameIntervalMs, epoch);
     });
@@ -13628,8 +14144,10 @@ void MainWindow::buildUI()
     // Primary engine only: setupMaxBinDetector is called with disp=0 (single
     // display channel), so the detector reads stream 0's bins.
     if (auto* eng = (m_radioModel ? m_radioModel->wdspEngine() : nullptr)) {
-        connect(primaryFftEngine(), &FFTEngine::fftReady,
-                eng,               &WdspEngine::onSpectrumBinsForMaxBin);
+        primaryFftEngine()->connectDbmFrames(eng,
+                [eng](int rxId, const QVector<float>& binsDbm) {
+            eng->onSpectrumBinsForMaxBin(rxId, binsDbm);
+        });
     }
 
     // 2026-05-22 bench fix: MaxBin meter accuracy. The raw FFT bin path
@@ -13806,6 +14324,16 @@ void MainWindow::buildUI()
     // as Thetis's btnZeroBeat_Click (console.cs:36095-36182 [v2.10.3.15]).
     connect(m_radioModel, &RadioModel::zeroBeatRefused, this,
             [this](const QString& reason) { showContainerButtonReason(reason); });
+    // Power limits: the same, for one set from a slider's menu or Setup.
+    connect(m_radioModel, &RadioModel::powerLimitRefused, this,
+            [this](const QString& reason) { showContainerButtonReason(reason); });
+    // Receive plugins phase 2: a plugin change the Core did not take.
+    if (RxPluginController* plugins = m_radioModel->rxPlugins()) {
+        connect(plugins, &RxPluginController::requestRefused, this,
+                [this](const QString& reason) {
+            showToast(OperatorReasonText::forDisplay(reason), ToastSeverity::Warning, 4000);
+        });
+    }
 
     // Phase 3F Sub-Epic I closeout, defect F4.
     //
@@ -14030,17 +14558,15 @@ void MainWindow::buildUI()
             } else {
                 qCWarning(lcMeter) << "MeterPoller: RxChannel 0 still null after WDSP init";
             }
-
-            // H.2 (Phase 3M-1a): wire TxChannel to MeterPoller for TX meters.
-            // TxChannel is valid after WDSP initialization via createTxChannel().
-            // Guard: txChannel() is null before initialization; null guard in
-            // pollTxMeters() handles the case where it isn't set yet.
-            if (TxChannel* txCh = m_radioModel->txChannel()) {
-                m_meterPoller->setTxChannel(txCh);
-                qCDebug(lcMeter) << "MeterPoller: TxChannel wired for TX meters";
-            }
         });
     });
+
+    // H.2 (Phase 3M-1a): wire TxChannel to MeterPoller for TX meters. Every
+    // connect builds a new TxChannel, and it can finish after the deferred
+    // pass above, so the poller follows the model's announcement of each one.
+    connect(m_radioModel, &RadioModel::txChannelChanged,
+            m_meterPoller, &MeterPoller::setTxChannel);
+    if (TxChannel* txCh = m_radioModel->txChannel()) { m_meterPoller->setTxChannel(txCh); }
 
     // Phase 3F Sub-Epic J Task 4: the container S-meter is attached to no
     // flag, so it must show the active slice, not always slice A. The
@@ -14215,7 +14741,8 @@ void MainWindow::resetDefaultLayout()
         ContainerDocument main; main.id=document.mainContainerId; main.name=tr("Main Panel"); main.layout=ContentLayout::VerticalStack;
         QVector<ContentEntry> retained;
         for (const auto& c : document.containers) { for (const auto& entry : c.contents) {
-            if (entry.typeId.startsWith("applet:")) { retained.append(entry); retained.last().returnLocation.reset(); }
+            // The logbook's panels are panels of the main window too.
+            if (entry.typeId.startsWith("applet:") || entry.typeId.startsWith("logbook.")) { retained.append(entry); retained.last().returnLocation.reset(); }
         } }
         // The applets come back in the first-launch order, each with the
         // entry it had (its id and settings). The S-Meter shows again: it
@@ -14224,7 +14751,7 @@ void MainWindow::resetDefaultLayout()
         // the shown or hidden state the Applets menu gave it.
         if (auto* registry=m_containerManager->contentRegistry()) {
             for (const auto& descriptor : registry->descriptors()) {
-                if (!descriptor.singleton) { continue; }
+                if (!descriptor.singleton && !descriptor.typeId.startsWith("logbook.")) { continue; }
                 ContentEntry entry;
                 bool found=false;
                 for (int i=0;i<retained.size();++i) {
@@ -15191,15 +15718,57 @@ void MainWindow::populateDefaultMeter()
         connect(m_voiceKeyerApplet, &VoiceKeyerApplet::takeTransmitRequested, m_txApplet,
                 &TxApplet::takeTransmitRequested);
         connect(m_txApplet, &TxApplet::voiceKeyerPanelRequested, this, &MainWindow::showVoiceKeyerPanel);
+        connect(m_txApplet, &TxApplet::audioChainRequested, this, [this] {
+            if (auto* open = findChild<QDialog*>(QLatin1String(kAudioChainDialogName))) {
+                open->show();
+                open->raise();
+                open->activateWindow();
+            } else if (auto* action = findChild<QAction*>(QLatin1String(kAudioChainActionName))) {
+                action->trigger();
+            }
+        });
         connect(m_txApplet, &TxApplet::voiceRefused, this, [this](const QString& words) {
             showToast(words, ToastSeverity::Warning, 4000);
         });
+        // AMP: a press refused here, and one the Core refused later.
+        connect(m_txApplet, &TxApplet::ampRefused, this, [this](const QString& words) {
+            showToast(words, ToastSeverity::Warning, 4000);
+        });
+        connect(m_radioModel, &RadioModel::outputAmpRefused, this, [this](const QString& words) {
+            showToast(words, ToastSeverity::Warning, 4000);
+        });
+        connect(m_txApplet, &TxApplet::outputPinsSetupRequested,
+                this, &MainWindow::openOcOutputsSetup);
     }
 
     // This operator's QRZ login. Hidden until a lookup or the panels list
     // asks for it. The session key stays in the client.
     m_qrzApplet = new QrzApplet(m_radioModel, nullptr);
+    connect(m_qrzApplet, &QrzApplet::setupWanted, this, [this] { openSetupAtPage(QStringLiteral("QRZ")); });
     panel->addApplet(m_qrzApplet);
+    m_radioModel->contactInProgress()->setRadioReader([this] {
+        RadioNow now = RadioNow::from(logbookRadio());
+        const SliceModel* const tx = now.known ? WavelogSync::logTxSlice(*m_radioModel, m_stationClient) : nullptr;
+        if (tx) {
+            now.lowHz = tx->passbandOriginHz() + tx->filterLow();
+            now.highHz = tx->passbandOriginHz() + tx->filterHigh();
+        }
+        return now;
+    });
+    m_qsoLog = new QsoLogApplet(m_radioModel, m_radioModel->contactInProgress());
+    panel->addApplet(m_qsoLog);
+    m_qsoLog->installEventFilter(this); // Showing or not, the QRZ panel follows.
+    m_qsoLog->startHistory(m_radioModel->dxccColorProvider());
+    // Nothing is asked for what nobody sees.
+    m_radioModel->contactInProgress()->setLookupShown([self = QPointer<MainWindow>(this)] {
+        if (!self) { return true; }
+        const auto* const window = self->findChild<LogbookWindow*>(QStringLiteral("logbookWindow"));
+        return (self->m_qsoLog && self->m_qsoLog->isVisible()) || (self->m_qrzApplet && self->m_qrzApplet->isVisible())
+            || (window && window->isVisible());
+    });
+    if (m_wavelog && !m_station.isRemote()) { m_qsoLog->setUploads(m_wavelog->uploads()); }
+    connect(m_qsoLog, &QsoLogApplet::openLogbook, this, &MainWindow::showLogbook);
+    connect(m_qsoLog, &QsoLogApplet::openSpot, this, &MainWindow::openSendSpot);
 
     // ── Applet visibility controller (Containers > Applets + ☰ menus) ──
     // NereusSDR-original. Backs the show/hide menu surfaces.
@@ -15261,6 +15830,7 @@ void MainWindow::populateDefaultMeter()
     m_appletsById[QStringLiteral("Cwx")]        = m_cwxApplet;
     m_appletsById[QStringLiteral("Recordings")] = m_recordingsApplet;
     m_appletsById[QStringLiteral("VoiceKeyer")] = m_voiceKeyerApplet;
+    m_appletsById[QStringLiteral("QsoLog")]     = m_qsoLog;
     m_appletsById[QStringLiteral("Qrz")]        = m_qrzApplet;
 #ifdef HAVE_WEBSOCKETS
     if (m_tciApplet) {
@@ -15346,6 +15916,7 @@ void MainWindow::populateDefaultMeter()
     m_appletVis->registerApplet(QStringLiteral("VoiceKeyer"),
                                 QStringLiteral("Voice keyer"),  false);
     // Hidden until Lookup on QRZ, or Containers > Applets, asks for it.
+    m_appletVis->registerApplet(QStringLiteral("QsoLog"), tr("QSO Log"), false);
     m_appletVis->registerApplet(QStringLiteral("Qrz"),
                                 QStringLiteral("QRZ"),          false);
 #ifdef HAVE_WEBSOCKETS
@@ -15562,6 +16133,7 @@ void MainWindow::populateDefaultMeter()
         registry->declareProperties(QStringLiteral("applet:roundtable_controls"), ButtonColours::properties());
         registry->setButtonColoured(QStringLiteral("applet:roundtable_controls"));
     }
+    setupLogbookPanels();
     runtimeBatch.reset();
     if (auto* host = m_containerManager->contentHost(c0->id())) { host->setBannerMenu(m_bannerAppletsMenu); }
     if (!m_containerManager->storageError().isEmpty()) {
@@ -15790,6 +16362,7 @@ void MainWindow::buildMenuBar()
             if (m_radioModel->isConnected()) {
                 return;
             }
+            stopStartupRadioWait();
             AppSettings& s = AppSettings::instance();
             const QString lastMac = s.lastConnected();
             const auto saved = s.savedRadio(lastMac);
@@ -15828,13 +16401,14 @@ void MainWindow::buildMenuBar()
                     if (mo != HPSDRModel::FIRST) {
                         ri.modelOverride = mo;
                     }
-                    m_radioModel->connectToRadio(ri);
+                    m_radioModel->connectToRadioForOperator(ri);
                 });
             *failPtr = connect(disc, &RadioDiscovery::probeFailed,
-                this, [cleanup, lastMac](const QHostAddress&, quint16) {
+                this, [this, cleanup, lastMac](const QHostAddress&, quint16) {
                     qCInfo(lcConnection) << "Connect: probe failed for"
                                          << lastMac;
                     cleanup();
+                    showRadioConnectFailure(ConnectFailure::Timeout);
                 });
             disc->probeAddress(saved->info.address, saved->info.port);
         });
@@ -16243,26 +16817,23 @@ void MainWindow::buildMenuBar()
 
         using Slot = NereusSDR::NrSlot;
         for (const auto& nr : nrMenuEntries()) {
-            Slot slot = nr.second;
-            QAction* a = nrMenu->addAction(nr.first,
-                this, [this, slot]() {
+            const Slot slot = nr.slot;
+            const int nnrModel = nr.nnrModel;
+            QAction* a = nrMenu->addAction(nr.label,
+                this, [this, slot, nnrModel]() {
                     SliceModel* slice = activeSliceForWindow();
                     if (!slice) { return; }
-                    const QString refused = applyNrMenuChoice(slice, slot);
+                    const QString refused = nnrModel < 0 ? applyNrMenuChoice(slice, slot)
+                                                         : applyNnrMenuChoice(slice, nnrModel);
                     // Fix wave I3: a refused choice leaves the check on the
                     // reducer the receiver still runs.
-                    if (slice->activeNr() != slot) {
-                        for (QAction* action : m_nrGroup->actions()) {
-                            QSignalBlocker blocker(action);
-                            action->setChecked(action->data().toInt()
-                                               == static_cast<int>(slice->activeNr()));
-                        }
-                    }
+                    syncNrMenuChecks(*m_nrGroup, slice);
                     if (!refused.isEmpty()) {
                         showToast(refused, ToastSeverity::Warning, 3000);
                     }
                 });
             a->setData(static_cast<int>(slot));
+            if (nnrModel >= 0) { a->setProperty(kNnrModelProperty, nnrModel); }
             a->setCheckable(true);
             m_nrGroup->addAction(a);
         }
@@ -16434,14 +17005,10 @@ void MainWindow::buildMenuBar()
         if (!slice) { return; }
 
         // Each action carries its stable enum; menu ordering is presentation only.
-        auto syncNr = [this](NereusSDR::NrSlot slot) {
-            for (QAction* action : m_nrGroup->actions()) {
-                QSignalBlocker blocker(action);
-                action->setChecked(action->data().toInt() == static_cast<int>(slot));
-            }
-        };
-        syncNr(slice->activeNr());
+        auto syncNr = [this] { syncNrMenuChecks(*m_nrGroup, activeSliceForWindow()); };
+        syncNr();
         connect(slice, &SliceModel::activeNrChanged, this, syncNr);
+        connect(slice, &SliceModel::nnrModelSlotChanged, this, syncNr);
 
         // NB submenu sync — three actions in m_nbGroup: Off, NB, NB2.
         const NereusSDR::NbMode nbOrder[] = {
@@ -16582,7 +17149,7 @@ void MainWindow::buildMenuBar()
     // RADE-U / RADE-L are NereusSDR-native entries (DSPMode::RADE_U = 12,
     // DSPMode::RADE_L = 13; not WDSP modes; routes the slice through
     // RadeChannel).  Like USB/LSB, RADE has upper/lower sideband
-    // variants with mirrored 1700 Hz passbands.
+    // variants with mirrored passbands (radeSlicePassband).
     const struct { const char* label; DSPMode mode; } modes[] = {
         { "LSB",    DSPMode::LSB    },
         { "USB",    DSPMode::USB    },
@@ -16799,7 +17366,11 @@ void MainWindow::buildMenuBar()
                 const DockMode mode = m_containerManager->workspaceStore()
                         && !m_containerManager->panAreaShown()
                     ? DockMode::OverlayDocked : DockMode::Floating;
-                c = m_containerManager->createContainer(1, mode);
+                // A remote window may not have slice A: start on its active one.
+                const SliceModel* const active =
+                    m_radioModel && m_radioModel->role() == RadioModel::Role::Remote
+                        ? m_radioModel->activeSlice() : nullptr;
+                c = m_containerManager->createContainer(active ? active->sliceIndex() + 1 : 1, mode);
             }
             if (!c) {
                 // A refused save otherwise shows only as a toast that floating
@@ -16931,10 +17502,10 @@ void MainWindow::buildMenuBar()
         // containers where the main pan area is (Blank Canvas, or Show Main
         // Pan Area off). With the pans shown they cover it.
         QAction* canvasColorAction = containersMenu->addAction(
-            QStringLiteral("Canvas &Background Colour\u2026"));
+            QStringLiteral("Canvas &Background Color\u2026"));
         canvasColorAction->setObjectName(QStringLiteral("containersCanvasColor"));
         canvasColorAction->setToolTip(QStringLiteral(
-            "The colour behind your containers where the main pan area is, when it is off. "
+            "The color behind your containers where the main pan area is, when it is off. "
             "Saved with the workspace profile."));
         QAction* canvasDefaultAction = containersMenu->addAction(
             QStringLiteral("Default Canvas Background"));
@@ -16963,7 +17534,7 @@ void MainWindow::buildMenuBar()
             // avoids it for the same kind of reason.
             const QColor chosen = QColorDialog::getColor(
                 current.isValid() ? current : QColor(Style::kAppBg), this,
-                QStringLiteral("Canvas Background Colour"), QColorDialog::DontUseNativeDialog);
+                QStringLiteral("Canvas Background Color"), QColorDialog::DontUseNativeDialog);
             if (chosen.isValid()) { m_containerManager->setCanvasColor(chosen); }
         });
         connect(canvasDefaultAction, &QAction::triggered, m_containerManager,
@@ -17064,6 +17635,10 @@ void MainWindow::buildMenuBar()
     // TOOLS
     // =========================================================================
     QMenu* toolsMenu = menuBar()->addMenu(QStringLiteral("&Tools"));
+
+    QAction* logbook = toolsMenu->addAction(tr("&Logbook..."));
+    logbook->setObjectName(QStringLiteral("actLogbook"));
+    connect(logbook, &QAction::triggered, this, &MainWindow::showLogbook);
 
     // Phase 3J-2 H1: Spot Hub (DX cluster / RBN / POTA / WSJT-X / FreeDV /
     // PSK Reporter). Modeless singleton dialog; lazy-constructed in
@@ -17286,6 +17861,15 @@ void MainWindow::buildMenuBar()
         whatsNewAction->setToolTip(QStringLiteral("Open the NereusSDR release notes"));
         connect(whatsNewAction, &QAction::triggered, this, []() {
             QDesktopServices::openUrl(AboutDialog::releaseNotesUrl());
+        });
+
+        // Chapter 22 of the manual. docs/manual/build_preview.py --website
+        // names the page after its file, 22-logbook.md.
+        QAction* logbookGuideAction = helpMenu->addAction(QStringLiteral("&Logbook Guide"));
+        logbookGuideAction->setObjectName(QStringLiteral("helpLogbookGuide"));
+        logbookGuideAction->setToolTip(QStringLiteral("Open the logbook chapter of the manual on the NereusSDR website"));
+        connect(logbookGuideAction, &QAction::triggered, this, []() {
+            QDesktopServices::openUrl(QUrl(QStringLiteral("https://nereussdr.com/manual/22-logbook.html")));
         });
     }
 
@@ -17974,11 +18558,10 @@ void MainWindow::buildStatusBar()
     // a listener bound late. paReadings() reads the connection's cached
     // values, and RadioModel re-announces them on every connection state
     // change, so the first reading is never missed.
-    auto refreshPaRow = [this, refreshChromeBarForSystemTile]() {
+    auto paintPaRow = [this, refreshChromeBarForSystemTile](const PaRowDisplay::Sample& row) {
         // R-R3-32: a remote window's readings are the Core's, and say so.
         m_systemTile->setPaSourceNote(m_radioModel->paReadingsFromCore()
                                           ? tr("From the Core") : QString());
-        const RadioModel::PaRowVolts row = m_radioModel->paRowVolts();
         // Task 3.6: ANAN-8000DLE user preference gate. For ANAN-8000D
         // radios, consult the "Show volts/amps in title bar" AppSettings key
         // (default true). Other MKII-class boards (7000DLE, AnvelinaPro3)
@@ -17997,22 +18580,38 @@ void MainWindow::buildStatusBar()
         // PA temperature (HL2 publishes it via the handlePaTelemetry HL2
         // branch). The label formatting respects
         // PaTempUnitNotifier::currentUnit().
-        const RadioModel::PaReadings readings = m_radioModel->paReadings();
         // Show the available native or calibrated DIY current alongside voltage.
-        const std::optional<double> amps = m_radioModel->paRowAmps();
-        if (amps && showVolts && !row.supply) {
-            m_systemTile->setPaCurrent(*amps);
+        if (row.amps && showVolts && !row.supply) {
+            m_systemTile->setPaCurrent(*row.amps);
         } else {
             m_systemTile->clearPaCurrent();
         }
-        if (readings.paTemperatureCelsius) {
-            m_systemTile->setPaTempCelsius(*readings.paTemperatureCelsius);
+        if (row.celsius) {
+            m_systemTile->setPaTempCelsius(*row.celsius);
         } else {
             m_systemTile->clearPaTemp();
         }
         refreshChromeBarForSystemTile();
     };
-    connect(m_radioModel, &RadioModel::paReadingsChanged, this, refreshPaRow);
+    auto* display = new PaRowDisplay(m_systemTile, paintPaRow);
+    const auto paSample = [this]() {
+        const RadioModel::PaRowVolts row = m_radioModel->paRowVolts();
+        return PaRowDisplay::Sample{row.volts, m_radioModel->paRowAmps(),
+                                    m_radioModel->paReadings().paTemperatureCelsius, row.supply};
+    };
+    const auto refreshPaRow = [display, paSample]() { display->submit(paSample()); };
+    const auto restartPaRow = [display, paSample, paintPaRow]() {
+        // DIY calibration can change the cached reading immediately.
+        // Native current uses the new calibration on the next frame.
+        // Show what is available now without seeding the next average.
+        display->reset();
+        paintPaRow(paSample());
+    };
+    connect(m_radioModel, &RadioModel::paReadingsChanged, display, refreshPaRow);
+    connect(m_radioModel, &RadioModel::connectionStateChanged, display, restartPaRow);
+    connect(m_radioModel, &RadioModel::currentRadioChanged, display, restartPaRow);
+    connect(&m_radioModel->calibrationController(), &CalibrationController::changed,
+            display, restartPaRow);
     refreshPaRow();
 
     // Live re-format on °C / °F toggle without waiting for the next
@@ -18242,8 +18841,14 @@ void MainWindow::buildStatusBar()
     connect(m_txHeld, &TxHeldIndicator::changed, this, &MainWindow::refreshTxStatusBadge);
 
     // Wire TX badge to MoxController. MoxController lives on m_radioModel;
-    // both are created before buildStatusBar() runs.
-    if (MoxController* mox = m_radioModel->moxController()) {
+    // both are created before buildStatusBar() runs. A remote window's own
+    // MoxController never keys: its badge follows the Core's transmit state,
+    // whichever device on that Core transmits.
+    if (m_radioModel->role() == RadioModel::Role::Remote) {
+        m_txHeld->setKeyed(m_radioModel->isTransmitting());
+        connect(m_radioModel, &RadioModel::transmittingChanged,
+                m_txHeld, &TxHeldIndicator::setKeyed);
+    } else if (MoxController* mox = m_radioModel->moxController()) {
         m_txHeld->setKeyed(mox->isMox());
         // Qt::UniqueConnection is not supported for lambda connects — this
         // connect runs once at construction so no deduplication is needed.
@@ -18354,6 +18959,7 @@ void MainWindow::buildStatusBar()
     }
 
     registerChromeBarItems(*m_chromeBar, bar);
+    m_chromeBarWidget->installEventFilter(this);
     refreshBandStackNumber();
 
     // registerChromeBarItems just measured w.rxDashRow's raw sizeHint(),
@@ -18505,6 +19111,8 @@ StatusToast* MainWindow::showToast(const QString& message,
         });
         restackToasts();
     });
+    // Its button comes after it shows, and may make it taller.
+    connect(toast, &StatusToast::heightChanged, this, &MainWindow::restackToasts);
     m_toasts.append(toast);
     toast->show();
     restackToasts();
@@ -18699,7 +19307,9 @@ void MainWindow::setTxInhibited(bool inhibited)
         m_txInhibitToast->close();
         m_txInhibitToast = nullptr;
     }
-    const bool tx = m_radioModel && m_radioModel->moxController()
+    const bool remote = m_radioModel && m_radioModel->role() == RadioModel::Role::Remote;
+    const bool tx = remote ? m_radioModel->isTransmitting()
+        : m_radioModel && m_radioModel->moxController()
                     && m_radioModel->moxController()->isMox();
     if (m_txHeld) { m_txHeld->setKeyed(tx); }
     refreshTxStatusBadge();
@@ -19216,12 +19826,11 @@ void MainWindow::presentMiniFrame(int sliceId, const QVector<float>& traceDbm,
             ? QStringLiteral("%1k").arg(widthHz / 1000.0, 0, 'f', widthHz % 1000 == 0 ? 0 : 1)
             : QString::number(widthHz);
         if (FilterPresetStore* store = m_radioModel->filterPresetStore()) {
-            for (const FilterPreset& preset : store->presetsForMode(slice->dspMode())) {
-                if (!preset.name.isEmpty() && qAbs(slice->filterLow() - preset.low) <= 50
-                    && qAbs(slice->filterHigh() - preset.high) <= 50) {
-                    state.filterName = preset.name;
-                    break;
-                }
+            const QList<FilterPreset> presets = store->presetsForMode(slice->dspMode());
+            const int on = FilterPresetStore::closestPreset(presets, slice->filterLow(),
+                                                            slice->filterHigh());
+            if (on >= 0 && !presets[on].name.isEmpty()) {
+                state.filterName = presets[on].name;
             }
         }
     }
@@ -19248,6 +19857,10 @@ void MainWindow::presentMiniFrame(int sliceId, const QVector<float>& traceDbm,
                                       producer.filterResponse.stepHz, rxCentre);
         } else {
             item->setRfFilterResponse({}, 0.0, 0.0, rxCentre);
+        }
+        // The item has the whole frame now: one repaint for it.
+        if (auto* meter = qobject_cast<MeterWidget*>(item->parent())) {
+            meter->invalidatePresentation(item);
         }
     }
 }
@@ -19805,17 +20418,14 @@ void MainWindow::refreshContainerMeter(ContainerWidget* c, MeterWidget* meter, M
             if (mhz >= segment.lowMhz && mhz <= segment.highMhz) { state.bandText = segment.label; break; }
         }
         state.stepHz = s->stepHz();
-        // The FILTER screen's names, and the preset the filter is on
-        // (RxApplet::updateFilterButtons tolerance: 50 Hz per edge).
+        // The FILTER screen's names, and the preset the filter is on.
         if (FilterPresetStore* store = m_radioModel->filterPresetStore()) {
             const QList<FilterPreset> presets = store->presetsForMode(s->dspMode());
             for (int i = 0; i < presets.size(); ++i) {
                 state.filterNames.append(presets[i].name);
-                if (state.filterIndex < 0 && qAbs(s->filterLow() - presets[i].low) <= 50
-                    && qAbs(s->filterHigh() - presets[i].high) <= 50) {
-                    state.filterIndex = i;
-                }
             }
+            state.filterIndex = FilterPresetStore::closestPreset(presets, s->filterLow(),
+                                                                 s->filterHigh());
         }
         state.locked = s->locked();
         state.transmitting = s->txSliceMarked();
@@ -19936,15 +20546,8 @@ void MainWindow::refreshContainerMeter(ContainerWidget* c, MeterWidget* meter, M
     if (FilterPresetStore* store = m_radioModel->filterPresetStore()) {
         presets = store->presetsForMode(slice->dspMode());
     }
-    int filterIndex = -1;
-    for (int i = 0; i < presets.size(); ++i) {
-        // RxApplet::updateFilterButtons tolerance: 50 Hz per edge.
-        if (qAbs(slice->filterLow() - presets[i].low) <= 50
-            && qAbs(slice->filterHigh() - presets[i].high) <= 50) {
-            filterIndex = i;
-            break;
-        }
-    }
+    const int filterIndex = FilterPresetStore::closestPreset(presets, slice->filterLow(),
+                                                             slice->filterHigh());
 
     // From Thetis MeterManager.cs:8090 [v2.10.3.15]:
     //   SetOn(1, _console.TuneStepIndex, true);
@@ -20061,8 +20664,10 @@ void MainWindow::onContainerOtherButtonClicked(ContainerWidget* c, int buttonId)
         showContainerButtonReason(scopeReason);
         return;
     }
-    const QString reason = m_containerButtons->click(
-        static_cast<OtherButtonItem::ButtonId>(buttonId), containerControlRxSource(c));
+    const auto button = static_cast<OtherButtonItem::ButtonId>(buttonId);
+    const QString keys = MainWindowHotKeyTargets::transmitActionOf(button);
+    if (!keys.isEmpty() && m_hotKeyDispatcher && m_hotKeyDispatcher->takesOldPress(keys)) { return; }
+    const QString reason = m_containerButtons->click(button, containerControlRxSource(c));
     showContainerButtonReason(reason);
     // Targets with no change signal of their own (peak hold, VAX) light
     // from this refresh.
@@ -20134,15 +20739,8 @@ void MainWindow::onContainerFilterContext(ContainerWidget* c, int index)
     // for the preset it names.
     const DSPMode mode = slice->dspMode();
     const QList<FilterPreset> presets = store->presetsForMode(mode);
-    int active = -1;
-    for (int i = 0; i < presets.size(); ++i) {
-        // RxApplet::updateFilterButtons tolerance: 50 Hz per edge.
-        if (qAbs(slice->filterLow() - presets[i].low) <= 50
-            && qAbs(slice->filterHigh() - presets[i].high) <= 50) {
-            active = i;
-            break;
-        }
-    }
+    const int active = FilterPresetStore::closestPreset(presets, slice->filterLow(),
+                                                        slice->filterHigh());
     const int slot = containerFilterContextSlot(index, active, static_cast<int>(presets.size()));
     if (slot < 0) {
         showContainerButtonReason(index < 0
@@ -20252,6 +20850,20 @@ void MainWindow::openAntennaSetup()
     dialog->selectPage(QStringLiteral("Hardware Config"));
     if (auto* hw = dialog->findChild<HardwarePage*>()) {
         hw->showAntennaTab();
+    }
+    dialog->show();
+    dialog->raise();
+}
+
+void MainWindow::openOcOutputsSetup()
+{
+    auto* dialog = createSetupDialog();
+    if (dialog == nullptr) {
+        return;
+    }
+    dialog->selectPage(QStringLiteral("Hardware Config"));
+    if (auto* hw = dialog->findChild<HardwarePage*>()) {
+        hw->showOcOutputsTab();
     }
     dialog->show();
     dialog->raise();
@@ -21358,9 +21970,9 @@ void MainWindow::resizeEvent(QResizeEvent* event)
     restackToasts();
 }
 
-// Lookup on QRZ from a spot. With this operator's QRZ username and password
-// at hand, shows the QRZ container and looks the call up; otherwise opens
-// the call's QRZ page in the browser.
+// Lookup on QRZ from a spot. With a QRZ sign-in on the Core or here, shows the
+// QRZ container and looks the call up; otherwise opens the call's QRZ page in
+// the browser.
 void MainWindow::showQrzLookup(const QString& call)
 {
     const QrzApplet* qrz = (m_appletVis != nullptr) ? m_qrzApplet : nullptr;
@@ -21373,12 +21985,18 @@ void MainWindow::showQrzLookup(const QString& call)
 void MainWindow::showQrzPanelLookup(const QString& call)
 {
     if (m_appletVis == nullptr || m_qrzApplet == nullptr) { return; }
+    m_qrzApplet->lookup(call);
+    showQrzPanel();
+}
+
+void MainWindow::showQrzPanel()
+{
+    if (m_appletVis == nullptr || m_qrzApplet == nullptr) { return; }
     m_appletVis->setVisible(QStringLiteral("Qrz"), true);
     if (m_containerManager) {
         m_containerManager->bringAppletOnScreen(
             ContainerContentRegistry::appletTypeForVisibilityId(QStringLiteral("Qrz")));
     }
-    m_qrzApplet->lookup(call);
     QPointer<QWidget> applet(m_qrzApplet);
     QTimer::singleShot(0, this, [applet]() {
         if (applet.isNull()) { return; }
@@ -21394,12 +22012,12 @@ void MainWindow::showQrzPanelLookup(const QString& call)
 QrzBeam::Lookup MainWindow::qrzPositionLookup()
 {
     return [this](const QString& call, const QrzBeam::Answer& answer) -> bool {
-        // The same rule as Lookup on QRZ: only with a username and password
-        // at hand. The panel shows nothing of it and keeps its own lookup.
+        // The same rule as Lookup on QRZ: only with a sign-in on the Core or
+        // here. The panel shows nothing of it and keeps its own lookup.
         if (m_qrzApplet == nullptr || !m_qrzApplet->credentialsAvailable()) {
             return false;
         }
-        m_qrzApplet->client()->lookupQuietly(call, [answer](bool found, const QrzRecord& record) {
+        m_qrzApplet->lookupQuietly(call, [answer](bool found, const QrzRecord& record) {
             answer(found ? QrzBeam::position({record.lat, record.lon, record.grid})
                          : std::nullopt);
         });
@@ -21497,6 +22115,15 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event)
         // minima when the connected Core adds its third banner line.
         bar->setMinimumHeight(std::max(46, bar->minimumSizeHint().height()));
     }
+    // An item of the bottom bar has a new width (the look's own fonts, a
+    // longer reading): fold for the widths the layout is about to use, or it
+    // squeezes the RX row and draws its words over each other.
+    if (watched == m_chromeBarWidget && event->type() == QEvent::LayoutRequest && m_chromeBar
+        && m_rxDashboard && !m_shuttingDown) {
+        m_chromeBar->remeasure(m_rxDashboard);
+        m_chromeBar->setNaturalWidth(m_rxDashboard, m_rxDashboard->residualWidth());
+        m_chromeBar->relayout(m_chromeBarWidget->width());
+    }
 
     if (!m_shuttingDown
         && (qobject_cast<ContainerWidget*>(watched)
@@ -21504,6 +22131,13 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event)
         && (event->type() == QEvent::Show || event->type() == QEvent::Hide
             || event->type() == QEvent::ParentChange)) {
         QTimer::singleShot(0, this, &MainWindow::reconcileMiniDisplays);
+    }
+    // The callsign is typed in the QSO Log while that shows. Once the change is
+    // done: a panel that is moved is hidden and shown on the way.
+    if (watched == m_qsoLog && !m_shuttingDown && (event->type() == QEvent::Show || event->type() == QEvent::Hide)) {
+        QTimer::singleShot(0, this, [this] {
+            if (!m_shuttingDown) { m_qrzApplet->setCardOnly(m_qsoLog->isVisible()); }
+        });
     }
     // R-R3-38: the stop message sits over the content area, which moves
     // and resizes on its own when a dock opens or closes; follow it so the
@@ -21651,6 +22285,8 @@ void MainWindow::showConnectionPanel()
         connect(m_connectionPanel, &QObject::destroyed, this, [this]() {
             m_connectionPanel = nullptr;
         });
+        connect(m_connectionPanel, &ConnectionPanel::operatorActed, this,
+                &MainWindow::stopStartupRadioWait);
     }
     m_connectionPanel->show();
     m_connectionPanel->raise();
@@ -21762,6 +22398,426 @@ void MainWindow::openCoreSettings(const QString& targetId)
     dialog->raise();
 }
 
+// ---- logbook panels in the main window ------------------------------------
+
+namespace {
+QString visibilityIdOf(const QString& logbookPanel)
+{
+    return logbookPanel == QLatin1String("new") ? QStringLiteral("QsoLog")
+        : logbookPanel == QLatin1String("station") ? QStringLiteral("Qrz")
+                                                   : QStringLiteral("logbook.") + logbookPanel;
+}
+
+// Ticked in its container. A container that only hides while transmitting does
+// not send the panel in it back to the logbook window.
+bool isTicked(const ContainerManager& containers, const QString& type)
+{
+    const WorkspaceDocument document = containers.workspaceStore()->snapshot();
+    for (const ContainerDocument& container : document.containers) {
+        for (const ContentEntry& entry : container.contents) {
+            if (entry.typeId == type) { return entry.visible; }
+        }
+    }
+    return false;
+}
+} // namespace
+
+void MainWindow::addLogbookPanel(const QString& id, std::function<LogbookPanel*(QWidget*)> make)
+{
+    const QString title = LogbookLayouts::panelTitle(id);
+    if (title.isEmpty() || m_logbookPanels.contains(id)) { return; }
+    m_logbookPanels.insert(id, make);
+    if (auto* window = findChild<LogbookWindow*>(QStringLiteral("logbookWindow"))) { window->panels()->addKind(id, title, make); }
+    // These two are the QSO Log and QRZ panels here.
+    if (id == QLatin1String("new") || id == QLatin1String("station") || !m_containerManager || !m_appletVis) { return; }
+    const QString type = visibilityIdOf(id);
+    m_containerManager->contentRegistry()->registerWidgetFactory(
+        type, {type, title, false, true, {}, ContentGroup::Panels},
+        [this, id, title, make = std::move(make)](const ContentEntry&, QWidget* parent, ContentRenderMode mode) -> QWidget* {
+            if (mode != ContentRenderMode::Live) {
+                auto* words = new QLabel(title, parent);
+                words->setAlignment(Qt::AlignCenter);
+                return words;
+            }
+            auto* box = new QWidget(parent);
+            auto* column = new QVBoxLayout(box);
+            column->setContentsMargins(0, 0, 0, 0);
+            column->setSpacing(0);
+            column->addWidget(new PutBackBar(m_sentPanels, id, [this, id] { putLogbookPanelBack(id); }, box));
+            column->addWidget(new LogWorkBar(m_radioModel->logbook(), box));
+            LogbookPanel* const panel = make(box);
+            m_logbookLinks->join(panel);
+            panel->setMinimumSize(panel->usableMinimum());
+            column->addWidget(panel, 1);
+            return box;
+        });
+    m_appletVis->registerApplet(type, title, m_sentPanels->isAway(id));
+}
+
+void MainWindow::showSentPanel(const QString& id)
+{
+    m_appletVis->setVisible(visibilityIdOf(id), true);
+    raise();
+    activateWindow();
+}
+
+void MainWindow::setupLogbookPanels()
+{
+    m_sentPanels = new SentPanels(this);
+    m_logbookLinks = new LogbookLinks(this);
+    const auto bringUp = [this](const QString& id) {
+        if (m_sentPanels->isAway(id)) {
+            showSentPanel(id);
+            return;
+        }
+        showLogbook();
+        findChild<LogbookWindow*>(QStringLiteral("logbookWindow"))->panels()->show(id);
+    };
+    connect(m_logbookLinks, &LogbookLinks::logWanted, this, [bringUp] { bringUp(QStringLiteral("log")); });
+    connect(m_logbookLinks, &LogbookLinks::mapWanted, this, [bringUp] { bringUp(QStringLiteral("map")); });
+    ContactInProgress* const contact = m_radioModel->contactInProgress();
+    const GoToSpot toSpot = [this](int index) { return goToSpot(index); };
+    setupLiveSpots(toSpot);
+    addLogbookPanel(QStringLiteral("new"), [this, contact, toSpot](QWidget* parent) {
+        auto* panel = new NewContactPanel(contact, m_radioModel, parent);
+        panel->setSpots(m_liveSpots, toSpot);
+        panel->setSpotting([this] { openSendSpot(); });
+        return panel;
+    });
+    addLogbookPanel(QStringLiteral("station"),
+                    [this, contact](QWidget* parent) { return new StationPanel(contact, m_radioModel, parent, m_radioModel->rotorModel()); });
+    addLogbookPanel(QStringLiteral("log"),
+                    [this](QWidget* parent) { return new LogTablePanel(m_radioModel->logbook(), parent); });
+    addLogbookPanel(QStringLiteral("checkLog"),
+                    [this](QWidget* parent) { return new CheckLogPanel(m_radioModel->logbook(), parent); });
+    addLogbookPanel(QStringLiteral("confirmations"),
+                    [this](QWidget* parent) { return new ConfirmationsPanel(m_radioModel->logbook(), parent); });
+    // What the log counts for, award by award.
+    addLogbookPanel(QStringLiteral("awards"),
+                    [this](QWidget* parent) { return new AwardsPanel(m_radioModel->logbook(), parent); });
+    addLogbookPanel(QStringLiteral("qrzLogbook"), [this](QWidget* parent) {
+        auto* qrz = new QrzLogbookPanel(m_radioModel->logbook(), parent);
+        connect(qrz, &QrzLogbookPanel::setupWanted, this, [this] { openSetupAtPage(QStringLiteral("QRZ")); });
+        return qrz;
+    });
+    addLogbookPanel(QStringLiteral("map"), [this, toSpot](QWidget* parent) {
+        auto* map = new MapPanel(m_radioModel->logbook(), parent);
+        map->setSpots(m_liveSpots, toSpot);
+        return map;
+    });
+    // Every figure in it opens its contacts in the Log panel, through m_logbookLinks.
+    addLogbookPanel(QStringLiteral("stats"),
+                    [this](QWidget* parent) { return new StatisticsPanel(m_radioModel->logbook(), parent); });
+    // Contacts from WSJT-X. This is made without the panel too, as it logs them.
+    auto* const wsjtx = new WsjtxLogging(m_radioModel->wsjtx(), [model = m_radioModel] { return model->logbook(); },
+                                         WsjtxLogging::heldPath(), m_radioModel);
+    m_wsjtxLogging = wsjtx;
+    connect(wsjtx, &WsjtxLogging::changed, this, &MainWindow::showWsjtxProblem);
+    // The places the station logs from, for the forms and for WSJT-X.
+    m_stationPlaces = new StationPlaces(m_radioModel->logbook(), this);
+    contact->setStationPlaces(m_stationPlaces);
+    wsjtx->setPlace([places = QPointer<StationPlaces>(m_stationPlaces)] {
+        return places ? StationPlaces::fieldsOf(places->current()) : QMap<QString, QString>();
+    });
+    addLogbookPanel(QStringLiteral("locations"),
+                    [this](QWidget* parent) { return new LocationsPanel(m_radioModel->logbook(), m_stationPlaces, parent); });
+    addLogbookPanel(QStringLiteral("sync"), [this](QWidget* parent) {
+        auto* panel = new SyncPanel(m_radioModel->logbook(), parent);
+        connect(panel, &SyncPanel::fixRequested, this, &MainWindow::fixLogbook);
+        connect(panel, &SyncPanel::compareWanted, this, [this] {
+            SetupDialog* const setup = createSetupDialog();
+            if (!setup) { return; }
+            // The page is made before this returns.
+            setup->selectPage(QStringLiteral("Wavelog"));
+            setup->show();
+            setup->raise();
+            if (auto* const page = setup->findChild<WavelogLogPage*>()) { page->startFirstLook(); }
+        });
+        return panel;
+    });
+    // The second copy is written without the panel too.
+    auto* const second = new SecondCopy(m_radioModel->logbook(), this);
+    addLogbookPanel(QStringLiteral("backups"),
+                    [this, second](QWidget* parent) { return new BackupsPanel(m_radioModel->logbook(), second, parent); });
+    wsjtx->setPortable([activation = QPointer<ActivationInProgress>(contact->activation())](QMap<QString, QString>& fields) {
+        if (activation) { activation->addTo(fields); }
+    });
+    addLogbookPanel(QStringLiteral("wsjtx"), [this, wsjtx, toSpot](QWidget* parent) {
+        auto* panel = new WsjtxPanel(wsjtx, parent);
+        panel->setSpots(m_liveSpots, toSpot);
+        return panel;
+    });
+    addLogbookPanel(QStringLiteral("contest"),
+                    [contact](QWidget* parent) { return new ContestPanel(contact->contest(), parent); });
+    for (const auto& [id, applet] : {std::pair<QString, QWidget*>{"new", m_qsoLog}, {"station", m_qrzApplet}}) {
+        if (auto* column = qobject_cast<QVBoxLayout*>(applet->layout())) {
+            column->insertWidget(0, new PutBackBar(m_sentPanels, id, [this, id] { putLogbookPanelBack(id); }, applet));
+        }
+        // Hidden here in the meantime, so it is in the logbook window again.
+        const QString type = ContainerContentRegistry::appletTypeForVisibilityId(visibilityIdOf(id));
+        if (m_sentPanels->isAway(id) && !isTicked(*m_containerManager, type)) { m_sentPanels->takeBack(id); }
+    }
+    connect(m_sentPanels, &SentPanels::sent, this, [this](const QString& id) {
+        const QString shown = visibilityIdOf(id);
+        if (m_appletVis->isVisible(shown)) { m_sentPanels->setStays(id); }
+        m_appletVis->setVisible(shown, true);
+        raise();
+        activateWindow();
+    });
+    connect(m_sentPanels, &SentPanels::returned, this,
+            [this](const QString& id, bool stays) {
+        if (!stays) { m_appletVis->setVisible(visibilityIdOf(id), false); }
+    });
+    connect(m_appletVis, &AppletVisibilityController::visibilityChanged, m_sentPanels, [this](const QString& shown, bool visible) {
+        if (visible) { return; }
+        for (const QString& id : m_sentPanels->ids()) {
+            if (visibilityIdOf(id) == shown
+                && !isTicked(*m_containerManager, ContainerContentRegistry::appletTypeForVisibilityId(shown))) {
+                m_sentPanels->takeBack(id);
+            }
+        }
+    });
+}
+
+// ---- spots in the logbook --------------------------------------------------
+
+void MainWindow::setupLiveSpots(const std::function<QString(int spotIndex)>& toSpot)
+{
+    ContactInProgress* const contact = m_radioModel->contactInProgress();
+    m_liveSpots = new LiveSpots(m_radioModel->spotModel(), m_radioModel->logbook(), this);
+    m_liveSpots->lightLampOf(contact);
+    addLogbookPanel(QStringLiteral("onAir"), [this, contact, toSpot](QWidget* parent) {
+        return new OnAirPanel(m_liveSpots, contact, toSpot, parent);
+    });
+    addLogbookPanel(QStringLiteral("bandMap"), [this, contact, toSpot](QWidget* parent) {
+        return new BandMapPanel(m_liveSpots, contact, toSpot, [this](double hz) { return tuneWindowSlice(hz); }, parent);
+    });
+    addLogbookPanel(QStringLiteral("parks"), [this, contact, toSpot](QWidget* parent) {
+        auto* panel = new ParksPanel(m_liveSpots, contact, toSpot, parent);
+        panel->setSpotting([this](const QString& call, const QString& reference) { openSendSpotOf(call, reference); });
+        return panel;
+    });
+    addLogbookPanel(QStringLiteral("alerts"), [this](QWidget* parent) { return new AlertsPanel(m_liveSpots, parent); });
+    // The labels on the panadapter and the Spot List.
+    if (DxccColorProvider* const colors = m_radioModel->dxccColorProvider()) {
+        connect(m_liveSpots, &LiveSpots::changed, colors, [this, colors] { colors->setNeeds(m_liveSpots->needs()); });
+    }
+    connect(m_liveSpots, &LiveSpots::alerted, this, [this](const QVector<RankedSpot>&, bool sound) {
+        if (sound) { QApplication::beep(); }
+        const auto* const window = findChild<LogbookWindow*>(QStringLiteral("logbookWindow"));
+        if (window && window->isVisible() && !window->isMinimized()) { return; } // It says so itself.
+        constexpr int kAlertMs = 10000;
+        showToast(m_liveSpots->toldWords(), ToastSeverity::Info, kAlertMs);
+    });
+}
+
+QString MainWindow::tuneRefusal(const SliceModel* slice, double hz) const
+{
+    if (!m_radioModel || !slice) { return tr("Select an active slice to tune."); }
+    const QString held = sliceChangeRefusal(slice->sliceIndex());
+    if (!held.isEmpty()) { return held; }
+    if (slice->isReadOnlyListener() || windowListensTo(slice->sliceIndex())) { return tr("Take control of this slice to tune."); }
+    if (m_radioModel->isTransmitting()) { return tr("Wait until the radio is receiving to tune."); }
+    if (std::abs(slice->frequency() - hz) < 1.0) { return {}; }
+    if (slice->locked()) { return tr("Unlock the slice to tune."); }
+    return m_radioModel->retuneRefusalFor(slice, hz);
+}
+
+QString MainWindow::tuneWindowSlice(double hz)
+{
+    const QPointer<SliceModel> slice = activeSliceForWindow();
+    const QString refusal = tuneRefusal(slice, hz);
+    if (!refusal.isEmpty()) { return refusal; }
+    if (std::abs(slice->frequency() - hz) >= 1.0) { slice->setFrequency(hz); }
+    // The limits of the band plan can hold it back.
+    return slice && std::abs(slice->frequency() - hz) < 1.0 ? QString() : tr("Could not tune to this frequency.");
+}
+
+QString MainWindow::goToSpot(int spotIndex)
+{
+    SpotModel* const spots = m_radioModel ? m_radioModel->spotModel() : nullptr;
+    if (!spots || !spots->spots().contains(spotIndex)) { return tr("This spot is gone."); }
+    const SpotData spot = spots->spots().value(spotIndex);
+    const double hz = (spot.rxFreqMhz > 0.0 ? spot.rxFreqMhz : spot.txFreqMhz) * 1.0e6;
+    const QString refusal = tuneWindowSlice(hz);
+    if (!refusal.isEmpty()) { return refusal; }
+    if (SliceModel* const slice = activeSliceForWindow()) {
+        spots->reportClick(slice->sliceIndex(), spotIndex, spot.callsign, hz);
+        if (!slice->locked()) { applySpotModeToSlice(m_radioModel, slice, spotIndex); }
+    }
+    fillContactFromSpot(spot.callsign, spotIndex);
+    return {};
+}
+
+void MainWindow::fillContactFromSpot(const QString& call, int spotIndex)
+{
+    fillContact(call);
+    const SpotData spot = m_radioModel->spotModel()->spots().value(spotIndex);
+    // Another spot of the station may be the one that says where it is.
+    QString park = spot.park;
+    QString summit = spot.summit;
+    for (const RankedSpot& ranked : m_liveSpots->spots()) {
+        if (ranked.index != spotIndex) { continue; }
+        park = ranked.park;
+        summit = ranked.summit;
+    }
+    m_radioModel->contactInProgress()->setSpotted(park, summit);
+}
+
+void MainWindow::fillContact(const QString& call)
+{
+    ContactInProgress* const contact = m_radioModel->contactInProgress();
+    contact->replaceWith(call); // What was typed is about another station.
+    contact->readRadio();
+}
+
+void MainWindow::openSendSpot()
+{
+    if (auto* const open = findChild<SendSpotDialog*>()) {
+        open->raise();
+        open->activateWindow();
+        return;
+    }
+    const ContactInProgress* const contact = m_radioModel->contactInProgress();
+    const QString park = contact->value(QStringLiteral("POTA_REF"));
+    openSendSpotOf(contact->call(), park.isEmpty() ? contact->value(QStringLiteral("SOTA_REF")) : park);
+}
+
+void MainWindow::openSendSpotOf(const QString& call, const QString& reference)
+{
+    // One that is open is about another station.
+    for (SendSpotDialog* const open : findChildren<SendSpotDialog*>()) { open->close(); }
+    ContactInProgress* const contact = m_radioModel->contactInProgress();
+    contact->readRadio();
+    const QString submode = contact->value(QStringLiteral("SUBMODE"));
+    // Where the station is heard, and not where it is answered in a split.
+    const RadioNow radio = contact->radio();
+    const SendSpotDialog::Station station{call, radio.rxHz > 0 ? radio.rxHz : radio.hz,
+                                          submode.isEmpty() ? contact->value(QStringLiteral("MODE")) : submode, reference};
+    SendSpotDialog::Ways ways;
+    ways.logbook = m_radioModel->logbook();
+    ways.sources = m_radioModel->spotSourceHost();
+    ways.places = contact->places();
+    ways.openSpotHub = [this] { openSpotHub(); };
+    ways.tell = [self = QPointer<MainWindow>(this)](const QString& words, bool sent) {
+        constexpr int kSpotMs = 8000;
+        if (self) { self->showToast(words, sent ? ToastSeverity::Info : ToastSeverity::Warning, kSpotMs); }
+    };
+    auto* const dialog = new SendSpotDialog(ways, station, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->show();
+}
+
+void MainWindow::putLogbookPanelBack(const QString& id)
+{
+    showLogbook();
+    if (auto* window = findChild<LogbookWindow*>(QStringLiteral("logbookWindow"))) { window->bringBack(id); }
+}
+
+void MainWindow::showLogbookPanel(const QString& id)
+{
+    putLogbookPanelBack(id);
+    if (auto* window = findChild<LogbookWindow*>(QStringLiteral("logbookWindow"))) { window->panels()->show(id); }
+}
+
+void MainWindow::fixLogbook(const QString& service)
+{
+    static const QHash<QString, QString> pages{
+        {QStringLiteral("wavelog"), QStringLiteral("Wavelog")}, {QStringLiteral("qrz"), QStringLiteral("QRZ")},
+        {QStringLiteral("qrzLogbook"), QStringLiteral("QRZ")}, {QStringLiteral("lotw"), QStringLiteral("LoTW")},
+        {QStringLiteral("eqsl"), QStringLiteral("eQSL")}, {QStringLiteral("wsjtx"), QStringLiteral("WSJT-X")},
+        {QStringLiteral("cluster"), QStringLiteral("Spots")}, {QStringLiteral("pota"), QStringLiteral("Spots")},
+        {QStringLiteral("sota"), QStringLiteral("Spots")}};
+    if (service == "core") {
+        showConnectionPanel();
+    } else if (service == "log" || service == "backup") {
+        showLogbookPanel(QStringLiteral("backups"));
+    } else {
+        openSetupAtPage(pages.value(service, QStringLiteral("Overview")));
+    }
+}
+
+void MainWindow::showWsjtxProblem()
+{
+    // It is made while it is shown for the first time too.
+    auto* const window = findChild<LogbookWindow*>(QStringLiteral("logbookWindow"));
+    if (!window || !m_wsjtxLogging) { return; }
+    window->setLocalProblem({QStringLiteral("wsjtx"),
+                             problemText(QStringLiteral("wsjtx"), m_wsjtxLogging->problem(), m_wsjtxLogging->held().size()), false});
+}
+
+void MainWindow::showLogbook()
+{
+    auto* window = findChild<LogbookWindow*>(QStringLiteral("logbookWindow"));
+    if (!window) {
+        window = new LogbookWindow(m_radioModel->logbook(), [this] { return logbookRadio(); }, this, {}, m_logbookLinks);
+        window->setAttribute(Qt::WA_DeleteOnClose);
+        for (auto it = m_logbookPanels.cbegin(); it != m_logbookPanels.cend(); ++it) {
+            window->panels()->addKind(it.key(), LogbookLayouts::panelTitle(it.key()), it.value());
+        }
+        window->setSentPanels(m_sentPanels);
+        window->addStrip(new AlertStrip(m_liveSpots, [this](int index) { return goToSpot(index); }, window));
+        window->setPlaces(m_stationPlaces);
+        window->setContact(m_radioModel->contactInProgress());
+        connect(window, &LogbookWindow::fixRequested, this, &MainWindow::fixLogbook);
+        connect(window, &LogbookWindow::sentPanelWanted, this, &MainWindow::showSentPanel);
+        connect(window, &LogbookWindow::setupWanted, this, [this] { openSetupAtPage(QStringLiteral("Overview")); });
+        showWsjtxProblem();
+    }
+    if (window->isMinimized()) { window->showNormal(); }
+    window->show();
+    window->raise();
+    window->activateWindow();
+}
+
+std::optional<WavelogRadio> MainWindow::logRadioSnapshot()
+{
+    if (!m_radioModel->isConnected()) { return std::nullopt; }
+    const SliceModel* tx = WavelogSync::logTxSlice(*m_radioModel, m_stationClient);
+    if (!tx) { return std::nullopt; }
+    const auto snapshot = [](const SliceModel* slice) {
+        return WavelogSlice{qRound64(slice->frequency()),
+                            SliceModel::modeName(slice->dspMode()), slice->sliceLetter()};
+    };
+    WavelogRadio radio{snapshot(tx), std::nullopt};
+    if (const SliceModel* rx = windowRxSlice(false); rx && rx->frequency() > 0) {
+        radio.rx = snapshot(rx);
+    }
+    return radio;
+}
+
+std::optional<WavelogRadio> MainWindow::logbookRadio()
+{
+    std::optional<WavelogRadio> radio = logRadioSnapshot();
+    if (!radio) { return radio; }
+    if (const SliceModel* const tx = WavelogSync::logTxSlice(*m_radioModel, m_stationClient)) {
+        radio->tx.hz = static_cast<qint64>(m_radioModel->txFrequencyForSlice(tx));
+    }
+    return radio;
+}
+
+void MainWindow::ensureWavelog()
+{
+    if (!m_wavelog) {
+        m_wavelog = new WavelogSync([this] { return logRadioSnapshot(); }, m_radioModel);
+        m_wavelog->setRemoteClient(m_station.isRemote());
+        // The log first: it knows whether Wavelog refused the key before.
+        if (m_station.isRemote()) {
+            m_wavelog->uploads()->setLog(m_radioModel->logbook()->log());
+        } else {
+            m_wavelog->uploads()->setLogbook(m_radioModel->logbookService());
+        }
+        m_wavelog->uploads()->setSignIns(SignInStore::forDesktop(), false);
+        // The system may ask the operator before it hands over the key.
+        WavelogCredentials::restoreSoon(*m_wavelog, [wavelog = m_wavelog, remote = m_station.isRemote()] {
+            if (!remote) { wavelog->uploads()->restore(); }
+        });
+        if (!m_station.isRemote()) {
+            if (m_qsoLog) { m_qsoLog->setUploads(m_wavelog->uploads()); }
+        }
+    }
+}
+
 SetupDialog* MainWindow::createSetupDialog()
 {
     // R-R3-21 / R-R3-10: Setup opens in every state. A remote window that is
@@ -21773,7 +22829,9 @@ SetupDialog* MainWindow::createSetupDialog()
     // arrive, so it cannot show (or write) this computer's ship defaults,
     // and SettingsProxy sends nothing while it is not ready. In local
     // direct mode the settings are always available and nothing changes.
-    auto* dialog = new SetupDialog(m_radioModel, this);
+    ensureWavelog();
+    auto* dialog = new SetupDialog(m_radioModel, this, m_wavelog);
+    connect(dialog, &SetupDialog::logbookPanelWanted, this, &MainWindow::showLogbookPanel);
     dialog->setHotKeyContext(m_hotKeyBindings.get(), [this](const QString& id) {
         return m_hotKeyTargets->setupUnavailableReason(id);
     });
@@ -22936,6 +23994,10 @@ void MainWindow::applyRemoteRoleGating()
             m_stationClient == nullptr
                 || m_stationClient->capabilities().txMonitorAudioVersion >= 1,
             TxApplet::monitorOutputUnavailableReason());
+        // The audio stage lights read AudioTools, as the Audio Chain window does.
+        m_txApplet->setStageLightsAvailable(
+            m_stationClient == nullptr || !m_stationClient->isHandshakeComplete()
+            || m_stationClient->capabilities().audioToolsVersion == 1);
         m_txApplet->setTxProfilePermitted(profilePermitted, profileReason);
         m_txApplet->setTxProcessingPermitted(processingPermitted, processingReason);
         // R-R3-49 (parity Task 7): PS-A arms PureSignal (version 7).
@@ -23642,7 +24704,10 @@ void MainWindow::openSpotHub()
         // NereusSDR shape lives on the widget so the test seam is local
         // (see tst_spothub_display_knobs).
         connect(m_spotHubDialog.data(), &SpotHubDialog::settingsChanged,
-                this, [this] { reloadSpotDisplaySettingsOnAllPans(); });
+                this, [this] {
+                    reloadSpotDisplaySettingsOnAllPans();
+                    refreshSpotMarkers();
+                });
         // Defensive re-seed.  The primary seed runs at MainWindow startup
         // (see the QTimer::singleShot(0, ...) lambda earlier in this file
         // that pairs loadSpotDisplaySettings + restoreSpotClientAutoStartState),
@@ -24249,6 +25314,7 @@ void MainWindow::onConnectionStateChanged()
     updateAddPanButtonState();
 
     if (m_radioModel->isConnected()) {
+        endStartupRadioWait();
         // ── Remote-daemon R2: isConnected() no longer implies a connection ──
         //
         // Before this branch, RadioModel::isConnected() was `m_connection &&
@@ -24699,7 +25765,146 @@ void MainWindow::onConnectionStateChanged()
 bool MainWindow::localDisconnectAvailable() const
 {
     return m_radioModel->connectionState() == ConnectionState::Connected
-        || m_radioModel->isRadioLinkDown();
+        || m_radioModel->isRadioLinkDown()
+        || !m_startupWaitText.isEmpty();   // Disconnect stops the wait
+}
+
+// The radio may be booting with this computer, so an auto-connect that gets
+// no answer is tried again for StartupRadioWait::kWaitMs. A radio that
+// answers and turns out to be a different one, or an error, ends it at once.
+void MainWindow::beginStartupRadioWait(const SavedRadio& saved)
+{
+    endStartupRadioWait();
+    m_autoReconnectInProgress = true;
+    m_startupWaitKey = saved.info.macAddress;
+    m_startupWait = new StartupRadioWait(m_radioModel->discovery(), saved, this);
+    const bool askFirst = RadioIdentityCheck::needsAnswer(saved.info);
+    connect(m_startupWait, &StartupRadioWait::found, this, [this, askFirst](const RadioInfo& info) {
+        if (m_shuttingDown || !m_startupWait) { return; }
+        if (m_radioModel->connectionState() != ConnectionState::Disconnected) {
+            endStartupRadioWait();   // the operator was first
+            return;
+        }
+        if (askFirst) {
+            AppSettings& settings = AppSettings::instance();
+            settings.saveRadioOnConnect(info);
+            settings.save();
+        }
+        connectStartupRadio(info);
+    });
+    connect(m_startupWait, &StartupRadioWait::differentRadio, this,
+            &MainWindow::showStartupRadioFailure);
+    connect(m_startupWait, &StartupRadioWait::timedOut, this,
+            [this] { showStartupRadioFailure(m_startupWaitFailure); });
+}
+
+void MainWindow::endStartupRadioWait()
+{
+    if (!m_startupWait) { return; }
+    m_startupWait->stop();
+    m_startupWait->deleteLater();
+    m_startupWait = nullptr;
+    m_startupWaitKey.clear();
+    m_startupWaitFailure.clear();
+    m_autoReconnectInProgress = false;
+    setStartupRadioWaitText({});
+}
+
+void MainWindow::stopStartupRadioWait()
+{
+    if (!m_startupWait) { return; }
+    leaveStartupRadioWait();
+    // The wait may have found the radio and be connecting to it already.
+    if (m_radioModel->connectionState() != ConnectionState::Connected) {
+        m_radioModel->disconnectFromRadio();
+    }
+}
+
+// Ends the wait and leaves the connection alone.
+void MainWindow::leaveStartupRadioWait()
+{
+    if (!m_startupWait) { return; }
+    qCInfo(lcConnection) << "Startup: the operator ended the wait for" << m_startupWaitKey;
+    m_radioModel->setAutoConnectInProgress(false);
+    endStartupRadioWait();
+}
+
+void MainWindow::showRadioConnectFailure(ConnectFailure reason)
+{
+    showToast(reason == ConnectFailure::Timeout
+                  ? tr("The radio did not answer. Check that it is on and that no other program is "
+                       "using it.")
+                  : tr("The radio returned an error."),
+              ToastSeverity::Warning, 8000);
+}
+
+void MainWindow::setStartupRadioWaitText(const QString& text)
+{
+    if (m_startupWaitText == text) { return; }
+    m_startupWaitText = text;
+    if (m_startupWaitToast) { m_startupWaitToast->close(); }
+    updateRadioWaitPrompt();
+    if (!text.isEmpty()) {
+        m_startupWaitToast = showToast(text, ToastSeverity::Info, StatusToast::kUntilClosed);
+        if (m_startupWaitToast) {
+            m_startupWaitToast->setAction(tr("Stop waiting"), [this] { stopStartupRadioWait(); });
+        }
+    }
+    if (m_actDisconnect && m_radioModel->ownsLocalDsp()) {
+        m_actDisconnect->setEnabled(localDisconnectAvailable());
+    }
+    emit startupRadioWaitChanged();
+}
+
+void MainWindow::updateRadioWaitPrompt()
+{
+    if (!m_titleBar || !m_radioModel->ownsLocalDsp()) { return; }
+    const bool waits = !m_startupWaitText.isEmpty()
+        || (m_radioModel->isRadioLinkDown() && !m_radioModel->stationRadioWaiting().isEmpty());
+    const QString text = waits ? tr("Waiting for radio") : QString();
+    m_titleBar->connectionSegment()->setStartupWaitText(text);
+    if (m_stationBlock) { m_stationBlock->setPlaceholder(text); }
+}
+
+void MainWindow::connectStartupRadio(const RadioInfo& info)
+{
+    // Armed so RadioConnection::connectFailed comes back as
+    // RadioModel::autoConnectFailed; Connected disarms it.
+    m_radioModel->setAutoConnectInProgress(true, info.macAddress);
+    RadioInfo radio = info;
+    // Load persisted model override for auto-reconnect (Phase 3I-RP)
+    const HPSDRModel model = AppSettings::instance().modelOverride(radio.macAddress);
+    if (model != HPSDRModel::FIRST) { radio.modelOverride = model; }
+    m_radioModel->connectToRadio(radio);
+}
+
+void MainWindow::startupRadioDidNotAnswer(const QString& message)
+{
+    if (!m_startupWait) { return; }
+    m_startupWaitFailure = message;
+    if (!m_startupWait->tryAgain()) {
+        showStartupRadioFailure(message);
+        return;
+    }
+    const auto saved = AppSettings::instance().savedRadio(m_startupWaitKey);
+    const QString name = !saved ? tr("the radio")
+        : saved->info.name.isEmpty() ? tr("the radio at %1").arg(saved->info.address.toString())
+                                     : saved->info.name;
+    setStartupRadioWaitText(tr("Waiting for %1 to answer. It connects when the radio is ready.").arg(name));
+}
+
+void MainWindow::showStartupRadioFailure(const QString& message)
+{
+    const QString key = m_startupWaitKey;
+    const QString text = message;   // it may be the member cleared below
+    m_radioModel->setAutoConnectInProgress(false);
+    endStartupRadioWait();
+    if (m_shuttingDown || m_radioModel->connectionState() != ConnectionState::Disconnected) { return; }
+    showConnectionPanel();
+    if (m_connectionPanel) {
+        m_connectionPanel->highlightMac(key);
+    }
+    showToast(text, ToastSeverity::Warning, 8000);
 }
 
 // Phase 3I Task 17 / Phase 3Q Task 10 — auto-reconnect on launch.
@@ -24725,6 +25930,11 @@ bool MainWindow::localDisconnectAvailable() const
 //      also surfaces via RadioModel::autoConnectFailed → MainWindow lambdas.
 //   3b. pinToMac=false → direct connect to saved IP. Arm m_autoConnectInProgress
 //      so RadioConnection::connectFailed is forwarded as autoConnectFailed.
+//      A radio saved without ever answering is asked what it is first
+//      (RadioIdentityCheck); one saved by address alone has no MAC to pin to.
+//   4. An attempt nobody answers is tried again for a minute (StartupRadioWait,
+//      2026-12-25): the radio may be booting along with this computer. Only
+//      then does the failure in 3a or 3b show.
 //
 // m_autoReconnectInProgress gates the disconnect auto-open in onConnectionStateChanged
 // so the background probe does not flash the ConnectionPanel while in flight.
@@ -24777,7 +25987,8 @@ void MainWindow::tryAutoReconnect()
                          << "at" << saved->info.address.toString()
                          << "(pinToMac=" << saved->pinToMac << ")";
 
-    if (saved->pinToMac) {
+    beginStartupRadioWait(*saved);
+    if (StartupRadioWait::looksForMac(*saved)) {
         RadioDiscovery* disc = m_radioModel->discovery();
         // Use Fast profile — ~480ms per NIC, shorter than the SafeDefault
         // that the user's manual Start Discovery uses. Only for a scan the
@@ -24787,7 +25998,6 @@ void MainWindow::tryAutoReconnect()
         if (setFast) {
             disc->setProfile(DiscoveryProfile::Fast);
         }
-        m_autoReconnectInProgress = true;
 
         // Arm the RadioModel flag so RadioConnection::connectFailed (which fires
         // if the radio replies but fails the handshake) is forwarded as
@@ -24805,78 +26015,88 @@ void MainWindow::tryAutoReconnect()
             if (setFast) {
                 m_radioModel->discovery()->setProfile(DiscoveryProfile::SafeDefault);
             }
-            m_autoReconnectInProgress = false;
+            if (!m_startupWait) { return; }   // the operator ended it
             if (m_radioModel->isConnected()) {
                 // User beat us to it
                 m_radioModel->setAutoConnectInProgress(false);
+                endStartupRadioWait();
                 return;
             }
             qCInfo(lcConnection) << "Auto-reconnect: MAC found —"
                                  << found.displayName()
                                  << found.address.toString();
-            // Note: do NOT disarm m_radioModel->setAutoConnectInProgress here —
-            // connectToRadio runs asynchronously and we want connectFailed to
-            // still be forwarded if the handshake itself fails. RadioModel's
-            // onConnectionStateChanged(Connected) disarms on success;
-            // wireConnectionSignals' connectFailed handler disarms on failure.
-            RadioInfo ri = found;
-            HPSDRModel mo = AppSettings::instance().modelOverride(ri.macAddress);
-            if (mo != HPSDRModel::FIRST) {
-                ri.modelOverride = mo;
-            }
-            m_radioModel->connectToRadio(ri);
+            connectStartupRadio(found);
         });
 
-        // The scan the wait was on ended without the MAC: the radio is
-        // unreachable on this network. Open the panel + post a status message.
+        // The scan the wait was on ended without the MAC: the radio is not
+        // reachable on this network yet.
         connect(wait, &PinnedRadioWait::gaveUp, this, [this, wait, chosenMac, setFast]() {
             wait->deleteLater();
-            if (m_shuttingDown || !m_autoReconnectInProgress) {
+            if (m_shuttingDown) {
                 return;
             }
-            qCInfo(lcConnection) << "Auto-reconnect: the scan ended without the radio";
-            m_autoReconnectInProgress = false;
-            // Disarm RadioModel flag — the not-found path is surfaced here directly
-            // (not via connectFailed, which only fires after a reply is received).
-            m_radioModel->setAutoConnectInProgress(false);
             // Restore SafeDefault profile so the user's next manual scan uses
             // the full timing.
             if (setFast) {
                 m_radioModel->discovery()->setProfile(DiscoveryProfile::SafeDefault);
             }
-            // Phase 3Q Task 10: surface the failure — open panel + toast.
+            if (!m_startupWait) { return; }
+            qCInfo(lcConnection) << "Auto-reconnect: the scan ended without the radio";
+            // Disarm RadioModel flag — the not-found path is surfaced here directly
+            // (not via connectFailed, which only fires after a reply is received).
+            m_radioModel->setAutoConnectInProgress(false);
             const QString name = AppSettings::instance()
                 .savedRadio(chosenMac)
                 .value_or(SavedRadio{})
                 .info.name;
             const QString displayName = name.isEmpty() ? chosenMac : name;
-            showConnectionPanel();
-            if (m_connectionPanel) {
-                m_connectionPanel->highlightMac(chosenMac);
-            }
-            showToast(
+            startupRadioDidNotAnswer(
                 QStringLiteral("Auto-connect target %1 isn't reachable from this network. "
                                "Pick a different radio or update the address.")
-                    .arg(displayName),
-                ToastSeverity::Warning, 8000);
+                    .arg(displayName));
         });
 
         wait->start();
-    } else {
-        // No MAC pinning — direct connect to saved IP address.
-        // Arm m_autoConnectInProgress so that RadioConnection::connectFailed
-        // is forwarded as RadioModel::autoConnectFailed → MainWindow lambdas.
-        if (!m_radioModel->isConnected()) {
-            m_radioModel->setAutoConnectInProgress(true, chosenMac);
-            // Load persisted model override for auto-reconnect (Phase 3I-RP)
-            RadioInfo ri = saved->info;
-            HPSDRModel mo = AppSettings::instance().modelOverride(ri.macAddress);
-            if (mo != HPSDRModel::FIRST) {
-                ri.modelOverride = mo;
-            }
-            m_radioModel->connectToRadio(ri);
-        }
+        return;
     }
+
+    // No MAC pinning — direct connect to saved IP address.
+    if (m_radioModel->isConnected()) {
+        endStartupRadioWait();
+        return;
+    }
+    RadioInfo ri = saved->info;
+    const HPSDRModel mo = s.modelOverride(ri.macAddress);
+    if (mo != HPSDRModel::FIRST) {
+        ri.modelOverride = mo;
+    }
+    if (!RadioIdentityCheck::needsAnswer(ri)) {
+        connectStartupRadio(ri);
+        return;
+    }
+    auto* check = new RadioIdentityCheck(m_radioModel->discovery(), ri, this);
+    connect(check, &RadioIdentityCheck::answered, this, [this, check](const RadioInfo& info) {
+        check->deleteLater();
+        if (m_shuttingDown || !m_startupWait) { return; }
+        if (m_radioModel->connectionState() != ConnectionState::Disconnected) {
+            endStartupRadioWait();   // the operator was first
+            return;
+        }
+        AppSettings& settings = AppSettings::instance();
+        settings.saveRadioOnConnect(info);
+        settings.save();
+        connectStartupRadio(info);
+    });
+    connect(check, &RadioIdentityCheck::failed, this, [this, check](const QString& reason) {
+        check->deleteLater();
+        if (m_shuttingDown || !m_startupWait) { return; }
+        if (check->differentRadioAnswered()) {
+            showStartupRadioFailure(reason);
+        } else {
+            startupRadioDidNotAnswer(reason);
+        }
+    });
+    check->start();
 }
 
 // =============================================================================
@@ -25055,6 +26275,7 @@ void MainWindow::closeEvent(QCloseEvent* event)
     if (m_clarityRegistry) { m_clarityRegistry->retireAll(); }
     if (m_desktopStationController) { m_desktopStationController->stop(); }
     m_autoReconnectInProgress = false;
+    endStartupRadioWait();
     if (m_stationClient) {
         m_stationDisconnectRequested = true;
         m_stationClient->disconnectFromStation(QStringLiteral("client shutting down"));
@@ -25093,6 +26314,9 @@ void MainWindow::closeEvent(QCloseEvent* event)
     // teardown run below.  primaryFftEngine() safely returns nullptr once
     // this pointer is cleared, and every remaining call site already
     // null-guards it.
+    // RadioModel's own engine pointer names one of the pool's engines, and
+    // Setup > Display reads it until the dialog goes, so it is cleared too.
+    m_radioModel->setFftEngine(nullptr);
     m_radioModel->setFftEnginePool(nullptr);
     delete m_fftEnginePool;
     m_fftEnginePool = nullptr;

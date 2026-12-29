@@ -76,7 +76,9 @@ struct RxPanel: View {
                         }
                         .accessibilityHint(button.reason ?? button.warning ?? "")
                     }
+                    FxButton(fx: model.fx, surface: .rxPanel)
                 }
+                FxLine(fx: model.fx, surface: .rxPanel)
                 NnrStepBack(rx: model, identifier: "rxPanelNnr")
                 ForEach(model.noise.filter { $0.reason != nil && !($0.id == "NNR" && model.nnrPriorityReason != nil) }) { button in
                     note("\(button.label): \(button.reason ?? "")")
@@ -225,6 +227,10 @@ private struct PanelTextScaleKey: EnvironmentKey {
     static let defaultValue: CGFloat = 1
 }
 
+private struct PanelLabelWidthKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 62
+}
+
 private struct PanelSliderHeightKey: EnvironmentKey {
     static let defaultValue: CGFloat = 30
 }
@@ -233,6 +239,13 @@ extension EnvironmentValues {
     var panelTextScale: CGFloat {
         get { self[PanelTextScaleKey.self] }
         set { self[PanelTextScaleKey.self] = newValue }
+    }
+
+    /// The label column before a row's slider or buttons, 62 points as the
+    /// board's `.lbl`; wider where a group has a longer word.
+    var panelLabelWidth: CGFloat {
+        get { self[PanelLabelWidthKey.self] }
+        set { self[PanelLabelWidthKey.self] = newValue }
     }
 
     var panelSliderHeight: CGFloat {
@@ -275,6 +288,8 @@ struct PanelButton: View {
     /// The desktop's amber mark in the corner: the Core holds this back
     /// (NNR stepped back), with its reason beside the button.
     var warning = false
+    /// Lit while greyed too: a state that holds while it cannot change (AMP on the air).
+    var litWhileDisabled = false
     let action: () -> Void
     /// 36 points tall, and 44 in a flag's tab panel (``FlagPanel``).
     @Environment(\.panelButtonHeight) private var height
@@ -286,6 +301,8 @@ struct PanelButton: View {
                 .font(.system(size: 12 * textScale, weight: .bold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
+                // A narrow key's word stays off its edges (2-Tone on a small iPad).
+                .padding(.horizontal, 3)
                 .frame(maxWidth: .infinity, minHeight: height)
                 .overlay {
                     if warning {
@@ -308,7 +325,7 @@ struct PanelButton: View {
     /// The face it draws: raised at rest and while greyed (plan call 2),
     /// lit in its style's treatment.
     var look: WorkspaceLook {
-        Self.look(style: style, lit: lit, disabled: disabled)
+        Self.look(style: style, lit: lit, disabled: disabled && !litWhileDisabled)
     }
 
     static func look(style: Style, lit: Bool, disabled: Bool) -> WorkspaceLook {
@@ -353,6 +370,9 @@ struct PanelSliderRow: View {
     /// and no VoiceOver step.
     var greyed = false
     var notConfirmed = false
+    /// The most the slider sends: a red mark on the track, and the number
+    /// stops there. The thumb may stand past it, as on the desktop.
+    var limit: Double? = nil
     let onChange: (Double) -> Void
     /// Told true while a finger holds the slider and false when it lifts or
     /// the touch is taken away (the Display pill's peek).
@@ -364,6 +384,7 @@ struct PanelSliderRow: View {
     @GestureState private var held = false
     @State private var pacer = SliderSendPacer()
     @Environment(\.panelSliderHeight) private var height
+    @Environment(\.panelLabelWidth) private var labelWidth
     @Environment(\.panelTextScale) private var textScale
 
     var body: some View {
@@ -372,13 +393,13 @@ struct PanelSliderRow: View {
                 Text(label)
                     .font(.system(size: 11 * textScale))
                     .foregroundStyle(ChromeColours.textDim)
-                    .frame(width: 62 * textScale, alignment: .leading)
+                    .frame(width: labelWidth * textScale, alignment: .leading)
             }
             GeometryReader { proxy in
                 track(width: proxy.size.width)
             }
             .frame(height: height)
-            Text(shown.map { formatted($0) } ?? "")
+            Text(sent.map { formatted($0) } ?? "")
                 .font(.system(size: 12 * textScale).monospacedDigit())
                 .foregroundStyle(ChromeColours.text)
                 .padding(.horizontal, 4)
@@ -392,15 +413,21 @@ struct PanelSliderRow: View {
             gestureDraft.modelChanged(notConfirmed: notConfirmed)
         }
         .onChange(of: notConfirmed) { gestureDraft.modelChanged(notConfirmed: notConfirmed) }
-        .onChange(of: held) { _, now in onEditingChanged?(now) }
+        .onChange(of: held) { _, now in
+            if !now, gestureDraft.editing {
+                finger.cancel(model: value)
+            }
+            onEditingChanged?(now)
+        }
         .onChange(of: greyed) {
             if greyed {
+                pacer.retire()
                 gestureDraft.disable()
             }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibility)
-        .accessibilityValue(shown.map { formatted($0) } ?? "")
+        .accessibilityValue((sent.map { formatted($0) } ?? "") + (limit.map { ", limit \(formatted($0))" } ?? ""))
         .accessibilityAdjustableAction { direction in
             guard let range, let current = value, !greyed else {
                 return
@@ -412,6 +439,11 @@ struct PanelSliderRow: View {
 
     private var shown: Double? {
         gestureDraft.value ?? value
+    }
+
+    /// The number beside the slider: its place, or the limit below it.
+    private var sent: Double? {
+        shown.map { min($0, limit ?? $0) }
     }
 
     private func fraction(_ number: Double) -> Double {
@@ -433,6 +465,14 @@ struct PanelSliderRow: View {
                 .overlay(Circle().strokeBorder(ChromeColours.panel, lineWidth: 3))
                 .frame(width: thumb, height: thumb)
                 .offset(x: x)
+            if let limit {
+                // Where the thumb's middle stands at the limit.
+                Rectangle()
+                    .fill(ChromeColours.powerLimit)
+                    .frame(width: 2, height: 28)
+                    .offset(x: CGFloat(fraction(limit)) * usable + thumb / 2 - 1)
+                    .allowsHitTesting(false)
+            }
         }
         .frame(maxHeight: .infinity)
         .contentShape(Rectangle())
@@ -441,25 +481,25 @@ struct PanelSliderRow: View {
                 state = range != nil && value != nil && !greyed
             }
             .onChanged { gesture in
-                guard let range, value != nil, !greyed else {
-                    return
-                }
-                gestureDraft.begin()
-                let position = min(max(Double((gesture.location.x - thumb / 2) / usable), 0), 1)
-                let next = RxPanelModel.snapped(range.min + position * (range.max - range.min), to: range)
-                if next != gestureDraft.value {
-                    gestureDraft.move(to: next)
-                    pacer.send = { next in gestureDraft.submitted(next); onChange(next) }
-                    pacer.move(to: next)
+                if let next = fingerValue(gesture.location.x, width: width, thumb: thumb) {
+                    finger.move(to: next)
                 }
             }
-            .onEnded { _ in
-                pacer.send = { next in gestureDraft.submitted(next); onChange(next) }
-                pacer.release()
-                // The mirror shows the value sent from now on, held until
-                // the Core answers; the finger's value goes as it arrives.
-                gestureDraft.release(model: value)
+            .onEnded { gesture in
+                finger.lift(at: fingerValue(gesture.location.x, width: width, thumb: thumb), model: value)
             })
+    }
+
+    private var finger: SliderFinger {
+        SliderFinger(draft: $gestureDraft, pacer: pacer, onChange: onChange)
+    }
+
+    /// The value under a finger at `x`; nil while the slider cannot change.
+    private func fingerValue(_ x: CGFloat, width: CGFloat, thumb: CGFloat) -> Double? {
+        guard let range, value != nil, !greyed else {
+            return nil
+        }
+        return SliderFinger.value(atX: x, width: width, thumb: thumb, range: range)
     }
 
     /// The slider with `action` told while a finger holds it.

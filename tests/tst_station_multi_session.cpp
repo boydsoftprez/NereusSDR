@@ -73,6 +73,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-28: a shared blanker change also tells its writer about the
+//               other slice it moved (link document, section 7.3).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-09-25: original implementation for NereusSDR by J.J. Boyd
 //               (KG4VCF), iPhone app plan Task 71 (R-IOS-02), with
 //               AI-assisted implementation via Anthropic Claude Code.
@@ -2000,7 +2003,7 @@ private slots:
 
     // ── A mirror view per device (Task 72) ───────────────────────────────
 
-    void aSharedBlankerChangeReachesTheOtherDeviceNotTheWriter()
+    void aSharedBlankerChangeReachesEverySliceButTheOneWritten()
     {
         Core core;
         const int second = addCoHostedSlice(*core.model);
@@ -2064,11 +2067,18 @@ private slots:
         // B is told who changed what.
         QTRY_COMPARE(countOfType(appB->received(), fromB, QStringLiteral("notice")), 1);
 
-        // A: no echo of its own write, on either slice, over several flushes.
+        // A: its other slice took the blanker too, which A did not write and
+        // nothing else tells it (link document, section 7.3): told once.
+        QTRY_VERIFY(!deltaValues(appA->received(), fromA, sharedKey,
+                                 QStringLiteral("nbMode")).isEmpty());
+        // And no echo of what it wrote, over several flushes.
         QTest::qWait(3 * StationServer::kDefaultDeltaFlushMs);
         QVERIFY(deltaValues(appA->received(), fromA, QStringLiteral("slice:0"),
                             QStringLiteral("nbMode")).isEmpty());
-        QVERIFY(deltaValues(appA->received(), fromA, sharedKey, QStringLiteral("nbMode")).isEmpty());
+        const auto shared =
+            deltaValues(appA->received(), fromA, sharedKey, QStringLiteral("nbMode"));
+        QCOMPARE(shared.size(), 1);
+        QCOMPARE(shared.first().toInt(), static_cast<int>(NbMode::NB));
     }
 
     void aTnfRowMoveAppliesAtOnceAndTellsTheOtherDevice()

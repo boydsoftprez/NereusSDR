@@ -25,6 +25,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26: startTuner waits for the tuner's first status.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-09-30: original implementation for NereusSDR by J.J. Boyd
 //               (KG4VCF), TGXL tune lane, with AI-assisted implementation
 //               via Anthropic Claude Code.
@@ -238,6 +240,8 @@ public:
     {
         return m_server.listen(at, 0);
     }
+    /// Answer `status` S<seq>|status <this>, when set.
+    QString status;
     /// Answer `autotune` R<seq>|1| (refused) instead of R<seq>|0|.
     bool rejectAutotune{false};
     quint16 port() const { return m_server.serverPort(); }
@@ -273,6 +277,10 @@ private:
             const QString command = line.mid(bar + 1);
             m_commands << command;
             emit commandReceived(command);
+            if (command == QLatin1String("status") && !status.isEmpty()) {
+                push(QStringLiteral("S%1|status %2").arg(line.mid(1, bar - 1), status));
+                continue;
+            }
             const bool refuse = rejectAutotune && command == QLatin1String("autotune");
             m_conn->write(QStringLiteral("R%1|%2|\n")
                               .arg(line.mid(1, bar - 1))
@@ -317,9 +325,15 @@ bool startTuner(Core& core, FakeTuner& tuner,
     if (!listener->start(QHostAddress::Any, 0) || !tuner.listen(tunerAt)) {
         return false;
     }
-    core.model->tgxlConnection()->connectToTgxl(dial, tuner.port());
-    if (!QTest::qWaitFor([&core]() { return core.model->tgxlConnection()->isConnected(); },
-                         3000)) {
+    // Up once its first status is answered: a sweep reported before that began
+    // before the link, and the Core gives it no carrier.
+    TgxlConnection* const link = core.model->tgxlConnection();
+    QSignalSpy replies(link, &TgxlConnection::replyReceived);   // info, then status
+    QSignalSpy statuses(link, &TgxlConnection::statusUpdated);
+    link->connectToTgxl(dial, tuner.port());
+    if (!QTest::qWaitFor([&]() {
+            return link->isConnected() && (statuses.count() > 0 || replies.count() > 1);
+        }, 3000)) {
         return false;
     }
     return tuner.lan.connectTo(lanFrom, listener->serverPort());
@@ -2424,6 +2438,110 @@ private slots:
         QCOMPARE(tuner.count(QStringLiteral("autotune")), 1);
     }
 
+    // Pulsed tune is for a person's TUNE. Whatever starts a tune cycle, the
+    // tuner measures on a steady carrier; the person's next TUNE pulses.
+    void aTuneATunerStartsIsSteady_data()
+    {
+        QTest::addColumn<QString>("start");
+        for (const char* start : {"the tuner's own button", "the Tuner panel",
+                                  "a device's tuner button", "another FlexRadio client"}) {
+            QTest::newRow(start) << QString::fromLatin1(start);
+        }
+    }
+    void aTuneATunerStartsIsSteady()
+    {
+        QFETCH(QString, start);
+        TuningCore core;
+        allowTransmit(core);
+        Device a;
+        core.pair(a);
+        LoopbackTransport* appA = core.signIn(a, kTransmitter);
+        QVERIFY(admitted(appA));
+        FakeTuner tuner;
+        QVERIFY(startTuner(core, tuner));
+        TransmitModel& tx = core.model->transmitModel();
+        tx.setPulsedTune(true);
+        MoxController* mox = core.model->moxController();
+        QSignalSpy pulsing(&tx, &TransmitModel::tunePulsingChanged);
+        LanClient other;
+        if (start.startsWith(QLatin1String("the tuner's"))) {
+            tuner.lan.send(QStringLiteral("transmit tune on"));
+        } else if (start.startsWith(QLatin1String("the Tuner"))) {
+            core.model->startTgxlAutotune(/*fromHardware=*/false);
+        } else if (start.startsWith(QLatin1String("a device"))) {
+            QVERIFY(core.invoke(appA, "tx.tunerTune", {kOn})
+                        .value(QStringLiteral("accepted")).toBool());
+        } else {
+            QVERIFY(other.connectTo(QHostAddress::LocalHost,
+                                    core.model->smartSdrListener()->serverPort()));
+            other.send(QStringLiteral("transmit tune on"));
+        }
+        QTRY_VERIFY(core.model->isTune() && mox->isMox());
+        QTest::qWait(50);
+        QVERIFY(!tx.tunePulsing());
+        QCOMPARE(pulsing.count(), 0);
+        core.model->setTune(false);
+        QTRY_VERIFY(!core.model->isTune());
+        QTRY_VERIFY(!core.model->isTgxlAutotuneInProgress());
+
+        // A person's TUNE after it pulses again: the device's, which still
+        // holds transmit, or the one at the radio.
+        const bool device = start.startsWith(QLatin1String("a device"));
+        const auto person = [&](bool on) {
+            if (!device) {
+                core.model->setTune(on);
+                return true;
+            }
+            return core.invoke(appA, "tx.tune", {on ? kOn : kOff})
+                .value(QStringLiteral("accepted")).toBool();
+        };
+        QTRY_COMPARE(mox->state(), MoxState::Rx);
+        QVERIFY(person(true));
+        QTRY_VERIFY(mox->isMox());
+        QVERIFY(tx.tunePulsing());
+        QVERIFY(person(false));
+        QTRY_VERIFY(!core.model->isTune());
+    }
+
+    // A tuner that starts to tune on a person's pulsing TUNE gets a steady
+    // carrier from then on; the next TUNE pulses again.
+    void aTunerJoiningAPulsingTuneMakesItSteady_data()
+    {
+        QTest::addColumn<bool>("ownButton");
+        QTest::newRow("the tuner's own button") << true;
+        QTest::newRow("the Tuner panel") << false;
+    }
+    void aTunerJoiningAPulsingTuneMakesItSteady()
+    {
+        QFETCH(bool, ownButton);
+        TuningCore core;
+        allowTransmit(core);
+        FakeTuner tuner;
+        QVERIFY(startTuner(core, tuner));
+        TransmitModel& tx = core.model->transmitModel();
+        tx.setPulsedTune(true);
+        core.model->setTune(true);
+        QTRY_VERIFY(core.model->isTune() && tx.tunePulsing());
+        if (ownButton) {
+            tuner.push(QStringLiteral("S0|state tuning=1"));
+        } else {
+            core.model->tunerModel()->autoTune();
+        }
+        QTRY_VERIFY(!tx.tunePulsing());
+        QVERIFY(core.model->isTune());
+        if (ownButton) {
+            tuner.push(QStringLiteral("S0|state tuning=0"));
+            QTRY_VERIFY(!core.model->tunerModel()->isTuning());
+        }
+        QVERIFY(core.model->isTune() && !tx.tunePulsing());
+        core.model->setTune(false);
+        QTRY_VERIFY(!core.model->isTune());
+        core.model->setTune(true);
+        QVERIFY(core.model->isTune() && tx.tunePulsing());
+        core.model->setTune(false);
+        QTRY_VERIFY(!core.model->isTune());
+    }
+
     // The tuner's front-panel TUNE with transmit unheld keys the station's
     // tune carrier without an autotune of ours, and its tune off drops it.
     void hardwareTuneKeysAndDropsOnTheTunersTuneOff()
@@ -2446,6 +2564,34 @@ private slots:
         // TGXL tune lane (JJ, 2026-10-26): nobody held transmit before the
         // press, so nobody holds it after the cycle.
         QTRY_VERIFY(!core.server->transmitHolder()->holder().has_value());
+    }
+
+    // A front-panel TUNE from before the tuner's link came up (the radio's
+    // link was lost, which closes the tuner's too) gets no carrier, by the
+    // Tuner page or by the tuner's own request. The next press does.
+    void aSweepOlderThanTheLinkGetsNoCarrier()
+    {
+        TuningCore core;
+        allowTransmit(core);
+        FakeTuner tuner;
+        tuner.status = QStringLiteral("pttA=0 tuning=1");
+        QVERIFY(startTuner(core, tuner));
+        MoxController* mox = core.model->moxController();
+        QTRY_VERIFY(core.model->tunerModel()->isTuning());
+        core.model->startTgxlAutotune(/*fromHardware=*/true);
+        tuner.lan.send(QStringLiteral("transmit tune on"));
+        QTest::qWait(300);
+        QVERIFY(!mox->isMox());
+        QVERIFY(!core.model->isTgxlAutotuneInProgress());
+
+        tuner.status = QStringLiteral("pttA=0 tuning=0");
+        QTRY_VERIFY(!core.model->tunerModel()->isTuning());
+        tuner.status = QStringLiteral("pttA=0 tuning=1");
+        QTRY_VERIFY(core.model->tunerModel()->isTuning());
+        tuner.lan.send(QStringLiteral("transmit tune on"));
+        QTRY_VERIFY(mox->isMox());
+        tuner.lan.send(QStringLiteral("transmit tune off"));
+        QTRY_COMPARE(mox->state(), MoxState::Rx);
     }
 
     // Bug 1 replay (23:30:30.091): the tuner answers a device's autotune

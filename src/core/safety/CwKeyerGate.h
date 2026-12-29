@@ -15,6 +15,8 @@
 // Modification history (NereusSDR):
 //   2026-10-26: CW transmit, the keyer gate (R-CW-05, R-CW-06, D16).
 //               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-27: bandChangePending. J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
 // =================================================================
 
 #pragma once
@@ -39,6 +41,7 @@ struct CwKeyerGateInputs {
     bool radioLinkDown{false};
     bool radioChangeUnderway{false};
     bool stopLatched{false};          // emergency stop or TX time-out latch
+    bool bandChangePending{false};    // the drive is still the last band's
     QString interlockRefusal;         // empty when TxInterlockPolicy passes
     bool interlockArmed{false};
     bool interlockGranted{false};
@@ -55,13 +58,15 @@ inline constexpr char kCwGateNotCwText[] =
     "Put the transmit slice in CW to use the radio's keyer.";
 inline constexpr char kCwGateStopLatchedText[] =
     "Transmit was stopped. Release the key before sending again.";
+inline constexpr char kCwGateBandChangeText[] =
+    "The keyer waits until the radio is set for this band.";
 inline constexpr char kCwGateInterlockNotGrantedText[] =
     "The keyer waits until the amplifier is ready to transmit.";
 
 // True only when every input passes. Order of refusals: no TX slice, not CW,
 // receive only, inhibit, PA trip, link down, radio change, stop latch, band
-// plan, interlock, interlock not granted (D16: an armed amplifier interlock
-// holds the keyer until it has granted).
+// plan, band change pending, interlock, interlock not granted (D16: an armed
+// amplifier interlock holds the keyer until it has granted).
 NEREUS_CORE_EXPORT CwKeyerGateResult evaluateCwKeyerGate(const CwKeyerGateInputs& in);
 
 } // namespace NereusSDR::safety

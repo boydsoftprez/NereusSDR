@@ -31,6 +31,7 @@ public:
 
     // Promote the math + ordering helpers into the tester's public API.
     using NereusSDR::ParametricEqWidget::computePlotRect;
+    using NereusSDR::ParametricEqWidget::spectrumLabels;
     using NereusSDR::ParametricEqWidget::xFromFreq;
     using NereusSDR::ParametricEqWidget::yFromDb;
     using NereusSDR::ParametricEqWidget::freqFromX;
@@ -67,6 +68,7 @@ class TestParametricEqAxis : public QObject {
     Q_OBJECT
 private slots:
     void editorPresentationContract();
+    void spectrumNumbersClearTheArrowAndEachOther();
     // Linear axis -- 0..4000 Hz.
     void linearXFromFreqMidpoint();
     void linearFreqFromXRoundtrip();
@@ -317,6 +319,37 @@ void TestParametricEqAxis::editorPresentationContract() {
     a.setMinimumPlotGutters(100, 50); b.setMinimumPlotGutters(100, 50);
     QCOMPARE(a.plotRect().left(), b.plotRect().left());
     QCOMPARE(a.plotRect().right(), b.plotRect().right());
+}
+
+void TestParametricEqAxis::spectrumNumbersClearTheArrowAndEachOther() {
+    ParametricEqAxisTester w;
+    w.setShowReadout(false);
+    w.resize(800, 400);
+    const QRect plain = w.computePlotRect();
+    QVERIFY(w.spectrumLabels(plain).isEmpty());
+    w.setSpectrumVisible(true);
+    for (const int floor : {-120, -80, -60, -20}) {
+        w.setSpectrumFloorDb(floor);
+        for (int height = 80; height <= 400; height += 10) {
+            w.resize(800, height);
+            const QRect plot = w.computePlotRect();
+            const auto labels = w.spectrumLabels(plot);
+            QVERIFY(!labels.isEmpty());
+            QCOMPARE(labels.first().db, 0);
+            for (int i = 0; i < labels.size(); ++i) {
+                // The arrow reaches 16 px past the plot, at any gain.
+                QVERIFY(labels[i].box.left() > plot.right() + 16);
+                QVERIFY(labels[i].box.right() < w.width());
+                if (i > 0) { QVERIFY(labels[i].box.top() > labels[i - 1].box.bottom()); }
+            }
+        }
+        QCOMPARE(w.spectrumLabels(w.computePlotRect()).last().db, floor);   // full height: every 20 dB
+        QCOMPARE(w.spectrumLabels(w.computePlotRect()).size(), 1 - floor / 20);
+    }
+    // Off: the graph is as wide as before.
+    w.setSpectrumVisible(false);
+    w.resize(800, 400);
+    QCOMPARE(w.computePlotRect(), plain);
 }
 
 QTEST_MAIN(TestParametricEqAxis)

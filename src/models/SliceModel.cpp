@@ -9,8 +9,18 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - RIT and XIT stop at 10000 Hz whoever sets them. J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - The automatic notch's tuning: saved, restored and copied
+//                with the slice (issue 785). J.J. Boyd (KG4VCF), AI-assisted
+//                via Anthropic Claude Code.
+//   2026-12-23 - A plugin's state is saved under rxPluginStateKey. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-17 - Accept bare RADE2 as upper sideband, like RADE.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-23 - APF type, bandwidth and gain, saved per slice; the tune is
+//                 held to Thetis's +-250 Hz. Simo (IU3QEZ), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-12 - Persist the latest gain until AGC-T arrives.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Preserve a Max Gain edit across an early band save.
@@ -253,6 +263,12 @@
 //                AI-assisted via Claude Code.
 //   2026-11-05 - savedBandSpot, for the band stack.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-19 - Receive plugin (FX) state: rxPluginId, rxPluginOn,
+//                 rxPluginState (saved as RxPluginId, RxPluginOn,
+//                 RxPluginState) and the runtime rxPluginStatus, kept out
+//                 of the mirror until phase 2 (receive plugins plan Task 7).
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic Claude
+//                 Code.
 // =================================================================
 
 //=================================================================
@@ -394,6 +410,8 @@
 //                 Thetis release ever carried; DIGU/DIGL default F5 +-500
 //                 (was +-600 "1.2k", likewise never upstream); FM/SPEC/DRM
 //                 marked Longpath-own; unused commonPresetsForMode removed.
+//   2026-12-22 - RADE2-U and RADE2-L default to V2's own 1000 Hz passband.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include <QPointer>
@@ -2140,6 +2158,7 @@ void SliceModel::setRitEnabled(bool v)
 
 void SliceModel::setRitHz(int hz)
 {
+    hz = std::clamp(hz, -kRitXitLimitHz, kRitXitLimitHz);
     if (holdsListenerWrite(ritHz(), hz)) { return; }
     if (m_ritHz != hz) {
         m_ritHz = hz;
@@ -2158,6 +2177,7 @@ void SliceModel::setXitEnabled(bool v)
 
 void SliceModel::setXitHz(int hz)
 {
+    hz = std::clamp(hz, -kRitXitLimitHz, kRitXitLimitHz);
     if (holdsListenerWrite(xitHz(), hz)) { return; }
     if (m_xitHz != hz) {
         m_xitHz = hz;
@@ -2630,6 +2650,11 @@ void SliceModel::copyNoiseReductionFrom(const SliceModel& source)
     setMnrBias(source.mnrBias());
     setMnrGsmooth(source.mnrGsmooth());
     setSnbEnabled(source.snbEnabled());
+    setAnfTaps(source.anfTaps());
+    setAnfDelay(source.anfDelay());
+    setAnfGain(source.anfGain());
+    setAnfLeakage(source.anfLeakage());
+    setAnfPosition(source.anfPosition());
     setAnfEnabled(source.anfEnabled());
     NnrSettings copied = source.nnrSettings();
     copied.modelSlot = usesCwNnrPreference() ? source.m_nnrCwSlot : source.m_nnrVoiceSlot;
@@ -2694,6 +2719,9 @@ void SliceModel::copyReceiverSettingsFrom(const SliceModel& source)
     setRttyMarkHz(source.rttyMarkHz());
     setRttyShiftHz(source.rttyShiftHz());
     setApfTuneHz(source.apfTuneHz());
+    setApfType(source.apfType());
+    setApfBandwidthHz(source.apfBandwidthHz());
+    setApfGain(source.apfGain());
     setApfEnabled(source.apfEnabled());
     setFmCtcssMode(source.fmCtcssMode());
     setFmCtcssValueHz(source.fmCtcssValueHz());
@@ -2887,6 +2915,41 @@ void SliceModel::setDfnrAttenLimit(double v)
     m_dfnrAttenLimit = v;
     emit dfnrAttenLimitChanged(v);
 }
+void SliceModel::setRxPluginId(const QString& id)
+{
+    if (m_rxPluginId == id) { return; }
+    m_rxPluginId = id;
+    emit rxPluginIdChanged(id);
+}
+void SliceModel::setRxPluginOn(bool on)
+{
+    if (m_rxPluginOn == on) { return; }
+    m_rxPluginOn = on;
+    emit rxPluginOnChanged(on);
+}
+void SliceModel::setRxPluginState(const QByteArray& state)
+{
+    if (m_rxPluginState == state) { return; }
+    m_rxPluginState = state;
+    emit rxPluginStateChanged();
+}
+QString SliceModel::rxPluginStateKey(int sliceIndex, const QString& pluginId)
+{
+    return QStringLiteral("RxPluginState/Slice%1/%2").arg(sliceIndex).arg(pluginId);
+}
+void SliceModel::setRxPluginStatus(RxPluginStatus status, const QString& text,
+                                   const QString& name, const QString& vendor)
+{
+    if (m_rxPluginStatus == status && m_rxPluginStatusText == text
+        && m_rxPluginName == name && m_rxPluginVendor == vendor) {
+        return;
+    }
+    m_rxPluginStatus = status;
+    m_rxPluginStatusText = text;
+    m_rxPluginName = name;
+    m_rxPluginVendor = vendor;
+    emit rxPluginStatusChanged();
+}
 void SliceModel::setDfnrPostFilterBeta(double v)
 {
     if (holdsListenerWrite(dfnrPostFilterBeta(), v)) { return; }
@@ -2962,6 +3025,43 @@ void SliceModel::setAnfEnabled(bool v)
         m_anfEnabled = v;
         emit anfEnabledChanged(v);
     }
+}
+
+// ANF tuning
+void SliceModel::setAnfTaps(int v)
+{
+    if (holdsListenerWrite(anfTaps(), v)) { return; }
+    if (m_anfTaps == v) { return; }
+    m_anfTaps = v;
+    emit anfTapsChanged(v);
+}
+void SliceModel::setAnfDelay(int v)
+{
+    if (holdsListenerWrite(anfDelay(), v)) { return; }
+    if (m_anfDelay == v) { return; }
+    m_anfDelay = v;
+    emit anfDelayChanged(v);
+}
+void SliceModel::setAnfGain(double v)
+{
+    if (holdsListenerWrite(anfGain(), v)) { return; }
+    if (qFuzzyCompare(m_anfGain, v)) { return; }
+    m_anfGain = v;
+    emit anfGainChanged(v);
+}
+void SliceModel::setAnfLeakage(double v)
+{
+    if (holdsListenerWrite(anfLeakage(), v)) { return; }
+    if (qFuzzyCompare(m_anfLeakage, v)) { return; }
+    m_anfLeakage = v;
+    emit anfLeakageChanged(v);
+}
+void SliceModel::setAnfPosition(NereusSDR::NrPosition p)
+{
+    if (holdsListenerWrite(anfPosition(), p)) { return; }
+    if (m_anfPosition == p) { return; }
+    m_anfPosition = p;
+    emit anfPositionChanged(p);
 }
 
 // ── NB1 / NB2 / SNB detailed tuning ─────────────────────────────────────────
@@ -3071,9 +3171,40 @@ void SliceModel::setApfEnabled(bool v)
 void SliceModel::setApfTuneHz(int hz)
 {
     if (holdsListenerWrite(apfTuneHz(), hz)) { return; }
-    if (m_apfTuneHz != hz) {
-        m_apfTuneHz = hz;
-        emit apfTuneHzChanged(hz);
+    const int clamped = qBound(ControlRanges::kApfTuneMinHz, hz, ControlRanges::kApfTuneMaxHz);
+    if (m_apfTuneHz != clamped) {
+        m_apfTuneHz = clamped;
+        emit apfTuneHzChanged(clamped);
+    }
+}
+
+void SliceModel::setApfType(int type)
+{
+    if (holdsListenerWrite(apfType(), type)) { return; }
+    const int clamped = qBound(ControlRanges::kApfTypeDoublePole, type, ControlRanges::kApfTypeBiQuad);
+    if (m_apfType != clamped) {
+        m_apfType = clamped;
+        emit apfTypeChanged(clamped);
+    }
+}
+
+void SliceModel::setApfBandwidthHz(int hz)
+{
+    if (holdsListenerWrite(apfBandwidthHz(), hz)) { return; }
+    const int clamped = qBound(ControlRanges::kApfBandwidthMinHz, hz, ControlRanges::kApfBandwidthMaxHz);
+    if (m_apfBandwidthHz != clamped) {
+        m_apfBandwidthHz = clamped;
+        emit apfBandwidthHzChanged(clamped);
+    }
+}
+
+void SliceModel::setApfGain(int gain)
+{
+    if (holdsListenerWrite(apfGain(), gain)) { return; }
+    const int clamped = qBound(ControlRanges::kApfGainMin, gain, ControlRanges::kApfGainMax);
+    if (m_apfGain != clamped) {
+        m_apfGain = clamped;
+        emit apfGainChanged(clamped);
     }
 }
 
@@ -3409,6 +3540,9 @@ std::pair<int, int> SliceModel::defaultFilterForMode(DSPMode mode)
         // DRM: wide filter similar to AM
         return {-5000, 5000};
     case DSPMode::RADE2_U:
+    case DSPMode::RADE2_L:
+        // V2 is narrower than V1: 1000..2000 Hz, mirrored on RADE2-L.
+        return radeSlicePassband(mode);
     case DSPMode::RADE_U:
         // Phase 3R Task J1.  RADE Upper sideband: the modem occupies
         // ~650..2350 Hz (1700 Hz wide, centered at +1500 Hz).  This is
@@ -3417,11 +3551,10 @@ std::pair<int, int> SliceModel::defaultFilterForMode(DSPMode mode)
         // baseband energy to.  The earlier +/-5000 Hz AM-class window
         // was a placeholder; the filter IS visible on the panadapter
         // AND defines the IF/baseband passband for the modem energy.
-        return {650, 2350};
-    case DSPMode::RADE2_L:
+        return radeSlicePassband(mode);
     case DSPMode::RADE_L:
         // Phase 3R Task J1.  RADE Lower sideband: mirror of RADE-U.
-        return {-2350, -650};
+        return radeSlicePassband(mode);
     }
     // Fallback
     return {100, 3000};
@@ -3542,16 +3675,14 @@ QList<std::pair<int, int>> SliceModel::presetsForMode(DSPMode mode)
     case DSPMode::DRM:
         // DRM: wide digital AM-like filters
         return { {-10000,10000}, {-5000,5000} };
-    case DSPMode::RADE2_U:
     case DSPMode::RADE_U:
-        // Phase 3R Task J1.  RADE Upper sideband: single fixed-bandwidth
-        // preset matching the 1700 Hz modem passband.  No F1-F10
-        // variants; RADE has a fixed bandwidth per sideband.
-        return { {650, 2350} };
-    case DSPMode::RADE2_L:
     case DSPMode::RADE_L:
-        // Phase 3R Task J1.  RADE Lower sideband: mirror of RADE-U.
-        return { {-2350, -650} };
+    case DSPMode::RADE2_U:
+    case DSPMode::RADE2_L:
+        // Phase 3R Task J1.  Single fixed-bandwidth preset matching the
+        // modem passband: 1700 Hz on V1, 1000 Hz on V2, mirrored on the
+        // lower sideband.  No F1-F10 variants.
+        return { radeSlicePassband(mode) };
     }
     // Fallback
     return { {100, 3000} };
@@ -4066,6 +4197,20 @@ void SliceModel::saveToSettings(Band band)
     // DFNR
     s.setValue(sp + QStringLiteral("DfnrAttenLimit"),     m_dfnrAttenLimit);
     s.setValue(sp + QStringLiteral("DfnrPostFilterBeta"), m_dfnrPostFilterBeta);
+    // Receive plugin (FX), plan Task 7
+    s.setValue(sp + QStringLiteral("RxPluginId"),      m_rxPluginId);
+    s.setValue(sp + QStringLiteral("RxPluginOn"),      boolStr(m_rxPluginOn));
+    if (s.contains(sp + QStringLiteral("RxPluginState"))) {   // where test builds kept it
+        s.remove(sp + QStringLiteral("RxPluginState"));
+    }
+    if (!m_rxPluginId.isEmpty()) {
+        const QString stateKey = rxPluginStateKey(m_sliceIndex, m_rxPluginId);
+        if (m_rxPluginState.isEmpty()) {
+            s.remove(stateKey);
+        } else {
+            s.setValue(stateKey, QString::fromLatin1(m_rxPluginState.toBase64()));
+        }
+    }
     // BNR + MNR
     s.setValue(sp + QStringLiteral("BnrStrength"),     m_bnrStrength);
     s.setValue(sp + QStringLiteral("MnrStrength"),     m_mnrStrength);
@@ -4076,6 +4221,11 @@ void SliceModel::saveToSettings(Band band)
     s.setValue(sp + QStringLiteral("MnrGsmooth"),      m_mnrGsmooth);
 
     s.setValue(sp + QStringLiteral("SnbEnabled"), boolStr(m_snbEnabled));
+    s.setValue(sp + QStringLiteral("AnfTaps"),     m_anfTaps);
+    s.setValue(sp + QStringLiteral("AnfDelay"),    m_anfDelay);
+    s.setValue(sp + QStringLiteral("AnfGain"),     m_anfGain);
+    s.setValue(sp + QStringLiteral("AnfLeakage"),  m_anfLeakage);
+    s.setValue(sp + QStringLiteral("AnfPosition"), static_cast<int>(m_anfPosition));
     s.setValue(sp + QStringLiteral("AnfEnabled"), boolStr(m_anfEnabled));
     // Receive leveler, per receiver. Absent keys keep the off default.
     s.setValue(sp + QStringLiteral("RxLevelerMode"), static_cast<int>(m_rxLevelerMode));
@@ -4146,6 +4296,9 @@ void SliceModel::saveToSettings(Band band)
     s.setValue(sp + QStringLiteral("FmsqThresh"),      m_fmsqThresh);
     s.setValue(sp + QStringLiteral("ApfEnabled"),      boolStr(m_apfEnabled));
     s.setValue(sp + QStringLiteral("ApfTuneHz"),       m_apfTuneHz);
+    s.setValue(sp + QStringLiteral("ApfType"),         m_apfType);
+    s.setValue(sp + QStringLiteral("ApfBandwidthHz"),  m_apfBandwidthHz);
+    s.setValue(sp + QStringLiteral("ApfGain"),         m_apfGain);
     s.setValue(sp + QStringLiteral("FmCtcssMode"),     m_fmCtcssMode);
     s.setValue(sp + QStringLiteral("FmCtcssValueHz"),  m_fmCtcssValueHz);
     s.setValue(sp + QStringLiteral("FmOffsetHz"),      m_fmOffsetHz);
@@ -4478,6 +4631,20 @@ void SliceModel::restoreFromSettings(Band band, bool restoreTuning)
     if (s.contains(sp + QStringLiteral("DfnrPostFilterBeta"))) {
         setDfnrPostFilterBeta(s.value(sp + QStringLiteral("DfnrPostFilterBeta")).toDouble());
     }
+    // Receive plugin (FX), plan Task 7. The state first, so the plugin is
+    // loaded with it when the id arrives.
+    if (s.contains(sp + QStringLiteral("RxPluginId"))) {
+        const QString pluginId = s.value(sp + QStringLiteral("RxPluginId")).toString();
+        // Test builds kept the state under the Slice key.
+        const QString stateKey = rxPluginStateKey(m_sliceIndex, pluginId);
+        setRxPluginState(QByteArray::fromBase64(
+            s.value(s.contains(stateKey) ? stateKey : sp + QStringLiteral("RxPluginState"))
+                .toString().toLatin1()));
+        setRxPluginId(pluginId);
+    }
+    if (s.contains(sp + QStringLiteral("RxPluginOn"))) {
+        setRxPluginOn(s.value(sp + QStringLiteral("RxPluginOn")).toString() == QStringLiteral("True"));
+    }
     // BNR + MNR
     if (s.contains(sp + QStringLiteral("BnrStrength"))) {
         setBnrStrength(s.value(sp + QStringLiteral("BnrStrength")).toDouble());
@@ -4503,6 +4670,22 @@ void SliceModel::restoreFromSettings(Band band, bool restoreTuning)
 
     if (s.contains(sp + QStringLiteral("SnbEnabled"))) {
         setSnbEnabled(s.value(sp + QStringLiteral("SnbEnabled")).toString() == QLatin1String("True"));
+    }
+    // ANF's tuning before its switch, the order a channel is seeded in.
+    if (s.contains(sp + QStringLiteral("AnfTaps"))) {
+        setAnfTaps(s.value(sp + QStringLiteral("AnfTaps")).toInt());
+    }
+    if (s.contains(sp + QStringLiteral("AnfDelay"))) {
+        setAnfDelay(s.value(sp + QStringLiteral("AnfDelay")).toInt());
+    }
+    if (s.contains(sp + QStringLiteral("AnfGain"))) {
+        setAnfGain(s.value(sp + QStringLiteral("AnfGain")).toDouble());
+    }
+    if (s.contains(sp + QStringLiteral("AnfLeakage"))) {
+        setAnfLeakage(s.value(sp + QStringLiteral("AnfLeakage")).toDouble());
+    }
+    if (s.contains(sp + QStringLiteral("AnfPosition"))) {
+        setAnfPosition(static_cast<NereusSDR::NrPosition>(s.value(sp + QStringLiteral("AnfPosition")).toInt()));
     }
     if (s.contains(sp + QStringLiteral("AnfEnabled"))) {
         setAnfEnabled(s.value(sp + QStringLiteral("AnfEnabled")).toString() == QLatin1String("True"));
@@ -4696,9 +4879,6 @@ void SliceModel::restoreFromSettings(Band band, bool restoreTuning)
     // Pan: src/gui/widgets/VfoWidget.cpp:1468 (slider -100..100, over 100).
     constexpr double kAudioPanMin = -1.0;
     constexpr double kAudioPanMax = 1.0;
-    // APF tune: src/gui/widgets/VfoWidget.cpp:1884 (slider -500..500 Hz).
-    constexpr int kApfTuneMinHz = -500;
-    constexpr int kApfTuneMaxHz = 500;
     // CTCSS mode: src/gui/widgets/VfoModeContainers.cpp:188-191 (Off,
     // Encode, Decode, Enc+Dec = 0..3).
     constexpr int kFmCtcssModeMin = 0;
@@ -4732,7 +4912,14 @@ void SliceModel::restoreFromSettings(Band band, bool restoreTuning)
     sliceDouble("FmsqThresh", ControlRanges::kFmsqThreshMinDb, ControlRanges::kFmsqThreshMaxDb,
                 [this](double v) { setFmsqThresh(v); });
     sliceBool("ApfEnabled",       [this](bool v) { setApfEnabled(v); });
-    sliceInt("ApfTuneHz", kApfTuneMinHz, kApfTuneMaxHz, [this](int v) { setApfTuneHz(v); });
+    sliceInt("ApfTuneHz", ControlRanges::kApfTuneMinHz, ControlRanges::kApfTuneMaxHz,
+             [this](int v) { setApfTuneHz(v); });
+    sliceInt("ApfType", ControlRanges::kApfTypeDoublePole, ControlRanges::kApfTypeBiQuad,
+             [this](int v) { setApfType(v); });
+    sliceInt("ApfBandwidthHz", ControlRanges::kApfBandwidthMinHz, ControlRanges::kApfBandwidthMaxHz,
+             [this](int v) { setApfBandwidthHz(v); });
+    sliceInt("ApfGain", ControlRanges::kApfGainMin, ControlRanges::kApfGainMax,
+             [this](int v) { setApfGain(v); });
     sliceInt("FmCtcssMode", kFmCtcssModeMin, kFmCtcssModeMax, [this](int v) { setFmCtcssMode(v); });
     sliceDouble("FmCtcssValueHz", kFmCtcssMinHz, kFmCtcssMaxHz,
                 [this](double v) { setFmCtcssValueHz(v); });

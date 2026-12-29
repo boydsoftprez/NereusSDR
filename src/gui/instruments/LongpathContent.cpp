@@ -34,6 +34,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - American spelling in the words shown. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-23 - The filter pane draws a CW passband around the dial
 //                 (R-CW-24), following the mode and the CW pitch.
 //                 Simo (IU3QEZ), AI-assisted via Anthropic Claude
@@ -609,7 +611,7 @@ void editPassband(BandwidthFilterPane* pane, SliceModel* slice, RadioModel* radi
     auto* low = field(QObject::tr("Low"), -kLimit, kLimit);
     auto* width = field(QObject::tr("Width"), SliceModel::kMinFilterWidthHz, 2 * kLimit);
     auto* high = field(QObject::tr("High"), -kLimit, kLimit);
-    auto* centre = field(QObject::tr("Centre"), -kLimit, kLimit);
+    auto* centre = field(QObject::tr("Center"), -kLimit, kLimit);
     const auto refresh = [=]() {
         const QSignalBlocker a(low), b(width), c(high), d(centre);
         const int left = slice->filterLow();
@@ -858,7 +860,7 @@ void registerAll(ContainerContentRegistry& registry, const Sources& sources)
             auto* pane = new BandwidthFilterPane(parent);
             pane->setSpan(entry.config.value(QStringLiteral("spanHz")).toInt(10000));
             pane->setShowResponse(entry.config.value(QStringLiteral("showFilterShape")).toBool());
-            pane->setToolTip(QObject::tr("Drag the edges or passband. Double-click to edit low, width, high and centre in Hz."));
+            pane->setToolTip(QObject::tr("Drag the edges or passband. Double-click to edit low, width, high and center in Hz."));
             QPointer<BandwidthFilterPane> guard(pane);
             auto slicePtr = std::make_shared<QPointer<SliceModel>>();
             const bool preview = mode == ContentRenderMode::Preview;

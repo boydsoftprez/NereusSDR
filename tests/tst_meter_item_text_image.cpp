@@ -15,6 +15,7 @@
 #include <memory>
 
 #include "gui/containers/ContainerContentRegistry.h"
+#include "gui/meters/ItemGroup.h"
 #include "gui/meters/MeterItem.h"
 #include "gui/meters/MeterPoller.h"
 
@@ -282,6 +283,53 @@ private slots:
         QCOMPARE(centrePixel(), QColor(Qt::blue));
         img.setDarkMode(false);
         QCOMPARE(centrePixel(), QColor(Qt::red));
+    }
+
+    // The cross needle's pictures: no white paper outside the rounded
+    // corners, everything inside them as printed.
+    void crossNeedleShowsNoWhiteCorners()
+    {
+        for (const char* path : {":/meters/cross-needle.png", ":/meters/cross-needle-bg.png"}) {
+            const QImage printed(QString::fromLatin1(path));
+            QVERIFY(!printed.isNull());
+            const int w = printed.width();
+            const int h = printed.height();
+            QVERIFY(qGray(printed.pixel(0, 0)) > 250);
+            ImageItem item;
+            item.setImagePath(QString::fromLatin1(path));
+            item.setRect(0.0f, 0.0f, 1.0f, 1.0f);
+            QImage out(w, h, QImage::Format_ARGB32_Premultiplied);
+            out.fill(Qt::red);
+            QPainter p(&out);
+            item.paint(p, w, h);
+            p.end();
+            for (const QPoint at : {QPoint(0, 0), QPoint(w - 1, 0), QPoint(0, h - 1), QPoint(w - 1, h - 1)}) {
+                QCOMPARE(out.pixelColor(at), QColor(Qt::red));
+            }
+            constexpr int corner = 62;
+            for (int y = 1; y < h - 1; y += 7) {
+                for (int x = 1; x < w - 1; x += 7) {
+                    const bool inCorner = (x < corner || x >= w - corner) && (y < corner || y >= h - corner);
+                    if (!inCorner) { QCOMPARE(out.pixelColor(x, y).rgb(), printed.pixelColor(x, y).rgb()); }
+                }
+            }
+        }
+    }
+
+    // The whole face as a container builds it.
+    void crossNeedlePresetShowsNoWhiteCorners()
+    {
+        const std::unique_ptr<ItemGroup> group(ItemGroup::createCrossNeedlePreset());
+        constexpr int w = 552;
+        constexpr int h = 464;
+        QImage out(w, h, QImage::Format_ARGB32_Premultiplied);
+        out.fill(Qt::black);
+        QPainter p(&out);
+        for (MeterItem* item : group->items()) { item->paint(p, w, h); }
+        p.end();
+        for (const QPoint at : {QPoint(1, 1), QPoint(w - 2, 1), QPoint(1, h - 2), QPoint(w - 2, h - 2)}) {
+            QVERIFY(qGray(out.pixel(at)) < 40);
+        }
     }
 
     void darkModeRoundTripsAndOldRecordsAreNotDark()

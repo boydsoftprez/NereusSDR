@@ -699,11 +699,14 @@ struct PttTap: Equatable {
 /// arrives as its own event and resets the tap.
 struct PttTapSurface: UIViewRepresentable {
     let enabled: Bool
+    /// Only the circle keys; false where the whole rectangle is the button (the Driving tab's).
+    var round = true
     let tap: () -> Void
 
     func makeUIView(context: Context) -> PttTapView {
         let view = PttTapView()
         view.tap = tap
+        view.round = round
         view.enabled = enabled
         return view
     }
@@ -728,6 +731,8 @@ final class PttTapView: UIView {
             }
         }
     }
+    /// See ``PttTapSurface/round``.
+    var round = true
     private var reader = PttTap()
 
     /// Where the touch stands (the tests).
@@ -776,7 +781,7 @@ final class PttTapView: UIView {
     /// the square's corners, outside the circle, is swallowed: its lift
     /// taps nothing.
     func begin(at point: CGPoint) {
-        guard enabled, PttButton.inFace(point, of: bounds) else {
+        guard enabled, round ? PttButton.inFace(point, of: bounds) : bounds.contains(point) else {
             reader.cancel()
             return
         }

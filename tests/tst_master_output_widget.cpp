@@ -455,6 +455,57 @@ private slots:
         QVERIFY(std::abs(engine.volume() - 0.75f) < 1e-3f);
     }
 
+    // Nothing saved yet: the speakers start at half, and nothing is saved
+    // until the operator moves the slider. A saved level is used as it is.
+    void firstRunStartsAtHalfVolume() {
+        AudioEngine engine;
+        MasterOutputWidget w(&engine);
+        auto* slider = w.findChild<QSlider*>();
+        QVERIFY(slider);
+        QCOMPARE(slider->value(), 50);
+        QCOMPARE(engine.volume(), 0.5f);
+        auto& s = AppSettings::instance();
+        QVERIFY(!s.contains(QStringLiteral("audio/Master/Volume")));
+
+        s.setValue(QStringLiteral("audio/Master/Volume"), QStringLiteral("1.000"));
+        AudioEngine savedEngine;
+        MasterOutputWidget saved(&savedEngine);
+        QCOMPARE(saved.findChild<QSlider*>()->value(), 100);
+        QCOMPARE(savedEngine.volume(), 1.0f);
+    }
+
+    // Someone upgrading who never moved the slider has settings but no saved
+    // volume, and keeps the full level the last version played at. The next
+    // start of a first run is not an upgrade.
+    void anUpgradeWithNoSavedVolumeKeepsFullLevel() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString startKey = QStringLiteral("audio/Master/StartVolume");
+        {
+            AppSettings older(dir.filePath(QStringLiteral("old.settings")));
+            older.setValue(QStringLiteral("SettingsSchemaVersion"), QStringLiteral("10"));
+            older.save();
+            AppSettings upgraded(dir.filePath(QStringLiteral("old.settings")));
+            upgraded.load();
+            AppSettings::keepSpeakerStartVolume(upgraded);
+            QCOMPARE(upgraded.value(startKey).toString(), QStringLiteral("1.0"));
+            QVERIFY(!upgraded.contains(QStringLiteral("audio/Master/Volume")));
+        }
+        for (int start = 0; start < 2; ++start) {
+            AppSettings fresh(dir.filePath(QStringLiteral("new.settings")));
+            fresh.load();
+            QCOMPARE(fresh.hadSavedSettings(), start == 1);
+            AppSettings::keepSpeakerStartVolume(fresh);
+            QCOMPARE(fresh.value(startKey).toString(), QStringLiteral("0.5"));
+        }
+
+        AppSettings::instance().setValue(startKey, QStringLiteral("1.0"));
+        AudioEngine engine;
+        MasterOutputWidget w(&engine);
+        QCOMPARE(w.findChild<QSlider*>()->value(), 100);
+        QCOMPARE(engine.volume(), 1.0f);
+    }
+
     // ── 3. Slider move persists audio/Master/Volume ────────────────────────
 
     void sliderPersistsVolume() {

@@ -51,6 +51,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - The output pins' band is found with the SWL bands
+//                (BandDefaults::outputPinBandFromFrequency), so the SWL
+//                tab's ticks are sent. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-09-30 - Written for NereusSDR by J.J. Boyd (KG4VCF), with
 //                AI-assisted implementation via Anthropic Claude Code.
 //   2026-09-30 - Review fix: the notes describe the upstream rules and
@@ -74,6 +78,7 @@
 
 #include "core/OcMatrix.h"
 #include "models/Band.h"
+#include "models/BandDefaults.h"
 
 namespace NereusSDR::SharedInputLowPass {
 
@@ -124,8 +129,8 @@ inline int highest(Rule rule, const QList<Candidate>& candidates) noexcept
         if (hz == 0) { continue; }
         bool inRange = true;
         if (rule == Rule::HighestCentrePins) {
-            inRange = OcMatrix::extCtrlBandIndex(
-                          bandFromFrequency(static_cast<double>(ruleHz(rule, c)))) >= 0;
+            inRange = OcMatrix::extCtrlBandIndex(BandDefaults::outputPinBandFromFrequency(
+                          static_cast<double>(ruleHz(rule, c)))) >= 0;
         }
         const bool better = (best < 0)
             || (inRange && !bestInRange)
@@ -197,7 +202,7 @@ inline Hl2ReceivePins hl2ReceivePins(const OcMatrix& oc,
     result.best = hl2PinsReceiver(oc, candidates);
     if (result.best < 0) { return result; }
     const auto maskOf = [&oc](const Candidate& c) {
-        return oc.maskFor(bandFromFrequency(static_cast<double>(
+        return oc.maskFor(BandDefaults::outputPinBandFromFrequency(static_cast<double>(
                               ruleHz(Rule::HighestCentrePins, c))), /*tx=*/false);
     };
     result.pins = maskOf(candidates.at(result.best));

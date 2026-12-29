@@ -7,6 +7,9 @@
 //             reason; VOX, its level and delay, LEV, EQ and CFC greyed in CW
 //             with the desktop's words. J.J. Boyd (KG4VCF), AI-assisted via
 //             Claude Code.
+// 2026-12-26: Who holds transmit, and Take transmit, stand just below the keys
+//             while another device holds it. J.J. Boyd (KG4VCF), AI-assisted
+//             via Claude Code.
 
 import Foundation
 import NereusLink
@@ -37,8 +40,8 @@ struct TxPanel: View {
     /// The SSB Mod Monitor, in the same place while the transmitting slice
     /// is in USB or LSB.
     var ssbModMonitor: SsbModMonitorModel? = nil
-    /// Take transmit, under the holder's line while another device holds
-    /// transmit, as the desktop's TX applet offers it.
+    /// Take transmit, under the holder's line below the keys while another
+    /// device holds transmit, as the desktop's TX applet offers it.
     var take: TransmitTakeModel? = nil
 
     /// The visible route to the full Transmit section in Modes.
@@ -93,6 +96,13 @@ struct TxPanel: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 9) {
+            // Another device holds transmit: who, and Take transmit, just
+            // below the keys they gray out (JJ, 2026-12-26). They scroll with
+            // the settings: pinned with the keys they would leave those no
+            // room on a phone held sideways.
+            if Self.heldByAnother(transmit) {
+                transmitReason
+            }
             caption("RF")
             HStack(spacing: 6) {
                 LinearGauge(scale: .selectedPower(transmit.meterRule, meter: meters?.rfPower),
@@ -112,7 +122,8 @@ struct TxPanel: View {
                            range: transmit.powerControl.range, accessibility: "RF power",
                            format: transmit.powerControl.text,
                            greyed: !transmit.settingsEditable(1) || transmit.rfPowerSourceReason != nil,
-                           notConfirmed: transmit.isUnconfirmed("power")) { transmit.setRfPower($0) }
+                           notConfirmed: transmit.isUnconfirmed("power"),
+                           limit: transmit.limitInForce(.rfPower)) { transmit.setRfPower($0) }
                 .accessibilityIdentifier("txRfPower")
                 .accessibilityHint(transmit.rfPowerSourceReason ?? "")
             PanelSliderRow(label: "Tune Pwr", value: transmit.tunePower,
@@ -120,9 +131,20 @@ struct TxPanel: View {
                            format: transmit.tuneControl.text,
                            greyed: !(transmit.settingsEditable(2) && transmit.tunePowerAvailable)
                                || transmit.tunePowerSourceReason != nil,
-                           notConfirmed: transmit.isUnconfirmed("tunePowerForTxBand")) { transmit.setTunePower($0) }
+                           notConfirmed: transmit.isUnconfirmed("tunePowerForTxBand"),
+                           limit: transmit.limitInForce(.tune)) { transmit.setTunePower($0) }
                 .accessibilityIdentifier("txTunePower")
                 .accessibilityHint(transmit.tunePowerSourceReason ?? "")
+            // The most each sends on the transmit band: the desktop's
+            // right-click menu, in the open here.
+            PowerLimitRow(transmit: transmit)
+            if let reason = transmit.powerLimitRowReason, transmit.settingsReason(1) == nil || reason == PowerLimits.olderCoreText {
+                note("Limit: " + reason)
+                    .accessibilityIdentifier("txPowerLimitReason")
+            } else if transmit.powerLimitRowReason == nil, let reason = transmit.powerLimitsReason(.tune) {
+                note("Tune limit: " + reason)
+                    .accessibilityIdentifier("txTuneLimitReason")
+            }
             if let reason = transmit.settingsReason(1) {
                 note("RF Power, Tune Pwr, TX filter and the settings below: " + reason)
                     .accessibilityIdentifier("txSettingsReason")
@@ -145,6 +167,16 @@ struct TxPanel: View {
             if let reason = transmit.psaReason, !transmit.psa {
                 note("PS-A: " + reason)
                     .accessibilityIdentifier("txPsaReason")
+            }
+            // Beside the keys' other reasons, so it is found without a scroll.
+            // While the radio is on the air AMP's wait stands with the notes
+            // below instead: a line here would move the controls under it at
+            // each key.
+            // A calibration's reason shows while its device holds transmit too.
+            if let reason = transmit.ampPinsBlocked,
+               transmit.permitted || reason == TransmitModel.ampPinsCalibratingText {
+                note("AMP: " + reason)
+                    .accessibilityIdentifier("txAmpPinsReason")
             }
             if transmit.inCw {
                 // CW (R-CW-50): the operator's keyer controls, as the
@@ -214,10 +246,21 @@ struct TxPanel: View {
                 note("TUNE and MOX: " + reason)
                     .accessibilityIdentifier("txInhibitReason")
             }
+            if transmit.permitted {
+                let amp = transmit.ampPinsNotes
+                if let about = amp.about {
+                    note("AMP: " + about)
+                        .accessibilityIdentifier("txAmpPinsAbout")
+                }
+                if transmit.ampPinsBlocked == nil, let reason = amp.reason {
+                    note("AMP: " + reason)
+                        .accessibilityIdentifier("txAmpPinsReason")
+                }
+            }
             if let reason = transmit.cwNotUsedReason {
                 note("VOX, LEV, EQ and CFC: " + reason)
                     .accessibilityIdentifier("txCwNotUsedReason")
-            } else if let reason = Self.voxReason(transmit) {
+            } else if let reason = Self.voxReason(transmit), reason != holderReason {
                 note("VOX: " + reason)
                     .accessibilityIdentifier("txVoxReason")
             }
@@ -228,16 +271,8 @@ struct TxPanel: View {
             if !transmit.tunePowerAvailable {
                 note("Tune Pwr: " + TransmitModel.tunePowerOlderCoreText)
             }
-            if !transmit.offered {
-                note(TransmitModel.noRemoteTransmitText)
-                    .accessibilityIdentifier("txPanelReason")
-            } else if let reason = transmit.permission?.reason, !transmit.permitted {
-                note("TUNE, MOX, 2-Tone and VOX: " + reason)
-                    .accessibilityIdentifier("txPanelReason")
-            }
-            if let take, Self.offersTake(transmit) {
-                TakeTransmitButton(take: take, identifier: "txTakeTransmit")
-                    .padding(.top, 6)
+            if !Self.heldByAnother(transmit) {
+                transmitReason
             }
             if let reason = transmit.profileFlow?.problem(for: profileOwner) {
                 note(reason).accessibilityIdentifier("txPanelProfileNote")
@@ -247,11 +282,11 @@ struct TxPanel: View {
                     .accessibilityIdentifier("txPanelNote")
             }
             if let modMonitor {
-                ModMonitorSlot(model: modMonitor)
+                ModMonitorSlot(model: modMonitor, transmit: transmit)
                     .padding(.horizontal, -10)
             }
             if let ssbModMonitor {
-                SsbModMonitorSlot(model: ssbModMonitor)
+                SsbModMonitorSlot(model: ssbModMonitor, transmit: transmit)
                     .padding(.horizontal, -10)
             }
         }
@@ -259,15 +294,28 @@ struct TxPanel: View {
     }
 
     private var keyControls: some View {
-        grid(columns: textSize.isAccessibilitySize ? 2 : 4) {
+        // Two rows at a large text size, never three: on a phone held sideways
+        // a third left the settings below no room to scroll in.
+        grid(columns: textSize.isAccessibilitySize ? 3 : 5) {
             // One key at a time: TUNE waits while PTT is keyed, MOX while TUNE is on.
-            PanelButton(label: "TUNE", lit: transmit.ptt.tuning, style: .red,
+            PanelButton(label: PulsedTune.tuneLabel(tuning: transmit.ptt.tuning, pulsing: transmit.tunePulsing),
+                        lit: transmit.ptt.tuning, style: .red,
                         disabled: !keys || transmit.ptt.pttKeyed || transmit.ptt.twoTone
                             || transmit.ptt.tunerTuning
                             || (transmit.inhibitReason != nil && !transmit.ptt.tuning)) {
                 transmit.toggleTune()
             }
             .accessibilityIdentifier("txTune")
+            // AMP, beside TUNE as on the desktop: the output pins ticked for
+            // an amplifier may switch. It keys nothing, and stays amber
+            // while it is on and the radio is on the air.
+            PanelButton(label: "AMP", lit: transmit.ampPinsOn, style: .amber,
+                        disabled: transmit.ampPinsReason != nil, litWhileDisabled: true) {
+                transmit.toggleAmpPins()
+            }
+            .accessibilityLabel("Amplifier pins")
+            .accessibilityHint(transmit.ampPinsReason ?? TransmitModel.ampPinsText)
+            .accessibilityIdentifier("txAmpPins")
             PanelButton(label: "MOX", lit: transmit.ptt.pttKeyed, style: .red,
                         disabled: !keys || transmit.ptt.tuning || transmit.ptt.twoTone
                             || transmit.ptt.tunerTuning
@@ -293,6 +341,39 @@ struct TxPanel: View {
             .accessibilityHint(transmit.psaReason ?? "")
             .accessibilityIdentifier("txPsa")
         }
+    }
+
+    /// Why this phone may not transmit, and Take transmit under it where
+    /// that is the fix.
+    @ViewBuilder
+    private var transmitReason: some View {
+        if !transmit.offered {
+            note(TransmitModel.noRemoteTransmitText)
+                .accessibilityIdentifier("txPanelReason")
+        } else if let reason = transmit.permission?.reason, !transmit.permitted {
+            Text("TUNE, AMP, MOX, 2-Tone and VOX: " + reason)
+                .font(.system(size: textSize.isAccessibilitySize ? 18 : 11))
+                .foregroundStyle(ChromeColours.textFaint)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("txPanelReason")
+        }
+        if let take, Self.offersTake(transmit) {
+            TakeTransmitButton(take: take, identifier: "txTakeTransmit")
+                .padding(.top, 6)
+        }
+    }
+
+    /// Another device holds transmit, by the Core's report or its refusal.
+    static func heldByAnother(_ transmit: TransmitModel) -> Bool {
+        transmit.offered && (transmit.report.heldElsewhere
+            || (!transmit.permitted
+                && TransmitTakeModel.holderRefusalCodes.contains(transmit.permission?.code ?? "")))
+    }
+
+    /// The reason below the keys while another device holds transmit. It
+    /// names VOX and TUNE, so their own lines do not say it again.
+    private var holderReason: String? {
+        Self.heldByAnother(transmit) && !transmit.permitted ? transmit.permission?.reason : nil
     }
 
     /// Take transmit shows under the holder's line: another device holds
@@ -409,7 +490,7 @@ struct TxPanel: View {
             }
             tunerGeniusReadouts
             // The tuner's TUNE keys through the PTT (tx.tunerTune); greyed, its reason.
-            if let reason = transmit.tunerTuneReason {
+            if let reason = transmit.tunerTuneReason, reason != holderReason {
                 note("Tuner TUNE: " + reason)
                     .accessibilityIdentifier("tunerTuneReason")
             }

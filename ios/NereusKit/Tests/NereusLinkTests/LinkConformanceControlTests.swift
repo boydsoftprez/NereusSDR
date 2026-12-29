@@ -138,7 +138,14 @@ import Testing
         // audio tools commands and USB BCD before generic command dispatch.
         // SessionCommandDispatcher.cpp:1145-1147 adds the station TCI v3 spot click.
         // Diversity v2 adds automatic nulling and keeps the v1 target command.
-        #expect(commands.count == 246)
+        // PA gain calibration adds startPaGainCalibration and paGainCalibration,
+        // and power limits add setPowerLimit.
+        // The WaveNode meter adds waveNode.meter, and the HF-Auto buttons
+        // hfAuto.control. The AMP button adds setOutputAmp.
+        // Receive plugins phase 2 adds the five rxPlugins.* verbs.
+        // The station log adds logbook.exchange.v2. Its version 1 and the
+        // Wavelog settings were always taken and are listed since then.
+        #expect(commands.count == 260)
         #expect(Set(commands.compactMap { $0["verb"] as? String }).count == commands.count)
         let expected: [(verb: String, capability: String, version: Int, names: [String], kinds: [String])] = [
             ("diversity.setAutoNull", "diversityControlVersion", 2,
@@ -148,6 +155,7 @@ import Testing
              ["enabled", "stateRevision", "sourceSliceId", "sourceIncarnation", "sourceControlRevision",
               "targetSliceId", "targetIncarnation", "targetControlRevision"],
              ["bool", "i64", "i64", "i64", "i64", "i64", "i64", "i64"]),
+            ("setOutputAmp", "outputPinsVersion", 1, ["on"], ["bool"]),
             ("tx.setMicSource", "radioMicVersion", 2, ["source"], ["utf8"]),
             ("txSsbModMonitor.reset", "txSsbModMonitorVersion", 1, ["source"], ["i64"]),
             ("setStationCatChannel", "stationCatVersion", 1, ["channel", "config"], ["i64", "utf8"]),
@@ -181,12 +189,23 @@ import Testing
             ("cw.paddle", "remoteCwVersion", 3, ["dot", "dash"], ["bool", "bool"]),
             ("txProfile.import", "transmitSettingsVersion", 17, ["name", "keysJson"], ["utf8", "utf8"]),
             ("zeroBeat", "zeroBeatVersion", 1, ["sliceId"], ["i64"]),
+            ("rxPlugins.choose", "rxPluginsVersion", 1, ["sliceId", "identifier"], ["i64", "utf8"]),
+            ("rxPlugins.clear", "rxPluginsVersion", 1, ["sliceId"], ["i64"]),
+            ("rxPlugins.setOn", "rxPluginsVersion", 1, ["sliceId", "on"], ["i64", "bool"]),
+            ("rxPlugins.setParameter", "rxPluginsVersion", 1, ["sliceId", "parameterId", "value"], ["i64", "i64", "f64"]),
+            ("rxPlugins.scan", "rxPluginsVersion", 1, ["force"], ["bool"]),
             ("hfAuto.read", "hfAutoVersion", 1, [], []),
             ("audioTools.read", "audioToolsVersion", 1, ["channel", "flags"], ["i64", "i64"]),
             ("audioTools.resetGuards", "audioToolsVersion", 1, ["token"], ["utf8"]),
             ("usbBcd.adapter", "usbBcdVersion", 1, ["request"], ["utf8"]),
+            ("waveNode.meter", "waveNodeUsbVersion", 1, ["request"], ["utf8"]),
+            ("hfAuto.control", "hfAutoControlVersion", 1, ["request"], ["utf8"]),
+            ("logbook.exchange.v2", "logbookVersion", 2, ["batch"], ["utf8"]),
             ("notifyStationSpotClick", "stationTciVersion", 3,
              ["sliceId", "spotIndex", "call", "hz"], ["i64", "i64", "utf8", "f64"]),
+            ("startPaGainCalibration", "paGainCalibrationVersion", 1, ["bands"], ["utf8"]),
+            ("paGainCalibration", "paGainCalibrationVersion", 1, ["action"], ["utf8"]),
+            ("setPowerLimit", "powerLimitsVersion", 1, ["slider", "band", "watts"], ["utf8", "utf8", "i64"]),
         ]
         for entry in expected {
             let command = try #require(commands.first { $0["verb"] as? String == entry.verb })

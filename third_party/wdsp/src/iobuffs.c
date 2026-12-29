@@ -27,6 +27,9 @@ warren@pratt.one
 // Modification history (NereusSDR):
 //   2026-12-20 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
 //   Integrated with TAPR WDSP 2.2.0 [@92e842f]. See WDSP-PROVENANCE.md.
+//   2026-12-22 - J.J. Boyd (KG4VCF), with Anthropic Claude Code assistance.
+//   Transmit monitor: the operator's audio from before the PureSignal
+//   correction, paced beside the output ring (NereusTxMonitorBlock).
 
 #include "comm.h"
 
@@ -432,6 +435,15 @@ void create_iobuffs (int channel)
 	a->Sem_OutReady  = CreateSemaphore(0, n, sem_max (a->r2_active_buffsize, a->out_size), 0);
 	a->bfo = ch[channel].bfo;
 	create_slews (a);
+	if (ch[channel].type == 1)
+	{
+		const long long dsp = ch[channel].dsp_size;
+		a->mon_size = (int)(a->r2_active_buffsize * dsp / a->r2_insize);
+		a->mon_outsize = (int)(a->out_size * dsp / a->r2_insize);
+		a->mon_next = (double*) malloc0 (ch[channel].dsp_size * sizeof (double));
+		a->mon_ring = (double*) malloc0 (a->mon_size * sizeof (double));
+		a->mon_gain = 1.0;
+	}
 
 	InterlockedBitTestAndReset(&a->flush_bypass, 0);
 	a->Sem_Flush = CreateSemaphore(0, 0, 1, 0);
@@ -455,6 +467,8 @@ void destroy_iobuffs (int channel)
 	CloseHandle (a->Evt_FlushExited);
 	CloseHandle (a->Evt_MainExited);
 
+	_aligned_free (a->mon_ring);
+	_aligned_free (a->mon_next);
 	destroy_slews (a);
 	CloseHandle (a->Sem_OutReady);
 	CloseHandle (a->Sem_BuffReady);
@@ -484,6 +498,14 @@ void flush_iobuffs (int channel)
 	CloseHandle (a->Sem_OutReady);
 	a->Sem_OutReady  = CreateSemaphore(0, n, sem_max (a->r2_active_buffsize, a->out_size), 0);
 	flush_slews (a);
+	if (a->mon_ring)
+	{
+		memset (a->mon_next, 0, ch[channel].dsp_size * sizeof (double));
+		memset (a->mon_ring, 0, a->mon_size * sizeof (double));
+		a->mon_ready = 0;
+		a->mon_fade = 0;
+		a->mon_gain = 1.0;
+	}
 }
 
 
@@ -545,6 +567,7 @@ void fexchange0 (int channel, double* in, double* out, int* error)
 			if (_InterlockedAnd (&a->slew.downflag, 1))
 			{
 				downslew0 (a, out);
+				a->mon_fade = 1;
 				if (!_InterlockedAnd (&a->slew.downflag, 1))
 				{
 					InterlockedBitTestAndReset (&ch[channel].exchange, 0);
@@ -558,6 +581,7 @@ void fexchange0 (int channel, double* in, double* out, int* error)
 			memset (out, 0, a->out_size * sizeof (complex));
 			*error += -2;
 		}
+		a->mon_ready = a->bfo || doit;
 		if ((a->r2_outidx += a->out_size) == a->r2_active_buffsize)
 			a->r2_outidx = 0;
 		LeaveCriticalSection (&ch[channel].csEXCH);
@@ -677,6 +701,9 @@ int dexchange (int channel, double* in, double* out)
 	LeaveCriticalSection (&a->r2_ControlSection);
 
 	memcpy (a->r2_baseptr + 2 * a->r2_inidx, in, a->r2_insize * sizeof (complex));
+	if (a->mon_ring)
+		memcpy (a->mon_ring + (long long)a->r2_inidx * ch[channel].dsp_size / a->r2_insize,
+			a->mon_next, ch[channel].dsp_size * sizeof (double));
 	if ((a->r2_inidx += a->r2_insize) == a->r2_active_buffsize)
 		a->r2_inidx = 0;
 	EnterCriticalSection (&a->r2_ControlSection);
@@ -690,4 +717,31 @@ int dexchange (int channel, double* in, double* out)
 		a->r2_unqueuedsamps -= n * a->out_size;
 	}
 	return 1;
+}
+
+// NereusSDR transmit monitor, see iobuffs.h. The block is the one the last
+// fexchange0 () copied out of the output ring, so the monitor keeps the
+// transmission's own pace. The unkey fade is one short ramp, not the output's
+// down-slew, and a flush (the end of every down-slew) starts over.
+PORT
+int NereusTxMonitorBlock (int channel, float* out, int frames)
+{
+	int i, ok = 0;
+	IOB a;
+	if (!unit_open (channel, 1) || !out) return 0;
+	EnterCriticalSection (&ch[channel].csEXCH);
+	a = ch[channel].iob.p;
+	if (a->mon_ring && a->mon_ready && frames == a->mon_outsize)
+	{
+		const int last = (a->r2_outidx > 0 ? a->r2_outidx : a->r2_active_buffsize) - a->out_size;
+		const double* in = a->mon_ring + (long long)last * ch[channel].dsp_size / a->r2_insize;
+		const double step = ((a->mon_fade ? 0.0 : 1.0) - a->mon_gain) / frames;
+		for (i = 0; i < frames; i++)
+			out[i] = (float)(in[i] * (a->mon_gain += step));
+		a->mon_ready = 0;
+		a->mon_fade = 0;
+		ok = 1;
+	}
+	LeaveCriticalSection (&ch[channel].csEXCH);
+	return ok;
 }

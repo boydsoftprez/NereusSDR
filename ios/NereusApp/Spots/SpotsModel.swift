@@ -825,6 +825,14 @@ final class SpotsModel: ObservableObject {
         !display.hiddenSources.contains(source.spotLabel)
     }
 
+    /// What the FreeDV page says under its spots switch.
+    var freeDvBandDetail: String {
+        display.enabled ? Self.freeDvBandDetailText : Self.freeDvBandSpotsOffText
+    }
+
+    static let freeDvBandDetailText = "On this phone's band. Off: still in the Spot List and FreeDV Reporter"
+    static let freeDvBandSpotsOffText = "All spots are off on this phone's band, in Spot Hub's Display"
+
     func toggleBandSource(_ source: Source) {
         changeDisplay { settings in
             if settings.hiddenSources.contains(source.spotLabel) {

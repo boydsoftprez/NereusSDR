@@ -33,6 +33,8 @@
 //              reset. With accessibility on, emptying the VFO slice
 //              selectors crashed the window on macOS.
 //              J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-25 - The Input PTT note says its port's RTS and DTR lines are on.
+//              J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 #include "CatNetworkSetupPages.h"
 #include "core/cat/CatControl.h"
 #include "core/cat/CatPtyDialects.h"
@@ -497,7 +499,7 @@ CatPttSetupPage::CatPttSetupPage(RadioModel* model,QWidget* parent) : CatGlobalS
     addNumber(form,tr("Data bits:"),"catPttBits",5,8,&CatGlobalConfig::pttSerialDataBits);
     m_stops=addChoice(form,tr("Stop bits:"),"catPttStops",{"1","1.5","2"},&CatGlobalConfig::pttSerialStopBits);
     m_status=note(group,{}); m_status->setObjectName("catPttStatus"); form->addRow(m_status);
-    form->addRow(note(group,tr("CAT1–4 read the pins of a serial CAT port that is already open. Physical opens a serial device of its own. After a press, every selected input must be released before the next press can key the radio. Opening this page or restoring settings never keys the radio. These controls never drive the RTS or DTR pins.")));
+    form->addRow(note(group,tr("CAT1–4 read the pins of a serial CAT port that is already open. Physical opens a serial device of its own. After a press, every selected input must be released before the next press can key the radio. Opening this page or restoring settings never keys the radio. The RTS and DTR lines of the Input PTT port are on while it is used, so a switch wired to them works. Other CAT ports are left as they are. If no slice is chosen for the CAT channel, the switch keys the transmit slice.")));
     // Shown while the computer running CAT has no serial port support.
     m_noSerialNote=note(this,{}); m_noSerialNote->setVisible(false); contentLayout()->insertWidget(contentLayout()->count()-1,m_noSerialNote);
     syncFromModel();

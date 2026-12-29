@@ -4,6 +4,8 @@
 //                AI-assisted implementation via Anthropic Claude Code.
 //   2026-11-16 - J.J. Boyd (KG4VCF), recording plan Task 13: runVoiceMessage.
 //                AI-assisted implementation via Anthropic Claude Code.
+//   2026-12-26 - J.J. Boyd (KG4VCF), transmitPressTurnsOff, for a press that waited
+//                while the window was held up. AI-assisted via Anthropic Claude Code.
 // no-port-check: NereusSDR-original.
 // What the hot key dispatcher calls. The real implementation reaches the same
 // model and window entry points as the on-screen controls; tests use a fake.
@@ -47,6 +49,11 @@ public:
     virtual bool tuneOrTwoToneOn() const = 0;                          // confirmed on: asked is not on
     virtual bool keyHold(bool down) = 0;                               // true if the press was admitted
     virtual void runTransmitAction(const QString& id) = 0;             // tx.mox, tx.tune, tx.twotone
+    // A press of this transmit action now would only turn it off.
+    virtual bool transmitPressTurnsOff(const QString& /*id*/) const { return false; }
+    // Ends a running PA gain calibration, as a transmit press does, and keys
+    // nothing. False when none runs that this window may end.
+    virtual bool endCalibration() { return false; }
     virtual void runCwMessage(const QString& id) = 0;                  // cw.msgN, cw.stop
     // voice.msgN, voice.stop, msg.N. A target with no voice keyer does nothing.
     virtual void runVoiceMessage(const QString& /*id*/) {}

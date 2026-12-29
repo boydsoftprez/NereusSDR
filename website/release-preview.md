@@ -25,7 +25,7 @@ Guides are grouped by task: operate the station, install/connect a Core, and
 shape transmitted audio. Upgrade navigation uses the new operator-facing
 `docs/guides/upgrading-to-2026.10.0.md`, prepared in Release's working copy;
 its source integration is still a publication dependency. The current Discord invite supplied by JJ is
-https://discord.gg/m35ERjwRe. GitHub Issues remains the destination for tracked
+https://discord.gg/xGGQedbFjB. GitHub Issues remains the destination for tracked
 bugs and feature requests.
 
 ## Before publication

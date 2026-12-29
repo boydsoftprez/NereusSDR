@@ -63,6 +63,19 @@ private slots:
         QCOMPARE(MoxController::kRfDelayMs, 30);
     }
 
+    // The wait before RF is a precise timer: Qt's default may fire up to 5%
+    // early, and Windows' coarse clock makes a short wait ragged.
+    void rfDelayTimer_isPrecise()
+    {
+        MoxController ctrl;
+        QList<QTimer*> waits;
+        for (QTimer* timer : ctrl.findChildren<QTimer*>()) {
+            if (timer->interval() == MoxController::kRfDelayMs) { waits.append(timer); }
+        }
+        QCOMPARE(waits.size(), 1);
+        QCOMPARE(waits.first()->timerType(), Qt::PreciseTimer);
+    }
+
     void constants_moxDelay_is10()
     {
         // From Thetis console.cs:19690 — private int mox_delay = 10 [v2.10.3.15]

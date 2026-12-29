@@ -4,6 +4,8 @@
 // 2026-11-17: PR 808 design calls, the arrangement as an environment value
 //   for pages (the Recordings panel's switch). J.J. Boyd (KG4VCF),
 //   AI-assisted via Claude Code.
+// 2026-12-22: Station logbook plan Task 34, the keyboard's top, for what stays
+//   above it while the band stays put. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import CoreGraphics
 import SwiftUI
@@ -86,6 +88,10 @@ enum IPadLayout: Equatable {
 extension EnvironmentValues {
     /// The height a keyboard has taken from the app's root (``IPadLayout``).
     @Entry var keyboardRoom: CGFloat = 0
+    /// The top of a keyboard that lies over the radio screen, down the whole
+    /// screen: while the iPad's Log panel or card has the typing, the band
+    /// and PTT stay where they are under it. Infinite otherwise.
+    @Entry var keyboardTop: CGFloat = .infinity
     /// The main screen's arrangement as the app's root reads it, for pages
     /// that depend on it (the Recordings panel's switch: no column upright).
     @Entry var iPadLayout: IPadLayout = .phone

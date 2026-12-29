@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Modification history (NereusSDR):
+//   2026-12-23 - The new actions' other directions. Simo (IU3QEZ), AI-assisted
+//                via Anthropic Claude Code.
 //   2026-11-06 - J.J. Boyd (KG4VCF), hot keys plan Task 10.
 //                AI-assisted implementation via Anthropic Claude Code.
 //   2026-11-06 - J.J. Boyd (KG4VCF), hot keys plan Task 11: otherDirection, and a
@@ -127,6 +129,20 @@ QString MidiProfile::otherDirection(const QString& actionId)
         {QStringLiteral("band.next"), QStringLiteral("band.previous")},
         {QStringLiteral("mode.next"), QStringLiteral("mode.previous")},
         {QStringLiteral("zoom.in"), QStringLiteral("zoom.out")},
+        {QStringLiteral("rit.up"), QStringLiteral("rit.down")},
+        {QStringLiteral("xit.up"), QStringLiteral("xit.down")},
+        {QStringLiteral("apf.tune.up"), QStringLiteral("apf.tune.down")},
+        {QStringLiteral("apf.width.up"), QStringLiteral("apf.width.down")},
+        {QStringLiteral("apf.gain.up"), QStringLiteral("apf.gain.down")},
+        {QStringLiteral("filter.wider"), QStringLiteral("filter.narrower")},
+        {QStringLiteral("filter.shift.up"), QStringLiteral("filter.shift.down")},
+        {QStringLiteral("filter.high.up"), QStringLiteral("filter.high.down")},
+        {QStringLiteral("filter.low.up"), QStringLiteral("filter.low.down")},
+        {QStringLiteral("cw.speed.up"), QStringLiteral("cw.speed.down")},
+        {QStringLiteral("agc.threshold.up"), QStringLiteral("agc.threshold.down")},
+        {QStringLiteral("squelch.up"), QStringLiteral("squelch.down")},
+        {QStringLiteral("balance.right"), QStringLiteral("balance.left")},
+        {QStringLiteral("tune.up100k"), QStringLiteral("tune.down100k")},
     };
     for (const QPair<QString, QString>& pair : kPairs) {
         if (pair.first == actionId) {

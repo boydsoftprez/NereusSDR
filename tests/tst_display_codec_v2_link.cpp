@@ -426,6 +426,30 @@ QStringList expectedAfterCodecField(const QStringList& names)
         tail.insert(tail.indexOf(QStringLiteral("coreBuildInfo")), QStringLiteral("zeroBeatVersion"));
     }
     tail.insert(tail.indexOf(QStringLiteral("coreBuildInfo")), QStringLiteral("audioToolsVersion"));
+    if (names.contains(QStringLiteral("anfTuningVersion"))) {
+        tail.insert(tail.indexOf(QStringLiteral("coreBuildInfo")), QStringLiteral("anfTuningVersion"));
+    }
+    if (names.contains(QStringLiteral("apfShapeVersion"))) {
+        tail.insert(tail.indexOf(QStringLiteral("coreBuildInfo")), QStringLiteral("apfShapeVersion"));
+    }
+    if (names.contains(QStringLiteral("wattMeterCorrectionVersion"))) {
+        tail.insert(tail.indexOf(QStringLiteral("coreBuildInfo")), QStringLiteral("wattMeterCorrectionVersion"));
+    }
+    if (names.contains(QStringLiteral("paGainCalibrationVersion"))) {
+        tail.insert(tail.indexOf(QStringLiteral("coreBuildInfo")), QStringLiteral("paGainCalibrationVersion"));
+    }
+    if (names.contains(QStringLiteral("powerLimitsVersion"))) {
+        tail.insert(tail.indexOf(QStringLiteral("coreBuildInfo")), QStringLiteral("powerLimitsVersion"));
+    }
+    if (names.contains(QStringLiteral("pulsedTuneVersion"))) {
+        tail.insert(tail.indexOf(QStringLiteral("coreBuildInfo")), QStringLiteral("pulsedTuneVersion"));
+    }
+    if (names.contains(QStringLiteral("outputPinsVersion"))) {
+        tail.insert(tail.indexOf(QStringLiteral("coreBuildInfo")), QStringLiteral("outputPinsVersion"));
+    }
+    if (names.contains(QStringLiteral("rxPluginsVersion"))) {
+        tail.insert(tail.indexOf(QStringLiteral("coreBuildInfo")), QStringLiteral("rxPluginsVersion"));
+    }
     return expected + tail;
 }
 

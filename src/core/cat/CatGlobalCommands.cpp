@@ -175,6 +175,7 @@ mw0lge@grange-lane.co.uk
 
 // Ported from Thetis CAT/CATCommands.cs and console.cs [v2.10.3.15].
 // Modification history (NereusSDR):
+// 2026-12-23 - ZZCM. Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
 // 2026-10-04 - Read the service desired global tuple during reconfiguration.
 //              J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // 2026-10-04 - TX/global CAT compatibility by J.J. Boyd (KG4VCF),
@@ -410,6 +411,14 @@ CatCommandResult cwCommand(CatModelAdapter& adapter, CatService& service, const 
         tx.setCwBreakInDelayMs(std::clamp(input,TransmitModel::kCwBreakInDelayMsMin,TransmitModel::kCwBreakInDelayMsMax));
         return silence();
     }
+    // From Thetis CAT/CATCommands.cs:1776-1798 [v2.10.3.15]: 1 turns the
+    // radio's own sidetone (CWHWSidetone) off, 0 on.
+    if (code == "ZZCM") {
+        if (get) { return payload(tx.cwRadioSidetone() ? "0":"1"); }
+        if (!onOff() || !mayChange()) { return error(); }
+        tx.setCwRadioSidetone(request.suffix == "0");
+        return silence();
+    }
     // From Thetis CAT/CATCommands.cs:1728-1750 [v2.10.3.15] and console.cs
     // CWIambic:12502-12513 [v2.10.3.15]. Thetis keeps iambic on or off and
     // the A or B mode apart; NereusSDR has one keyer mode, so 1 from the
@@ -562,7 +571,7 @@ CatCommandResult CatGlobalCommands::execute(const CatRequest& request,CatSession
     // Sets or reads the CW Monitor Disable button status
     // [original inline comment from CATCommands.cs:1775]
     // Current MoxController.h1145 documents CW keyer/sidetone/QSK deferred; cpp2932-2936 rejects. CWPitch AppSettings only influences SliceModel filter edges (cpp2322-2353), no functional keyer/pitch/sidetone or CW-frequency-display API. CodecContext raw P2 CW fields have no production model setters; reject every form before mutation.
-    if (code == "ZZCM") { return {CatResultKind::Error,"?;",kUnavailable}; }
+    if (code == "ZZCM") { return cwCommand(m_adapter,*service,binding,request,context,width); }
     // From Thetis CAT/CATCommands.cs:1879-1900 [v2.10.3.15].
     // Sets or reads the CW Speed thumbwheel
     // [original inline comment from CATCommands.cs:1878]

@@ -7,6 +7,8 @@
 // Modification history (NereusSDR):
 //   2026-10-26: CW transmit, every high-priority and CmdTx packet kept
 //               whole. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-25: hooks for the stand-in radio program. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 
 #include "P2FakeRadio.h"
 
@@ -26,6 +28,7 @@ namespace {
 constexpr int kStatusSocketOffset = 1;
 constexpr int kWidebandSocketOffset = 3;
 constexpr int kDdcSocketOffset = 11;
+constexpr int kMicSocketOffset = 2;
 
 void writeBe32(char* bytes, quint32 value)
 {
@@ -173,6 +176,24 @@ void P2FakeRadio::drainRoleSocket(int offset)
             continue;
         }
 
+        if (offset == 0 && !m_discoveryReply.isEmpty()) {
+            const QByteArray probe = datagram.data();
+            if (probe.size() >= 3 && static_cast<quint8>(probe.at(0)) == 0xEF
+                && static_cast<quint8>(probe.at(1)) == 0xFE) {
+                continue;  // a Protocol 1 datagram
+            }
+            if (probe.size() == 60 && probe.at(4) == 0x02) {
+                QByteArray reply = m_discoveryReply;
+                if (hasClient() && (m_lastHighPriorityFlags & 0x01u) != 0
+                    && reply.size() > 4) {
+                    reply[4] = 0x03;
+                }
+                socket->writeDatagram(reply, datagram.senderAddress(),
+                                      static_cast<quint16>(datagram.senderPort()));
+                continue;
+            }
+        }
+
         ++m_totalEgressDatagrams;
         learnClient(datagram.senderAddress(), datagram.senderPort());
 
@@ -187,7 +208,7 @@ void P2FakeRadio::drainRoleSocket(int offset)
         // Host DUC specific commands (CmdTx) use outbound base + 2 and are
         // 60 bytes.
         if (offset == 2 && datagram.data().size() == 60) {
-            m_txPackets.append(datagram.data());
+            if (m_keepLogs) { m_txPackets.append(datagram.data()); }
         }
 
         // Host high-priority commands use outbound base + 3 and are 1444
@@ -198,9 +219,11 @@ void P2FakeRadio::drainRoleSocket(int offset)
             m_lastHighPriorityFlags = flags;
             m_lastHighPriorityOcByte =
                 int(static_cast<quint8>(datagram.data().at(1401)) >> 1);
-            m_highPriorityRecords.append(
-                {flags, static_cast<quint8>(datagram.data().at(1400))});
-            m_highPriorityPackets.append(datagram.data());
+            if (m_keepLogs) {
+                m_highPriorityRecords.append(
+                    {flags, static_cast<quint8>(datagram.data().at(1400))});
+                m_highPriorityPackets.append(datagram.data());
+            }
             if ((flags & 0x01u) == 0) {
                 ++m_stopCount;
             }
@@ -208,6 +231,8 @@ void P2FakeRadio::drainRoleSocket(int offset)
                 ++m_moxAssertedCount;
             }
         }
+
+        if (m_observer) { m_observer(offset, datagram.data()); }
     }
 }
 
@@ -264,6 +289,47 @@ void P2FakeRadio::sendStatus()
     QByteArray packet(60, '\0');
     writeBe32(packet.data(), m_statusSequence++);
     sendFromRole(kStatusSocketOffset, packet);
+}
+
+void P2FakeRadio::sendDdcSamples(int ddc, const QByteArray& iq24)
+{
+    if (ddc < 0 || ddc > 6 || iq24.size() != 1428) {
+        return;
+    }
+    QByteArray packet(16, '\0');
+    writeBe32(packet.data(), m_ddcSampleSequence[static_cast<std::size_t>(ddc)]++);
+    packet.append(iq24);
+    sendFromRole(kDdcSocketOffset + ddc, packet);
+}
+
+void P2FakeRadio::sendStatusBody(const QByteArray& body)
+{
+    if (body.size() != 56) {
+        return;
+    }
+    QByteArray packet(4, '\0');
+    writeBe32(packet.data(), m_statusSequence++);
+    packet.append(body);
+    sendFromRole(kStatusSocketOffset, packet);
+}
+
+void P2FakeRadio::sendMic(const QByteArray& samples)
+{
+    if (samples.size() != 128) {
+        return;
+    }
+    QByteArray packet(4, '\0');
+    writeBe32(packet.data(), m_micSequence++);
+    packet.append(samples);
+    sendFromRole(kMicSocketOffset, packet);
+}
+
+void P2FakeRadio::dropClient()
+{
+    m_clientAddress = QHostAddress();
+    m_clientPort = 0;
+    m_lastHighPriorityFlags = 0;
+    m_ddcSampleSequence.fill(0);
 }
 
 void P2FakeRadio::sendWideband(int adc)

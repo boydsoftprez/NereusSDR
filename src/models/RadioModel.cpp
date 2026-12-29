@@ -20,6 +20,113 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-28 - Closing a slice leaves the receive antenna alone while
+//                another open slice listens on it
+//                (settleReceiveAntennaAfterClose).
+//                J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
+//   2026-12-27 - After a slice closes, the receive antenna is the first
+//                receiver's again (followFirstReceiverAntenna).
+//                J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
+//   2026-12-27 - A tune, XIT or filter past a band edge, or a band change,
+//                 during a RADE end-of-over tail ends the tail and waits for
+//                 receive; the radio's keyer goes off ahead of a frequency
+//                 it may not send on (pushTxFrequencyFromTxSlice).
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-27 - A tune that was refused and put back moves no antenna.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-27 - The transmit slice closed under a key: nothing of the next
+//                 one is sent before receive (txBoundSlice). J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-27 - Tuning, XIT, the filter or the mode carrying the signal past
+//                 a band edge on the air ends the key before the change is
+//                 sent (holdTransmitInsideRange). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-27 - A band changed to on the air or while a key is released gets
+//                 its own drive at the unkey, and no key goes out on the old
+//                 band's (transmitDriveWaits). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-27 - A keyed transmit slice tuned onto the band the station is
+//                 already on moves to that band's transmit antenna.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-27 - A slice that changes band while the receive antenna is kept
+//                 for another device takes the new band's transmit antenna.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-27 - The transmit antenna is always the transmit slice's band's:
+//                 a new slice takes it once it is on its band, a receive
+//                 message carries it, and an Antenna Control edit reaches
+//                 every slice on the band. J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code.
+//   2026-12-27 - No receive plugin loads while CW keys the radio with MOX off
+//                 or a release is under way, and the transmit hold after a
+//                 load lasts until this thread has caught up. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-27 - A Connect the operator pressed reports its failure
+//                (connectToRadioForOperator). J.J. Boyd (KG4VCF), AI-assisted
+//                via Anthropic Claude Code.
+//   2026-12-26 - A window keeps the transmit profiles it shows while the
+//                 Core's radio is gone. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-12-26 - A stop of the whole program ends a transmission as a lost
+//                link does, and Protocol 1 too comes back from one with
+//                VOX off and the radio's PTT waiting for a new press. A
+//                tuner's own TUNE from before its link is not keyed for.
+//                J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
+//   2026-12-26 - A link rebuilt after a loss starts with VOX off, and the
+//                radio's own PTT needs a new press. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
+//   2026-12-26 - A PA gain calibration holds the amp pins off until the
+//                 radio is unkeyed (syncAmpHold). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-26 - AMP's reason names the Setup tab this radio has, and
+//                 amModulationEnded. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-12-26 - stationOnAirLockChanged: every input of that refusal
+//                 leads to a new look. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-25 - The window at the radio answers a PA gain calibration's
+//                 "Keep or Revert?" whoever started it, and the Tune limits
+//                 can be set while it waits. J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code.
+//   2026-12-25 - Pulsed TUNE (Thetis SetupTunePulse): the option when TUNE
+//                 starts, and SWR protection on the pulse's readings alone.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - Pulsed TUNE goes steady when the power readings do not show
+//                 the pulses; PA readings carry the time they came. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - Only while SWR protection could act on this TUNE. A TUNE
+//                 pressed again always restarts a tone left pulsing. J.J.
+//                 Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - wireRadioStatusForwards: a main thread that is held collects
+//                 one posted event per kind, not one per packet, from the
+//                 PureSignal feedback, PA readings and radio PTT. Wideband
+//                 frames waiting for a held thread stop at about 2 s.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - The Anvelina's DX outputs sent (dxOutputsByte), a remote
+//                window's band ticks for them, and the AMP button
+//                (requestOutputAmp). J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
+//   2026-12-25 - Power limits for each band: requestPowerLimit,
+//                 powerLimitUnavailableReason, setPowerLimitForStation.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - The PA gain calibration ends with Stop All TX and with any
+//                key press. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                Claude Code.
+//   2026-12-25 - The watt meter correction for each band, applied to the
+//                 forward and reflected watts in handlePaTelemetry; the SWR
+//                 protection keeps the uncorrected ones. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-23 - The APF takes the slice's type, bandwidth and gain in place
+//                 of the bi-quad fixed at 600 Hz, which before WDSP 2.2.0
+//                 went unstable below about 507 Hz. Simo (IU3QEZ), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-22: no key while a receive plugin starts. Brian Sutton (W4KZO),
+//               AI-assisted via Anthropic Claude Code.
+//   2026-12-24 - Announce each TX channel built and dropped
+//                (txChannelChanged). J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-12-17 - RADE desktop and Reporter updates. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-17 - Carry each station's reported sideband with its dial.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
@@ -27,6 +134,10 @@
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-17 - Scope sync-only RADE reports to the published V1 receiver.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-25 - Connecting to a Hermes Lite 2 with the N2ADR filter off no
+//                longer clears the operator's own output pins. Reported by
+//                Joe Torrey (WD5Y). J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-12-12 - Expose the active response tap count to the mini graph.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - #864. Publish the display route with its diversity pair.
@@ -55,6 +166,12 @@
 //                 a window's change applies on the Core at once (the "diy"
 //                 hardware reload). J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-12-08 - PA gain calibration: paGainCalibrationService (lazy, null on
+//                Remote), its facade calls, the run stopped and the radio
+//                restored at the start of teardownConnection, the service
+//                destroyed first in ~RadioModel, and m_paTelemetrySamples
+//                counted in handlePaTelemetry. Simo (IU3QEZ), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-12-07 - Zero beat: zeroBeatService, zeroBeatAvailable,
 //                requestZeroBeat and the zeroBeat refusal. Simo (IU3QEZ),
 //                AI-assisted via Anthropic Claude Code.
@@ -1759,6 +1876,25 @@
 //                 of about 4 ms (SpectrumFeedHold), sent early before a gap,
 //                 a rate change, a stopped stream and a disconnect. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-19 - nrStagesLogName names WDSP_NR_STAGE_FX "FX" (receive
+//                 plugins plan Task 2). Brian Sutton (W4KZO), AI-assisted
+//                 via Anthropic Claude Code.
+//   2026-12-19 - The receive plugin (FX) controller, m_rxPlugins, wired in
+//                 wireSliceSignals and activateSliceChannel (receive
+//                 plugins plan Task 7). Brian Sutton (W4KZO), AI-assisted
+//                 via Anthropic Claude Code.
+//   2026-12-19 - Slice A's saved plugin is loaded at connect too: its
+//                 channel is activated in connectToRadio's WDSP-ready
+//                 handler, so activateSliceChannel never reached its plugin
+//                 step. Brian Sutton (W4KZO), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-23 - Receive plugins: a closing slice lets go of its plugin first,
+//                 and a blocking save takes every plugin's settings. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-21 - Receive plugins phase 2: the rxPlugins object, and a remote window's
+//                 plugin commands.
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 //=================================================================
@@ -2108,6 +2244,9 @@ mw0lge@grange-lane.co.uk
 #include "core/AlexSettingsKeys.h"
 #include "models/PureSignalSettings.h"
 #include "models/CwKeyerController.h"
+#include "core/HeldLoopWatch.h"
+#include "models/RxPluginController.h"
+#include "core/session/RxPluginsFacade.h"
 #include "core/CwxSender.h"
 #include "core/safety/RemoteCwSafetyState.h"
 #include "core/CwSerialKeyInput.h"
@@ -2123,6 +2262,9 @@ mw0lge@grange-lane.co.uk
 #include "core/PureSignal.h"
 #include "core/PsFeedbackChannel.h"
 #include "core/LevelCalibrationService.h"
+#include "core/PaGainCalibrationRun.h"
+#include "core/PaGainCalibrationService.h"
+#include "core/PaGainCalibrationStatus.h"
 #include "core/ZeroBeatService.h"
 #include "core/StepAttenuatorController.h"
 #include "core/TwoToneController.h"
@@ -2170,6 +2312,7 @@ mw0lge@grange-lane.co.uk
 #include "core/WdspEngine.h"
 #include "core/RxChannel.h"
 #include "core/DspControlThread.h"
+#include "core/EventBacklog.h"
 // Remote Daemon R2 Task 12: per-slice S-meter pump, constructed below only
 // for Role::Local.
 #include "core/meters/SliceMeterPump.h"
@@ -2180,6 +2323,11 @@ mw0lge@grange-lane.co.uk
 #include <utility>
 #include "core/SampleRateCatalog.h"
 #include "core/LogCategories.h"
+#include "core/logbook/LogbookService.h"
+#include "core/logbook/SpotSender.h"
+#include "core/wavelog/WavelogSync.h"
+#include "models/logbook/ContactInProgress.h"
+#include "models/logbook/LocalLogbookAccess.h"
 #include "core/NoiseFloorTracker.h"
 #include "core/ModelPaths.h"
 #include "core/SkuUiProfile.h"
@@ -2307,6 +2455,9 @@ mw0lge@grange-lane.co.uk
 namespace NereusSDR {
 
 namespace {
+const QString kLinkLostStopText =
+    QStringLiteral("The link to the radio was lost, so transmitting stopped.");
+
 // The listed slice supplies both fields, including on a shared Core.
 // See freedv-gui src/ongui.cpp:2578-2594 [@810f8ae].
 QString reporterSideband(const SliceModel* slice)
@@ -2512,6 +2663,12 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     , m_audioEngine(new AudioEngine(this))
     , m_wdspEngine(new WdspEngine(this))
 {
+    m_ownLogbook = std::make_unique<LocalLogbookAccess>([this]() -> WavelogUploads* {
+        auto* const sync = findChild<WavelogSync*>();
+        return sync ? sync->uploads() : nullptr;
+    });
+    m_contact = std::make_unique<ContactInProgress>();
+    m_contact->setLogbook(m_ownLogbook.get());
     m_role = role;
     m_audioEngine->setRxDiagnosticContext([this](int id) -> QString {
         const RxChannel* ch = m_wdspEngine->rxChannel(id);
@@ -2761,6 +2918,57 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
         }
     });
     m_dspAssets = new DspAssetService(AppSettings::instance(), role == Role::Local, this);
+    // Receive plugins plan Task 7: the FX slots. The hooks are read when
+    // used, so the engine may come later.
+    m_rxPlugins = new RxPluginController(
+        RxPluginController::Hooks{
+            [this](int sliceIndex) -> RxChannel* {
+                return m_wdspEngine ? m_wdspEngine->rxChannel(sliceIndex) : nullptr;
+            },
+            [this]() { return m_role == Role::Remote; },
+            [this](SliceModel* slice) { scheduleSettingsSave(slice); },
+            // CW from the radio's keyer or the text sender keys with MOX off,
+            // and a release under way must finish before this thread is held.
+            [this]() {
+                return isTransmitting() || anythingKeyed() || transmitReleaseInProgress();
+            },
+            [this]() -> QString {
+                if (m_station == nullptr || !m_station->stationLinkReady()) {
+                    return QStringLiteral("Not connected to a Core.");
+                }
+                return m_station->rxPluginsAvailable()
+                    ? QString() : IStationLink::rxPluginsUnavailableReason();
+            },
+            [this](const QString& verb, const QJsonObject& arguments) -> QString {
+                if (m_station == nullptr) {
+                    return QStringLiteral(
+                        "Not connected to a Core, so the plugin change was not sent.");
+                }
+                const IStationLink::CommandOutcome outcome =
+                    m_station->sendRxPluginsCommand(verb, arguments);
+                if (!outcome.sent) {
+                    return outcome.reason;
+                }
+                m_rxPluginCommands.insert(outcome.commandId);
+                return {};
+            },
+            []() { return HeldLoopWatch::programPressMayBeOld(); }},
+        this);
+    // The radio's own CW keyer is told before a load holds this thread.
+    connect(m_rxPlugins, &RxPluginController::transmitHoldChanged, this, [this](bool holds) {
+        if (m_cwKeyerController) {
+            m_cwKeyerController->onPluginHoldChanged(holds);
+        }
+    });
+    // Receive plugins phase 2: the `rxPlugins` object. The Core fills it
+    // from the controller once a StationServer serves it; a remote window's
+    // controller reads what the Core sent.
+    m_rxPluginsFacade = new RxPluginsFacade(this);
+    if (m_role == Role::Remote) {
+        m_rxPlugins->setRemoteState(m_rxPluginsFacade);
+    } else {
+        m_rxPluginsFacade->bind(m_rxPlugins);
+    }
     connect(m_dspAssets, &DspAssetService::configurationChanged, this, [this]() {
         scheduleSettingsSave();
     });
@@ -2930,6 +3138,8 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     // VFO band. Connect once here because m_alexController outlives each
     // connection; the helper no-ops when m_connection is null. Closes
     // issue #98's protocol-layer gap.
+    connect(&m_alexController, &AlexController::txAntennaEdited,
+            this, &RadioModel::followTxAntennaRow);
     connect(&m_alexController, &AlexController::antennaChanged, this,
             [this](Band b) {
         // The transmit slice's TX label follows its band's row, active or
@@ -2977,7 +3187,12 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
                 applyAlexAntennaForBand(m_lastBand);
                 return;
             }
-            if (b != m_lastBand) { return; }
+            if (b != m_lastBand) {
+                // The transmit slice may be on another band than the one last
+                // tuned; its transmit antenna goes in the receive message.
+                refreshReceiveTxAntenna();
+                return;
+            }
             m_keptRxAntennaBand.reset();
             applyAlexAntennaForBand(b);
         }
@@ -2987,7 +3202,9 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
         // Issue #257: pass the SkuUiProfile so the RX-only label slot
         // (EXT1 / BYPS / XVTR depending on SKU) wins over the ANT* default
         // when rxOnlyAnt(band) != 0.
-        if (m_activeSlice) {
+        // Only on that band: a slice writes its labels into its own band's
+        // row, so another band's antenna would be stored there.
+        if (m_activeSlice && bandFromFrequency(m_activeSlice->frequency()) == b) {
             const SkuUiProfile sku = skuUiProfileFor(m_hardwareProfile.model);
             m_activeSlice->refreshAntennasFromAlex(m_alexController, b, &sku);
         }
@@ -3046,6 +3263,18 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     // remote window's through the "oc" reload) can change which slices are
     // held behind another's filter. Recompute at once rather than at the
     // next slice or band change.
+    connect(&m_ocMatrix, &OcMatrix::changed, this, &RadioModel::syncOutputAmp);
+    // A table read again during a hold can bring a new amp tick.
+    connect(&m_ocMatrix, &OcMatrix::changed, this, [this]() {
+        if (m_ocMatrix.ampHeldOff()) {
+            m_anvelinaDxOutputs.setHeld(true, m_ocMatrix.dxAmpBits());
+        }
+    });
+    connect(&m_pennyLaneController, &PennyLaneController::extCtrlEnabledChanged,
+            this, &RadioModel::syncOutputPinsOff);
+    connect(this, &RadioModel::infoChanged, this, &RadioModel::syncOutputAmp);
+    connect(this, &RadioModel::transmittingChanged, this, &RadioModel::syncAmpHold);
+    connect(this, &RadioModel::connectionStateChanged, this, &RadioModel::syncAmpHold);
     connect(&m_ocMatrix, &OcMatrix::changed, this, [this]() {
         if (m_hardwareProfile.model == HPSDRModel::HERMESLITE) {
             republishAlexAdcSlices();
@@ -3331,6 +3560,7 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     //udRX2StepAttData.Enabled = true; //[2.10.3.6]MW0LGE att_fixes  [console.cs:29648]
     // Display.TXAttenuatorOffset = 0; //[2.10.3.6]MW0LGE att_fixes  [console.cs:29659]
     m_moxController = new MoxController(this);
+    m_moxController->setBandDriveSettle([this] { settleTransmitDrive(); });
     // Source commits only after admission, before the hardware-on fanout.
     connect(m_moxController, &MoxController::txAboutToBegin, this, [this]() {
         const auto& keyer = m_moxController->currentKeyer();
@@ -3460,6 +3690,40 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
             }
         });
     }
+
+    // A band changed on the air: its drive was held for the unkey
+    // (applyTransmitBand). RF is down now.
+    // From Thetis console.cs:29144, 29976-29979, 31681 [v2.10.3.15]
+    // (HdwMOXChanged to receive, with _mox already false, updateVFOFreqs,
+    // txtVFOAFreq_LostFocus):
+    //   updateVFOFreqs(tx);
+    //   txtVFOAFreq_LostFocus(this, EventArgs.Empty);
+    //   SetTXBand(b1, b != b1);
+    connect(this, &RadioModel::transmittingChanged, this, [this](bool on) {
+        if (on || m_role != Role::Local) {
+            return;
+        }
+        const bool held = std::exchange(m_transmitHeldForUnkey, false);
+        if (!held && !transmitDriveIsOldBands()) {
+            return;
+        }
+        if (held && txBoundSlice()) {
+            // What holdTransmitInsideRange kept from the transmitter.
+            pushTxFrequencyFromTxSlice();
+            pushTxModeAndBandpass();
+        }
+        if (txBoundSlice()) { refreshTransmitTuneBand(); }
+        if (m_cwKeyerController) { m_cwKeyerController->reevaluate(); }
+    });
+    // Before the filter goes to the TX channel (wireTransmitProcessingChain).
+    connect(&m_transmitModel, &TransmitModel::filterChanged, this,
+            [this](int, int) { holdTransmitInsideRange(); });
+    // And the radio's own keyer stays off through the release, until then.
+    connect(m_moxController, &MoxController::stateChanged, this, [this](MoxState) {
+        if (m_cwKeyerController && transmitDriveWaits()) {
+            m_cwKeyerController->reevaluate();
+        }
+    });
 
     connect(m_moxController, &MoxController::stateChanged, this,
             [this](MoxState) { refreshAutoAgcAcquisition(); });
@@ -3604,6 +3868,12 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
         if (newId >= 0) {
             pushTxFrequencyFromTxSlice();
         }
+        // The two RADE versions have different passbands, so the transmit
+        // filter follows the slice that now transmits, into and out of RADE.
+        if (const SliceModel* const bound = txBoundSlice();
+            bound && (isRadeDspMode(bound->dspMode()) || m_transmitModel.filterBeforeRade())) {
+            snapTransmitFilterForMode(bound->dspMode());
+        }
         pushTxModeAndBandpass();
         // From Thetis setup.cs:11096-11100 [v2.10.3.15] — two-tone
         // inversion reads the transmitter's current DSP mode. The slice
@@ -3612,6 +3882,7 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
             m_twoToneController->setSliceModel(txBoundSlice());
         }
         applyTxAntennaFromBoundSlice();
+        refreshReceiveTxAntenna();
         if (m_moxController) {
             if (SliceModel* const bound = txBoundSlice()) {
                 m_moxController->onModeChanged(txChannelModeFor(bound));
@@ -3805,7 +4076,10 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     // changes; a remote window follows the Core's copy of the setting.
     applyRxOnly();
     connect(this, &RadioModel::currentRadioChanged, this,
-            [this](const NereusSDR::RadioInfo&) { applyRxOnly(); });
+            [this](const NereusSDR::RadioInfo&) {
+        applyRxOnly();
+        refreshPulsedTuneMinOnMs();
+    });
     // The band stack lives on the Core, one per radio, so it starts when the
     // first radio is known. It follows later radios and reconnects itself.
     if (m_role == Role::Local) {
@@ -4135,6 +4409,18 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     if (m_pureSignalFacade) {
         m_pureSignalFacade->followTwoToneController();
     }
+    // Everything stationOnAirRefusal counts, m_isTuning aside: that one is
+    // announced where it is written.
+    connect(m_twoToneController, &TwoToneController::twoToneActiveChanged, this,
+            [this](bool) { updateStationOnAirLock(); });
+    connect(&m_transmitModel, &TransmitModel::moxChanged, this,
+            [this](bool) { updateStationOnAirLock(); });
+    connect(&m_transmitModel, &TransmitModel::tuneChanged, this,
+            [this](bool) { updateStationOnAirLock(); });
+    if (m_moxController) {
+        connect(m_moxController, &MoxController::stateChanged, this,
+                [this](MoxState) { updateStationOnAirLock(); });
+    }
     // Group B fix wave: held work is released when the on-air rule clears
     // (see releaseHeldOnAirWork): two-tone's end here, MOX's return to
     // receive below, TUNE's completion in completeTuneOff.
@@ -4208,6 +4494,7 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     connect(m_tgxlConnection, &TgxlConnection::autotuneSent, this, [this](quint32 seq) {
         m_tgxlAnswers.autotuneSent(m_tgxlLinkEpoch, seq, m_tgxlAutotuneInProgress || m_isTuning,
                                    tgxlAnswerNowMs());
+        steadyTuneForTuner();
     });
     connect(m_tgxlConnection, &TgxlConnection::replyReceived, this,
             [this](quint32 seq, bool accepted, const QString&) {
@@ -4217,6 +4504,7 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     });
     connect(m_tunerModel, &TunerModel::tuningChanged, this, [this](bool tuning) {
         m_tgxlAnswers.tuningChanged(tuning, tgxlAnswerNowMs());
+        if (tuning) { steadyTuneForTuner(); }
     });
     connect(m_tgxlConnection, &TgxlConnection::disconnected, this, [this]() {
         if (!m_tgxlAutotuneInProgress) {
@@ -4968,6 +5256,7 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     connect(m_moxController, &MoxController::moxStateChanged, this, [this](bool on) {
         m_amModMoxOn.store(on, std::memory_order_release);
         if (on) {
+            m_amModKeyedOnce = true;
             if (m_amModTx) { m_amModTx->reset(); }
             if (m_amModFb) {
                 m_amModFb->reset();
@@ -5945,13 +6234,39 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     wireCwSoftPaddle();
 }
 
+LogbookService* RadioModel::logbookService() const { return m_logbookService.data(); }
+void RadioModel::setLogbookService(LogbookService* service)
+{
+    m_logbookService = service;
+    m_ownLogbook->setService(service);
+    // The DX cluster is the one of the program that runs the radio.
+    if (service && m_role == Role::Local) {
+        if (!m_spotSender) { m_spotSender = new SpotSender(m_spotSourceHost.get(), this); }
+        service->setSpotSender(m_spotSender);
+    }
+}
+LogbookAccess* RadioModel::logbook() const { return m_logbook ? m_logbook.data() : m_ownLogbook.get(); }
+void RadioModel::setLogbook(LogbookAccess* logbook)
+{
+    m_logbook = logbook;
+    m_contact->setLogbook(this->logbook());
+}
+
 RadioModel::~RadioModel()
 {
+    // PA gain calibration: a run still going unkeys and puts the radio back
+    // through this model, so it ends while the model is whole.
+    m_paGainCalService.reset();
     // Recording plan Task 3: every recording is kept and the recordings
     // worker joins while the audio engine and the slices still exist.
     // Recording plan Task 5: the facade stops following it first.
     if (m_recordingsFacade != nullptr) {
         m_recordingsFacade->bind(nullptr);
+    }
+    // Receive plugins phase 2: nor may it read a plugin while the slices
+    // and channels go.
+    if (m_rxPluginsFacade != nullptr) {
+        m_rxPluginsFacade->bind(nullptr);
     }
     // Recording plan Task 10: no transmit block may still read its on-air
     // source.
@@ -6115,6 +6430,7 @@ QString RadioModel::applyMirroredValue(const QByteArray& propertyName, const QVa
             if (value.typeId() != QMetaType::Bool) { return QStringLiteral("Expected a boolean transmit observation."); }
             if (m_remoteTransmitting != value.toBool()) {
                 m_remoteTransmitting = value.toBool();
+                if (m_remoteTransmitting) { m_amModKeyedOnce = true; }
                 emit transmittingChanged(m_remoteTransmitting);
             }
             return {};
@@ -6174,7 +6490,7 @@ QMap<QString, QString> kvsFromSpot(const NereusSDR::DxSpot& spot,
     kvs[QStringLiteral("rx_freq")]          = QString::number(spot.freqMhz, 'f', 4);
     kvs[QStringLiteral("tx_freq")]          = QString::number(spot.freqMhz, 'f', 4);
     {
-        const QString mode = SpotTableModel::extractMode(spot.comment);
+        const QString mode = SpotTableModel::modeOf(spot);
         if (!mode.isEmpty()) {
             kvs[QStringLiteral("mode")] = mode;
         }
@@ -6291,7 +6607,7 @@ void RadioModel::onWsjtxSpotReceived(const DxSpot& spot)
         dec.callsign = spot.dxCall;
         dec.freqMhz  = spot.freqMhz;
         dec.snr      = spot.snr;
-        dec.mode     = SpotTableModel::extractMode(spot.comment);
+        dec.mode     = SpotTableModel::modeOf(spot);
         dec.source   = QStringLiteral("WSJT-X");
         dec.utcTime  = QDateTime::currentDateTimeUtc();
         dec.payload  = spot.comment;
@@ -6305,15 +6621,19 @@ void RadioModel::onWsjtxSpotReceived(const DxSpot& spot)
     // Gated on PskReporterClient::isAutoSendActive() (the 5-min auto-
     // send timer being armed) — analogous to freedv-gui only putting
     // PskReporter in m_reporters[] when pskReporterEnabled is true.
-    // Mode string comes from the WSJT-X spot comment field (FT8/FT4/
-    // JS8/JT9/etc.) parsed by SpotTableModel::extractMode.
+    //
+    // The mode is the spot's own, from WSJT-X's last status message. Until
+    // one has named a mode there is none, and the decode is not reported:
+    // PSK Reporter's sender record must have a mode
+    // (https://pskreporter.info/pskdev.html, sender information records),
+    // freedv-gui's always has one (src/reporting/pskreporter.cpp:103-111
+    // [@77e793a]), and a guess would be a false public report.
+    const QString pskMode = SpotTableModel::modeOf(spot);
     if (m_pskReporter && m_pskReporter->isAutoSendActive()
-        && !spot.dxCall.isEmpty()) {
-        const QString mode =
-            SpotTableModel::extractMode(spot.comment);
+        && !spot.dxCall.isEmpty() && !pskMode.isEmpty()) {
         m_pskReporter->reportDecode(
             spot.dxCall,
-            mode.isEmpty() ? QStringLiteral("FT8") : mode,
+            pskMode,
             spot.freqMhz,
             spot.snr);
     }
@@ -7610,11 +7930,8 @@ void RadioModel::enableStationRotor()
     // callsign places it with the one cty.dat table the spots use.
     // Rotor control plan Task 4a: the Core loads that table here, once, from
     // its own resources; nereusd has no window to load it (the window's
-    // start calls the same ensureCtyDatLoaded, which then parses nothing).
-    if (m_dxccColorProvider && !m_dxccColorProvider->ensureCtyDatLoaded()) {
-        qCWarning(lcSpots) << "DXCC country table (:/cty.dat) did not load;"
-                           << "the Core cannot place callsigns for the rotor or spot bearings";
-    }
+    // start asks for the same one). Nothing here waits for it.
+    if (m_dxccColorProvider) { m_dxccColorProvider->loadCtyDatSoon(); }
     m_stationRotor = new StationRotorController(this);
     {
         QPointer<DxccColorProvider> dxcc(m_dxccColorProvider.get());
@@ -8543,6 +8860,332 @@ bool RadioModel::setTunePowerForTxBandForStation(int watts, QString* reason, boo
     return true;
 }
 
+// ── Power limits (powerLimitsVersion 1) ──────────────────────────────────
+
+QString RadioModel::powerLimitUnavailableReason(bool tune) const
+{
+    if (m_role == Role::Remote) {
+        if (m_station == nullptr || m_stationPowerLimitsVersion < 0) {
+            return QStringLiteral("Connect to a Core to set power limits.");
+        }
+        if (m_stationPowerLimitsVersion < 1) {
+            return IStationLink::powerLimitsUnavailableReason();
+        }
+    }
+    // The calibration lifts only the Tune limit in use, never the limits
+    // stored for the bands, and the transmit band has its own in use again
+    // when it ends (PaGainCalibrationService). A change made in between would
+    // put a limit in use on the band being keyed, under the power it needs.
+    // Not while the question waits: the operator's own is in use again.
+    if (tune && paGainCalibrationHoldsTune()) {
+        return QStringLiteral(
+            "PA gain calibration is running. Set the Tune limit when it has finished.");
+    }
+    return {};
+}
+
+QString RadioModel::requestPowerLimit(bool tune, Band band, int watts)
+{
+    if (const QString reason = powerLimitUnavailableReason(tune); !reason.isEmpty()) {
+        return reason;
+    }
+    if (m_role == Role::Remote) {
+        const IStationLink::CommandOutcome outcome =
+            m_station->requestPowerLimit(tune, bandKeyName(band), watts);
+        if (!outcome.sent) {
+            return outcome.reason;
+        }
+        if (outcome.commandId != 0) {
+            m_powerLimitCommandIds.insert(outcome.commandId);
+        }
+        return {};
+    }
+    if (watts < 0 || watts > TransmitModel::kPowerLimitOff) {
+        return QStringLiteral("Choose a power limit from 0 to 100.");
+    }
+    if (tune) {
+        m_transmitModel.setLimitTunePowerForBand(band, watts);
+    } else {
+        m_transmitModel.setLimitPowerForBand(band, watts);
+    }
+    // Thetis's limit drag ends in the slider's scroll, so the drive takes
+    // the new limit at once, on the air too.
+    // From Thetis console.cs:28690-28692 [v2.10.3.15] ptbPWR_Scroll:
+    //   limitPower_by_band[(int)_tx_band] = lc.LimitValue; // store the adjusted limit level
+    //   int new_pwr = setPowerFromDriveSlider(out bool bUseConstrain, e != EventArgs.Empty);
+    // (ptbTune_Scroll, console.cs:46615, stores limitTunePower_by_band.)
+    if (m_txBandKnown && band == m_txBand) {
+        if (tune) {
+            m_transmitModel.setTunePowerLimit(watts);
+        } else {
+            m_transmitModel.setPowerLimit(watts);
+        }
+        drivePowerScroll();
+    }
+    return {};
+}
+
+QString RadioModel::setPowerLimitForStation(bool tune, Band band, int watts, bool takenOnAir)
+{
+    if (m_role != Role::Local) {
+        return QStringLiteral("The Core cannot change its transmit settings.");
+    }
+    QString reason;
+    if (!takenOnAir && stationOnAirRefusal(&reason)) {
+        return reason;
+    }
+    return requestPowerLimit(tune, band, watts);
+}
+
+void RadioModel::setStationPowerLimitsVersion(int version)
+{
+    if (m_role != Role::Remote || m_stationPowerLimitsVersion == version) {
+        return;
+    }
+    m_stationPowerLimitsVersion = version;
+    m_powerLimitCommandIds.clear();
+    if (version < 1) {
+        // Nothing of the last Core's stays on the sliders.
+        m_transmitModel.clearStationPowerLimits();
+    }
+    emit powerLimitAvailabilityChanged();
+}
+
+// ── Pulsed TUNE for a window (pulsedTuneVersion 1) ───────────────────────
+
+QString RadioModel::pulsedTuneUnavailableReason() const
+{
+    if (m_role != Role::Remote) {
+        return {};
+    }
+    if (m_station == nullptr || m_stationPulsedTuneVersion < 0) {
+        return QStringLiteral("Connect to a Core to set pulsed TUNE.");
+    }
+    return m_stationPulsedTuneVersion < 1 ? IStationLink::pulsedTuneUnavailableReason()
+                                          : QString();
+}
+
+void RadioModel::refreshPulsedTuneMinOnMs()
+{
+    if (m_role == Role::Remote) {
+        return;
+    }
+    m_transmitModel.setPulsedTuneMinOnMs(
+        m_lastRadioInfo.protocol == ProtocolVersion::Protocol2
+            ? safety::PulsedTuneSampleGate::kMinFullPowerPairedMs
+            : safety::PulsedTuneSampleGate::kMinFullPowerUnpairedMs);
+}
+
+void RadioModel::setStationPulsedTuneVersion(int version)
+{
+    if (m_role != Role::Remote || m_stationPulsedTuneVersion == version) {
+        return;
+    }
+    m_stationPulsedTuneVersion = version;
+    if (version < 1) {
+        // Nothing of the last Core's stays on the TUNE button.
+        m_transmitModel.setTunePulsing(false);
+        m_transmitModel.setPulsedTuneMinOnMs(0);
+    }
+    emit pulsedTuneAvailabilityChanged();
+}
+
+// ── The AMP button (outputPinsVersion 1) ─────────────────────────────────
+
+QString RadioModel::outputAmpUnavailableReason() const
+{
+    if (m_role == Role::Remote) {
+        if (m_station == nullptr || !isConnected()) {
+            return QStringLiteral("Connect to a Core to switch the amplifier pins.");
+        }
+        if (!m_station->outputPinsAvailable()) {
+            return IStationLink::outputAmpUnavailableReason();
+        }
+    } else if (!isConnected()) {
+        return QStringLiteral("Connect to a radio to switch the amplifier pins.");
+    }
+    if (const BoardCapabilities& caps = boardCapabilities();
+        caps.ocOutputCount <= 0 && !caps.hasIoBoardHl2) {
+        return QStringLiteral("This radio has no output pins for an amplifier.");
+    }
+    if (!m_outputAmpInUse) {
+        // The tab by the name HardwarePage gives it on this radio.
+        return boardCapabilities().hasIoBoardHl2
+            ? QStringLiteral("No output pin is ticked for an amplifier. "
+                             "Tick one in Setup, Hardware Config, Hermes Lite Control.")
+            : QStringLiteral("No output pin is ticked for an amplifier. "
+                             "Tick one in Setup, Hardware Config, OC Outputs.");
+    }
+    // The rest of a hold is the wait for the radio to unkey; another key in
+    // that time has the reason below.
+    if (paGainCalibrationHoldsTune() || (m_ocMatrix.ampHeldOff() && !isCoreOnAir())) {
+        return QStringLiteral("PA gain calibration keeps the amplifier pins off. "
+                              "AMP comes back when it ends.");
+    }
+    // Thetis locks the button while transmitting unless "Allow hot
+    // switching" is on, which NereusSDR does not offer.
+    // From Thetis console.cs:45875-45879 [v2.10.3.15]
+    //   //MW0LGE_21k disable xPA if not permitted to hot switch
+    //   if (newMox)
+    //       chkExternalPA.Enabled = m_bHotSwitchOCTXPins;
+    //   else
+    //       chkExternalPA.Enabled = true;
+    if (isCoreOnAir()) {
+        return onAirReason();
+    }
+    return {};
+}
+
+QString RadioModel::pennyExtCtrlLockedReason() const
+{
+    const QString mac = m_ocMatrix.macAddress();
+    if (!boardCapabilities().hasIoBoardHl2 || mac.isEmpty()
+        || AppSettings::instance().hardwareValue(mac, QStringLiteral("hl2IoBoard/n2adrFilter"),
+                                                 QStringLiteral("True")).toString()
+               != QStringLiteral("True")) {
+        return {};
+    }
+    return QStringLiteral("The N2ADR filter board uses these pins to choose the transmit filters, "
+                          "so they stay on. To use this, turn off Enable N2ADR Filter board on the "
+                          "HL2 I/O tab.");
+}
+
+void RadioModel::syncOutputPinsOff()
+{
+    m_ocMatrix.setOutputsOff(!m_pennyLaneController.extCtrlEnabled()
+                             && pennyExtCtrlLockedReason().isEmpty());
+    emit pennyExtCtrlLockChanged();
+}
+
+QString RadioModel::ampPinTicksHeldReason() const
+{
+    if (!paGainCalibrationHoldsTune() && !m_ocMatrix.ampHeldOff()) {
+        return {};
+    }
+    return QStringLiteral("PA gain calibration keeps the amplifier pins off. "
+                          "You can change this when it ends.");
+}
+
+QString RadioModel::requestOutputAmp(bool on)
+{
+    if (const QString reason = outputAmpUnavailableReason(); !reason.isEmpty()) {
+        return reason;
+    }
+    if (m_role == Role::Remote) {
+        const IStationLink::CommandOutcome outcome = m_station->requestOutputAmp(on);
+        if (!outcome.sent) {
+            return outcome.reason;
+        }
+        if (outcome.commandId != 0) {
+            m_outputAmpCommandIds.insert(outcome.commandId);
+        }
+        return {};
+    }
+    // Also through the moment the relays take to settle after MOX drops.
+    if (QString reason; stationOnAirRefusal(&reason)) {
+        return reason;
+    }
+    // From Thetis console.cs:45941-45962 [v2.10.3.15] chkExternalPA_CheckedChanged
+    //   //MW0LGE_21j
+    //   //if (!chkPower.Checked) return;//[2.10.3.12]MW0LGE commented this out, so that we actualy call the delegates if this is on at start up
+    //   //who cares if it makes no sense that we have not radi etc ocnnection. This code is duplicated everywhere,
+    //   //incuding VOFAfrequency change and HWMOX state change
+    //   if (penny_ext_ctrl_enabled) //MW0LGE_21k
+    //       int bits = Penny.getPenny().UpdateExtCtrl(lo_band, lo_bandb, _mox, _tuning, SetupForm.TestIMD, chkExternalPA.Checked);
+    // Here the table's changed() reaches the connection, which sends the
+    // band's pins again at once.
+    m_ocMatrix.setAmpOn(on);
+    requestSettingsSave();
+    return {};
+}
+
+void RadioModel::syncOutputAmp()
+{
+    if (m_role == Role::Remote) {
+        return;   // the Core's, mirrored (applyStationBandOutputsValue)
+    }
+    const bool inUse = m_ocMatrix.ampInUse(m_hardwareProfile.model == HPSDRModel::ANVELINAPRO3);
+    // From Thetis console.cs:45930-45931 [v2.10.3.15] RepositionExternalPAButton
+    //   //disable it
+    //   chkExternalPA.Checked = false;
+    // once no box is ticked, so a tick made later never finds it on. The DX
+    // ticks count here whatever the model: a connect loads the table before
+    // the model is known, and must not lose the operator's choice.
+    if (m_ocMatrix.ampOn() && !m_ocMatrix.ampInUse(true)) {
+        m_ocMatrix.setAmpOn(false);   // comes back here through changed()
+        requestSettingsSave();
+        return;
+    }
+    // The button never shows on while the pins are held off; the choice
+    // itself stays in the table.
+    const bool held = m_ocMatrix.ampHeldOff();
+    const bool on = m_ocMatrix.ampOn() && !held;
+    if (inUse == m_outputAmpInUse && on == m_outputAmpOn && held == m_outputAmpHeld) {
+        return;
+    }
+    m_outputAmpInUse = inUse;
+    m_outputAmpOn = on;
+    m_outputAmpHeld = held;
+    emit outputAmpChanged();
+}
+
+// NereusSDR-original. A calibration keys TUNE into a dummy load, so an
+// amplifier must not be switched in. Any doubt keeps the pins off.
+void RadioModel::holdAmpPins(bool held)
+{
+    // The hand switches first: AMP and the pages follow the matrix.
+    m_anvelinaDxOutputs.setHeld(held, m_ocMatrix.dxAmpBits());
+    m_ocMatrix.setAmpHeldOff(held);
+}
+
+void RadioModel::syncAmpHold()
+{
+    const quint64 check = ++m_ampHoldCheck;
+    if (m_paGainCalService && m_paGainCalService->holdsTuneSettings()) {
+        holdAmpPins(true);
+        return;
+    }
+    if (!m_ocMatrix.ampHeldOff()) {
+        return;
+    }
+    // A radio whose link dropped may still be keyed: wait until it is back,
+    // through every new connection made to reach it, or until the operator
+    // disconnects.
+    const auto mayBeKeyed = [this]() {
+        return stationOnAirRefusal(nullptr) || isCoreOnAir() || cwRadioMayBeKeyed()
+            || m_radioLinkDown || (m_connection != nullptr && !isConnected());
+    };
+    if (mayBeKeyed()) {
+        constexpr int kAmpHoldRecheckMs = 50;
+        QTimer::singleShot(kAmpHoldRecheckMs, this, [this, check]() {
+            if (check == m_ampHoldCheck) {
+                syncAmpHold();
+            }
+        });
+        return;
+    }
+    if (m_connection == nullptr) {
+        holdAmpPins(false);
+        return;
+    }
+    // The connection reads the table on its own thread and gets the unkey
+    // queued. Its answer comes after that unkey has run there, so no packet
+    // carries the pins with the old key. A key press or a lost link in the
+    // meantime starts a new check.
+    QMetaObject::invokeMethod(m_connection, [this, check, mayBeKeyed]() {
+        QMetaObject::invokeMethod(this, [this, check, mayBeKeyed]() {
+            if (check != m_ampHoldCheck) {
+                return;
+            }
+            if (mayBeKeyed()) {
+                syncAmpHold();
+                return;
+            }
+            holdAmpPins(false);
+        }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
+}
+
 // ── R-R3-49 (parity Task 3): TX profiles and the RADE vocoder for a window ─
 //
 // NereusSDR-original. The Core runs a window's request through its own
@@ -8569,9 +9212,10 @@ void RadioModel::publishTxProfiles()
         return;
     }
     const QStringList names = m_micProfileMgr->profileNames();
-    // With no profiles (no radio yet) there is no active one to report.
-    m_transmitModel.setStationTxProfiles(
-        names.isEmpty() ? QString() : m_micProfileMgr->activeProfileName(), names);
+    // A radio always has a profile (load() seeds one), so none means no radio.
+    // A window then keeps the ones it shows until a radio has others.
+    if (names.isEmpty()) { return; }
+    m_transmitModel.setStationTxProfiles(m_micProfileMgr->activeProfileName(), names);
 }
 
 void RadioModel::mirrorTxProfilesFromStation()
@@ -8634,6 +9278,11 @@ bool RadioModel::selectTxProfileForStation(const QString& name, QString* reason,
         return false;
     }
     if (!takenOnAir && stationOnAirRefusal(reason)) {
+        return false;
+    }
+    // A window still shows the profiles of a radio that is gone.
+    if (m_micProfileMgr->profileNames().isEmpty()) {
+        if (reason) { *reason = QStringLiteral("The Core has no radio to keep transmit profiles for."); }
         return false;
     }
     if (!m_micProfileMgr->profileNames().contains(name)) {
@@ -9029,6 +9678,79 @@ void RadioModel::applyPowerHeldForNextBand()
     const Band band = transmitSliceBand();
     m_transmitModel.takePowerHeldForNextBand(band);
     applyTransmitBand(band, /*initializing=*/true);
+}
+
+bool RadioModel::transmitDriveIsOldBands() const
+{
+    return m_txBandKnown && txBoundSlice() != nullptr && m_txBand != transmitSliceBand();
+}
+
+bool RadioModel::transmitDriveWaits() const
+{
+    return m_role == Role::Local && isTransmitting() && m_moxController != nullptr
+        && !m_moxController->isMox() && !transmitHeldForUnkey() && transmitDriveIsOldBands();
+}
+
+void RadioModel::holdTransmitInsideRange()
+{
+    // From Thetis console.cs:31788-31822 [v2.10.3.15] (txtVFOAFreq_LostFocus):
+    //   if (_mox && !chkVFOSplit.Checked && !full_duplex && !chkVFOBTX.Checked)
+    //       if (!CheckValidTXFreq(current_region, tx_freq, radio.GetDSPTX(0).CurrentDSPMode, chkTUN.Checked))
+    //           chkMOX.Checked = false;
+    //           return;
+    // Thetis checks as it tunes; here XIT, the filter and the mode are checked
+    // too. From one allowed band to another the key stays on, as there. A key
+    // already being released is left alone, as `_mox` leaves it there, but
+    // for an end-of-over tail (ours, RADE): it sends for up to a second more.
+    const bool tail = endOfOverTailActive();
+    if (m_role != Role::Local || m_moxController == nullptr || txBoundSlice() == nullptr
+        || !isTransmitting() || (!m_moxController->isMox() && !tail) || m_transmitHeldForUnkey) {
+        return;
+    }
+    const safety::BandPlanGuard::MoxCheckResult check =
+        bandPlanCheckForTxSlice(/*ignoreFilter=*/m_isTuning, /*onAir=*/true);
+    // The over is finished, so its tail does not follow the operator to
+    // another band on this one's drive and antenna either.
+    const bool tailLeavesBand =
+        tail && m_alexRoutingTx && m_alexRoutingTxBand != transmitSliceBand();
+    if (check.ok && !tailLeavesBand) {
+        return;
+    }
+    m_transmitHeldForUnkey = true;
+    if (tail) {
+        // The operator has already released the key: nothing to tell.
+        m_moxController->abortEndOfOverTail();
+        return;
+    }
+    const QPointer<RadioModel> self(this);
+    // No end-of-over tail: the transmitter goes off now.
+    const bool refusedTail = std::exchange(m_refuseEndOfOverTail, true);
+    const auto allowTail = qScopeGuard([self, refusedTail] {
+        if (self) { self->m_refuseEndOfOverTail = refusedTail; }
+    });
+    if (m_isTuning) {
+        setTune(false);
+    } else if (m_twoToneController
+               && (m_twoToneController->isActive()
+                   || m_twoToneController->isActivationInFlight())) {
+        m_twoToneController->setActive(false);
+    } else {
+        m_moxController->setMox(false);
+    }
+    if (self && m_moxController) {
+        m_moxController->reportDropped(check);
+    }
+}
+
+void RadioModel::settleTransmitDrive()
+{
+    if (!transmitDriveWaits()) {
+        return;
+    }
+    refreshTransmitTuneBand();
+    if (m_cwKeyerController) {
+        m_cwKeyerController->reevaluate();
+    }
 }
 
 Band RadioModel::transmitSliceBand() const
@@ -9681,6 +10403,7 @@ void RadioModel::wireTransmitProcessingChain()
             this, [this](int audioLow, int audioHigh) {
         const SliceModel* const txSlice = txBoundSlice();
         DSPMode mode = txSlice ? txSlice->dspMode() : DSPMode::USB;
+        if (transmitHeldForUnkey()) { return; }   // sent at the unkey
         emit txFilterRequest(audioLow, audioHigh, mode);
     });
     // Step 2: txFilterRequest (main thread sender) → requestFilterChange
@@ -10534,6 +11257,15 @@ void RadioModel::updateCoreOnAir()
     if (now != m_coreOnAir) {
         m_coreOnAir = now;
         emit coreOnAirChanged(now);
+    }
+}
+
+void RadioModel::updateStationOnAirLock()
+{
+    const bool now = stationOnAirRefusal(nullptr);
+    if (now != m_stationOnAirLocked) {
+        m_stationOnAirLocked = now;
+        emit stationOnAirLockChanged(now);
     }
 }
 
@@ -11488,6 +12220,17 @@ void RadioModel::applyStationCapabilities(const NereusSDR::StationCapabilities& 
     // R-R3-49 (parity Task 16): whether the Core sends its filter curve,
     // and (trunk merge) whether it says which noise reduction it runs.
     setStationDspInfoVersion(caps.dspInfoVersion);
+    // Whether the Core has the ANF settings (issue 785).
+    setStationAnfTuningVersion(caps.anfTuningVersion);
+    // And the CW peak filter's type, bandwidth and gain.
+    setStationApfShapeVersion(caps.apfShapeVersion);
+    // Setup > PA > Watt Meter's correction for each band.
+    setStationWattMeterCorrectionVersion(caps.wattMeterCorrectionVersion);
+    setStationPaGainCalibrationVersion(caps.paGainCalibrationVersion);
+    // The RF Power and Tune limits for each band.
+    setStationPowerLimitsVersion(caps.powerLimitsVersion);
+    // Pulsed TUNE.
+    setStationPulsedTuneVersion(caps.pulsedTuneVersion);
     setStationRadeAutoEnabled(caps.radeStatusVersion >= 3);
     // Parity Task 30: whether the Core applies TX Display's settings.
     setStationTxDisplayVersion(caps.txDisplayVersion);
@@ -11720,6 +12463,78 @@ QString RadioModel::noiseReductionNotSaidReason()
 {
     return QStringLiteral("This Core does not say which noise reduction it can run. "
                           "Updating the Core may help.");
+}
+
+void RadioModel::setStationAnfTuningVersion(int version)
+{
+    if (m_role != Role::Remote || m_stationAnfTuningVersion == version) {
+        return;
+    }
+    m_stationAnfTuningVersion = version;
+    emit anfTuningAvailabilityChanged();
+}
+
+QString RadioModel::anfTuningUnavailableReason() const
+{
+    if (m_role != Role::Remote || m_stationAnfTuningVersion >= 1) {
+        return {};
+    }
+    return m_stationAnfTuningVersion < 0
+        ? QStringLiteral("Connect to a Core to change this.")
+        : QStringLiteral("This Core does not have these ANF settings. Update the Core to use them.");
+}
+
+void RadioModel::setStationApfShapeVersion(int version)
+{
+    if (m_role != Role::Remote || m_stationApfShapeVersion == version) {
+        return;
+    }
+    m_stationApfShapeVersion = version;
+    emit apfShapeAvailabilityChanged();
+}
+
+void RadioModel::setStationWattMeterCorrectionVersion(int version)
+{
+    if (m_role != Role::Remote || m_stationWattMeterCorrectionVersion == version) {
+        return;
+    }
+    m_stationWattMeterCorrectionVersion = version;
+    emit wattMeterCorrectionAvailabilityChanged();
+}
+
+QString RadioModel::wattMeterCorrectionUnavailableReason() const
+{
+    if (m_role != Role::Remote || m_stationWattMeterCorrectionVersion >= 1) {
+        return {};
+    }
+    return m_stationWattMeterCorrectionVersion < 0
+        ? QStringLiteral("Connect to a Core to change this.")
+        : QStringLiteral("This Core does not have a watt meter correction for each band. "
+                         "Update the Core to use it.");
+}
+
+// From OpenHPSDR-Thetis-Enhanced console.cs:25164 [@567a7ecd8]
+// computeAlexFwdPower (and :25084 for the reflected watts):
+//   float watts = (float)(Math.Pow(volts, 2) / bridge_volt * PABandCalMult(_tx_band));
+double RadioModel::wattMeterCorrection() const
+{
+    return m_calController.wattMeterCorrection(driveTxBand());
+}
+
+double RadioModel::rawForwardPowerWatts(quint16 raw) const
+{
+    return NereusSDR::scaleFwdPowerWatts(m_hardwareProfile.model, raw) * wattMeterCorrection();
+}
+
+QString RadioModel::apfShapeUnavailableReason() const
+{
+    if (m_role != Role::Remote || m_stationApfShapeVersion >= 1) {
+        return {};
+    }
+    return m_stationApfShapeVersion < 0
+        ? QStringLiteral("Connect to a Core to change this.")
+        : QStringLiteral("This Core does not have these CW peak filter settings. "
+                         "Update the Core to use them.");
 }
 
 void RadioModel::setStationDspInfoVersion(int version)
@@ -12589,11 +13404,44 @@ void RadioModel::reportStationCommandFinished(quint32 commandId, bool accepted,
     // Follow-up 3: the command is over, so no page's claim on it remains
     // (a refusal's claim was already taken by reportStationAccessoryRefusal).
     m_pageShownAccessoryRequests.remove(commandId);
+    // Receive plugins phase 2: the Core refused a plugin change.
+    if (m_rxPluginCommands.remove(commandId) && !accepted) {
+        m_rxPlugins->reportRefusal(reason);
+    }
     // Zero beat: the Core refused the request this window sent.
     if (commandId != 0 && commandId == m_zeroBeatCommandId) {
         m_zeroBeatCommandId = 0;
         if (!accepted) {
             emit zeroBeatRefused(reason);
+        }
+    }
+    // PA gain calibration: the start this window sent makes the run its own;
+    // a refused start or answer is told.
+    if (commandId != 0 && m_paGainCalCommandIds.remove(commandId)) {
+        if (commandId == m_paGainCalStartCommandId) {
+            m_paGainCalStartCommandId = 0;
+            m_stationPaGainCalMine = accepted;
+            emit paGainCalStateChanged();
+        }
+        if (!accepted) {
+            emit paGainCalibrationRefused(reason);
+        }
+    }
+    // Power limits: every control shows the Core's limits again once the
+    // last request is answered; a refusal is told.
+    if (commandId != 0 && m_powerLimitCommandIds.remove(commandId)) {
+        if (m_powerLimitCommandIds.isEmpty()) {
+            emit powerLimitRequestsAnswered();
+        }
+        if (!accepted) {
+            emit powerLimitRefused(reason);
+        }
+    }
+    if (commandId != 0 && m_outputAmpCommandIds.remove(commandId)) {
+        // Every AMP button shows the Core's state again; a refusal is told.
+        emit outputAmpChanged();
+        if (!accepted) {
+            emit outputAmpRefused(reason);
         }
     }
     // Level Cal: the Core refused the start this window sent.
@@ -13617,25 +14465,33 @@ bool RadioModel::pushSliceStateToChannel(SliceModel* slice, RxChannel* rxCh, boo
     }
 
     rxCh->setSnbEnabled(slice->snbEnabled());
+    // The automatic notch's tuning before its switch, as NR1's above.
+    RxChannel::AnfTuning anf;
+    anf.taps     = slice->anfTaps();
+    anf.delay    = slice->anfDelay();
+    anf.gain     = slice->anfGain();
+    anf.leakage  = slice->anfLeakage();
+    anf.position = slice->anfPosition();
+    rxCh->setAnfTuning(anf);
     // ANF had a live push only (the anfEnabledChanged handler in
     // wireSliceSignals) and was in no initial push, so a restored ANF
     // showed on and was off in the DSP, on slice A too (2026-10-11). The
     // setter is cached and the channel starts with ANF off, so this does
     // nothing for a slice whose ANF is off.
     rxCh->setAnfEnabled(slice->anfEnabled());
-    // APF sub-parameter defaults — From Thetis radio.cs:1986,1948,1967,1929
-    // These are set-and-forget on channel creation; run flag follows slice.
-    // selection=3 (bi-quad), bw=600Hz, gain=1.0, freq=600.0Hz
-    rxCh->setApfSelection(3);       // radio.cs:1986 _rx_apf_type = 3 (bi-quad)
-    rxCh->setApfBandwidth(600.0);   // radio.cs:1948 rx_apf_bw = 600.0 Hz
-    rxCh->setApfGain(1.0);          // radio.cs:1967 rx_apf_gain = 1.0
-    rxCh->setApfFreq(600.0);        // radio.cs:1929 rx_apf_freq = 600.0 Hz
-    // The station CW pitch plus the slice's APF tune offset, on top of the
-    // 600 Hz above. The offset was never saved before 2026-10-11, so it was
-    // always 0 here; a restored offset has to reach the channel the way the
+    // APF: the slice's filter, as Thetis's Setup form pushes its own controls
+    // at start (setup.cs:2711-2725 [v2.10.3.15]). Not radio.cs's fields: their
+    // 600 Hz bandwidth never reaches WDSP there, and with the bi-quad of
+    // WDSP before 2.2.0 it went unstable below about 507 Hz. The type goes last, so the chosen filter
+    // is designed once.
+    rxCh->setApfBandwidth(static_cast<double>(slice->apfBandwidthHz()));
+    rxCh->setApfGain(ControlRanges::apfGainLinear(slice->apfGain()));
+    // The station CW pitch plus the slice's APF tune offset. The offset was
+    // never saved before 2026-10-11, so it was always 0 here; a restored offset has to reach the channel the way the
     // apfTuneHzChanged handler sends it. R-CW-27: the pitch is cwPitchHz().
     // From Thetis setup.cs:17112 [v2.10.3.15] - freq = CWPitch + tuneOffset
     rxCh->setApfFreq(static_cast<double>(m_cwPitchHz) + static_cast<double>(slice->apfTuneHz()));
+    rxCh->setApfSelection(slice->apfType());
     rxCh->setApfEnabled(slice->apfEnabled());
     // Squelch initial push — From Thetis radio.cs:1185,1164,1274,1293,1312
     rxCh->setSsqlEnabled(slice->ssqlEnabled());
@@ -13763,6 +14619,8 @@ void RadioModel::activateSliceChannel(SliceModel* slice)
     ch->setActive(true);
     if (!current()) { return; }
     if (auto* tools = findChild<AudioTools*>()) { tools->reload(); }
+    // Receive plugins plan Task 7: the slice's plugin, into this channel.
+    if (m_rxPlugins != nullptr) { m_rxPlugins->applyToChannel(slice); }
 }
 
 // NereusSDR-original acceptance boundary for the WDSP 2.10 controls.
@@ -15546,6 +16404,9 @@ void RadioModel::requestDdcAssignment()
     const QPointer<RadioModel> self(this);
     emit ddcAssignmentRequested();
     if (!self) { return; }
+    // The slots, frequencies, filters and VFOs published below are one
+    // change to the radio: gathered here, sent together at the end.
+    ++m_receiverUpdateDepth;
     invokeCodecDdcAssignment();
     // The assignment publishes Diversity synchronously. Its observer may
     // retire this model before the Alex and VFO publication tail resumes.
@@ -15563,6 +16424,16 @@ void RadioModel::requestDdcAssignment()
     // same events move it: a bind, a removal, and every VFO tick
     // (frequencyChanged -> bindSliceToStream -> requestDdcAssignment).
     republishReceiverVfoFrequencies();
+    if (--m_receiverUpdateDepth == 0) { sendReceiverUpdate(); }
+}
+
+void RadioModel::sendReceiverUpdate()
+{
+    const ReceiverUpdate update = std::exchange(m_receiverUpdate, {});
+    if (m_connection == nullptr) { return; }
+    QMetaObject::invokeMethod(m_connection, [conn = m_connection, update]() {
+        conn->applyReceiverUpdate(update);
+    });
 }
 
 bool RadioModel::sampleRateIsRadioWide() const
@@ -16342,7 +17213,9 @@ void RadioModel::commitStreamSampleRateChange(
         republishStreamBindings(st);
     }
 
-    if (m_receiverManager) {
+    // With a codec requestDdcAssignment below does this, as in
+    // syncReceiverToStream.
+    if (m_receiverManager && !ddcCodecPresent()) {
         for (int st = 0; st < m_streamAllocator.streamCount(); ++st) {
             if (slicesOnStream(st).isEmpty()) {
                 m_receiverManager->deactivateReceiver(st);
@@ -16478,8 +17351,13 @@ void RadioModel::syncReceiverToStream(int streamIndex, bool live)
     const QPointer<RadioModel> self(this);
     if (!m_receiverManager || streamIndex < 0) { return; }
 
+    // Started here, a receiver has no DDC yet: ReceiverManager gives it the
+    // first free number, 0 on a G2, and the band outputs and receive filters
+    // follow a receiver that does not exist until the assignment lands. So
+    // with a codec the assignment does both edges, in one publish.
+    const bool codecDecides = ddcCodecPresent();
     if (!live) {
-        m_receiverManager->deactivateReceiver(streamIndex);
+        if (!codecDecides) { m_receiverManager->deactivateReceiver(streamIndex); }
         return;
     }
 
@@ -16502,7 +17380,7 @@ void RadioModel::syncReceiverToStream(int streamIndex, bool live)
             return;
         }
     }
-    m_receiverManager->activateReceiver(streamIndex);
+    if (!codecDecides) { m_receiverManager->activateReceiver(streamIndex); }
 }
 
 // iPhone app Task 74: claims `streamIndex` (or moves its centre when it is
@@ -17685,6 +18563,7 @@ QString RadioModel::nrStagesLogName(int stages)
         {WDSP_NR_STAGE_NNR_MODEL3, "NNR CW Premium"},
         {WDSP_NR_STAGE_DFNR, "DFNR"},
         {WDSP_NR_STAGE_MNR, "MNR"},
+        {WDSP_NR_STAGE_FX, "FX"},
     };
     QStringList names;
     for (const Stage& stage : kStages) {
@@ -18236,6 +19115,11 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
     // made (createRadeChannel null), or its start waits for admission
     // (restoreReceiveState's offline seam). Without it that slice would
     // play its sideband.
+    // A new mode turns the TX filter over, and may put it past a band edge.
+    // First, before anything sends the mode to the transmitter.
+    connect(slice, &SliceModel::dspModeChanged, this, [this, slice] {
+        if (slice == txBoundSlice()) { holdTransmitInsideRange(); }
+    });
     connect(slice, &SliceModel::dspModeChanged, this,
             [this](DSPMode) { publishRadeModeSlices(); });
     // Receive leveler: a new mode or filter is a new passband, so the
@@ -18373,6 +19257,15 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
             NewSliceDefaults::apply(*slice, hasSeed ? seedFrom : nullptr, useBand);
             if (!currentAdded()) { return -1; }
         }
+    }
+
+    // On its band now. The labels above were taken before a new slice left
+    // the constructor's frequency, and a slice handed transmit writes its
+    // transmit label into its band's row (applyTxAntennaFromBoundSlice). Not
+    // wired yet, as above.
+    if (m_role == Role::Local) {
+        refreshSliceAntennasFromAlex(slice);
+        if (!currentAdded()) { return -1; }
     }
 
     // ── Roll back a slice the allocator refused ─────────────────────────
@@ -18768,6 +19661,8 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
     // is still a no-op here.
     connect(slice, &SliceModel::frequencyChanged, this, [this, slice]() {
         if (slice == txBoundSlice()) {
+            // Before anything of the new frequency goes to the transmitter.
+            holdTransmitInsideRange();
             pushTxFrequencyFromTxSlice();
             // R-R3-49 (parity Task 2): the transmit band's tune power.
             // Slice control plan Task 11 fix: the band holds while the
@@ -18779,8 +19674,8 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
             // From Thetis console.cs:6512-6513 [v2.10.3.15]
             //     //[2.10.3.6]MW0LGE no band change on TX fix
             //     if (MOX) return;
-            // Nothing re-evaluates on the unkey; the next retune carries
-            // the band, as in Thetis. A move of the binding is not gated:
+            // The unkey carries the band, as in Thetis (transmittingChanged
+            // in the constructor). A move of the binding is not gated:
             // the arbiter unkeys before it moves transmit (ruling 8.10).
             if (!isTransmitting()) {
                 refreshTransmitTuneBand();
@@ -18825,10 +19720,16 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
         }
     });
     connect(slice, &SliceModel::xitEnabledChanged, this, [this, slice]() {
-        if (slice == txBoundSlice()) { pushTxFrequencyFromTxSlice(); }
+        if (slice == txBoundSlice()) {
+            holdTransmitInsideRange();
+            pushTxFrequencyFromTxSlice();
+        }
     });
     connect(slice, &SliceModel::xitHzChanged, this, [this, slice]() {
-        if (slice == txBoundSlice()) { pushTxFrequencyFromTxSlice(); }
+        if (slice == txBoundSlice()) {
+            holdTransmitInsideRange();
+            pushTxFrequencyFromTxSlice();
+        }
     });
 
     // 3M-1b H.1: only the TX-bound slice owns the global VOX mode gate.
@@ -19146,6 +20047,7 @@ void RadioModel::removeSliceImpl(int sliceId, bool persist, bool mayCloseLast, b
     //
     SliceModel* victim = m_slices.at(position);
     if (role() == Role::Local && persist) {
+        if (m_rxPlugins != nullptr) { m_rxPlugins->captureState(victim); }
         saveSliceState(victim);
         m_dirtySettingsSliceIds.remove(victim->sliceIndex());
         m_settingsSaveScheduled = true;
@@ -19229,6 +20131,12 @@ void RadioModel::removeSliceImpl(int sliceId, bool persist, bool mayCloseLast, b
     // deleted; it never held a pointer to it.
     publishSliceAudioView();
     if (!currentVictim()) { return; }
+    // Receive plugins: the channel outlives the slice, so the plugin's
+    // window and the plugin go now, while the window still exists.
+    if (m_rxPlugins != nullptr) {
+        m_rxPlugins->closeSlice(slice);
+        if (!currentVictim()) { return; }
+    }
     // R-R3-40: a slice created later with this ID must not inherit this
     // one's load snapshot or measure from its baseline.
     m_dspLoadSampler.forget(sliceId);
@@ -19298,6 +20206,8 @@ void RadioModel::removeSliceImpl(int sliceId, bool persist, bool mayCloseLast, b
         if (!currentVictim()) { return; }
         closeRemarkSequence();
         applyActiveSlices();
+        if (!currentVictim()) { return; }
+        settleReceiveAntennaAfterClose();
         if (!currentVictim()) { return; }
     } else if (m_activeSlice == slice) {
         // Clear the active flag before reassigning. The deleted slice's flag
@@ -22157,6 +23067,14 @@ void RadioModel::connectBandOutputsReport()
                 onAlexLpfBitsComposed(bits);
             },
             Qt::QueuedConnection);
+    // The Anvelina's DX outputs, for their lamps in every window.
+    connect(conn, &RadioConnection::dxOutputsComposed, this,
+            [this, conn](quint8 bits) {
+                if (m_connection == conn && ownsLocalDsp()) {
+                    setDxOutputsByte(int(bits));
+                }
+            },
+            Qt::QueuedConnection);
     // Fix wave M2: a pin edit (this window's, or a remote window's through
     // the "oc" reload, which reloads this same matrix) reaches the
     // connection, which sends it at once on Protocol 2.
@@ -22191,6 +23109,13 @@ void RadioModel::onBandOutputsComposed(quint8 ocByte, int band, bool keyed)
 
 void RadioModel::resetBandOutputs()
 {
+    setDxOutputsByte(-1);
+    if (m_role == Role::Remote && (m_outputAmpInUse || m_outputAmpOn || !m_outputAmpCommandIds.isEmpty())) {
+        m_outputAmpInUse = false;
+        m_outputAmpOn = false;
+        m_outputAmpCommandIds.clear();
+        emit outputAmpChanged();
+    }
     if (m_bandOutputsFields == 0U && m_bandOutputsByte == 0
         && m_bandOutputsBand == -1 && !m_bandOutputsKeyed) {
         return;
@@ -22223,6 +23148,24 @@ bool RadioModel::applyStationBandOutputsValue(const QByteArray& name, const QVar
         }
         m_bandOutputsByte = byte;
         m_bandOutputsFields |= 1U;
+    } else if (name == "dxOutputsByte") {
+        bool ok = false;
+        const int bits = value.toInt(&ok);
+        if (!ok || bits < -1 || bits > 0xFF) {
+            return false;
+        }
+        setDxOutputsByte(bits);
+        return true;
+    } else if (name == "outputAmpInUse" || name == "outputAmpOn") {
+        if (value.typeId() != QMetaType::Bool) {
+            return false;
+        }
+        bool& field = name == "outputAmpOn" ? m_outputAmpOn : m_outputAmpInUse;
+        if (field != value.toBool()) {
+            field = value.toBool();
+            emit outputAmpChanged();
+        }
+        return true;
     } else if (name == "bandOutputsBand") {
         bool ok = false;
         const int band = value.toInt(&ok);
@@ -22258,6 +23201,15 @@ void RadioModel::onAlexLpfBitsComposed(quint8 bits)
     }
     m_alexLpfBits = int(bits);
     emit alexLpfBitsChanged();
+}
+
+void RadioModel::setDxOutputsByte(int bits)
+{
+    if (m_dxOutputsByte == bits) {
+        return;
+    }
+    m_dxOutputsByte = bits;
+    emit bandOutputsChanged();
 }
 
 bool RadioModel::applyStationAlexLpfValue(const QByteArray& name, const QVariant& value)
@@ -22304,6 +23256,220 @@ LevelCalibrationService* RadioModel::levelCalibrationService()
 LevelCalibrationService* RadioModel::levelCalibrationServiceForTest()
 {
     return levelCalibrationService();
+}
+
+// --- PA gain calibration ---
+
+PaGainCalibrationService* RadioModel::paGainCalibrationService()
+{
+    if (m_role == Role::Remote) {
+        return nullptr;
+    }
+    if (!m_paGainCalService) {
+        m_paGainCalService = std::make_unique<PaGainCalibrationService>(this);
+        // First, so the amp pins are off before anything hears of the run.
+        connect(m_paGainCalService.get(), &PaGainCalibrationService::stateChanged,
+                this, &RadioModel::syncAmpHold);
+        connect(m_paGainCalService.get(), &PaGainCalibrationService::tuneSettingsReleased,
+                this, &RadioModel::syncAmpHold);
+        connect(m_paGainCalService.get(), &PaGainCalibrationService::stateChanged,
+                this, &RadioModel::paGainCalStateChanged);
+        connect(m_paGainCalService.get(), &PaGainCalibrationService::tuneSettingsReleased,
+                this, &RadioModel::powerLimitAvailabilityChanged);
+        if (m_moxController) {
+            m_moxController->setKeyIntercept([this]() {
+                return m_paGainCalService && m_paGainCalService->interceptKey();
+            });
+        }
+    }
+    return m_paGainCalService.get();
+}
+
+void RadioModel::closePaGainCalibrationForTest()
+{
+    m_paGainCalService.reset();
+}
+
+QString RadioModel::requestStartPaGainCalibration(const QVector<Band>& bands)
+{
+    if (m_role != Role::Remote) {
+        return paGainCalibrationService()->start(bands);
+    }
+    const QString unavailable = paGainCalibrationUnavailableReason();
+    if (!unavailable.isEmpty()) {
+        return unavailable;
+    }
+    if (bands.isEmpty()) {
+        return QStringLiteral("Tick at least one band to calibrate.");
+    }
+    const IStationLink::CommandOutcome outcome =
+        m_station->requestStartPaGainCalibration(PaGainCalibrationStatus::bandsToText(bands));
+    if (!outcome.sent) {
+        return outcome.reason;
+    }
+    m_paGainCalStartCommandId = outcome.commandId;
+    if (outcome.commandId != 0) {
+        m_paGainCalCommandIds.insert(outcome.commandId);
+    }
+    return {};
+}
+
+void RadioModel::sendPaGainCalibrationAction(const QString& action)
+{
+    if (m_station == nullptr) {
+        return;
+    }
+    const IStationLink::CommandOutcome outcome = m_station->requestPaGainCalibrationAction(action);
+    if (!outcome.sent) {
+        emit paGainCalibrationRefused(outcome.reason);
+        return;
+    }
+    if (outcome.commandId != 0) {
+        m_paGainCalCommandIds.insert(outcome.commandId);
+    }
+}
+
+void RadioModel::requestPaGainCalibrationGo()
+{
+    if (m_role == Role::Remote) {
+        sendPaGainCalibrationAction(QStringLiteral("go"));
+    } else if (paGainCalibrationMine()) {
+        m_paGainCalService->go();
+    }
+}
+
+void RadioModel::requestPaGainCalibrationSkip()
+{
+    if (m_role == Role::Remote) {
+        sendPaGainCalibrationAction(QStringLiteral("skip"));
+    } else if (paGainCalibrationMine()) {
+        m_paGainCalService->skip();
+    }
+}
+
+void RadioModel::requestPaGainCalibrationStop()
+{
+    if (m_role == Role::Remote) {
+        sendPaGainCalibrationAction(QStringLiteral("stop"));
+    } else if (m_paGainCalService) {
+        // Whoever started it: this window is at the radio.
+        m_paGainCalService->stop();
+    }
+}
+
+void RadioModel::answerPaGainCalibrationKeep(bool keep)
+{
+    if (m_role == Role::Remote) {
+        sendPaGainCalibrationAction(keep ? QStringLiteral("keep") : QStringLiteral("revert"));
+    } else if (m_paGainCalService) {
+        // Whoever started it, as Stop: the one who did may be gone, and
+        // nothing is keyed while the question waits.
+        m_paGainCalService->answerKeep(keep);
+    }
+}
+
+QString RadioModel::paGainCalibration() const
+{
+    if (m_role == Role::Remote) {
+        return m_stationPaGainCal;
+    }
+    return m_paGainCalService
+        ? PaGainCalibrationStatus::fromRun(m_paGainCalService->run()).toJson() : QString();
+}
+
+PaGainCalibrationStatus RadioModel::paGainCalibrationStatus() const
+{
+    if (m_role == Role::Remote) {
+        return PaGainCalibrationStatus::fromJson(m_stationPaGainCal)
+            .value_or(PaGainCalibrationStatus{});
+    }
+    return m_paGainCalService ? PaGainCalibrationStatus::fromRun(m_paGainCalService->run())
+                              : PaGainCalibrationStatus{};
+}
+
+bool RadioModel::paGainCalibrationHoldsTune() const
+{
+    const PaGainCalibrationStatus run = paGainCalibrationStatus();
+    return (run.isActive() && run.state != PaGainCalibrationStatus::State::AskKeep)
+        || (m_paGainCalService && m_paGainCalService->holdsTuneSettings());
+}
+
+bool RadioModel::paGainCalibrationMine() const
+{
+    if (m_role == Role::Remote) {
+        return m_stationPaGainCalMine && paGainCalibrationStatus().isActive();
+    }
+    return m_paGainCalService && m_paGainCalService->isActive()
+        && m_paGainCalService->starter().isStation();
+}
+
+QString RadioModel::paGainCalibrationUnavailableReason() const
+{
+    if (m_role != Role::Remote) {
+        return m_paGainCalService ? m_paGainCalService->unavailableReason()
+                                  : PaGainCalibrationService::availabilityRefusal(*this);
+    }
+    if (m_station == nullptr || m_stationPaGainCalVersion < 0) {
+        return QStringLiteral("Connect to a Core to calibrate PA gain.");
+    }
+    // The radio first: updating the Core does not help one not covered.
+    if (const QString radio = PaGainCalibrationService::availabilityRefusal(*this);
+        !radio.isEmpty()) {
+        return radio;
+    }
+    return m_stationPaGainCalVersion >= 1 ? QString()
+                                          : IStationLink::paGainCalibrationUnavailableReason();
+}
+
+bool RadioModel::applyStationPaGainCalibration(const QString& json)
+{
+    if (m_role != Role::Remote || !PaGainCalibrationStatus::fromJson(json)) {
+        return false;
+    }
+    if (json == m_stationPaGainCal) {
+        return true;
+    }
+    const bool wasActive = paGainCalibrationStatus().isActive();
+    const bool heldAmp = paGainCalibrationHoldsTune();
+    m_stationPaGainCal = json;
+    if (wasActive && !paGainCalibrationStatus().isActive()) {
+        m_stationPaGainCalMine = false;
+    }
+    emit paGainCalStateChanged();
+    if (paGainCalibrationHoldsTune() != heldAmp) {
+        emit outputAmpChanged();   // AMP's reason
+    }
+    return true;
+}
+
+void RadioModel::setStationPaGainCalibrationVersion(int version)
+{
+    if (m_role != Role::Remote || m_stationPaGainCalVersion == version) {
+        return;
+    }
+    m_stationPaGainCalVersion = version;
+    emit paGainCalibrationAvailabilityChanged();
+}
+
+void RadioModel::clearStationPaGainCalibration()
+{
+    if (m_role != Role::Remote) {
+        return;
+    }
+    setStationPaGainCalibrationVersion(-1);
+    m_paGainCalStartCommandId = 0;
+    m_paGainCalCommandIds.clear();
+    m_stationPaGainCalMine = false;
+    if (!m_stationPaGainCal.isEmpty()) {
+        m_stationPaGainCal.clear();
+        emit paGainCalStateChanged();
+        emit outputAmpChanged();
+    }
+}
+
+const PaGainCalibrationRun* RadioModel::paGainCalibrationRun() const
+{
+    return m_paGainCalService ? &m_paGainCalService->run() : nullptr;
 }
 
 // --- Zero beat ---
@@ -22593,7 +23759,12 @@ void RadioModel::connectToRadio(const RadioInfo& info)
     connectToRadioImpl(info, false);
 }
 
-void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices)
+void RadioModel::connectToRadioForOperator(const RadioInfo& info)
+{
+    connectToRadioImpl(info, false, /*byOperator=*/true);
+}
+
+void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices, bool byOperator)
 {
     // Remote-daemon R2 Task 4: a Role::Remote model has no RadioConnection,
     // WdspEngine channel or AudioEngine to drive locally -- it exists so a
@@ -22622,6 +23793,7 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices)
     if (m_localConnectionSetupActive) { return; }
     const QPointer<RadioModel> self(this);
     m_localConnectionSetupActive = true;
+    m_operatorConnect = byOperator;
     const auto finishSetup = qScopeGuard([self] {
         if (self) { self->m_localConnectionSetupActive = false; }
     });
@@ -22633,6 +23805,7 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices)
 
     m_widebandDemandRetiring = false;
     m_lastRadioInfo = info;
+    refreshPulsedTuneMinOnMs();
     m_pureSignalSettings->load(info.macAddress);
     m_dspAssets->setRadioIdentity(info.macAddress);
     // Follow-up item 1 (R-R3-21): find now whether an NR3 model file is
@@ -22699,13 +23872,14 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices)
         m_anvelinaDxOutputs.setMacAddress(info.macAddress);
         m_anvelinaDxOutputs.load();
 
-        // Reconcile the OcMatrix to the persisted N2ADR Filter setting at
-        // app launch.  Without this, a matrix populated by a prior session's
-        // N2ADR-on toggle survives indefinitely even after the user disables
-        // N2ADR — including across app restarts.  The Hl2IoBoardTab's
-        // restoreSettings() does the same thing but only fires when the user
-        // opens Setup; this hook ensures the matrix is always in sync from
-        // the very first composeCcForBank call.
+        // With the N2ADR Filter setting on, fill the OcMatrix with its preset
+        // at connect, so the matrix is in sync from the very first
+        // composeCcForBank call.  With it off, the matrix is the operator's
+        // own pins and is left as loaded: the preset is cleared when the
+        // switch is turned off (Hl2IoBoardTab::onN2adrToggled, or
+        // flushRemoteHardwareApply for a window's change), as mi0bot clears
+        // it in chkHERCULES_CheckedChanged.  Clearing here as well erased
+        // those pins at every connect; found by Joe Torrey (WD5Y).
         //
         // Per-band write table lives in N2adrPreset so the toggle handler
         // and this reconcile share one source of truth.  Phase 3L also
@@ -22740,8 +23914,10 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices)
                                      .hardwareValue(info.macAddress, n2adrKey,
                                                     QStringLiteral("True"))
                                      .toString() == QStringLiteral("True");
-            applyN2adrPreset(m_ocMatrix, n2adrOn);
-            m_ocMatrix.save();
+            if (n2adrOn) {
+                applyN2adrPreset(m_ocMatrix, /*enabled=*/true);
+                m_ocMatrix.save();
+            }
         }
 
         // Load per-MAC Alex antenna controller state so Antenna Control UI
@@ -22782,6 +23958,7 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices)
             m_calController.setPaCalProfile(
                 PaCalProfile::defaults(paCalBoardClassFor(m_hardwareProfile.model)));
         }
+        m_calController.keepWattMeterStartingChoice();
 
         // Load per-MAC per-band tune power (50W default per band on first init).
         // Phase 3M-1a G.3. Source: Thetis console.cs:1819-1820 / :4904-4910 [v2.10.3.13].
@@ -23067,6 +24244,20 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices)
             }
             if (pushed) {
                 rxCh->setActive(primarySlice && primarySlice->streamIndex() >= 0);
+                // The slice's saved plugin, into this channel. Slice A's
+                // channel is live before activateSliceChannel sees it, so
+                // that function returns before its own plugin step.
+                // Queued: this handler runs inside connectToRadio, and a
+                // plugin can take seconds to load on this thread (Clear
+                // took 10 s on Windows), which must not hold up the connect.
+                if (primarySlice && m_rxPlugins != nullptr) {
+                    const QPointer<SliceModel> restored(primarySlice);
+                    QTimer::singleShot(0, this, [this, restored]() {
+                        if (restored && m_rxPlugins != nullptr) {
+                            m_rxPlugins->applyToChannel(restored.data());
+                        }
+                    });
+                }
             }
         }
 
@@ -23317,17 +24508,22 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices)
             // L.1 connection 1: TxChannel siphon → AudioEngine TX monitor mix-in.
             // DirectConnection: both objects are used from the audio/DSP thread;
             // the sip1 callback must feed the monitor in-band (zero latency).
-            // From pre-code review §0.3: sip1OutputReady carries post-stage-16
-            // samples to the monitor bus without extra buffering.
+            // sip1OutputReady carries the operator's audio from before the
+            // PureSignal correction (TxChannel::sip1OutputReady).
             //
-            // The siphon is the channel's output, at the rate it was just
-            // created with, so the engine is told that rate first. Thetis
-            // registers the transmitter's mixer input the same way:
+            // It comes at TxChannel's own monitor rate, not the radio's
+            // transmit I/Q rate, so the engine is told that rate first.
+            // Thetis registers the transmitter's mixer input at its rate too:
             // From Thetis cmaster.c:295-296 [v2.10.3.15]
             //   pcm->aamix_inrates[pcm->cmRCVR * pcm->cmSubRCVR + i] = pcm->xmtr[i].ch_outrate;
-            m_audioEngine->setTxMonitorSampleRate(txOutRate);
+            m_audioEngine->setTxMonitorSampleRate(TxChannel::kTxMonitorSampleRateHz);
             connect(m_txChannel, &TxChannel::sip1OutputReady,
                     m_audioEngine, &AudioEngine::txMonitorBlockReady,
+                    Qt::DirectConnection);
+            // TX Audio Check: the off-air blocks go to the operator's own
+            // monitor and nowhere else (not the recorder below).
+            connect(m_txChannel, &TxChannel::checkMonitorReady,
+                    m_audioEngine, &AudioEngine::txCheckMonitorBlockReady,
                     Qt::DirectConnection);
             // Recording plan Task 3: your voice in a recording is this same
             // monitor signal (what MON plays), whether or not MON is on.
@@ -23335,8 +24531,9 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices)
             if (m_recordingService) {
                 RecordingService* recordings = m_recordingService.get();
                 connect(m_txChannel, &TxChannel::sip1OutputReady, recordings,
-                        [recordings, txOutRate](const float* samples, int frames) {
-                            recordings->consumeMonitor(samples, frames, txOutRate);
+                        [recordings](const float* samples, int frames) {
+                            recordings->consumeMonitor(samples, frames,
+                                                       TxChannel::kTxMonitorSampleRateHz);
                         },
                         Qt::DirectConnection);
             }
@@ -23848,8 +25045,7 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices)
             // Thetis sets `Audio.VOXActive` and lets the PollPTT loop
             // notice on its next tick; NereusSDR uses direct signal-driven
             // engagement (no polling).
-            connect(m_txChannel, &TxChannel::voxActiveChanged,
-                    m_moxController, &MoxController::onVoxActive);
+            wireVoxKeying();
 
             // ── Phase 3M-3a-iii Task 18 (bench fix) ───────────────────────────
             //
@@ -24238,6 +25434,7 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices)
             // (audio.cs:262-271 + NetworkIO.cs:201-211 + cmaster.cs:
             // 1115-1119 [v2.10.3.13]).
             seedInitialAudioVolume();
+            emit txChannelChanged(m_txChannel);
         };  // end of txSetup lambda
         txSetup();
 
@@ -24630,6 +25827,7 @@ void RadioModel::disconnectFromRadio()
 void RadioModel::retireConnectionForRecovery()
 {
     m_intentionalDisconnect = true;
+    m_operatorConnect = false;
     emit radioDisconnectRequested();
     teardownConnection();
 }
@@ -24638,9 +25836,15 @@ void RadioModel::wireReceiverManagerHardwarePushes()
 {
     // The live slots go first, in the order ReceiverManager emits them, so a
     // Protocol 1 connection has the slot set before the count and the
-    // frequencies that follow a rebuild (Phase 3F section 16.3.2).
+    // frequencies that follow a rebuild (Phase 3F section 16.3.2). Inside a DDC
+    // assignment they are only gathered: RadioConnection::applyReceiverUpdate
+    // has its own order there, the slots after the frequencies and VFOs.
     connect(m_receiverManager, &ReceiverManager::hardwareSlotsChanged,
             this, [this](quint32 slotMask) {
+        if (m_receiverUpdateDepth > 0) {
+            m_receiverUpdate.slotMask = slotMask;
+            return;
+        }
         if (m_connection) {
             QMetaObject::invokeMethod(m_connection, [conn = m_connection, slotMask]() {
                 conn->setLiveReceiverSlots(slotMask);
@@ -24650,6 +25854,10 @@ void RadioModel::wireReceiverManagerHardwarePushes()
 
     connect(m_receiverManager, &ReceiverManager::hardwareReceiverCountChanged,
             this, [this](int count) {
+        if (m_receiverUpdateDepth > 0) {
+            m_receiverUpdate.receiverCount = count;
+            return;
+        }
         if (m_connection) {
             QMetaObject::invokeMethod(m_connection, [conn = m_connection, count]() {
                 conn->setActiveReceiverCount(count);
@@ -24659,6 +25867,10 @@ void RadioModel::wireReceiverManagerHardwarePushes()
 
     connect(m_receiverManager, &ReceiverManager::hardwareFrequencyChanged,
             this, [this](int hwIndex, quint64 freq) {
+        if (m_receiverUpdateDepth > 0) {
+            m_receiverUpdate.frequencies.append({hwIndex, freq});
+            return;
+        }
         if (m_connection) {
             QMetaObject::invokeMethod(m_connection, [conn = m_connection, hwIndex, freq]() {
                 conn->setReceiverFrequency(hwIndex, freq);
@@ -24736,26 +25948,6 @@ void RadioModel::wireConnectionSignals(int wdspInSize)
             m_receiverManager, &ReceiverManager::endIqBatch,
             Qt::DirectConnection);
 
-    // Phase 3M-4 bench-fix 2026-05-23 (J.J. Boyd KG4VCF): source-first
-    // PS pairing.  RadioConnection emits psPairedIqDataReceived once per
-    // packet that carries both PS DDCs (P2RadioConnection.cpp deinterleave
-    // loop + future P1RadioConnection EP6 deinterleave).  Both buffers
-    // are extracted in the same xrouter-equivalent pass, mirroring Thetis
-    // sync.c:53-58 [v2.10.3.15] InboundBlock(id=1) where pscc() takes two
-    // pointers that reference per-stream buffers from the same call.
-    //
-    // QVector<float> is NOT auto-metatyped (no Q_DECLARE_METATYPE), and
-    // the connection lives on the worker thread while PsccPump lives on
-    // main — so we go through a main-thread lambda for the same reason
-    // the iqDataReceived path does.
-    connect(m_connection, &RadioConnection::psPairedIqDataReceived,
-            this, [this](int psFbDdc, const QVector<float>& psFbSamples,
-                         int txMonDdc, const QVector<float>& txMonSamples) {
-        if (m_psccPump) {
-            m_psccPump->onPsPairedIqData(psFbDdc, psFbSamples,
-                                         txMonDdc, txMonSamples);
-        }
-    });
     connectSsbModFeedback();
 
     // Protocol 2 codec injection remains live for ReceiverManager's
@@ -24959,30 +26151,7 @@ void RadioModel::wireConnectionSignals(int wdspInSize)
 
     wireFrameAndMeterForwards();
 
-    // Phase 3P-H Task 4: PA telemetry → RadioStatus.
-    // Apply per-board scaling (console.cs computeAlexFwdPower / computeRefPower
-    // / convertToVolts / convertToAmps [@501e3f5]) and push the physical
-    // values into the RadioStatus model owned by RadioModel. Any UI bound to
-    // RadioStatus signals (Diagnostics → Radio Status page, S-meter PA tile)
-    // refreshes automatically.
-    //
-    // P1 full-parity §3.4 (2026-05-02): the FWD reading is routed through
-    // CalibrationController::calibratedFwdPowerWatts() inside
-    // handlePaTelemetry — see that method for the inline cite.
-    connect(m_connection, &RadioConnection::paTelemetryUpdated,
-            this, [this](quint16 fwdRaw, quint16 revRaw, quint16 exciterRaw,
-                         quint16 userAdc0Raw, quint16 userAdc1Raw,
-                         quint16 supplyRaw) {
-        handlePaTelemetry(fwdRaw, revRaw, exciterRaw,
-                          userAdc0Raw, userAdc1Raw, supplyRaw);
-    });
-
-    // R-R3-32 (parity Task 6): the connection's PA drain and supply volts
-    // are PA readings too (paReadings()).
-    connect(m_connection, &RadioConnection::userAdc0Changed,
-            this, [this](float) { emit paReadingsChanged(); });
-    connect(m_connection, &RadioConnection::supplyVoltsChanged,
-            this, [this](float) { emit paReadingsChanged(); });
+    wireRadioStatusForwards();
 
     // Error handling
     connect(m_connection, &RadioConnection::errorOccurred,
@@ -24998,34 +26167,22 @@ void RadioModel::wireConnectionSignals(int wdspInSize)
     // The flag is cleared immediately so a later user-initiated Connect
     // does not re-trigger this path.
     connect(m_connection, &RadioConnection::connectFailed,
-            this, [this](NereusSDR::ConnectFailure reason, const QString& detail) {
+            this, [this, attempted = m_connection](NereusSDR::ConnectFailure reason,
+                                                   const QString& detail) {
         Q_UNUSED(detail);
         if (m_autoConnectInProgress) {
             const QString mac = m_autoConnectChosenMac;
             m_autoConnectInProgress = false;
             m_autoConnectChosenMac.clear();
             emit autoConnectFailed(mac, reason);
+        } else if (m_operatorConnect && attempted == m_connection) {
+            m_operatorConnect = false;   // once; a retry after it is automatic
+            emit operatorConnectFailed(reason);
         }
     });
 
     // ReceiverManager → RadioConnection (hardware updates)
     wireReceiverManagerHardwarePushes();
-
-    // H.5: P1/P2 status-frame mic_ptt → MoxController PTT-source dispatch.
-    // Source: Thetis console.cs:25426 [v2.10.3.13] PollPTT:
-    //   bool mic_ptt = (dotdashptt & 0x01) != 0; // PTT from radio
-    // P1 bit-source: networkproto1.c:329 [v2.10.3.13] ControlBytesIn[0] & 0x1
-    // P2 bit-source: network.c:689 [v2.10.3.13] ReadBufp[0] & 0x1
-    //
-    // m_connection lives on the connection thread; m_moxController lives on the
-    // main thread.  Qt::AutoConnection would queue across threads automatically,
-    // but explicit QueuedConnection documents the intent and is always correct
-    // for cross-thread slot dispatch.
-    if (m_moxController) {
-        connect(m_connection, &RadioConnection::micPttFromRadio,
-                m_moxController, &MoxController::onMicPttFromRadio,
-                Qt::QueuedConnection);
-    }
 
     // CW transmit (R-CW-07, R-CW-10): the keyer's key status in and its
     // wire state out, pushed once now.
@@ -25241,21 +26398,35 @@ void RadioModel::wireConnectionSignals(int wdspInSize)
     }
 }
 
+qint64 RadioModel::paTelemetryNowNs() const
+{
+    return m_paTelemetryNowNsForTest
+        ? *m_paTelemetryNowNsForTest
+        : static_cast<qint64>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+              std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+
 // P1 full-parity §3.4: per-sample PA telemetry handler.
 // Extracted from the wireConnectionSignals lambda so the test hook
 // handlePaTelemetryForTest() can drive the routing without spinning up
 // the full DSP-thread / RxDspWorker pipeline.
 void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
                                    quint16 exciterRaw, quint16 userAdc0Raw,
-                                   quint16 userAdc1Raw, quint16 supplyRaw)
+                                   quint16 userAdc1Raw, quint16 supplyRaw,
+                                   bool newPowerPair, qint64 takenNs)
 {
     const HPSDRModel model = m_hardwareProfile.model;
+    // PA gain calibration: one count per sample, so a reader polling faster
+    // than the radio reports can tell a new sample from the last one.
+    ++m_paTelemetrySamples;
     // Parity Task 33 (R-R3-49, R-R3-32): the raw forward and reflected
     // readings as the radio reported them, transmitting or not, which the
     // local PA Values page shows and the Core sends in `txState`.
     const PaRawAdc raw{fwdRaw, revRaw, true};
-    if (!(raw == m_paRawAdc)) {
+    const double wattCorrection = wattMeterCorrection();
+    if (!(raw == m_paRawAdc) || wattCorrection != m_paRawWattCorrection) {
         m_paRawAdc = raw;
+        m_paRawWattCorrection = wattCorrection;
         emit paRawAdcChanged();
     }
     // Phase 4 Agent 4A of issue #167 — scaleFwdPowerWatts lifted from this
@@ -25355,10 +26526,7 @@ void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
     double hl2TempC = 0.0;
     bool   hl2TempValid = false;
     if (model == HPSDRModel::HERMESLITE) {
-        const qint64 nowNs = m_paTelemetryNowNsForTest
-            ? *m_paTelemetryNowNsForTest
-            : static_cast<qint64>(std::chrono::duration_cast<std::chrono::nanoseconds>(
-                  std::chrono::steady_clock::now().time_since_epoch()).count());
+        const qint64 nowNs = paTelemetryNowNs();
         const auto pushHl2Temp = [this](quint16 value) {
             m_hl2TempRing[static_cast<std::size_t>(m_hl2TempHead)] = value;
             m_hl2TempHead = (m_hl2TempHead + 1) % kHl2TempSamples;
@@ -25402,8 +26570,12 @@ void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
     // to RadioStatus.  Identity transform when no profile is loaded
     // (boardClass == None, see CalibrationController::calibratedFwdPowerWatts).
     // Reflected-power path is unchanged: Thetis's CalibratedPAPower is FWD-only.
+    // The band's watt meter correction comes first, on forward and
+    // reflected alike (PaBandCorrection.h). fwdW and revW stay as measured
+    // for the SWR protection below, so its limits are what they were.
     const double fwdWCal = double(
-        m_calController.calibratedFwdPowerWatts(static_cast<float>(fwdW)));
+        m_calController.calibratedFwdPowerWatts(static_cast<float>(fwdW * wattCorrection)));
+    const double revWCal = revW * wattCorrection;
 
     // Bench-reported #167 follow-up: when not transmitting, the radio still
     // emits P2 high-priority status frames containing residue alex_fwd /
@@ -25427,12 +26599,23 @@ void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
     const bool inTx = m_forceTxForTest
                        || (m_moxController
                             && m_moxController->state() == MoxState::Tx);
-    m_radioStatus.setForwardPower(inTx ? fwdWCal : 0.0);
-    m_radioStatus.setReflectedPower(inTx ? revW : 0.0);
-    // P2RadioConnection::processHighPriorityStatus delivers both readings per
-    // packet. P1RadioConnection::serviceStatusTick can publish latched
-    // power on a supply-only update, so its sample age is unknown.
-    m_radioStatus.setPowerSampleObserved(inTx && m_lastRadioInfo.protocol == ProtocolVersion::Protocol2);
+    // Pulsed TUNE: the powers and SWR come from the readings taken with the
+    // pulse on. Those from the gaps leave them as they were.
+    const bool pulseReading = !inTx || !m_pulsedTuneGate.active()
+        || m_pulsedTuneGate.accept(fwdW, revW, newPowerPair, takenNs);
+    if (inTx && m_pulsedTuneGate.active()) {
+        checkPulsedTuneReadings();
+    }
+    if (pulseReading) {
+        m_paMeasuredForwardWatts = inTx ? fwdW : 0.0;
+        m_paMeasuredReflectedWatts = inTx ? revW : 0.0;
+        m_radioStatus.setForwardPower(inTx ? fwdWCal : 0.0);
+        m_radioStatus.setReflectedPower(inTx ? revWCal : 0.0);
+        // P2RadioConnection::processHighPriorityStatus delivers both readings
+        // per packet. P1RadioConnection::serviceStatusTick can publish latched
+        // power on a supply-only update, so its sample age is unknown.
+        m_radioStatus.setPowerSampleObserved(inTx && m_lastRadioInfo.protocol == ProtocolVersion::Protocol2);
+    }
     // HL2 reuses the exciter_power C&C bytes for the FPGA temperature
     // ADC, so the same wire bytes mean different things across the
     // family.  Suppress setExciterPowerMw on HL2 so PaValuesPage /
@@ -25445,8 +26628,10 @@ void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
         // Inline tags preserved verbatim from upstream:
         //   console.cs:26004  case HPSDRModel.ANAN_G2E: //N1GP G2E added
         //   console.cs:26010  case HPSDRModel.REDPITAYA: //DH1KLM
-        m_radioStatus.setExciterPowerMw(
-            inTx ? static_cast<int>(scaleExciterPowerMw(model, exciterRaw)) : 0);
+        if (pulseReading) {
+            m_radioStatus.setExciterPowerMw(
+                inTx ? static_cast<int>(scaleExciterPowerMw(model, exciterRaw)) : 0);
+        }
     } else if (!inTx) {
         m_radioStatus.setExciterPowerMw(0);
     }
@@ -25495,7 +26680,9 @@ void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
     // where the release (moxChanging) runs.
     const bool swrPollKeyed = m_forceTxForTest
         || (inTx && m_moxController && m_moxController->isMox());
-    if (!swrPollKeyed) {
+    // The protection sees a pulsed TUNE as it sees a steady one: a gap would
+    // read as a perfect match and start its count of high readings over.
+    if (!swrPollKeyed || !pulseReading) {
         return;
     }
     const float oldSwrProtect = m_transmitModel.swrProtectFactor();
@@ -26663,7 +27850,9 @@ void RadioModel::connectMicCodecSignals()
 // ---------------------------------------------------------------------------
 SliceModel* RadioModel::txBoundSlice() const
 {
-    if (!m_txSliceArbiter) {
+    // None while the last one, closed under a key, is still on its way off
+    // the air: a new slice may already have its id.
+    if (!m_txSliceArbiter || m_txSliceArbiter->isBindPending()) {
         return nullptr;
     }
     return sliceById(m_txSliceArbiter->txBoundSliceId());
@@ -26746,9 +27935,30 @@ void RadioModel::installBandPlanMoxCheck()
             refused.refusalCode = TxRefusals::kNotReady;
             return refused;
         }
+        // Receive plugins: a plugin starting holds this thread for up to
+        // half a minute, so a key pressed meanwhile, on any device, would
+        // key the radio when it ends. Never queued, as above.
+        if (m_rxPlugins != nullptr && m_rxPlugins->holdsTransmit()) {
+            const TxRefusal starting = TxRefusals::pluginStarting();
+            safety::BandPlanGuard::MoxCheckResult refused{false, starting.text, /*notQueued=*/true};
+            refused.refusalCode = starting.code;
+            return refused;
+        }
         // Slice control plan Task 7: a Core with no slice has nothing to
         // transmit on; every key is refused, the radio's own PTT included,
         // before any other check.
+        const auto stillBeingSet = [] {
+            safety::BandPlanGuard::MoxCheckResult refused{
+                false,
+                QStringLiteral("The radio is still being set for this band. Try again.")};
+            refused.refusalCode = TxRefusals::kNotReady;
+            return refused;
+        };
+        // The transmit slice was closed under the last key, and the next one
+        // is bound once that ends.
+        if (m_txSliceArbiter && m_txSliceArbiter->isBindPending()) {
+            return stillBeingSet();
+        }
         if (!hasTransmitSlice()) {
             safety::BandPlanGuard::MoxCheckResult refused{
                 false, TxRefusals::noTransmitSlice().text};
@@ -26762,6 +27972,12 @@ void RadioModel::installBandPlanMoxCheck()
             bandPlanCheckForTxSlice(/*ignoreFilter=*/m_isTuning);
         if (!bandPlanResult.ok) {
             return bandPlanResult;
+        }
+
+        // The last key ended at a band edge, and the frequency, filter and
+        // mode set since are not sent until its release is over.
+        if (transmitHeldForUnkey() && !m_moxController->isMox()) {
+            return stillBeingSet();
         }
 
         // R-R3-36: PC-microphone keying waits for a ready microphone.
@@ -26793,7 +28009,8 @@ void RadioModel::installBandPlanMoxCheck()
 // is Thetis's bIgnoreFilter (TUNE); CW checks the carrier alone whatever it
 // is (BandPlanGuard::isValidTxPassband).
 // ---------------------------------------------------------------------------
-safety::BandPlanGuard::MoxCheckResult RadioModel::bandPlanCheckForTxSlice(bool ignoreFilter) const
+safety::BandPlanGuard::MoxCheckResult RadioModel::bandPlanCheckForTxSlice(bool ignoreFilter,
+                                                                          bool onAir) const
 {
     bool regionOk = false;
     const int regionInt = AppSettings::instance()
@@ -26840,6 +28057,10 @@ safety::BandPlanGuard::MoxCheckResult RadioModel::bandPlanCheckForTxSlice(bool i
     // transmit path yet (UnbuiltFeature::Transverters), so
     // tx_xvtr_index > -1 has no counterpart to pass.
     const bool extended = extendedTransmitSetting();
+    if (onAir) {
+        return m_bandPlan.checkBandEdges(region, freqHz, mode, txBand, extended, filterLow,
+                                         filterHigh, ignoreFilter);
+    }
     // The filter edges below are skipped for TUNE (bIgnoreFilter):
     //MW0LGE_21d filter outside band, ignore option  [original inline comment from console.cs:6784]
     // From Thetis console.cs:29451-29465 [v2.10.3.15]
@@ -27458,6 +28679,15 @@ double RadioModel::composedShiftHz(const SliceModel* slice,
 
 void RadioModel::pushTxFrequencyFromTxSlice()
 {
+    // The radio's own keyer keys without asking, so one that may not send on
+    // the new frequency goes off ahead of it. One that is off stays off
+    // here; it goes on after the frequency (CwKeyerController::wireSlice).
+    if (m_cwKeyerController && m_cwKeyerController->keyerAllowed()) {
+        m_cwKeyerController->reevaluate();
+    }
+    if (transmitHeldForUnkey()) {
+        return;   // sent at the unkey
+    }
     if (!m_connection) {
         // Same consequence as the no-bound-slice case below: the transmit
         // frequency is never published and the radio keeps 0 Hz. Logged
@@ -27534,25 +28764,30 @@ void RadioModel::snapTransmitFilterForMode(DSPMode mode)
             m_transmitModel.setFilterHigh(high);
         }
     };
-    const bool atRadePassband = m_transmitModel.filterLow() == 650
-        && m_transmitModel.filterHigh() == 2350;
+    // A kept filter is what says the transmitter is in RADE. The width alone
+    // cannot: 1000..2000 Hz is also an ordinary digital filter.
+    const std::pair<int, int> current{m_transmitModel.filterLow(), m_transmitModel.filterHigh()};
+    const std::optional<std::pair<int, int>> kept = m_transmitModel.filterBeforeRade();
+    constexpr std::pair<int, int> kUnkeptFilter{100, 3900};
     if (isRadeDspMode(mode)) {
-        // Keep the operator's filter to put back on leaving. One already at
-        // the passband is RADE's own: this snap repeated, or a slice restored
-        // in RADE, whose kept filter (if any) came back from the store.
-        if (!atRadePassband && !m_transmitModel.filterBeforeRade()) {
+        // Keep the operator's filter to put back on leaving. V1's passband
+        // with nothing kept was saved before the filter was kept.
+        if (!kept) {
             m_transmitModel.setFilterBeforeRade(
-                std::make_pair(m_transmitModel.filterLow(), m_transmitModel.filterHigh()));
+                current == kRadeV1AudioPassband ? kUnkeptFilter : current);
         }
-        applyFilter(650, 2350);
-    } else if (atRadePassband) {
-        // Leaving RADE: preserve custom voice bandwidths.
-        const auto before = m_transmitModel.filterBeforeRade();
-        m_transmitModel.setFilterBeforeRade(std::nullopt);
-        applyFilter(before ? before->first : 100, before ? before->second : 3900);
-    } else {
-        // A filter edited while in RADE stays, and nothing is left to put back.
-        m_transmitModel.setFilterBeforeRade(std::nullopt);
+        const auto [low, high] = radeAudioPassband(mode);
+        applyFilter(low, high);
+        return;
+    }
+    // Leaving RADE, or a change between other modes with nothing kept. A
+    // filter edited while in RADE stays, and nothing is left to put back.
+    m_transmitModel.setFilterBeforeRade(std::nullopt);
+    const bool atRadePassband = current == kRadeV1AudioPassband || current == kRadeV2AudioPassband;
+    if (kept && atRadePassband) {
+        applyFilter(kept->first, kept->second);
+    } else if (!kept && current == kRadeV1AudioPassband) {
+        applyFilter(kUnkeptFilter.first, kUnkeptFilter.second);
     }
 }
 
@@ -27582,19 +28817,22 @@ void RadioModel::crossBandForSlice(SliceModel* slice, Band newBand)
     // its receive routing goes out when the radio returns to receive
     // (onMoxHardwareFlipped), as the antennaChanged handler does while keyed.
     const bool keyed = m_alexRoutingTx;
-    const bool txSliceCrossed = keyed && slice == txBoundSlice();
-    if (txSliceCrossed) {
-        m_alexRoutingTxBand = newBand;
-        applyAlexAntennaForBand(newBand, /*isTx=*/true);
-    }
+    followKeyedTransmitSlice(slice, newBand);
     const Band applied = m_keptRxAntennaBand.value_or(oldBand);
     if (receiveAntennaDiffers(applied, newBand)) {
         const QList<QByteArray> listeners = devicesListeningThroughRelay(slice);
         if (!listeners.isEmpty()) {
             m_keptRxAntennaBand = applied;
-            // The slice's labels are left as they are: they name the antenna
-            // on the relay, and writing them would store the kept antenna
+            // The slice's receive label is left as it is: it names the antenna
+            // on the relay, and writing it would store the kept antenna
             // as the new band's own (rxAntennaChanged -> AlexController).
+            // Only the receive antenna is kept. The transmit label is the new
+            // band's: key-down writes it into that band's row
+            // (applyTxAntennaFromBoundSlice) and transmits on it.
+            slice->setTxAntenna(QStringLiteral("ANT%1").arg(m_alexController.txAnt(newBand)));
+            // The receive antenna is as it was; the transmit slice's new band
+            // may have another transmit antenna.
+            refreshReceiveTxAntenna();
             emit receiveAntennaKept(slice->sliceIndex(), receiveAntennaLabel(applied),
                                     listeners);
             return;
@@ -27627,12 +28865,139 @@ void RadioModel::crossBandForSlice(SliceModel* slice, Band newBand)
     }
 }
 
+// The slice on the lowest receiver among those `wanted` takes; one with no
+// receiver only when there is no other.
+SliceModel* RadioModel::firstReceiverSlice(const std::function<bool(const SliceModel*)>& wanted) const
+{
+    SliceModel* first = nullptr;
+    for (SliceModel* const slice : std::as_const(m_slices)) {
+        if (wanted && !wanted(slice)) {
+            continue;
+        }
+        if (first == nullptr
+            || (slice->streamIndex() >= 0
+                && (first->streamIndex() < 0 || slice->streamIndex() < first->streamIndex()))) {
+            first = slice;
+        }
+    }
+    return first;
+}
+
+// After a slice closes. Thetis has one receiver that owns the antenna, RX1, and
+// always routes its band (the cite below). Here the relay follows the band last
+// tuned, which any slice may be on. So ours differs: while a slice that is left
+// listens on what the relay is set to, on that band or on another band with the
+// same receive routing, nothing moves, or that slice would lose its antenna to
+// a close it had no part in. With none left on it, the first receiver's band is
+// routed as Thetis routes RX1's.
+void RadioModel::settleReceiveAntennaAfterClose()
+{
+    const auto bandOf = [](const SliceModel* slice) {
+        return bandFromFrequency(slice->frequency());
+    };
+    const auto sliceOn = [&](Band band) {
+        return firstReceiverSlice([&](const SliceModel* s) { return bandOf(s) == band; }) != nullptr;
+    };
+    // The band of a slice that is left and listens on what is applied now.
+    const Band applied = m_keptRxAntennaBand.value_or(m_lastBand);
+    std::optional<Band> held;
+    if (sliceOn(applied)) {
+        held = applied;
+    } else if (boardCapabilities().hasAlex) {
+        // Without an Alex no two bands differ here, but an HL2's I/O board
+        // still takes its aerials by band.
+        if (const SliceModel* const same = firstReceiverSlice([&](const SliceModel* s) {
+                return !receiveAntennaDiffers(applied, bandOf(s));
+            })) {
+            held = bandOf(same);
+        }
+    }
+    if (!held) {
+        followFirstReceiverAntenna();
+    } else {
+        // A slice that tuned away from a kept antenna and still shows it needs
+        // it kept: the station is on that one's band, as it was, or on the
+        // band of another that did so before the closed one. With none, the
+        // antenna is no longer kept, only in use.
+        std::optional<Band> away;
+        if (m_keptRxAntennaBand && *held != m_lastBand) {
+            if (sliceOn(m_lastBand)) {
+                away = m_lastBand;
+            } else {
+                const QString keptLabel = receiveAntennaLabel(applied);
+                if (const SliceModel* const slice = firstReceiverSlice([&](const SliceModel* s) {
+                        return s->rxAntenna() == keptLabel
+                            && receiveAntennaDiffers(applied, bandOf(s));
+                    })) {
+                    away = bandOf(slice);
+                }
+            }
+        }
+        m_lastBand = away.value_or(*held);
+        m_keptRxAntennaBand = away ? held : std::nullopt;
+        // Receive stays as it is; the transmit antenna in the receive message
+        // follows the transmit slice.
+        refreshReceiveTxAntenna();
+    }
+    // Another slice may have chosen this band's antenna since: every slice on
+    // the band names the one in use.
+    const Band inUse = m_keptRxAntennaBand.value_or(m_lastBand);
+    const SkuUiProfile sku = skuUiProfileFor(m_hardwareProfile.model);
+    const QString label = SliceModel::rxAntennaLabelFor(m_alexController, inUse, &sku);
+    const QList<SliceModel*> slices = m_slices;
+    for (SliceModel* const slice : slices) {
+        if (bandFromFrequency(slice->frequency()) == inUse) {
+            slice->setRxAntenna(label);
+        }
+    }
+}
+
+// No slice that is left listens on what the relay is set to. The relays go back
+// to the first receiver's band, as Thetis always routes RX1's:
+// From Thetis console.cs:31713-31717 [v2.10.3.15] txtVFOAFreq_LostFocus
+//   undoXVTRantennaModify(0);
+//   Alex.getAlex().UpdateAlexAntSelection(RX1Band, _mox, alex_ant_ctrl_enabled, false);
+void RadioModel::followFirstReceiverAntenna()
+{
+    const SliceModel* const first = firstReceiverSlice();
+    if (first == nullptr) {
+        return;
+    }
+    const Band band = bandFromFrequency(first->frequency());
+    const Band before = std::exchange(m_lastBand, band);
+    if (m_keptRxAntennaBand
+        && first->rxAntenna() == receiveAntennaLabel(*m_keptRxAntennaBand)) {
+        // It listens through the antenna kept on the relay: that stays.
+        return;
+    }
+    const bool wasKept = m_keptRxAntennaBand.has_value();
+    m_keptRxAntennaBand.reset();
+    // Keyed, the receive routing goes out when the radio returns to receive
+    // (onMoxHardwareFlipped).
+    if (!m_alexRoutingTx && (wasKept || band != before)) {
+        applyAlexAntennaForBand(band);
+    }
+}
+
+void RadioModel::followKeyedTransmitSlice(const SliceModel* slice, Band band)
+{
+    // One held for the unkey does not move the relays with RF through them.
+    if (m_alexRoutingTx && !transmitHeldForUnkey() && slice == txBoundSlice()) {
+        m_alexRoutingTxBand = band;
+        applyAlexAntennaForBand(band, /*isTx=*/true);
+    }
+}
+
 // A slice tuned onto the band the station is already on changes band
 // without a crossing (crossBandForSlice runs only when the station's band
 // changes), so its labels still name its old band's row; as the transmit
 // slice it would write that TX label into this band's row at key-down.
 void RadioModel::refreshSliceLabelsOnStationBand(SliceModel* slice, Band band)
 {
+    // Keyed, the transmit slice's tune moves the relays to its new band's
+    // transmit antenna, as at a crossing (crossBandForSlice).
+    followKeyedTransmitSlice(slice, band);
+    refreshReceiveTxAntenna();
     // While the receive antenna is kept, the receive label names the relay's
     // antenna and writing it would store the kept antenna as this band's
     // (crossBandForSlice), so only the transmit label follows the row.
@@ -27723,8 +29088,8 @@ void RadioModel::wireBandTrackingForTest(SliceModel* slice)
     // The frequency handler's band test, for a model with no connection
     // (wireSliceSignals runs only once a radio connects).
     connect(slice, &SliceModel::frequencyChanged, this,
-            [this, slice, sliceBand = bandFromFrequency(slice->frequency())](double freq) mutable {
-        const Band newBand = bandFromFrequency(freq);
+            [this, slice, sliceBand = bandFromFrequency(slice->frequency())]() mutable {
+        const Band newBand = bandFromFrequency(slice->frequency());
         const Band oldSliceBand = std::exchange(sliceBand, newBand);
         if (newBand != m_lastBand) {
             crossBandForSlice(slice, newBand);
@@ -27738,6 +29103,10 @@ void RadioModel::wireBandTrackingForTest(SliceModel* slice)
 // Called from wireConnectionSignals after connection is established.
 void RadioModel::wireSliceSignals(SliceModel* slice)
 {
+    // Receive plugins plan Task 7: the slice's FX slot follows its state.
+    if (slice != nullptr && m_rxPlugins != nullptr) {
+        m_rxPlugins->attachSlice(slice);
+    }
     // Every slice, not just the active one.
     //
     // This used to open `SliceModel* slice = m_activeSlice;` and run once,
@@ -27784,7 +29153,10 @@ void RadioModel::wireSliceSignals(SliceModel* slice)
         // frequency into the oldBand slot — corrupting the stored value
         // for that band. Letting the coalesced scheduleSettingsSave() flush
         // keeps the CURRENT band's slot up to date without either bug.
-        Band newBand = bandFromFrequency(freq);
+        // Where the slice is, not `freq`: a tune no receiver was free for has
+        // been put back by the time this runs (addSliceImpl), and the relays
+        // must not follow it to a band the slice never reached.
+        const Band newBand = bandFromFrequency(slice->frequency());
         const Band oldSliceBand = std::exchange(sliceBand, newBand);
         if (newBand != m_lastBand) {
             qCDebug(lcConnection) << "T10: band crossing" << bandLabel(m_lastBand)
@@ -28204,6 +29576,33 @@ void RadioModel::wireSliceSignals(SliceModel* slice)
         scheduleSettingsSave(slice);
     });
 
+    // ANF tuning, 5 knobs, the same route as NR1's.
+    connect(slice, &SliceModel::anfTapsChanged, this, [this, slice](int v) {
+        RxChannel* rxCh = m_wdspEngine->rxChannel(slice->sliceIndex());
+        if (rxCh) { rxCh->setAnfTaps(v); }
+        scheduleSettingsSave(slice);
+    });
+    connect(slice, &SliceModel::anfDelayChanged, this, [this, slice](int v) {
+        RxChannel* rxCh = m_wdspEngine->rxChannel(slice->sliceIndex());
+        if (rxCh) { rxCh->setAnfDelay(v); }
+        scheduleSettingsSave(slice);
+    });
+    connect(slice, &SliceModel::anfGainChanged, this, [this, slice](double v) {
+        RxChannel* rxCh = m_wdspEngine->rxChannel(slice->sliceIndex());
+        if (rxCh) { rxCh->setAnfGain(v); }
+        scheduleSettingsSave(slice);
+    });
+    connect(slice, &SliceModel::anfLeakageChanged, this, [this, slice](double v) {
+        RxChannel* rxCh = m_wdspEngine->rxChannel(slice->sliceIndex());
+        if (rxCh) { rxCh->setAnfLeakage(v); }
+        scheduleSettingsSave(slice);
+    });
+    connect(slice, &SliceModel::anfPositionChanged, this, [this, slice](NereusSDR::NrPosition p) {
+        RxChannel* rxCh = m_wdspEngine->rxChannel(slice->sliceIndex());
+        if (rxCh) { rxCh->setAnfPosition(p); }
+        scheduleSettingsSave(slice);
+    });
+
     // Receive leveler. It runs in AudioEngine, not in the receive channel;
     // any setting change republishes the whole set as one word, so the
     // audio thread never sees a torn combination.
@@ -28343,6 +29742,28 @@ void RadioModel::wireSliceSignals(SliceModel* slice)
         if (rxCh) {
             // From Thetis setup.cs:17112 [v2.10.3.15] — freq = CWPitch + tuneOffset
             rxCh->setApfFreq(static_cast<double>(m_cwPitchHz) + static_cast<double>(hz));
+        }
+        scheduleSettingsSave(slice);
+    });
+
+    // APF type, bandwidth and gain → WDSP
+    // From Thetis Project Files/Source/Console/setup.cs:35556, 17136, 17088 [v2.10.3.15]
+    // WDSP: third_party/wdsp/src/apfshadow.c:54, 161, 190
+    connect(slice, &SliceModel::apfTypeChanged, this, [this, slice](int type) {
+        if (RxChannel* rxCh = m_wdspEngine->rxChannel(slice->sliceIndex())) {
+            rxCh->setApfSelection(type);
+        }
+        scheduleSettingsSave(slice);
+    });
+    connect(slice, &SliceModel::apfBandwidthHzChanged, this, [this, slice](int hz) {
+        if (RxChannel* rxCh = m_wdspEngine->rxChannel(slice->sliceIndex())) {
+            rxCh->setApfBandwidth(static_cast<double>(hz));
+        }
+        scheduleSettingsSave(slice);
+    });
+    connect(slice, &SliceModel::apfGainChanged, this, [this, slice](int gain) {
+        if (RxChannel* rxCh = m_wdspEngine->rxChannel(slice->sliceIndex())) {
+            rxCh->setApfGain(ControlRanges::apfGainLinear(gain));
         }
         scheduleSettingsSave(slice);
     });
@@ -28781,6 +30202,9 @@ void RadioModel::loadSliceState(SliceModel* slice)
 //
 void RadioModel::pushTxModeAndBandpass()
 {
+    if (transmitHeldForUnkey()) {
+        return;   // sent at the unkey
+    }
     SliceModel* const slice = txBoundSlice();
     if (!slice) {
         return;
@@ -28813,6 +30237,14 @@ void RadioModel::pushTxModeAndBandpass()
 }
 
 // ── AM Mod Monitor accessors (NereusSDR-original) ─────────────────────────
+bool RadioModel::amModulationEnded() const
+{
+    if (m_role == Role::Remote) {
+        return m_amModKeyedOnce && !m_remoteTransmitting;
+    }
+    return m_amModKeyedOnce && !m_amModMoxOn.load(std::memory_order_acquire);
+}
+
 AmModulationAnalyzer* RadioModel::amModulationAnalyzer(int source) const
 {
     return source == 1 ? m_amModFb.get() : m_amModTx.get();
@@ -28962,6 +30394,194 @@ void RadioModel::wireFrameAndMeterForwards()
     }, Qt::DirectConnection);
 }
 
+// Part of wireConnectionSignals; separate so a test can install exactly the
+// production wiring.
+void RadioModel::wireRadioStatusForwards(LevelBacklog::Clock pttClock)
+{
+    // Phase 3M-4 bench-fix 2026-05-23 (J.J. Boyd KG4VCF): source-first
+    // PS pairing.  RadioConnection emits psPairedIqDataReceived once per
+    // packet that carries both PS DDCs (P2RadioConnection.cpp deinterleave
+    // loop + future P1RadioConnection EP6 deinterleave).  Both buffers
+    // are extracted in the same xrouter-equivalent pass, mirroring Thetis
+    // sync.c:53-58 [v2.10.3.15] InboundBlock(id=1) where pscc() takes two
+    // pointers that reference per-stream buffers from the same call.
+    //
+    // QVector<float> is NOT auto-metatyped (no Q_DECLARE_METATYPE), and
+    // the connection lives on the worker thread while PsccPump lives on
+    // main — so we go through a main-thread lambda for the same reason
+    // the iqDataReceived path does.
+    //
+    // 2026-12-25: through an EventBacklog, as are the two below. One posted
+    // event per packet has no limit when the main thread is held.
+    struct PsPair {
+        int psFbDdc{0};
+        QVector<float> psFbSamples;
+        int txMonDdc{0};
+        QVector<float> txMonSamples;
+    };
+    // Over 2 s of Protocol 2 feedback packets.
+    constexpr std::size_t kPsPairsHeld = 4096;
+    const auto psPairs = makeEventBacklog<PsPair>(this, kPsPairsHeld,
+                                                  [this](const PsPair& pair) {
+        if (m_psccPump) {
+            m_psccPump->onPsPairedIqData(pair.psFbDdc, pair.psFbSamples,
+                                         pair.txMonDdc, pair.txMonSamples);
+        }
+    });
+    connect(m_connection, &RadioConnection::psPairedIqDataReceived,
+            this, [psPairs](int psFbDdc, const QVector<float>& psFbSamples,
+                            int txMonDdc, const QVector<float>& txMonSamples) {
+        // Connection thread: shares both buffers, takes no lock.
+        psPairs->push({psFbDdc, psFbSamples, txMonDdc, txMonSamples});
+    }, Qt::DirectConnection);
+
+    // Phase 3P-H Task 4: PA telemetry → RadioStatus.
+    // Apply per-board scaling (console.cs computeAlexFwdPower / computeRefPower
+    // / convertToVolts / convertToAmps [@501e3f5]) and push the physical
+    // values into the RadioStatus model owned by RadioModel. Any UI bound to
+    // RadioStatus signals (Diagnostics → Radio Status page, S-meter PA tile)
+    // refreshes automatically.
+    //
+    // P1 full-parity §3.4 (2026-05-02): the FWD reading is routed through
+    // CalibrationController::calibratedFwdPowerWatts() inside
+    // handlePaTelemetry — see that method for the inline cite.
+    struct PaTelemetry {
+        quint16 fwdRaw{0}, revRaw{0}, exciterRaw{0};
+        quint16 userAdc0Raw{0}, userAdc1Raw{0}, supplyRaw{0};
+        bool newPowerPair{true};    // RadioConnection::paPowersAreNewPair
+        // When it came, and its number: this thread may read it much later,
+        // and the oldest are dropped when too many wait.
+        qint64 takenNs{0};
+        quint32 number{0};
+    };
+    // About 1 s of the status frames a keyed radio sends, one per ms.
+    constexpr std::size_t kStatusFramesHeld = 1024;
+    m_lastPaTelemetryNumber = 0;
+    const auto telemetry = makeEventBacklog<PaTelemetry>(this, kStatusFramesHeld,
+                                                         [this](const PaTelemetry& t) {
+        if (t.number != m_lastPaTelemetryNumber + 1) {
+            m_pulsedTuneGate.readingsLost();
+        }
+        m_lastPaTelemetryNumber = t.number;
+        handlePaTelemetry(t.fwdRaw, t.revRaw, t.exciterRaw,
+                          t.userAdc0Raw, t.userAdc1Raw, t.supplyRaw, t.newPowerPair, t.takenNs);
+    });
+    connect(m_connection, &RadioConnection::paTelemetryUpdated,
+            this, [telemetry, connection = m_connection, number = quint32(0)](
+                      quint16 fwdRaw, quint16 revRaw, quint16 exciterRaw,
+                      quint16 userAdc0Raw, quint16 userAdc1Raw,
+                      quint16 supplyRaw) mutable {
+        // Connection thread: copies a few numbers, takes no lock.
+        const qint64 takenNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+        telemetry->push({fwdRaw, revRaw, exciterRaw,
+                         userAdc0Raw, userAdc1Raw, supplyRaw,
+                         connection->paPowersAreNewPair(), takenNs, ++number});
+    }, Qt::DirectConnection);
+
+    // R-R3-32 (parity Task 6): the connection's PA drain and supply volts
+    // are PA readings too (paReadings()).
+    // 2026-12-25: a sagging supply passes the 0.05 V step on many status
+    // frames, so only the newest value waits.
+    const auto paVolts = makeLatestValue<float>(this, [this](float) { emit paReadingsChanged(); });
+    connect(m_connection, &RadioConnection::userAdc0Changed,
+            this, [paVolts](float volts) { paVolts->push(volts); }, Qt::DirectConnection);
+    connect(m_connection, &RadioConnection::supplyVoltsChanged,
+            this, [paVolts](float volts) { paVolts->push(volts); }, Qt::DirectConnection);
+
+    // H.5: P1/P2 status-frame mic_ptt → MoxController PTT-source dispatch.
+    // Source: Thetis console.cs:25426 [v2.10.3.13] PollPTT:
+    //   bool mic_ptt = (dotdashptt & 0x01) != 0; // PTT from radio
+    // P1 bit-source: networkproto1.c:329 [v2.10.3.13] ControlBytesIn[0] & 0x1
+    // P2 bit-source: network.c:689 [v2.10.3.13] ReadBufp[0] & 0x1
+    //
+    // m_connection lives on the connection thread; m_moxController lives on the
+    // main thread.  Qt::AutoConnection would queue across threads automatically,
+    // but explicit QueuedConnection documents the intent and is always correct
+    // for cross-thread slot dispatch.
+    if (m_moxController) {
+        // After a stall only the newest level counts: a press and a release
+        // that both happened in it key nothing, and a level that is the
+        // same again changes nothing (JJ, 2026-12-25). A shorter wait hands
+        // over every level, so a quick tap still keys. The limit is above
+        // the 200 ms between an idle radio's status frames (kStatusIntervalIdleMs,
+        // P1RadioConnection.h), so past it a radio that still sends has
+        // reported again and the newest level is a current one. If the radio
+        // has gone silent, the newest level is the last one it sent, and the
+        // loss of the link ends it.
+        MoxController* const mox = m_moxController;
+        const auto micPtt = makeLevelBacklog(mox, kStatusFramesHeld, kOldPressLimit,
+                                             [mox](bool pressed, bool, bool pressAlreadyOver) {
+            const QPointer<MoxController> alive(mox);
+            mox->onMicPttFromRadio(pressed);
+            if (alive && pressAlreadyOver) {
+                mox->onPressAlreadyOver(&MoxController::onMicPttFromRadio);
+            }
+        }, Qt::QueuedConnection, pttClock);
+        connect(m_connection, &RadioConnection::micPttFromRadio, mox,
+                [micPtt](bool pressed) {
+            // Connection thread: takes no lock.
+            micPtt->push(pressed);
+        }, Qt::DirectConnection);
+    }
+}
+
+void RadioModel::wireVoxKeying(std::chrono::steady_clock::time_point (*clock)(),
+                               std::function<bool()> hearsSound)
+{
+    m_voxHearsSound = hearsSound ? std::move(hearsSound)
+                                 : [this]() { return m_txChannel->voxHearsSound(); };
+    constexpr std::chrono::milliseconds kCheckEvery{20};
+    if (!m_voxFreshSoundTimer) {
+        m_voxFreshSoundTimer = new QTimer(this);
+        m_voxFreshSoundTimer->setInterval(kCheckEvery);
+        connect(m_voxFreshSoundTimer, &QTimer::timeout, this, &RadioModel::checkVoxFreshSound);
+    }
+    constexpr std::size_t kVoxLevelsHeld = 64;
+    const auto levels = makeLevelBacklog(this, kVoxLevelsHeld, kOldPressLimit,
+                                         [this](bool active, bool old) { onVoxLevel(active, old); },
+                                         Qt::AutoConnection, clock);
+    connect(m_txChannel, &TxChannel::voxActiveChanged, this, [levels](bool active) {
+        // The transmit worker's thread: takes no lock.
+        levels->push(active);
+    }, Qt::DirectConnection);
+}
+
+void RadioModel::onVoxLevel(bool active, bool old)
+{
+    m_voxFreshSoundTimer->stop();
+    if (!m_moxController) { return; }
+    if (active && old) {
+        // The main thread was held, and the sound that set VOX off is from
+        // then. VOX stays active for its hang time after a sound and says
+        // nothing more while a sound goes on, so look for sound made now.
+        m_moxController->onVoxActive(false);
+        m_voxFreshSoundChecks = 0;
+        m_voxFreshSoundTimer->start();
+        return;
+    }
+    m_moxController->onVoxActive(active);
+}
+
+void RadioModel::checkVoxFreshSound()
+{
+    if (!m_txChannel || !m_moxController || !m_transmitModel.voxEnabled()) {
+        m_voxFreshSoundTimer->stop();
+        return;
+    }
+    if (ProgramStopWatch::programCatchingUp()) {
+        // The whole program was stopped: the sound may be from then.
+        m_voxFreshSoundChecks = 0;
+        return;
+    }
+    // The first 100 ms may still bring audio that was on its way here.
+    constexpr int kChecksSkipped = 5;
+    const bool sound = m_voxHearsSound();
+    if (++m_voxFreshSoundChecks <= kChecksSkipped || !sound) { return; }
+    m_voxFreshSoundTimer->stop();
+    m_moxController->onVoxActive(true);
+}
+
 void RadioModel::connectSsbModFeedback()
 {
     // SSB Mod Monitor's PA FB: the same feedback samples PureSignal corrects
@@ -29041,8 +30661,32 @@ void RadioModel::applyTxAntennaFromBoundSlice()
     }
 
     // AlexController remains the single safety gate for blocked ANT2/ANT3.
+    const QScopedValueRollback<bool> own(m_txAntennaRowFromSlice, true);
     m_alexController.setTxAnt(
         bandFromFrequency(slice->frequency()), antNum);
+}
+
+void RadioModel::followTxAntennaRow(Band band)
+{
+    if (m_role != Role::Local || m_txAntennaRowFromSlice) {
+        return;
+    }
+    const QList<SliceModel*> slices = m_slices;
+    for (SliceModel* slice : slices) {
+        if (slice != nullptr && bandFromFrequency(slice->frequency()) == band) {
+            slice->setTxAntenna(QStringLiteral("ANT%1").arg(m_alexController.txAnt(band)));
+        }
+    }
+}
+
+void RadioModel::refreshReceiveTxAntenna()
+{
+    // Keyed, the relays hold the transmit routing; the receive routing goes
+    // out when the radio returns to receive (onMoxHardwareFlipped).
+    if (!m_alexRoutingTx
+        && m_alexController.txAnt(transmitSliceBand()) != m_receiveTxAntSent) {
+        applyAlexAntennaForBand(m_lastBand);
+    }
 }
 
 // Apply AlexController state to the wire. Called from three triggers:
@@ -29067,6 +30711,13 @@ void RadioModel::applyAlexAntennaForBand(Band band, bool isTx)
 
     const BoardCapabilities& caps = boardCapabilities();
 
+    // The receive message carries the transmit antenna too, and break-in CW
+    // transmits on it with no key-down message of its own, so it is the
+    // transmit slice's. With one slice that is `band`. Thetis has one
+    // transmit VFO and reads TxAnt at the band it is given (Alex.cs:310-413).
+    const Band txBand = isTx ? band : transmitSliceBand();
+    if (!isTx) { m_receiveTxAntSent = m_alexController.txAnt(txBand); }
+
     AntennaRouting r;
     r.tx = isTx;  // Carried through for P2 MOX-aware wire reapply (3M-1 will consult).
 
@@ -29082,7 +30733,7 @@ void RadioModel::applyAlexAntennaForBand(Band band, bool isTx)
         if (auto* p1 = qobject_cast<P1RadioConnection*>(m_connection)) {
             const Band rxBand = isTx ? band : m_keptRxAntennaBand.value_or(band);
             const AlexController::IoBoardAerials a =
-                m_alexController.hl2IoBoardAerials(band, rxBand, isTx);
+                m_alexController.hl2IoBoardAerials(txBand, rxBand, isTx);
             QMetaObject::invokeMethod(p1, [p1, a]() { p1->setIoBoardAerials(a.mode, a.ports); });
         }
     }
@@ -29100,7 +30751,7 @@ void RadioModel::applyAlexAntennaForBand(Band band, bool isTx)
         return;
     }
 
-    const int txAnt = m_alexController.txAnt(band);  // 1..3
+    const int txAnt = m_alexController.txAnt(txBand);  // 1..3
 
     int  rxOnlyAnt;
     int  trxAnt;
@@ -29418,7 +31069,8 @@ void RadioModel::republishAlexAdcSlices()
         // available to it.
         quint8 physicalFilter = 0;
         if (ocFilterPath) {
-            physicalFilter = m_ocMatrix.maskFor(band, /*tx=*/false);
+            physicalFilter = m_ocMatrix.maskFor(
+                BandDefaults::outputPinBandFromFrequency(hz), /*tx=*/false);
         }
         if (physicalFilter == 0) {
             physicalFilter = preselectorFor(chain, hz);
@@ -29943,7 +31595,8 @@ void RadioModel::republishAlexAdcSlices()
                 const double hz = static_cast<double>(SharedInputLowPass::ruleHz(rule, c));
                 if (hl2) {
                     const quint8 pins = quint8(
-                        m_ocMatrix.maskFor(bandFromFrequency(hz), /*tx=*/false)
+                        m_ocMatrix.maskFor(BandDefaults::outputPinBandFromFrequency(hz),
+                                           /*tx=*/false)
                         & ~SharedInputLowPass::kN2adrBroadcastHighPassBit);
                     if (pins != 0) { return 0x100 | int(pins); }
                 }
@@ -30010,6 +31663,11 @@ void RadioModel::republishAlexAdcSlices()
     if (m_connection == nullptr) {
         // Disconnected: AlexController's state still updated above, which is
         // what the CH indicator and FilterPolicyDialog read. Nothing to send.
+        return;
+    }
+
+    if (m_receiverUpdateDepth > 0) {
+        m_receiverUpdate.alexRxBpf = bpf;
         return;
     }
 
@@ -30334,9 +31992,76 @@ void RadioModel::wireWidebandConnection()
             {widebandEpoch, generation, geometry->generation}, *rate);
         if (source != previous) { emit widebandSourceChanged(adc); }
     });
+    // 2026-12-25: each hop keeps at most about 2 s of frames per ADC (the
+    // radio sends one each 70 ms, m_wbUpdateRate). With the reader held, the
+    // oldest frames drop instead of piling up.
+    constexpr std::size_t kWidebandFramesHeld = 30;
+    using Geometry = decltype(m_widebandFftEngines[0]->geometry());
+    struct Capture {
+        quint64 captureGeneration{0};
+        Geometry geometry;
+        QVector<float> samples;
+        qint64 producedAtNs{0};
+    };
+    struct Spectrum {
+        quint64 captureGeneration{0};
+        Geometry geometry;
+        qint64 producedAtNs{0};
+        QVector<float> bins;
+    };
+    std::array<std::shared_ptr<FrameBacklog<Capture>>, 2> captures;
+    for (int adcIdx = 0; adcIdx < int(captures.size()); ++adcIdx) {
+        if (!captureEpochs[adcIdx]) { continue; }
+        // Serialize publication with model teardown and configuration.
+        // Retained tokens are safe after the P2 QObject is destroyed.
+        const auto spectra = makeFrameBacklog<Spectrum>(this, kWidebandFramesHeld,
+            [this, widebandEpoch, adcIdx,
+             captureEpoch = captureEpochs[adcIdx]](const Spectrum& spectrum) {
+            const Geometry& geometry = spectrum.geometry;
+            if (widebandEpoch != m_widebandConnectionEpoch.load(std::memory_order_acquire)
+                || spectrum.captureGeneration != captureEpoch->load(std::memory_order_acquire)
+                || geometry != m_widebandFftEngines[adcIdx]->geometry()
+                || !widebandAdcRateHz(adcIdx)) {
+                return;
+            }
+            const auto previous = m_widebandSpectrumCache.source(adcIdx);
+            const auto source = m_widebandSpectrumCache.configureSource(adcIdx,
+                {widebandEpoch, spectrum.captureGeneration, geometry->generation},
+                geometry->adcRateHz);
+            if (!source) {
+                return;
+            }
+            if (source != previous) {
+                emit widebandSourceChanged(adcIdx);
+            }
+            const WidebandSpectrumFrame frame{*source, spectrum.producedAtNs, spectrum.bins};
+            if (widebandSourceDescriptor(adcIdx) != source
+                || !m_widebandSpectrumCache.publish(frame)) {
+                return;
+            }
+            emit widebandSpectrumAvailable(adcIdx, source->sourceGeneration);
+            if (widebandSourceDescriptor(adcIdx) == source) {
+                emit widebandSpectrumReady(adcIdx, frame.rawDbBins);
+            }
+        });
+        captures[adcIdx] = makeFrameBacklog<Capture>(
+            &m_widebandDispatchContext, kWidebandFramesHeld,
+            [this, widebandEpoch, adcIdx, captureEpoch = captureEpochs[adcIdx],
+             spectra](const Capture& capture) {
+            if (widebandEpoch != m_widebandConnectionEpoch.load(std::memory_order_acquire)
+                || capture.captureGeneration != captureEpoch->load(std::memory_order_acquire)
+                || capture.geometry != m_widebandFftEngines[adcIdx]->geometry()) {
+                return;
+            }
+            QVector<float> bins;
+            m_widebandFftEngines[adcIdx]->computeFft(capture.samples, bins);
+            spectra->push({capture.captureGeneration, capture.geometry,
+                           capture.producedAtNs, bins}, kWidebandFramesHeld);
+        });
+    }
     connect(p2, &P2RadioConnection::widebandFrameReadyForGeneration,
             &m_widebandDispatchContext,
-            [this, widebandEpoch, captureEpochs](int adcIdx,
+            [this, widebandEpoch, captureEpochs, captures](int adcIdx,
                 quint64 captureGeneration, const QVector<float>& samples,
                 qint64 producedAtNs) {
         if (widebandEpoch != m_widebandConnectionEpoch.load(std::memory_order_acquire)
@@ -30354,48 +32079,8 @@ void RadioModel::wireWidebandConnection()
             || producedAtNs < geometry->configuredAtNs) {
             return;
         }
-        QMetaObject::invokeMethod(&m_widebandDispatchContext,
-            [this, widebandEpoch, adcIdx, captureGeneration,
-             captureEpoch = captureEpochs[adcIdx], geometry, samples, producedAtNs]() {
-            if (widebandEpoch != m_widebandConnectionEpoch.load(std::memory_order_acquire)
-                || captureGeneration != captureEpoch->load(std::memory_order_acquire)
-                || geometry != m_widebandFftEngines[adcIdx]->geometry()) {
-                return;
-            }
-            QVector<float> bins;
-            m_widebandFftEngines[adcIdx]->computeFft(samples, bins);
-            // Serialize publication with model teardown and configuration.
-            // Retained tokens are safe after the P2 QObject is destroyed.
-            QMetaObject::invokeMethod(this,
-                [this, widebandEpoch, adcIdx, captureGeneration, captureEpoch,
-                 geometry, producedAtNs, bins = std::move(bins)]() {
-                if (widebandEpoch != m_widebandConnectionEpoch.load(std::memory_order_acquire)
-                    || captureGeneration != captureEpoch->load(std::memory_order_acquire)
-                    || geometry != m_widebandFftEngines[adcIdx]->geometry()
-                    || !widebandAdcRateHz(adcIdx)) {
-                    return;
-                }
-                const auto previous = m_widebandSpectrumCache.source(adcIdx);
-                const auto source = m_widebandSpectrumCache.configureSource(adcIdx,
-                    {widebandEpoch, captureGeneration, geometry->generation},
-                    geometry->adcRateHz);
-                if (!source) {
-                    return;
-                }
-                if (source != previous) {
-                    emit widebandSourceChanged(adcIdx);
-                }
-                const WidebandSpectrumFrame frame{*source, producedAtNs, std::move(bins)};
-                if (widebandSourceDescriptor(adcIdx) != source
-                    || !m_widebandSpectrumCache.publish(frame)) {
-                    return;
-                }
-                emit widebandSpectrumAvailable(adcIdx, source->sourceGeneration);
-                if (widebandSourceDescriptor(adcIdx) == source) {
-                    emit widebandSpectrumReady(adcIdx, frame.rawDbBins);
-                }
-            }, Qt::AutoConnection);
-        }, Qt::AutoConnection);
+        captures[adcIdx]->push({captureGeneration, geometry, samples, producedAtNs},
+                               kWidebandFramesHeld);
     }, Qt::DirectConnection);
 }
 
@@ -31477,6 +33162,9 @@ void RadioModel::noteOfflineReceiverPropertyEdit()
 // re-save the same state, which is harmless.
 void RadioModel::flushPendingSettingsSave()
 {
+    // A plugin's controls are otherwise looked at every few seconds, so the
+    // last ones moved before a quit or disconnect are taken here.
+    if (m_rxPlugins != nullptr) { m_rxPlugins->captureAll(); }
     flushPendingSettingsSave(SettingsSaveMode::Blocking);
 }
 
@@ -31831,6 +33519,12 @@ void RadioModel::updatePcCaptureDemand()
 
 void RadioModel::teardownConnection()
 {
+    // PA gain calibration: unkey and put the tune power, the slice and the
+    // profile back while the connection and the slices still exist, before
+    // the per-band tune power is saved below.
+    if (m_paGainCalService) {
+        m_paGainCalService->radioDisconnected();
+    }
     m_radioStatus.setPowerSampleObserved(false);
     m_nnrLoadWarnings.clear();
     for (SliceModel* slice : std::as_const(m_slices)) {
@@ -32061,6 +33755,8 @@ void RadioModel::teardownConnection()
     // [v2.10.3.13]) at session end.
     m_pendingTuneOff = false;
     m_isTuning       = false;
+    updateStationOnAirLock();
+    endTunePulsing();
     // Task 7: the manual key TUN set is cleared with the session's TUN state
     // (completeTuneOff will not run for it now).
     if (m_moxController) {
@@ -32234,7 +33930,7 @@ void RadioModel::teardownConnection()
 
     // 3M-1c L.1: drop the per-MAC scope on the profile manager so subsequent
     // mutators silently no-op until the next connectToRadio() sets a new MAC.
-    // R-R3-49 (parity Task 3): and a window sees the Core has no profiles.
+    // A window keeps showing the profile it had (publishTxProfiles).
     scopeTxProfiles(QString());
 
     // Phase 4 Agent 4A of #167: drop PaProfileManager MAC scope (mirrors
@@ -32328,8 +34024,10 @@ void RadioModel::teardownConnection()
     // Retire model-thread profile callbacks and their deferred EQ tick first.
     bindCfcProfileChannel(nullptr);
     bindTxEqProfileChannel(nullptr);
+    const bool hadTxChannel = m_txChannel != nullptr;
     m_txChannel = nullptr;
     syncTransmitCutTargets();
+    if (hadTxChannel) { emit txChannelChanged(nullptr); }
     // Task 33: nothing reports a TX drain any more.
     if (m_moxController) {
         m_moxController->setAwaitsTxDrain(false);
@@ -32671,6 +34369,8 @@ void RadioModel::onConnectionStateChanged(ConnectionState state)
             m_radioLinkDown = true;
         } else if (state == ConnectionState::Connected) {
             m_radioLinkDown = false;
+            // Protocol 1 repeats the last level it read while the link is down.
+            if (wasRadioLinkDown) { m_moxController->requireNewMicPress(); }
         }
     }
 
@@ -32705,6 +34405,7 @@ void RadioModel::onConnectionStateChanged(ConnectionState state)
             m_autoConnectInProgress = false;
             m_autoConnectChosenMac.clear();
         }
+        m_operatorConnect = false;
         // ── 3M-1c Phase L.2: TwoToneController power-on gate ─────────────────
         // The controller's setActive(true) refuses to engage unless powerOn
         // is true (mirrors !console.PowerOn at setup.cs:11063 [v2.10.3.13]).
@@ -32887,7 +34588,11 @@ void RadioModel::onConnectionStateChanged(ConnectionState state)
         // two-tone off, MOX and the relay off to the connection at once. It
         // does nothing when nothing is keyed.
         if (m_role == Role::Local) {
-            stopAllTx(QStringLiteral("The link to the radio was lost, so transmitting stopped."));
+            stopAllTx(kLinkLostStopText);
+            // JJ, 2026-12-26: the link comes back with nothing armed. The
+            // radio's own PTT needs a new press, VOX a new switch-on.
+            m_moxController->requireNewMicPress();
+            m_transmitModel.setVoxEnabled(false);
         }
         // Per-radio peripherals refactor (2026-05-26): same teardown as
         // Disconnected so peripheral sockets don't stay attached across a
@@ -33454,6 +35159,15 @@ void RadioModel::stopAllTx(const QString& message)
     // changes nothing on the transmit path.
     emit stopAllTxRequested();
 
+    // A PA gain calibration ends with every Stop All TX, at a prompt too,
+    // once the stop itself is done.
+    const QPointer<RadioModel> stopLifetime(this);
+    const auto endCalibration = qScopeGuard([stopLifetime, message]() {
+        if (stopLifetime && stopLifetime->m_paGainCalService) {
+            stopLifetime->m_paGainCalService->transmitStopped(message);
+        }
+    });
+
     // From Thetis console.cs:45324 [v2.10.3.15]: StopAllTx
     const bool moxOn = mox();
     const bool manualMoxOn = m_moxController && m_moxController->isManualMox();
@@ -33539,6 +35253,56 @@ void RadioModel::stopAllTx(const QString& message)
     emit transmitStopped(message);
 }
 
+bool RadioModel::anythingKeyed() const
+{
+    return mox() || (m_moxController && m_moxController->isManualMox())
+        || m_isTuning
+        || (m_twoToneController
+            && (m_twoToneController->isActive() || m_twoToneController->isActivationInFlight()))
+        || endOfOverTailActive()
+        // Early fix wave C1: the radio's keyer, which keys with MOX off.
+        || cwRadioMayBeKeyed()
+        // CW transmit: the CWX sender, which keys with MOX off too.
+        || (m_cwxSender && m_cwxSender->isSending())
+        // R-CW-36: and the serial key reader.
+        || (m_cwSerialKey && m_cwSerialKey->isKeying())
+        // Hot keys (R-HK-13): and comma and period.
+        || (m_cwSoftPaddle && m_cwSoftPaddle->isKeying());
+}
+
+void RadioModel::syncTransmitCutTargets()
+{
+    m_transmitCutLine->setTargets(m_connection, m_txChannel);
+    if (m_connection) {
+        connect(m_connection, &RadioConnection::transmitCutAfterSendGap,
+                this, &RadioModel::onTransmitCutAfterSendGap,
+                static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::UniqueConnection));
+    }
+}
+
+void RadioModel::onTransmitCutAfterSendGap()
+{
+    if (!m_connection || sender() != m_connection) { return; }
+    // A calibration, and a tuner's TUNE that waits for the amplifier, would
+    // key by themselves later.
+    const bool tunerWaits = m_tgxlAutotuneInProgress && !m_isTuning;
+    if (!anythingKeyed() && !transmitReleaseInProgress() && !tunerWaits
+        && !(m_paGainCalService && m_paGainCalService->isActive())) {
+        // The end of a release (ptt_out, or receive before the CAT TX held
+        // for it runs) reads as unkeyed here.
+        emit sendGapWhileUnkeyed();
+        QMetaObject::invokeMethod(m_connection, &RadioConnection::clearTransmitCut,
+                                  Qt::QueuedConnection);
+        return;
+    }
+    const QPointer<RadioModel> self(this);
+    if (tunerWaits) { finishTgxlAutotuneCycle(kLinkLostStopText); }
+    if (self) { catchUpTransmitCut(kLinkLostStopText); }
+    if (!self) { return; }
+    if (m_moxController) { m_moxController->requireNewMicPress(); }
+    m_transmitModel.setVoxEnabled(false);
+}
+
 // ---------------------------------------------------------------------------
 // The transmit cut's catch-up (2026-10-15). NereusSDR-original.
 // A thread other than main cut the transmit through m_transmitCutLine (RF
@@ -33555,21 +35319,11 @@ void RadioModel::catchUpTransmitCut(const QString& stopText)
     // watchdog's say, started it) finishes by itself, and the cut has
     // already taken the radio off the air: stopping it again would only
     // report the stop twice. Anything else still keyed is stopped.
-    const bool stillKeyed = mox() || (m_moxController && m_moxController->isManualMox())
-        || m_isTuning
-        || (m_twoToneController
-            && (m_twoToneController->isActive() || m_twoToneController->isActivationInFlight()))
-        || endOfOverTailActive()
-        // Early fix wave C1: the radio's keyer, which keys with MOX off.
-        || cwRadioMayBeKeyed()
-        // CW transmit: the CWX sender, which keys with MOX off too.
-        || (m_cwxSender && m_cwxSender->isSending())
-        // R-CW-36: and the serial key reader.
-        || (m_cwSerialKey && m_cwSerialKey->isKeying())
-        // Hot keys (R-HK-13): and comma and period.
-        || (m_cwSoftPaddle && m_cwSoftPaddle->isKeying());
-    if (stillKeyed || !transmitReleaseInProgress()) {
+    if (anythingKeyed() || !transmitReleaseInProgress()) {
         stopAllTx(stopText);
+    } else {
+        // But what waits for the end of that release must not key then.
+        emit stopAllTxRequested();
     }
     // CW transmit (early re-review): the CWX sender is stopped and its key
     // bits released before the cut can clear. The connection keeps the key
@@ -33858,6 +35612,124 @@ bool RadioModel::endTuneIfRequest(quint64 tag, quint64 expectedAcceptedGeneratio
     return true;
 }
 
+// The calibration reads the power of a steady carrier; Thetis's runs without
+// chkTUN, on a sine of its own (CalibratePAGain, console.cs:10241
+// [v2.10.3.15]), so its pulse option never reaches it either.
+// A tuner starts its TUNE through continueTgxlAutotuneAfterStandby, on every
+// path: its own button, the Tuner panel, a remote device's tuner button, and
+// a client that asks as it asks a FlexRadio.
+bool RadioModel::tuneShouldPulse() const
+{
+    return m_transmitModel.pulsedTune() && m_transmitModel.pulsedTuneTiming().pulses()
+        && !m_tunerStartsTune && !(m_tunerModel && m_tunerModel->isTuning())
+        && !(m_paGainCalService && m_paGainCalService->holdsTuneSettings());
+}
+
+// From Thetis console.cs:30069-30093 [v2.10.3.15] (chkTUN_CheckedChanged:
+// _tune_pulse_enabled picks SetupTunePulse or the steady tone). Departure:
+// Thetis pulses even when the pulse does not fit its period and the pulses
+// run together; ours is then steady, as Setup says.
+void RadioModel::startTuneTone(double signedFreqHz, double magnitude)
+{
+    refreshPulsedTuneMinOnMs();
+    const bool pulse = tuneShouldPulse();
+    m_tuneTonePulses = pulse;
+    m_tuneMostWatts = 0.0;
+    m_swrCouldTripTune = true;
+    if (m_txChannel) {
+        if (pulse) {
+            m_txChannel->setTunePulse(signedFreqHz, magnitude, m_transmitModel.pulsedTuneRate(),
+                                      m_transmitModel.pulsedTuneOnPercent() / 100.0,
+                                      m_transmitModel.pulsedTuneRampMs() / 1000.0);
+        } else {
+            m_txChannel->setTuneTone(true, signedFreqHz, magnitude);
+        }
+    }
+    if (pulse) {
+        m_pulsedTuneGate.start({m_transmitModel.pulsedTuneRate(),
+                                m_transmitModel.pulsedTuneOnPercent() / 100.0,
+                                double(m_transmitModel.pulsedTuneRampMs())},
+                               m_lastRadioInfo.protocol == ProtocolVersion::Protocol2,
+                               paTelemetryNowNs());
+    } else {
+        m_pulsedTuneGate.stop();
+    }
+    m_transmitModel.setTunePulsing(pulse);
+}
+
+// What the tune power is set to, before any limit, so it is never less than
+// what is sent. SetPowerUsingTargetDBM's txMode 1 (TransmitModel::
+// setPowerUsingTargetDbm). The Hermes Lite 2's Tune slider is not in watts; it
+// is a radio of 5 W, so the number is not below its watts either.
+double RadioModel::commandedTuneWatts() const
+{
+    switch (m_transmitModel.tuneDrivePowerSource()) {
+        case DrivePowerSource::DriveSlider: return m_transmitModel.power();
+        case DrivePowerSource::TuneSlider:  return m_transmitModel.tunePowerForBand(driveTxBand());
+        case DrivePowerSource::Fixed:       break;
+    }
+    return m_transmitModel.tunePower();
+}
+
+// A pulsing TUNE whose readings cannot be believed goes steady, so that SWR
+// protection reads it as it reads any TUNE. It goes on pulsing where a steady
+// TUNE would get nothing from the protection either (couldTripTune):
+//   - protection is off, or the HF PA is: ingest() never trips;
+//   - "Ignore when Tune Pwr <" covers it: ingest() passes any SWR;
+//   - its power is no more than the trip floor, 5 W (2 x PWR on an
+//     ANAN-8000D): ingest() takes no SWR there as high.
+// The power for the last two is the larger of the highest set in this TUNE,
+// which no reading can get wrong, and the highest the readings allow, for a
+// radio that sends more than was set. Every setting is read each time, so the
+// first reading after a change decides.
+void RadioModel::checkPulsedTuneReadings()
+{
+    m_tuneMostWatts = std::max(m_tuneMostWatts, commandedTuneWatts());
+    m_swrProt.setAlexFwdLimit(swrAlexFwdLimit(m_hardwareProfile.model, m_transmitModel.power()));
+    const bool could =
+        m_swrProt.couldTripTune(std::max(m_tuneMostWatts, m_pulsedTuneGate.mostPulseWatts()));
+    if (could && !m_swrCouldTripTune) {
+        // The drive may only now have come up.
+        m_pulsedTuneGate.countNoPowerAgain();
+    }
+    m_swrCouldTripTune = could;
+    // A latched wind-back holds the power down until the key is released,
+    // whatever is read.
+    if (could && m_pulsedTuneGate.shouldGoSteady() && !m_swrProt.windBackLatched()) {
+        goOnWithSteadyTune();
+    }
+}
+
+void RadioModel::goOnWithSteadyTune()
+{
+    qCInfo(lcDsp) << "Pulsed TUNE: the power readings do not show the pulses; the carrier goes steady";
+    holdTuneSteady();
+}
+
+void RadioModel::holdTuneSteady()
+{
+    if (m_txChannel) {
+        m_txChannel->holdTunePulse();
+    }
+    m_pulsedTuneGate.carrierGoesSteady(paTelemetryNowNs());
+    m_transmitModel.setTunePulsing(false);
+}
+
+void RadioModel::steadyTuneForTuner()
+{
+    if (m_isTuning && m_transmitModel.tunePulsing()) {
+        qCInfo(lcDsp) << "Pulsed TUNE: a tuner is tuning on it; the carrier goes steady";
+        holdTuneSteady();
+    }
+}
+
+void RadioModel::endTunePulsing()
+{
+    m_tuneTonePulses = false;
+    m_pulsedTuneGate.stop();
+    m_transmitModel.setTunePulsing(false);
+}
+
 void RadioModel::setTune(bool on, const KeyerIdentity& keyer)
 {
     const KeyerIdentity requester = keyer;
@@ -33883,7 +35755,7 @@ void RadioModel::setTune(bool on)
     //
     // 3M-1a scope: all side-effects listed in pre-code review §3.2/§3.3 except:
     //   - 2-TONE pre-stop (3M-3a)
-    //   - _tune_pulse_enabled path (3M-3a)
+    //   - _tune_pulse_enabled path (added since: startTuneTone)
     //   - SetPowerUsingTargetDBM full dBm-target logic (3M-3a)
     //   - ATU async tune, NetworkIO.SetUserOut*, Apollo auto-tune (deferred)
     //   - UI BackColor changes (H.3 territory)
@@ -33964,6 +35836,13 @@ void RadioModel::setTune(bool on)
             return;
         }
 
+        // A TUNE press ends a running PA gain calibration, whose own TUNE is
+        // let through, and does nothing else.
+        if (m_moxController && m_moxController->interceptKey()) {
+            if (admissionLifetime) { emit tuneRefused(MoxController::stoppedCalibrationText()); }
+            return;
+        }
+
         const KeyerIdentity requester = m_tuneKeyer != nullptr ? *m_tuneKeyer
             : KeyerIdentity::station(PttMode::Manual);
         const QPointer<RadioModel> lifetime(this);
@@ -34008,6 +35887,18 @@ void RadioModel::setTune(bool on)
             // does (console.cs:46724-46747 [v2.10.3.15]).
             applyDriveSliderPower();
             if (!lifetime || !tuneCycleCurrent(serial)) { return; }
+            // Pressed again before the last TUNE had wound down: a new TUNE,
+            // so it takes the pulse option as it is now. A pulse generator
+            // held on (goOnWithSteadyTune) that the unkey has stopped sends
+            // nothing when keyed again, so its tone is always put on again.
+            if (pendingOff && (tuneShouldPulse() || m_tuneTonePulses)) {
+                const bool levelInTone = m_hardwareProfile.model == HPSDRModel::HERMESLITE
+                    && m_transmitModel.tuneDrivePowerSource() == DrivePowerSource::TuneSlider;
+                startTuneTone(signedTuneToneHz(m_savedTxDspMode, m_tunePitchHz),
+                              levelInTone ? m_transmitModel.txPostGenToneMag()
+                                          : TxChannel::kMaxToneMag);
+                if (!lifetime || !tuneCycleCurrent(serial)) { return; }
+            }
             if (pendingOff || !m_moxController->isMox()) { m_moxController->setTune(true, requester); }
             return;
         }
@@ -34018,6 +35909,7 @@ void RadioModel::setTune(bool on)
         // in 3M-1a (no subscriber reads m_isTuning during TUN-on setup), but
         // matches Thetis ordering for future maintainers reading side-by-side.
         m_isTuning = true;
+        updateStationOnAirLock();
 
         // #202 deep-fix: propagate TUNE state to TransmitModel so its
         // m_tune flag (read by SetPowerUsingTargetDBM at TransmitModel.cpp:935-945)
@@ -34109,10 +36001,10 @@ void RadioModel::setTune(bool on)
         //       if (chkTUN.Checked) radio.GetDSPTX(0).TXPostGenRun = 1;
         //       Audio.RadioVolume = ...;
         //   }
-        if (m_txChannel) {
-            m_txChannel->setTuneTone(true, signedFreq, TxChannel::kMaxToneMag);
-            if (!lifetime || !tuneCycleCurrent(serial)) { return; }
-        }
+        // Pulsed TUNE takes this place when its option is on
+        // (console.cs:30069-30093 [v2.10.3.15]).
+        startTuneTone(signedFreq, TxChannel::kMaxToneMag);
+        if (!lifetime || !tuneCycleCurrent(serial)) { return; }
 
         // ── CW→LSB/USB TX DSP MODE SWAP ────────────────────────────────────────
         // D6 (R-CW-30): only the TX channel's mode changes; the slice stays
@@ -34191,8 +36083,7 @@ void RadioModel::setTune(bool on)
         // the TXBand setter loaded (TunePWR = tunePower_by_band[(int)value]; //MW0LGE_22b),
         // and gbb = GainByBand(TXBand, new_pwr). TXBand holds through a
         // retune while keyed (//[2.10.3.6]MW0LGE no band change on TX fix)
-        // until the next band change, so a TUNE after that unkey drives
-        // the held band.
+        // until the unkey, so a TUNE after that drives the new band.
         const Band currentBand = driveTxBand();
 
         // tunePower retained as a local for the SwrProtectionController
@@ -34272,6 +36163,7 @@ void RadioModel::setTune(bool on)
                     && m_txChannel) {
                     m_txChannel->setTuneTone(false, signedFreq,
                                              TxChannel::kMaxToneMag);
+                    endTunePulsing();
                     if (!lifetime || !tuneCycleCurrent(serial)) { return; }
                 }
             }
@@ -34330,7 +36222,7 @@ void RadioModel::setTune(bool on)
         // actually bound to. Reading the active slice here would put the
         // tune carrier on whichever slice the operator was looking at.
         SliceModel* const tuneSlice = txBoundSlice();
-        if (tuneSlice && m_connection) {
+        if (tuneSlice && m_connection && !transmitHeldForUnkey()) {
             // Dial plus XIT, not the raw dial: Thetis applies the TUNE offset
             // to tx_freq, which already carries XIT
             // (console.cs:31782-31783 then 31845-31860 [v2.10.3.15]).
@@ -35485,6 +37377,9 @@ void RadioModel::completeTuneOff()
         m_txChannel->setTuneTone(false, 0.0, 0.0);
         if (!lifetime || !tuneCycleCurrent(serial)) { return; }
     }
+    // From Thetis console.cs:30156 [v2.10.3.15]: _tune_pulse_on = false;
+    endTunePulsing();
+    if (!lifetime || !tuneCycleCurrent(serial)) { return; }
 
     // ── RESTORE TX DSP MODE if swapped ─────────────────────────────────────
     // D6: the TX channel goes back to the slice's CW mode; the slice never
@@ -35575,7 +37470,9 @@ void RadioModel::completeTuneOff()
     // the offset so the carrier returns to dial freq.
     // Same TX-bound source as the setTune arm above — the carrier returns to
     // the transmitter's own dial, not to whichever slice is on screen.
-    if (SliceModel* const tuneSlice = txBoundSlice(); tuneSlice && m_connection) {
+    // Held for the unkey, it is sent then (transmittingChanged).
+    if (SliceModel* const tuneSlice = txBoundSlice();
+        tuneSlice && m_connection && !transmitHeldForUnkey()) {
         // Same source as the setTune arm above: dial plus XIT, matching the
         // tx_freq that Thetis drops the TUNE offset from on unkey.
         const quint64 dialHz = txFrequencyForSlice(tuneSlice);
@@ -35607,6 +37504,7 @@ void RadioModel::completeTuneOff()
         if (!lifetime || !tuneCycleCurrent(serial)) { return; }
     }
     // Group B fix wave: TUNE's end clears the on-air rule last.
+    updateStationOnAirLock();
     releaseHeldOnAirWork();
 }
 
@@ -36225,6 +38123,8 @@ void RadioModel::wireCwSerialKey(std::unique_ptr<CwSerialKeyInput> input)
     if (m_moxController) {
         connect(reader, &CwSerialKeyInput::pttLineChanged,
                 m_moxController, &MoxController::onCwPtt);
+        connect(reader, &CwSerialKeyInput::pttPressAlreadyOver, m_moxController,
+                [mox = m_moxController]() { mox->onPressAlreadyOver(&MoxController::onCwPtt); });
     }
     connect(reader, &CwSerialKeyInput::paddleActivity, this, &RadioModel::noteCwKeyActivity);
     connect(reader, &CwSerialKeyInput::keyRefused, this, [this](const TxRefusal& refusal) {
@@ -38237,6 +40137,10 @@ void RadioModel::republishReceiverVfoFrequencies()
     }
 
     const QVector<quint64> vfoHz = receiverVfoHzBySlot();
+    if (m_receiverUpdateDepth > 0) {
+        m_receiverUpdate.vfoHzBySlot = vfoHz;
+        return;
+    }
     RadioConnection* conn = m_connection;
     QMetaObject::invokeMethod(conn, [conn, vfoHz]() {
         conn->setReceiverVfoFrequencies(vfoHz);
@@ -38319,15 +40223,18 @@ void RadioModel::scheduleRemoteHardwareApply(const QString& key)
     }
     const QString rest = key.mid(prefix.size());
     QString reload;
-    if (rest.startsWith(QLatin1String("oc/dx/"), Qt::CaseInsensitive)) {
-        // The Anvelina DX outputs: not transmit settings and not the band
+    if (rest.startsWith(QLatin1String("oc/dx/out"), Qt::CaseInsensitive)) {
+        // The Anvelina DX hand switches: not transmit settings and not the band
         // OC byte, so they apply at once, keyed or not (no on-air hold in
         // flushRemoteHardwareApply).
         reload = QStringLiteral("ocDx");
     } else if (rest.startsWith(QLatin1String("oc/"))) {
+        // And the DX outputs' band ticks, actions and "Follow the band".
         reload = QStringLiteral("oc");
     } else if (rest == QLatin1String("hl2IoBoard/n2adrFilter")) {
         reload = QStringLiteral("n2adr");
+    } else if (rest == QLatin1String("penny/extCtrlEnabled")) {
+        reload = QStringLiteral("penny");
     } else if (rest.startsWith(QLatin1String("cal/Diy"), Qt::CaseInsensitive)) {
         // Home-built (DIY) sensors: display only, so they apply at once,
         // keyed or not (no on-air hold in flushRemoteHardwareApply).
@@ -38343,6 +40250,12 @@ void RadioModel::scheduleRemoteHardwareApply(const QString& key)
         // Calibration, taken on the air as Thetis takes them, apply at once
         // without the PA forward-power table's wait for receive.
         reload = QStringLiteral("txCal");
+    } else if (rest.startsWith(QLatin1String("paCalibration/bandCorrection/"),
+                               Qt::CaseInsensitive)) {
+        // The watt meter correction for each band: the meter only, so it
+        // applies at once, keyed or not (no on-air hold in
+        // flushRemoteHardwareApply).
+        reload = QStringLiteral("wattCorrection");
     } else if (rest.startsWith(QLatin1String("cal/"))
                || rest.startsWith(QLatin1String("paCalibration/"))) {
         // R-R3-46 (parity Task 6): the PA forward-power table
@@ -38419,7 +40332,8 @@ void RadioModel::flushRemoteHardwareApply()
     // therefore reaches the radio once it is back on receive.
     if (stationOnAirRefusal(nullptr)) {
         for (const QString& held : {QStringLiteral("pa"), QStringLiteral("cal"),
-                                    QStringLiteral("oc"), QStringLiteral("n2adr")}) {
+                                    QStringLiteral("oc"), QStringLiteral("n2adr"),
+                                    QStringLiteral("penny")}) {
             if (reloads.remove(held)) {
                 m_pendingHardwareReloads.insert(held);
             }
@@ -38452,9 +40366,8 @@ void RadioModel::flushRemoteHardwareApply()
         m_anvelinaDxOutputs.load();
         observe(QStringLiteral("ocDx"));
     }
-    // The same reconcile the connect path runs (see connectToRadio):
-    // the N2ADR switch on the Core's HL2 fills or clears the filter-board
-    // pins, and the matrix is saved as the connect path saves it.
+    // The N2ADR switch on the Core's HL2 fills or clears the filter-board
+    // pins, and the matrix is saved. The connect path only fills them.
     if (reloads.contains(QStringLiteral("n2adr")) && boardCapabilities().hasIoBoardHl2) {
         const bool n2adrOn = AppSettings::instance()
                                  .hardwareValue(mac, QStringLiteral("hl2IoBoard/n2adrFilter"),
@@ -38469,7 +40382,14 @@ void RadioModel::flushRemoteHardwareApply()
         // applies it (Hl2IoBoardTab::onN2adrToggled).
         applyN2adrPreset(m_ocMatrix, n2adrOn);
         m_ocMatrix.save();
+        syncOutputPinsOff();
         observe(QStringLiteral("n2adr"));
+    }
+    // "Penny Ext Control enabled": load() hands it to the pins.
+    if (reloads.contains(QStringLiteral("penny"))) {
+        m_pennyLaneController.setMacAddress(mac);
+        m_pennyLaneController.load();
+        observe(QStringLiteral("penny"));
     }
     // The P2 codec reads effectiveFreqCorrectionFactor() for every
     // high-priority command, so the reloaded factor goes out with the next.
@@ -38495,6 +40415,11 @@ void RadioModel::flushRemoteHardwareApply()
         m_calController.setMacAddress(mac);
         m_calController.loadTransmitCalibration();
         observe(QStringLiteral("txCal"));
+    }
+    if (reloads.contains(QStringLiteral("wattCorrection"))) {
+        m_calController.setMacAddress(mac);
+        m_calController.loadWattMeterCorrections();
+        observe(QStringLiteral("wattCorrection"));
     }
     // Home-built (DIY) sensors alone; diySensorsChanged re-announces the
     // PA readings.
@@ -38860,8 +40785,12 @@ void RadioModel::scheduleRemoteOcReload(const QString& key)
     // The Core's radio, as its capabilities named it (a remote model has
     // no connection of its own).
     const QString mac = m_lastRadioInfo.macAddress;
+    const auto under = [&](const char* rest) {
+        return key.startsWith(QStringLiteral("hardware/%1/%2").arg(mac, QLatin1String(rest)),
+                              Qt::CaseInsensitive);
+    };
     if (mac.isEmpty()
-        || !key.startsWith(QStringLiteral("hardware/%1/oc/").arg(mac), Qt::CaseInsensitive)) {
+        || !(under("oc/") || under("penny/extCtrlEnabled") || under("hl2IoBoard/n2adrFilter"))) {
         return;
     }
     if (m_remoteOcReloadTimer == nullptr) {
@@ -38877,6 +40806,8 @@ void RadioModel::scheduleRemoteOcReload(const QString& key)
             // The Anvelina DX outputs sit under the same oc/ prefix.
             m_anvelinaDxOutputs.setMacAddress(current);
             m_anvelinaDxOutputs.load();
+            m_pennyLaneController.setMacAddress(current);
+            m_pennyLaneController.load();
         });
     }
     if (!m_remoteOcReloadTimer->isActive()) {
@@ -40012,6 +41943,11 @@ QString RadioModel::beginTgxlAutotune(bool fromHardware)
             << "TGXL autotune requested but TGXL not connected; ignoring";
         return QString();
     }
+    if (fromHardware && m_tgxlConnection->sweepOlderThanLink()) {
+        qCInfo(lcConnection) << "TGXL autotune: the tuner's TUNE began before its link came up;"
+                                " no carrier for it";
+        return QString();
+    }
 
     // Suppress recursive call. When WE initiate (fromHardware=false), our
     // `autotune` command causes TGXL to send back `transmit tune on` (LAN
@@ -40248,6 +42184,7 @@ void RadioModel::continueTgxlAutotuneAfterStandby()
                               [&gateRefusal](const TxRefusal& refusal) { gateRefusal = refusal; });
     }
     m_awaitingInterlockForAutotune = !m_tgxlAutotuneFromHardware;
+    m_tunerStartsTune = true;
     if (!m_tgxlAutotuneDeviceId.isEmpty()) {
         // iPhone app plan Task 77: a device's cycle keys as that device,
         // through the keying gate (its session, the holder, the watchdog).
@@ -40267,6 +42204,7 @@ void RadioModel::continueTgxlAutotuneAfterStandby()
     } else {
         setTune(true);
     }
+    m_tunerStartsTune = false;
     disconnect(refusalCapture);
     disconnect(gateCapture);
     if (!m_isTuning && m_tgxlAutotuneTunerPress && m_moxController
@@ -41900,6 +43838,19 @@ void RadioModel::reconcileWidebandDemand()
             });
         }
     } while (m_widebandDemandDirty);
+}
+
+// The same sources, in the same order, as computeDdcAssignmentForContext.
+bool RadioModel::ddcCodecPresent() const
+{
+    if (auto* p2conn = qobject_cast<P2RadioConnection*>(m_connection)) {
+        return p2conn->p2Codec() != nullptr;
+    }
+    if (auto* p1conn = qobject_cast<NereusSDR::P1RadioConnection*>(m_connection)) {
+        return p1conn->p1Codec() != nullptr;
+    }
+    return m_receiverManager
+        && (m_receiverManager->p2Codec() != nullptr || m_receiverManager->p1Codec() != nullptr);
 }
 
 std::optional<NereusSDR::DdcAssignment> RadioModel::computeDdcAssignment() const

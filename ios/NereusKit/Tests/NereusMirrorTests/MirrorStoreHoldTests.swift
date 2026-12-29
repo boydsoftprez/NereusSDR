@@ -158,6 +158,28 @@ import Testing
         #expect(slice["anfEnabled"] == .bool(false))
     }
 
+    /// The Core sends what a change moved elsewhere before the change's own
+    /// answer (`MirrorView::releaseSideEffects`): tuned into another band,
+    /// that band's RF power.
+    @Test("what a change moved on another object shows while the change still waits")
+    func sideEffect() async throws {
+        let store = store()
+        store.apply(.schema(LinkMessage.Schema(className: "TransmitModel", fields: [
+            LinkMessage.SchemaField(ordinal: 3, name: "power", kind: .i64),
+        ])))
+        store.apply(.objectCreate(LinkMessage.ObjectCreate(key: "transmit", className: "TransmitModel", properties: [
+            .init(ordinal: 3, name: "power", value: .i64(100)),
+        ])))
+        let slice = try #require(store.object("slice:0")), transmit = try #require(store.object("transmit"))
+        let (task, write) = try await startWrite(store, "frequency", .double(14_074_000))
+        store.apply(.delta(.init(key: "transmit", properties: [.init(ordinal: 3, name: "power", value: .i64(40))])))
+        #expect(transmit["power"] == .int(40))
+        #expect(slice["frequency"] == .double(14_074_000))
+        store.apply(result(write, accepted: true, kept: .f64(14_074_000)))
+        _ = await task.value
+        #expect(transmit["power"] == .int(40) && slice["frequency"] == .double(14_074_000))
+    }
+
     @Test("a refusal puts the Core's value back, with its words")
     func refusalReturnsToTheCore() async throws {
         let store = store()

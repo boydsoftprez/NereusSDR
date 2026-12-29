@@ -8,6 +8,25 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - Roundtable's details opened upward stand clear of the
+//                 flag's buttons on the dial's other side too.
+//                 J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-27 - A slice tuned while keyed moves the receive view kept for
+//                 the unkey, not the transmit view. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-26 - J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code:
+//                 no drawing on a lost graphics device (GraphicsDeviceLoss.h).
+//   2026-12-26 - The flags are placed again when transmit takes or gives back
+//                 the view, and a local pan no longer shows the last receive
+//                 trace in the transmit view. J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code.
+//   2026-12-25 - Waterfall ticks waiting for a held window stop at about 2 s
+//                 of rows. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-25 - A wheel turn on a flag's digit goes on when the flag has slid
+//                out from under the pointer (VfoWidget::continueDigitTurn).
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-21 - J.J. Boyd (KG4VCF), assisted by OpenAI Codex. Adapted
 //                Joe Torrey's (WD5Y) per-row waterfall palette from
 //                a977d5341 (#915) to live and recalled rows.
@@ -828,6 +847,7 @@
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 #include "SpectrumWidget.h"
+#include "gui/GraphicsDeviceLoss.h"
 #include "gui/ScopedChildWidget.h"
 #include "gui/PureSignalViewStyle.h"
 #include "gui/styles/WorkspacePalette.h"
@@ -836,6 +856,7 @@
 #include "gui/RemoteDisplayPresenter.h"
 
 #include <tuple>
+#include "core/EventBacklog.h"
 #include "core/session/media/SpectrumEndpoint.h"
 #include "SpectrumOverlayMenu.h"
 #include "core/StationRotorController.h"  // rotor control plan Task 8: noRotorReason
@@ -1191,7 +1212,12 @@ SpectrumWidget::SpectrumWidget(QWidget* parent)
     // Queued connection (default for cross-thread): tick fires on the
     // ticker thread, slot runs on the main thread when the event loop
     // is free.  See WaterfallTicker.h for the cadence-isolation rationale.
-    connect(m_waterfallTicker, &WaterfallTicker::tick, this, [this]() {
+    // 2026-12-25: through a FrameBacklog. Each tick is still its own event, in
+    // its place among the frames; after a stall longer than about 2 s the
+    // waterfall has a gap instead of replaying all of it.
+    struct Tick {};
+    const auto ticks = makeFrameBacklog<Tick>(this, WaterfallTicker::kMaxTicksHeld,
+                                              [this](const Tick&) {
         if (m_waterfallTickerPausedForTest) {
             return;
         }
@@ -1204,6 +1230,9 @@ SpectrumWidget::SpectrumWidget(QWidget* parent)
         }
         onWaterfallTick();
     }, Qt::QueuedConnection);
+    connect(m_waterfallTicker, &WaterfallTicker::tick, this,
+            [ticks, ticker = m_waterfallTicker]() { ticks->push({}, ticker->ticksHeld()); },
+            Qt::DirectConnection);
     m_remoteRowSteadyClock.start();
     // Read once: a remote pan's row clock trace (diagnostics only).
     m_traceRemoteRows = qEnvironmentVariableIntValue("NEREUS_TRACE_REMOTE_ROWS") == 1;
@@ -7957,6 +7986,7 @@ std::optional<SpectrumWidget::LocalReductionJob> SpectrumWidget::prepareLocalRed
     job.computedAfterInputPurge = computedAfterInputPurge;
     job.imdSourceEligible = receiverId >= 0 && !showsTransmitView();
     job.epoch = m_localReductionEpoch;
+    job.transmitAxis = m_txSpanLoaded;
     return job;
 }
 
@@ -7967,6 +7997,10 @@ void SpectrumWidget::finishLocalReduction(const LocalReductionJob& job,
     // A pan that became remote while this frame was reduced draws only the
     // Core's rows.
     if (m_remoteSpectrum) { return; }
+    // A receive frame still being reduced when the transmit view took the
+    // pan was built for the receive axis. Nothing else would replace it
+    // while nothing is being sent.
+    if (m_txSpanLoaded && !job.transmitAxis) { return; }
 
     m_renderedPixels = std::move(frame.renderedPixels);
     m_noiseFloorMeasurement = std::move(frame.noiseFloorMeasurement);
@@ -8439,6 +8473,7 @@ void SpectrumWidget::paintEvent(QPaintEvent* event)
     // Do NOT use QPainter on QRhiWidget — it doesn't support paintEngine.
     // Set before QRhiWidget::paintEvent builds the color texture. A resize
     // and the first Show both paint through here.
+    if (skipPaintOnLostGraphicsDevice(this)) { return; }
     applySpectrumColorBufferSize();
     QElapsedTimer spectrumPaintTimer;
     spectrumPaintTimer.start();
@@ -11555,6 +11590,9 @@ void SpectrumWidget::setDisplayWindowClamped(double centreHz,
         span = ceiling;
     }
     if (span > 0.0) {
+        if (moveParkedReceiveView(centreHz, span)) {
+            return;
+        }
         if (m_remoteSpectrum) {
             setDisplayWindowPreservingHistory(centreHz, span);
         } else {
@@ -13779,7 +13817,7 @@ void SpectrumWidget::setMoxOverlay(bool isTx)
     m_activePeakHold.setTxActive(isTx);
     // Parity Task 31: keyed with DUP on the axis stays the receiver's, and
     // so does its trace.
-    if (m_remoteSpectrum && axisMoved) {
+    if (axisMoved && (m_remoteSpectrum || m_txSpanLoaded)) {
         // Either edge on a remote pan: the last trace built belongs to the
         // other axis (the receive trace at the rise, the transmit display at
         // the fall). Retire it, and the vertices built from it, so nothing
@@ -13788,8 +13826,10 @@ void SpectrumWidget::setMoxOverlay(bool isTx)
         // a Core that sends no transmit display, whose pan stays blank with
         // its status line), its receive context and keyframe at the fall,
         // each a round trip away. The rise's move to the carrier cleared
-        // the pixels only when the view actually moved. A local pan's
-        // frames follow at once.
+        // the pixels only when the view actually moved.
+        // A local pan does the same at the rise: with nothing being sent
+        // (CW with the key up) the transmit analyzer has no frame to replace
+        // the receive trace. At its fall the receive frames follow at once.
         m_renderedPixels.clear();
         m_undentedPixels.clear();
         m_visibleBinCount = 0;
@@ -13819,6 +13859,11 @@ void SpectrumWidget::setMoxOverlay(bool isTx)
                        << "showImd=" << m_showIMDMeasurements
                        << "duplex=" << m_displayDuplex
                        << " (after setMoxOverlay)";
+    if (axisMoved) {
+        // The flags stand where the other axis put them. The GPU path draws
+        // the marker from the new axis but does not place the flags.
+        updateVfoPositions();
+    }
     if (effectiveGuard) { announceEffectiveWaterfallLevels(); }
 }
 
@@ -13891,6 +13936,22 @@ void SpectrumWidget::restoreReceiveSpan()
     emit viewSpanChanged(m_bandwidthHz);
 }
 
+bool SpectrumWidget::moveParkedReceiveView(double centerHz, double bandwidthHz)
+{
+    if (!m_txSpanLoaded) {
+        return false;
+    }
+    if (bandwidthHz > 0.0) {
+        m_rxViewBandwidthHz = bandwidthHz;
+    }
+    if (!qFuzzyCompare(m_rxViewCenterHz, centerHz)) {
+        m_rxViewCenterHz = centerHz;
+        // The pan's band follows its receive center, as in applyViewWindow.
+        emit centerFrequencyChanged(centerHz);
+    }
+    return true;
+}
+
 void SpectrumWidget::resetPeaksForDuplexChange()
 {
     // From Thetis display.cs:514-521 [v2.10.3.15] (Display.DisplayDuplex):
@@ -13941,7 +14002,8 @@ void SpectrumWidget::setDisplayDuplex(bool on)
         } else if (!on && !m_txSpanLoaded) {
             loadTransmitSpan();
         }
-        if (m_remoteSpectrum && spanWasLoaded != m_txSpanLoaded) {
+        const bool axisMoved = spanWasLoaded != m_txSpanLoaded;
+        if (axisMoved && (m_remoteSpectrum || m_txSpanLoaded)) {
             // As at the rise and the fall: the last trace belongs to the
             // other axis.
             m_renderedPixels.clear();
@@ -13949,6 +14011,7 @@ void SpectrumWidget::setDisplayDuplex(bool on)
             m_visibleBinCount = 0;
             m_hasNewSpectrum = true;
         }
+        if (axisMoved) { updateVfoPositions(); }
     }
     markOverlayDirty();
     update();
@@ -14364,9 +14427,17 @@ void SpectrumWidget::loadSpotDisplaySettings()
     };
     for (const QString& source : kSpotSources) {
         const QString key = QStringLiteral("SpotSourceVisible/") + source;
-        const bool visible =
+        bool visible =
             s.value(key, QStringLiteral("True")).toString()
             == QStringLiteral("True");
+        // The FreeDV tab's own switch, for the panadapter alone. MainWindow
+        // leaves the spots out of the active pan's list; this covers the
+        // spots another pan was already handed.
+        if (source == QLatin1String("FreeDV")) {
+            visible = visible
+                && s.value(QStringLiteral("FreeDvSpotsOnPanadapter"),
+                           QStringLiteral("True")).toString() == QStringLiteral("True");
+        }
         setSpotSourceVisible(source, visible);
     }
     // The spot labels are in the GPU path's static overlay.
@@ -15380,15 +15451,19 @@ SpectrumWidget::RoundtableInspectorSpot SpectrumWidget::roundtableInspectorSpot(
     const int upHigh = spot.above.left() + spot.above.width() - upWidth;
     const auto fitsUp = [upLow, upHigh](int left) { return left >= upLow && left <= upHigh; };
     std::optional<int> pastFlag;
+    // On the dial's other side, past the flag's own column of buttons there.
+    int otherSide = spot.flagFlipped ? spot.dialX + kRoundtableDetailsDialGap
+                                     : spot.dialX - kRoundtableDetailsDialGap - upWidth;
     if (flag != nullptr) {
         const QRect flagRect = flag->occupiedRegion().boundingRect();
         if (!flagRect.isEmpty()) {
             pastFlag = spot.flagFlipped ? flagRect.left() - kRoundtableDetailsDialGap - upWidth
                                         : flagRect.right() + 1 + kRoundtableDetailsDialGap;
+            otherSide = spot.flagFlipped
+                ? std::max(otherSide, flagRect.right() + 1 + kRoundtableDetailsDialGap)
+                : std::min(otherSide, flagRect.left() - kRoundtableDetailsDialGap - upWidth);
         }
     }
-    const int otherSide = spot.flagFlipped ? spot.dialX + kRoundtableDetailsDialGap
-                                           : spot.dialX - kRoundtableDetailsDialGap - upWidth;
     if (pastFlag.has_value() && fitsUp(*pastFlag)) {
         spot.upwardAnchorLeft = *pastFlag;
         spot.upwardPinRight = spot.flagFlipped;
@@ -15399,8 +15474,18 @@ SpectrumWidget::RoundtableInspectorSpot SpectrumWidget::roundtableInspectorSpot(
     return spot;
 }
 
+void SpectrumWidget::setRoundtableInspectorCover(const QRect& rect)
+{
+    if (rect == m_roundtableInspectorCover) {
+        return;
+    }
+    m_roundtableInspectorCover = rect;
+    emit roundtableInspectorCoverChanged();
+}
+
 void SpectrumWidget::setRoundtableInspectorRect(const QRect& rect)
 {
+    setRoundtableInspectorCover(rect);
     if (rect == m_roundtableInspectorRect) {
         return;
     }
@@ -17909,7 +17994,10 @@ void SpectrumWidget::tuneToSpot(double hz, QString call, double bearingDeg, int 
 {
     // requestTune holds the tune while keyed; a tune that did not go out is
     // not a tune to the spot, so auto-turn does not hear of it.
-    if (m_moxOverlay) { return; }
+    if (m_moxOverlay) {
+        emit spotHeldForTransmit();
+        return;
+    }
     requestTune(hz);
     emit spotTuned(call, bearingDeg, spotIndex, hz);
 }
@@ -18195,6 +18283,12 @@ void SpectrumWidget::leaveEvent(QEvent* event)
 
 void SpectrumWidget::wheelEvent(QWheelEvent* event)
 {
+    // A wheel turn on a flag's digit goes on when the flag has slid out from
+    // under the pointer (VfoWidget::continueDigitTurn).
+    for (VfoWidget* flag : std::as_const(m_vfoWidgets)) {
+        if (flag && flag->continueDigitTurn(event)) { return; }
+    }
+
     // One answer per event for every branch below: -1, 0 or +1, one step
     // per mouse notch or per 15 px of trackpad travel (WheelStepAccumulator).
     // A trackpad sends many small events a second, and each used to be a
@@ -20658,7 +20752,8 @@ void SpectrumWidget::setVfoFrequency(double hz)
 {
     m_vfoHz = hz;
 
-    if (!m_ctunEnabled && m_zoomPreset != ZoomPreset::Band) {
+    // The transmit view stays on the carrier and never scrolls after the VFO.
+    if (!m_ctunEnabled && !m_txSpanLoaded && m_zoomPreset != ZoomPreset::Band) {
         // Traditional mode: auto-scroll pan center to keep VFO visible
         // From Thetis console.cs:31371-31385
         // Upstream inline attribution preserved verbatim (console.cs:31381):

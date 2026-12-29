@@ -102,6 +102,14 @@
 //               keyer hears a device's tx.key admitted while the radio is
 //               already keyed for it. J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
+//   2026-12-25: tuneForCalibration and calibrationRefusal: the PA gain
+//               calibration a device runs keys TUNE as that device; its own
+//               key press ends the run. J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
+//   2026-12-26: Old presses: setOldPressCheck. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
+//   2026-12-28: keepWaitingKeysDuring. J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
 // =================================================================
 #pragma once
 
@@ -111,6 +119,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QString>
+#include <QTimer>
 
 #include <functional>
 #include <optional>
@@ -196,6 +205,21 @@ public:
 
     using Reply = std::function<void(const Result& result)>;
 
+    /// Old presses (JJ, 2026-12-26): says the Core was held up or stopped
+    /// and may still be reading what waited (HeldLoopWatch, unless a test
+    /// sets its own). A device's tx.key, TUNE, two-tone or tuner tune on read
+    /// then waits kOldPressMs at a time until it has caught up. Its release
+    /// or off, read behind it, ends it (keyEnded) with nothing keyed, and so
+    /// does any stop of the transmitter; a press still held keys then. A program's key goes at once, as before.
+    void setOldPressCheck(std::function<bool()> mayBeOld) { m_mayBeOld = std::move(mayBeOld); }
+    static constexpr int kOldPressMs = 50;
+
+    /// Runs `catchUp`, the model catching up with a cut of the transmitter
+    /// whose key its device has already released. That goes through Stop All
+    /// TX, but ends no key, so it is no stop for one that waits: that one was
+    /// pressed after the release.
+    void keepWaitingKeysDuring(const std::function<void()>& catchUp);
+
     /// The trigger names tx.key takes.
     static bool isTrigger(const QByteArray& trigger);
     static constexpr char kProgramTrigger[] = "tci";
@@ -212,6 +236,14 @@ public:
     /// key's microphone buffer has filled or timed out. `reply` runs once
     /// per command.
     void handle(const Command& command, Reply reply);
+
+    /// PA gain calibration: why `keyer`'s device may not start or key one
+    /// now (its session's gate, another device holding transmit, a key of
+    /// its own on its way), or empty. A question; nothing changes.
+    TxRefusal calibrationRefusal(const KeyerIdentity& keyer) const;
+    /// PA gain calibration: TUNE on for `keyer`'s device, by the rules of
+    /// its own tx.tune. Empty when keyed, else the reason.
+    QString tuneForCalibration(const KeyerIdentity& keyer);
 
     /// The session ended: its commands are forgotten.
     void forgetSession(const QString& session);
@@ -242,6 +274,15 @@ signals:
 private:
     /// The key itself, after any wait: the gates, MOX, the epoch.
     Result keyNow(const Command& command);
+    /// True when `command` was an old press, or ends or copies one, and is
+    /// answered or will be.
+    bool handleOldPress(const Command& command, Reply& reply);
+    void onOldPressTimer();
+    bool pressMayBeOld() const;
+    /// A stop: what waits (for the Core to catch up, or for its microphone)
+    /// never keys, nor what is read later in this hold-up.
+    void dropWaitingKeys();
+    void answerOldPress(const QByteArray& deviceId, const Result& result);
     /// Fix wave C1: tx.key in a mode that transmits the operator's voice.
     bool keyNeedsMicrophone(const Command& command) const;
     /// Whether this key waits for `command.deviceId`'s microphone line.
@@ -313,9 +354,19 @@ private:
     struct Waiting {
         Command command;
         QList<Reply> replies;
-        quint64 generation{0};
+        quint64 generation{0};   // 0: a stop dropped it
     };
     QHash<QByteArray, Waiting> m_waiting;
+    // Presses that may be old, one per device, until the Core has caught up.
+    struct OldPress {
+        Command command;
+        QList<Reply> replies;
+    };
+    QHash<QByteArray, OldPress> m_oldPresses;
+    QTimer m_oldPressTimer;
+    bool m_stoppedWhileOld{false};
+    bool m_keepWaitingKeys{false};
+    std::function<bool()> m_mayBeOld;
     quint64 m_waitGeneration{0};
     MicUplink m_mic;
     SessionGate m_sessionGate;

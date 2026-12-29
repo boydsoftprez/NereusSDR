@@ -46,6 +46,8 @@ check:
    remote receiver decodes or sounds. See [Listen to the transmit audio
    monitor](#listen-to-the-transmit-audio-monitor).
 
+Two settings change what you send after the microphone or program. The **TX** slider on the **VAX** applet sets the level of VAX transmit audio; if a digital program makes less power than you expect, check it first. **DEXP**, the noise gate, lowers background noise between words in the voice modes and sends your voice about 62 ms later at its standard setting. See [Voice processing and profiles](14-voice-profiles.md#use-proc-leveler-and-alc).
+
 ## Select profile, transmit slice, and TX owner
 
 Select the intended mic/TX profile in the TX applet's profile selector. Its profile controls are described in [Voice processing and profiles](14-voice-profiles.md). Profile editing is reached from **File > Profiles > TX Profiles...**, **File > Profiles > Mic Profiles...**, or **File > Settings... > Audio > TX Profile**. Both File profile entries open the same profile editor. **File > Profiles > Import...** and **File > Profiles > Export...** instead open Diagnostics configuration backup/restore (**File > Settings... > Diagnostics > Export / Import**); one TX profile is exported and imported with **Export...** and **Import...** in the profile editor. A profile is also separate from radio-authoritative power, antenna state and transmit ownership.
@@ -73,13 +75,64 @@ PTT uses the flag's slice. Check the actual flag, holder and station wiring
 before relying on a physical PTT; a shared receiver view does not determine
 that target.
 
+If NereusSDR or the Core stalls for more than a quarter of a second, or the
+whole program or computer stops or sleeps, a press that is already over when it
+catches up does not key.
+If you are still holding it, it keys a moment after that. Letting go always
+unkeys at once. This covers the radio's own PTT, a foot switch on a serial port, MIDI and USB controller buttons and
+pedals, deck keys, a front panel, the space bar and the transmit hot keys. A
+key that switches MOX, TUNE, two-tone or VOX on and off can turn it off after a
+stall, but not on: press it again. A CW or voice message key pressed during the
+stall sends nothing. Any of these presses still ends a running PA gain
+calibration. VOX does not key on sound from during the stall. A click on a
+button in the window that transmits follows the same rule: after a stall it can
+turn transmit off, but not on. A press on a remote device that the Core reads
+late waits until the Core has caught up, and keys only if you have not let go
+or switched it off by then. A CAT or TCI command can still act late, and so can
+CW sent from a remote device, and text typed while CWX keyboard sending is on.
+This rule has not been tried on a radio.
+
+If the whole program or the computer stops or sleeps for 1 second or more while
+you transmit, that transmission is over, whatever keyed it. The radio stays on
+receive when the program goes on. Let go and press again to transmit, and turn
+**VOX** back on if you use it. A shorter stop does not end it. This has been
+tried only against a simulated radio.
+
 ## Set drive and read the meters
 
-The TX applet's **RF Power** slider sets transmit drive. **Tune Pwr** stores the transmit band's tune drive. TUNE and 2-Tone each have a selectable drive source; check that source before keying. Their numerical labels are relative drive values unless a supported PA profile is configured with **MAX watts @ 100%**. Do not read either slider as watts by default. Hardware-specific scales differ; Hermes Lite 2 uses fewer drive steps and displays its own dB values. The **Power** page can expose radio/PA limits and controls according to hardware and permissions. Use the station's verified output meter, not the slider number, to establish RF power.
+The TX applet's **RF Power** slider sets transmit drive. **Tune Pwr** stores the transmit band's tune drive. TUNE and 2-Tone each have a selectable drive source; check that source before keying. Their numerical labels are relative drive values unless a supported PA profile is configured with **MAX watts @ 100%**. Do not read either slider as watts by default. Hardware-specific scales differ; Hermes Lite 2 uses fewer drive steps and displays its own dB values. The **Power** page can expose radio/PA limits and controls according to hardware and permissions. Use the station's verified output meter, not the slider number, to establish RF power. If the watts NereusSDR shows disagree with that meter on some bands, set [Watt Meter Correction by Band](17-hardware-antennas-calibration.md#correct-the-watt-meter-band-by-band).
 
-Before a first transmission, move RF and Tune drive to a conservative setting appropriate to the radio, amplifier, and load. Watch forward power and SWR meters during a brief authorized test. A meter with no reading can mean no transmit, a radio/PA without that telemetry, an unavailable feedback path, or an incorrect output route; it is not proof of zero RF. Keep the Tune setting conservative because TUNE produces a continuous single-tone carrier while active.
+Before a first transmission, move RF and Tune drive to a conservative setting appropriate to the radio, amplifier, and load. Watch forward power and SWR meters during a brief authorized test. A meter with no reading can mean no transmit, a radio/PA without that telemetry, an unavailable feedback path, or an incorrect output route; it is not proof of zero RF. Keep the Tune setting conservative because TUNE produces a continuous single-tone carrier while active, unless [Pulsed tune](#pulsed-tune) is on.
 
-For a PA-scaled watts workflow, use **File > Settings... > PA > PA Gain** only when a supported PA profile is offered. Follow that page's bands, gain and maximum-watts controls and the displayed calibration readiness. The profile's maximum-watts setting is what permits a drive control to be interpreted on that scale; it is not a power measurement by itself. The [hardware chapter](17-hardware-antennas-calibration.md) covers **Watt Meter**, **PA Values**, and calibration controls. If no supported profile is active, keep describing RF Power and Tune Pwr as drive and use an independent station meter for actual watts.
+For a PA-scaled watts workflow, use **File > Settings... > PA > PA Gain** only when a supported PA profile is offered. Follow that page's bands and gain controls, or [calibrate them into a dummy load](17-hardware-antennas-calibration.md#calibrate-pa-gain-into-a-dummy-load). **Max W** and **Use Max** there are grayed out and do not limit power; to cap power, set a [limit on each band](#limit-the-power-on-each-band). The profile's maximum-watts setting is what permits a drive control to be interpreted on that scale; it is not a power measurement by itself. The [hardware chapter](17-hardware-antennas-calibration.md) covers **Watt Meter**, **PA Values**, and calibration controls. If no supported profile is active, keep describing RF Power and Tune Pwr as drive and use an independent station meter for actual watts.
+
+### Limit the power on each band
+
+You can set the most **RF Power** and **Tune Pwr** send on each band.
+Every band starts with no limit, and a limit can only lower power.
+
+1. Tune the transmit slice to the band.
+2. Right-click the **RF Power** or **Tune Pwr** slider and open
+   **Limit on 20m** (the menu names your transmit band).
+3. Choose **Off**, **At the slider's place** or a value from the list. On a
+   Hermes Lite 2 the values are in dB, as its sliders are.
+
+A red mark on the slider shows the limit. You can drag the slider past it,
+but the power sent stops at the mark, and the number shows what is sent. A
+new limit on the transmit band takes effect at once, on the air too.
+
+**File > Settings... > Transmit > Power** lists both limits for every band
+under **Power Limits**. In a remote window these are the Core's limits,
+and changing them, or the tune power, needs permission to transmit. A Core
+that has not been updated grays them out with the reason. There is no
+limit for a frequency outside the listed bands.
+
+Which limit applies to TUNE and 2-Tone follows their drive source. **Use
+Drive Slider** takes the RF Power limit, **Use Tune Slider** takes the Tune
+limit, and **Use Fixed Drive** takes neither, so TUNE and 2-Tone on fixed
+drive ignore the limits. During a PA gain calibration
+the Tune limits cannot be set, and **Tune Pwr** shows the highest power the
+run goes to on that band, not the power of each step.
 
 ## Choose the TUNE drive source and transmit attenuation
 
@@ -118,6 +171,53 @@ PureSignal feedback indication during the controlled test. With automatic
 feedback attenuation active, a changing attenuation readback can be the
 controller's adjustment. If feedback worsens, unkey and inspect the path and
 policy; raising RF drive is not the remedy for a receiver attenuation problem.
+
+### Pulsed tune
+
+In **File > Settings... > Transmit > Power**, tick **Pulsed tune** in the
+**Tune** group, and **TUNE** sends short pulses instead of a steady carrier. It
+starts off. The power in each pulse is your tune power, under the Tune limit
+for the band, but the average is much lower, so an amplifier or a tuner stays
+cooler while you adjust it.
+
+Set **Pulses per second** (1 to 50, starts at 10), **On time** (1 to 99 %,
+starts at 25) and **Ramp** (1 to 100 ms, starts at 9). The line below says
+whether the pulse fits. If it does not fit, or the on time is too short for
+your radio to read the SWR, TUNE sends a steady carrier and the line says why.
+A change takes effect the next time you press **TUNE**.
+
+While TUNE sends pulses, the button reads **PULSING...**. The watts and SWR
+shown are those of the pulse; a wattmeter that shows average power reads much
+lower. PA Gain Calibration always uses a steady carrier. In a remote window the
+setting belongs to the Core, and an older Core grays it out and says to update
+it.
+
+**SWR protection starts off.** On the same page, **Enable Protection SWR >**
+lights the warning, and the power drops only with **Reduce Pwr if protected**
+ticked too. It acts on the pulses as it does on a steady carrier, though it may
+take a few pulses. If **Ignore when Tune Pwr <** is ticked, it does not act
+below that power.
+
+**TUNE can go steady by itself** so that SWR protection still sees a bad
+antenna. It does this only when protection is on and could act, and your
+radio's power readings are too slow or too smooth to show the pulses, or stop
+arriving. The button then reads **TUNING...**, and the next press of **TUNE**
+tries pulses again. With protection off, or at a power too low for it to act
+on, TUNE keeps pulsing.
+
+TUNE sends pulses when you start it, from the button or with a key,
+controller or CAT command. When a Tuner Genius XL starts
+a tune cycle, or a tuner or amplifier asks NereusSDR to tune the way it asks a
+FlexRadio, it gets a steady carrier and the button reads **TUNING...**. If a
+Tuner Genius XL starts to tune while your own TUNE is pulsing, that TUNE stays
+steady until it ends. An HF-Auto does not start TUNE: it tunes on your carrier
+and sees the pulses. If it cannot find a match on them, turn **Pulsed tune**
+off before you start it.
+
+Pulsed tune has not been keyed into a dummy load or an antenna. One rare gap
+is known: with the tune power set to 5 W or less, on a radio that really sends
+more and reads its power very seldom, TUNE can keep pulsing where a steady
+carrier would have tripped SWR protection.
 
 ## Configure and run a two-tone test
 
@@ -169,11 +269,21 @@ and its local volume if MON is silent. With **PHONES** selected, no open
 headphone device means no audible monitor. Turn MON off after the check to
 avoid unexpected audio or feedback.
 
+To hear your processed audio without transmitting, use
+[TX Audio Check](09-tools.md#read-the-eq-spectrum-and-check-the-microphone-off-the-air)
+in the TX equalizer. It never keys the radio, and transmit is blocked while it
+runs.
+
 Keep the evidence distinct: **Test Mic** is local capture before transmit;
 the TX applet **MON** is a local listen to audio during transmit; TX mic/ALC
 meters show only the values that the connected radio/Core supplies; and an
 independent receiving station is needed to verify the received signal. None
 of the first three alone establishes over-the-air audio quality.
+
+With PureSignal on, MON plays your audio from before the correction that is
+added for your amplifier, so it sounds as you meant it. In AM and FM you hear
+your audio itself. This changes only what you hear and record, not what is
+transmitted.
 
 ## Make a brief voice transmission
 
@@ -187,7 +297,7 @@ For a single-tone check, press **TUNE** instead of MOX. The button changes to **
 
 ## Configure the transmit protection readback
 
-Open **File > Settings... > Transmit > Power**. **Enable Protection SWR >** turns on the visual SWR warning threshold; **SWR Limit** sets that threshold. **Ignore when Tune Pwr <** and **Tune Pwr (W)** specify whether SWR protection is ignored below the selected Tune power. That option disables SWR protection during low-power Tune; use it only when that is the intended station policy. When protection trips while you transmit, it lowers the drive. **Reduce Pwr if protected** sends the lower drive at once; with it off, the lower drive takes effect at the next power change. Protection releases when you unkey, so the next key starts at full drive. An open antenna drops the key and shows **High SWR condition detected. Please check your antenna connection.** A microphone PTT or VOX key still held at that moment stays off until you release it; a CAT or TCI program, or a fresh key from another source, keys normally. Find and fix the antenna fault before keying again. These controls apply immediately and affect the Core's protection behavior, including from a remote desktop when the Core offers the setting.
+Open **File > Settings... > Transmit > Power**. SWR protection has two switches, and both start off. **Enable Protection SWR >** turns on the high SWR warning; **SWR Limit** sets its threshold. On its own it lights the warning and leaves the power where it is, unless you move a power control while still keyed. **Reduce Pwr if protected** makes the power drop when protection trips, so tick both if you want the radio protected. **Ignore when Tune Pwr <** and **Tune Pwr (W)** specify whether SWR protection is ignored below the selected Tune power. That option disables SWR protection during low-power Tune; use it only when that is the intended station policy. Protection releases when you unkey, so the next key starts at full drive. With **Enable Protection SWR >** ticked, an open antenna during a transmission other than TUNE drops the key (not on the ANAN-8000DLE) and shows **High SWR condition detected. Please check your antenna connection.** A microphone PTT or VOX key still held at that moment stays off until you release it; a CAT or TCI program, or a fresh key from another source, keys normally. Find and fix the antenna fault before keying again. These controls apply immediately and affect the Core's protection behavior, including from a remote desktop when the Core offers the setting.
 
 In the same **Power** page, **External TX Inhibit** contains **Update with TX Inhibit state** and **Reversed logic**. Enable monitoring when the connected radio's external inhibit input is wired and intended to control the TX gate. Reverse logic only when the hardware's asserted/deasserted levels require it. Confirm the resulting inhibit state in the TX readiness indication before keying. Do not mask an inhibit by changing logic as a troubleshooting guess.
 
@@ -237,13 +347,41 @@ check state and any refusal; a reverted check means the policy did not change.
 Restore the previous state when ending the intended extended-policy session.
 An old saved per-computer Extended value is not the active Core policy.
 
+No radio transmits above 61.44 MHz, with **Extended** on or off: a key there is
+refused with **This radio does not transmit above 61.44 MHz.**
+
+If you tune past a band edge while transmitting, or XIT, a wider transmit
+filter or a mode change takes you past it, the transmission ends before the
+change reaches the radio and you see the same reason as for a key pressed
+there. With **Extended** on you can pass the edges it lets you key past. Tuning
+straight into another allowed band keeps you on the air, and that band's power
+is set when you let go. A remote window shows the reason too, and its **MOX**,
+**TUNE** or **2-Tone** button goes dark. That needs the Core and the window
+updated.
+
 After any request, use the accepted check/selection and readiness state as the
 result. A reverted value or displayed refusal means the requested policy has
-not become operative. Reconnect and recheck before trying to key after a
-link-loss event.
+not become operative. After a link-loss event, wait until the radio is
+connected again and recheck before trying to key.
 
 ## TX applet control map
 
 [![TX applet in receive showing power controls, TUNE, MOX, monitoring, processing, profile and transmit filter](images/desktop-tx.jpg)](images/desktop-tx.jpg)
 
 Figure 4. The TX applet while receiving: **RF Power** (1), **Tune Pwr** (2), **TUNE** (3), **MOX** (4), monitor output and volume (5), processing (6), profile selector (7), and **TX BW** (8). Neither MOX nor TUNE is keyed in this capture. The displayed values are not recommended starting levels.
+
+**AMP**, beside **TUNE**, lets the pins you ticked for an amplifier switch. It keys nothing. It is not in the capture above; see
+[Switch an amplifier with AMP](17-hardware-antennas-calibration.md#switch-an-amplifier-with-amp).
+
+While [Pulsed tune](#pulsed-tune) sends pulses, **TUNE** reads **PULSING...**.
+
+**Show audio stage lights**, in the applet's **⋯** menu, adds a row of five
+lights under **LEV**, **EQ** and **CFC**: LEV, EQ, CFC, COMP and ALC. It is
+off by default, and each window keeps its own setting. While you transmit,
+each bar shows that stage's level from -50 to 0 dBFS. A dimmed name over a
+dashed outline means the stage is off. A full red bar with **!** after the
+name means 0 dBFS or more: too loud. Point at a light to read it in words, or
+click the row to open [Audio Chain](09-tools.md#trace-audio-levels-on-the-desktop).
+The lights only show; they change no audio or drive. They work in a remote
+window. A Core too old to send the levels grays the choice out with the
+reason. A **TX Chain** block you add to a container on its own has no lights.

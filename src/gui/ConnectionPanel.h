@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - operatorActed(); the list shows a typed-in
+//                 radio once (RadioRows). Idea by Joe Torrey (WD5Y). J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -120,6 +123,11 @@ public:
     // Update the connection status display.
     void setStatusText(const QString& text);
 
+signals:
+    // Connect, Disconnect, Add, Edit or Forget was chosen.
+    void operatorActed();
+
+public:
     // Test seam: true makes the constructor skip starting discovery, so an
     // offscreen test or the visual preview can build and show the panel
     // without a network scan. Process-wide; tests set it back to false.
@@ -151,7 +159,7 @@ public:
 public slots:
     void onRadioDiscovered(const NereusSDR::RadioInfo& info);
     void onRadioUpdated(const NereusSDR::RadioInfo& info);
-    void onRadioLost(const QString& macAddress);
+    void onRadioLost(const QString& reportedMac);
     void onConnectionStateChanged();
 
     // Phase 3Q Task 10: select the table row whose MAC matches `mac`.
@@ -180,6 +188,8 @@ private:
     void resetRadioTableBeforeRowChange();
     void updateButtonStates();
     void applyRowColor(int row, const RadioInfo& info);
+    // A radio already listed answered again; `merged` is its row.
+    void showUpdatedRadio(const NereusSDR::RadioInfo& merged);
     void populateRow(int row, const RadioInfo& info);
     // Insert a new row or update an existing row for `info`.
     // online=false renders the row with offline colour (manual adds start offline).
@@ -187,6 +197,8 @@ private:
 
     void onModelComboChanged(int index);
     void updateDetailPanel();
+    // Saves the radio as the one to reconnect to, and connects.
+    void connectTo(const RadioInfo& info);
 
     // Get the RadioInfo for the currently selected table row
     RadioInfo selectedRadio() const;

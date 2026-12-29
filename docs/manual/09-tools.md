@@ -9,6 +9,26 @@ For desktop audio and meter checks, start with [Audio Chain](#trace-audio-levels
 [temporary trims](#use-temporary-transmit-audio-trims), [WaveNode](#compare-radio-and-wavenode-readings)
 or [HF-Auto](#try-the-hf-auto-meter-on-the-desktop).
 
+## Log contacts and keep a logbook
+
+The [station logbook](22-logbook.md) logs your contacts, keeps backups and keeps
+them in step with Wavelog, QRZ, eQSL and LoTW. It is new in
+2026.12.3. On the desktop, open it with **Tools > Logbook...** or the
+**Logbook** button on the **QSO Log** applet
+(**Containers > Applets > QSO Log**).
+
+- [Log a contact](22-logbook.md#log-a-contact)
+- [Correct, delete and undo](22-logbook.md#correct-delete-and-undo)
+- [Import and export ADIF](22-logbook.md#import-and-export)
+- [Set up Wavelog and the other services](22-logbook.md#set-up-the-services)
+- [Back up and restore](22-logbook.md#backups-and-restoring)
+
+**Color spots by DXCC history**, on the **Display** tab of **Spot Hub**, marks
+spots by what you need: red for a new country, orange for a new band, gold for
+a new mode group and a dull gold for a country not yet confirmed. It now starts
+on once your log has contacts. A choice you saved is kept. **Override Colors**
+takes priority on the panadapter.
+
 ## Route receive audio through VAX
 
 ### Desktop setup
@@ -18,7 +38,7 @@ Start with a connected radio and an active slice tuned to the signal you want to
 1. Turn **On** on. The channel becomes available as an audio input to consumer applications. To route a receiver, select its VFO and use the VFO's **VAX** tab/channel selector to assign the desired VAX channel. The VAX applet's slice-letter tag confirms which receiver is assigned. Use distinct channels if you need separate receiver feeds.
 2. Use **Rename…** to give the channel a recognizable name if your operating system or decoder lists several similar NereusSDR devices. Use **Copy name** when you need the exact device name to paste into another program (on Linux it copies the PipeWire node name). This name does not change the slice being routed.
 3. Read **Format** and **Used by:** as status, not selection controls. The operating system exposes the VAX source when the channel is on; choose the matching NereusSDR VAX source in the external digital program.
-4. Show the **VAX** applet from the desktop applet/container controls (**Tools > VAX Audio...** opens **File > Settings... > Audio > Digital modes**, not the applet). The VAX row is labeled by channel number and assigned slice letter. The applet also lists channel device and contributing slices, with RX level, meter and mute; its transmit row, labeled **TX:**, shows the transmit slice and TX level/meter. RX mute suppresses only that VAX channel for apps, not the speaker. TX gain controls the VAX transmit level and may be disabled when transmit settings are not permitted. Its level control changes the level delivered to that virtual output; **Mute** suppresses only that VAX tap and does not mute the normal speaker output. Unmute and confirm activity on the row while a signal is present.
+4. Show the **VAX** applet from the desktop applet/container controls (**Tools > VAX Audio...** opens **File > Settings... > Audio > Digital modes**, not the applet). The VAX row is labeled by channel number and assigned slice letter. The applet also lists channel device and contributing slices, with RX level, meter and mute; its transmit row, labeled **TX:**, shows the transmit slice and TX level/meter. RX mute suppresses only that VAX channel for apps, not the speaker. **TX** gain sets the level of the audio you transmit from VAX, and may be disabled when transmit settings are not permitted. Turning it down lowers your drive on VAX, so check it first if a digital program makes less power than you expect. In a window connected to a remote Core it sets the level of this computer's VAX audio before it goes to the Core. Its level control changes the level delivered to that virtual output; **Mute** suppresses only that VAX tap and does not mute the normal speaker output. Unmute and confirm activity on the row while a signal is present.
 
 The desktop page configures VAX sources on this computer, including when the receiver stream arrives from a remote Core. On Windows the cable you pick is the operating-system device; on Mac and Linux NereusSDR makes it. If a channel is enabled but the program receives silence, verify in order: the channel is routed to the intended slice, that slice is producing audio, the row is not muted or turned down, the program selected the same VAX endpoint, and the operating system still has the virtual device. Re-select the device, or press **Rescan** on Windows, after changing audio drivers. An exposed channel with no consumer means the application has not opened it. A live level does not certify a decode.
 
@@ -141,8 +161,9 @@ Open **File > Settings... > CAT & Network** and use these pages, or choose **Too
 2. Bind each channel to slices with **VFO A:** and **VFO B:**. A channel controls the slices assigned to it, whichever slice is selected on screen. If a bound slice is closed, the channel says so; pick another slice.
 3. A network listener that is open to your network shows a warning: any device that can reach the port can tune and key the radio, and there is no password. Listen on the local address unless the program runs on another computer you trust.
 4. **CAT Options** holds compatibility and automatic-information choices (**Report identity:**, **Send TCP welcome banner**, **Allow Kenwood AI command**, **Enable automatic frequency information**, **Report DIGL / DIGU as LSB / USB**, **Apply power limits to CAT power queries**, **Always recenter VFOs** and the RTTY frequency reporting offsets). Its **CAT Tester** sends one command on a channel and shows the reply; commands that transmit are refused there. **Show CAT Log…** opens the log.
-5. **CAT PTT** lets a hardware push-to-talk line key the radio. Tick **Enable input PTT**, choose the **Input source:** (**None**, **CAT1** to **CAT4**, or **Physical** with a **Separate physical device:**); tick the box that begins **Legacy RTS wiring** (it samples the CTS input) or the one that begins **Legacy DTR wiring** (it samples the DSR input) to match your cable, and set the serial fields for a separate device. Opening the page or restoring settings never keys the radio, and NereusSDR never drives the RTS or DTR pins.
-6. The **CAT** applet shows a light for each channel (hover for its state). On the pages, a network channel's status line shows whether it is listening, its address and its clients; a serial channel's shows its port state.
+5. **CAT PTT** lets a hardware push-to-talk line key the radio. Tick **Enable input PTT**, choose the **Input source:** (**None**, **CAT1** to **CAT4**, or **Physical** with a **Separate physical device:**); tick the box that begins **Legacy RTS wiring** (it samples the CTS input) or the one that begins **Legacy DTR wiring** (it samples the DSR input) to match your cable, and set the serial fields for a separate device. Opening the page or restoring settings never keys the radio. While Input PTT uses a port, NereusSDR turns that port's RTS and DTR lines on, so a foot switch or switch box wired between them and CTS or DSR has something to close. It leaves the lines of every other CAT port alone. A switch must be seen released before a press can key, so one held down at startup does not transmit. If the CAT channel has no slice chosen under **VFO A:** or **VFO B:**, the switch keys the slice already set to transmit. This has been tried only on a test port, not with a real serial port or switch.
+6. A CAT program can read and set the CW peak filter's gain, bandwidth and type with `ZZAA`, `ZZAB` and `ZZAY`, and the radio's sidetone with `ZZCM`.
+7. The **CAT** applet shows a light for each channel (hover for its state). On the pages, a network channel's status line shows whether it is listening, its address and its clients; a serial channel's shows its port state.
 
 In a window signed in to a Core, the CAT channels above are the Core's. To control the window itself from a program on this computer, such as WSJT-X, open **File > Settings... > CAT & Network > rigctld**, tick **Enable rigctld**, and point the program's Hamlib NET rigctl at the **Listen on:** address and **Port:** (127.0.0.1 and 4532 unless you change them). The program controls the slice this window transmits on; when the window does not control that one, its active slice; failing that, the lowest-numbered slice it controls. It keys as this window. While it keys, what it plays into NereusSDR TX goes on the air, never this computer's microphone. While it is on the air, changes to the slice's frequency, mode, filter, band, TX antenna and XIT are refused, as the Core freezes them while transmitting. A slice the window only listens to is never tuned. VFO B is refused, so set the program's split operation to None or Fake It. **Status:** shows whether it is listening and how many programs are connected.
 
@@ -245,10 +266,27 @@ shows the gain you asked the equalizer to apply.
 
 On a desktop connected directly to the radio, return to receive, leave
 **TUNE** off and turn off **VOX**. In the TX parametric editor, select
-**TX Audio Check**. Speak normally and look for a **live** trace. You can
-open **Audio Chain…** alongside it. The check runs the transmit audio
-processing and blocks transmission while active. Clear **TX Audio Check**
-when finished. Closing the editor also stops the check.
+**TX Audio Check**. Speak normally: you hear your processed audio, with your
+equalizer, CFC and compressor, at the monitor volume on the monitor's output,
+whether or not **MON** is on. Use headphones, or the microphone picks up the
+speakers. Your receivers are not muted. Look for a **live** trace too. You can
+open **Audio Chain…** alongside it. Clear **TX Audio Check** when finished.
+Closing the editor, turning **Spectrum** off or disconnecting also stops it.
+
+It plays the same audio as **MON**.
+
+**The check never keys the radio, and it sends nothing.** Transmit is blocked
+while it runs, so the audio you are listening to cannot go on the air by
+accident. A press of the microphone button, or a key from CAT, TCI or CW, is
+refused and the check keeps running. NereusSDR says **TX Audio Check is on. To
+transmit, turn it off in the TX Equalizer window.**, and the equalizer window
+shows **Transmit is blocked. Clear TX Audio Check to transmit.** for a few
+seconds. **If you are still holding the microphone button when you turn the
+check off, the radio then keys.**
+
+The check is never saved: it is off again the next time. A remote window shows
+it grayed out, because it runs only on the computer that runs the radio. It
+has not been tried on a real radio or by ear.
 
 If another device takes transmit control, the hosting desktop ends the
 check, clears the microphone readings and releases the transmit block.
@@ -309,10 +347,43 @@ a reading mirrored from a paired Core. **Last power change** only tells
 you when the number changed. A steady value alone cannot confirm that
 the feed is still live.
 
-**Tools > WaveNode…** reads a compatible external meter data source (MMIO).
-A provider must supply the measurements. Connecting a USB meter alone
-does not create a feed. An empty selector and [No fresh measurements](images/desktop-wavenode-waiting-original.png)
-mean you should check the provider before interpreting the meter.
+**Tools > WaveNode…** shows readings from a WaveNode plugged in by USB (see
+below) or from a compatible external meter data source (MMIO), where another
+program supplies the measurements. An empty selector and
+[No fresh measurements](images/desktop-wavenode-waiting-original.png)
+mean you should check the meter or the provider before interpreting the panel.
+
+### Read a WaveNode over USB
+
+NereusSDR can read a WaveNode meter directly, with no other program, on
+Windows, macOS and Linux. **This has not been tried on a real meter, and the
+watts have not been checked.** Compare them with a power you know before you
+rely on them. It only reads: nothing is ever sent to the meter.
+
+1. Plug the meter into this computer or into the computer that runs the
+   radio. Close WaveNode's own program; only one program can use the meter.
+2. Open **Tools > WaveNode…**. In a window onto a remote Core, first choose
+   **Core** or **This computer**, wherever the meter is plugged in.
+3. Under **USB meter**, pick the meter by its serial number. It is **Off**
+   until you pick it, and your choice is kept. The status line reads
+   **Reading** when data arrives.
+4. In the list at the top of the panel, choose the source that ends in
+   **· USB**, then the sensor. The panel shows forward, peak and reflected
+   power and SWR.
+
+**USB · no reading** means the meter is unplugged or has sent nothing for two
+seconds. **No scale for this sensor** means WaveNode publishes no scale for
+that sensor type. The status line also says when another program holds the
+meter or a driver or permission is missing. Windows needs the USB driver that
+comes with WaveNode's own program. Linux needs the NereusSDR device access
+rule, `60-nereussdr-controllers.rules`, and a Core service also needs access
+to the USB device (see the comments in its service file). On a Mac, a serial
+driver can hold the meter.
+
+**Capture…** records what a meter on this computer sends, for up to 10
+minutes or 1 MiB. **Replay…** loads a recording; choose **Replay · recorded
+data** in the list at the top of the panel to see it. A Core that has not been
+updated cannot read a meter plugged into it, and the panel says so.
 
 ### Add a local meter data source
 
@@ -337,7 +408,7 @@ simulated readings while the radio stays in receive.
 ```
 
 Expect 25 W forward, 1 W reflected and SWR 1.50. The names must match
-exactly. A nested object produces different names. If the list is empty,
+exactly. A nested object produces different names. With **XML**, a reading's name leaves out the outer tag, as in Thetis; a meter you set up with the longer name keeps working. If the list is empty,
 check that the sender and listener agree on the address, port and format.
 To verify the feed, vary the simulated values and check the live panel
 below. Stop the sender after the test. Select the test source and click
@@ -401,7 +472,7 @@ meter before you rely on its accuracy.
 
 ## Try the HF-Auto meter on the desktop
 
-Open **Tools > HF-Auto…**. This read-only meter displays Palstar HF-Auto status reports. It never sends commands, selects an antenna or changes radio power. Hardware accuracy still needs verification against the tuner's front panel.
+Open **Tools > HF-Auto…**. The meter displays Palstar HF-Auto status reports. It only reads until you turn on [control of the tuner](#work-the-tuner-from-nereussdr). It never changes radio power. Hardware accuracy still needs verification against the tuner's front panel.
 
 To keep the meter on screen, open **Containers > Edit Container** or **Containers > New Container...**. Select **HF-Auto** under **Available**, click **Add →**, then **Apply**. The editor preview stays inactive. The live meter follows the input selected under **Tools > HF-Auto…** in that window, independently of the container's slice.
 
@@ -427,5 +498,27 @@ For a useful test report, include the platform, application build, tuner firmwar
 The Core owner can enable sharing by setting `NEREUS_HF_AUTO_PORT` in the `nereusd` service environment to the Core's Qt serial port name, for example `ttyUSB0` on Linux without the `/dev/` prefix. The service account needs access to that port. Restart the service only when the station is idle. Remove the variable and restart to disable sharing.
 
 On a paired desktop select **Core · HF-Auto** and click **Start**. **Core · unavailable** can mean the Core lacks support, the session isn't paired or the Core could not open the configured port. Check pairing and the Core log. Only local inputs support **Capture…**. A desktop cannot change the Core's port, and the Core never shares recordings or demo data.
+
+### Work the tuner from NereusSDR
+
+**These buttons have not been tried on a real tuner.** Watch the tuner's own
+front panel when you use them.
+
+1. Choose the tuner's input, a port on this computer or **Core · HF-Auto**,
+   and click **Start**.
+2. Turn on **Allow control**. It is remembered for that port. Until then
+   NereusSDR only reads.
+3. Use **Auto**, **Bypass**, **ANT 1**, **ANT 2**, **ANT 3** or **Set to my
+   transmit frequency**. Manual mode is set on the tuner itself.
+
+**Follow my transmit frequency** is off until you turn it on. It sends the
+frequency of the slice you transmit on once you have stopped tuning for a
+second. No command is sent while you transmit, and connecting or closing
+sends none. The panel shows what the tuner reports, not what was asked for.
+**The tuner did not confirm.** means its reports did not show the change
+within three seconds. Only one program at a time can use the tuner's cable.
+
+In a remote window these controls work the Core's tuner. A Core that has not
+been updated grays them out. The phone app has no HF-Auto controls.
 
 For RADE receive and FreeDV Reporter, see [chapter 15](15-rade-freedv.md). For Spot Hub sources, see [chapter 16](16-spots-reporters.md). For receiver noise reduction and filter setup, see [chapter 13](13-receiver-dsp.md).

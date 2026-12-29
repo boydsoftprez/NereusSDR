@@ -15,6 +15,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26: The link readings have room for the widest normal one and are
+//                 never cut: without the room whole readings go. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-26: The startup wait and the rates keep clear of the profile
+//                 badge. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-12-12: Reserve room for the disconnected prompt and profile badge.
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-11-27 - setRates repaints only when the shown one-decimal Mbps text
@@ -200,11 +206,52 @@ constexpr int kConnectionDotLeft = 8;
 constexpr int kConnectionDotSize = 10;
 constexpr int kConnectionTextLeft = kConnectionDotLeft + kConnectionDotSize + 7;
 constexpr int kConnectionTextRightPad = 6;
+constexpr int kReadingGap = 10;
+// Digits before the point that a reading always has room for. A larger one
+// widens its place until the link ends, so the row holds still.
+constexpr int kNormalDigits = 2;
+constexpr int kNormalKbpsDigits = 3;
 
 QFont connectionTextFont(const QWidget* segment)
 {
     return WorkspacePreview::readableFont(
         QFont(QStringLiteral("SF Mono"), 10, QFont::DemiBold), segment);
+}
+
+int digitsOf(double value)
+{
+    return static_cast<int>(QString::number(std::floor(value + 0.05), 'f', 0).size());
+}
+
+// `text` with its numbers at their widest: the font's widest digit, and at
+// least the digits a normal reading can have.
+QString widestReading(const QString& text, const QFontMetrics& metrics, int digits)
+{
+    QChar widest(QLatin1Char('0'));
+    for (char c = '1'; c <= '9'; ++c) {
+        if (metrics.horizontalAdvance(QLatin1Char(c)) > metrics.horizontalAdvance(widest)) {
+            widest = QLatin1Char(c);
+        }
+    }
+    QString out;
+    for (qsizetype i = 0; i < text.size();) {
+        if (!text.at(i).isDigit()) { out += text.at(i++); continue; }
+        qsizetype end = i;
+        while (end < text.size() && text.at(end).isDigit()) { ++end; }
+        const bool fraction = i > 0 && text.at(i - 1) == QLatin1Char('.');
+        out += QString(fraction ? end - i : qMax<qsizetype>(end - i, digits), widest);
+        i = end;
+    }
+    return out;
+}
+
+const QString kPartSeparator = QStringLiteral(" · ");
+
+int widestPartWidth(const QString& part, const QFontMetrics& metrics)
+{
+    const int digits = part.contains(QStringLiteral("kbps")) ? kNormalKbpsDigits : kNormalDigits;
+    return qMax(metrics.horizontalAdvance(part),
+                metrics.horizontalAdvance(widestReading(part, metrics, digits)));
 }
 
 } // namespace
@@ -283,7 +330,7 @@ void ConnectionSegment::setState(ConnectionState s)
     if (m_state == s) {
         return;
     }
-    const bool wasShowingDisconnectedPrompt = showsDisconnectedPrompt();
+    const bool neededWholeLine = needsWholeLine();
     m_state = s;
     if (s != ConnectionState::Connected) {
         m_controlPath.reset();
@@ -302,7 +349,11 @@ void ConnectionSegment::setState(ConnectionState s)
         m_pulseTimer.stop();
         m_pulseOn = false;
     }
-    if (wasShowingDisconnectedPrompt != showsDisconnectedPrompt()) {
+    if (s == ConnectionState::Disconnected) {
+        m_txDigits = m_rxDigits = m_rttDigits = kNormalDigits;
+        updateGeometry();
+    }
+    if (neededWholeLine != needsWholeLine()) {
         updateGeometry();
     }
     update();
@@ -320,6 +371,11 @@ void ConnectionSegment::setRates(double rxMbps, double txMbps)
     const bool changed = shown(m_rxMbps) != shown(rxMbps) || shown(m_txMbps) != shown(txMbps);
     m_rxMbps = rxMbps;
     m_txMbps = txMbps;
+    if (digitsOf(rxMbps) > m_rxDigits || digitsOf(txMbps) > m_txDigits) {
+        m_rxDigits = qMax(m_rxDigits, digitsOf(rxMbps));
+        m_txDigits = qMax(m_txDigits, digitsOf(txMbps));
+        updateGeometry();
+    }
     if (changed) {
         update();
     }
@@ -456,25 +512,113 @@ QSize ConnectionSegment::sizeHint() const
 {
     const QFontMetrics metrics(connectionTextFont(this), this);
     const QString text = remotePresentationText();
+    // This window's own link: room for every reading at its widest, before the
+    // link is up too, so the volume sliders stay put when it comes.
+    int readings = 0;
+    for (const Reading& reading : localReadings(metrics)) {
+        readings += (readings > 0 ? kReadingGap : 0) + reading.width;
+    }
+    const int local = qMax(kConnectionMinWidth,
+                           kConnectionTextLeft + readings + kConnectionTextRightPad);
     if (!text.isEmpty()) {
         // Dot + its gap + text + trailing breathing room. Reserve enough
         // width for the title bar's layout compression so a persistent audio
         // status remains visible alongside the other three groups at 1440px.
-        return {8 + 10 + 8 + metrics.horizontalAdvance(text) + 22, 30};
+        int width = 0;
+        for (const QString& part : remoteParts()) {
+            width += (width > 0 ? metrics.horizontalAdvance(kPartSeparator) : 0)
+                + widestPartWidth(part, metrics);
+        }
+        width = 8 + 10 + 8 + qMax(width, metrics.horizontalAdvance(text)) + 22;
+        return {m_startupWait ? qMax(width, local) : width, 30};
     }
     if (m_state == ConnectionState::Disconnected) {
         const QString prompt = disconnectedPrompt();
         const int textWidth = qMax(metrics.horizontalAdvance(prompt),
                                    metrics.boundingRect(prompt).right() + 1);
-        return {qMax(kConnectionMinWidth, kConnectionTextLeft + textWidth + kConnectionTextRightPad),
-                30};
+        return {qMax(local, kConnectionTextLeft + textWidth + kConnectionTextRightPad), 30};
     }
-    return {kConnectionMinWidth, 30};
+    return {local, 30};
+}
+
+QList<ConnectionSegment::Reading> ConnectionSegment::localReadings(const QFontMetrics& metrics) const
+{
+    const auto reading = [&metrics](const QString& text, int digits) {
+        return Reading{text, qMax(metrics.horizontalAdvance(text),
+                                  metrics.horizontalAdvance(widestReading(text, metrics, digits)))};
+    };
+    // Glyph is built via QChar(0x25B2) rather than a UTF-8 byte-escape
+    // string passed to QString::asprintf — same fix as ebe9030 applied
+    // to the audio pip. asprintf with a leading "\xe2\x96\xb2" prefix
+    // gets misinterpreted as Latin-1 codepoints on the macOS compile
+    // path, rendering as garbage rather than a triangle.
+    const int rtt = smoothedRttMs();
+    QList<Reading> readings{
+        reading(QChar(0x25B2) + QString::asprintf(" %.1f Mbps", m_txMbps), m_txDigits),
+        // QChar(0x2013) for the en-dash placeholder — same byte-escape
+        // misinterpretation risk as the Mbps glyphs above; build via QChar.
+        reading(rtt < 0 ? QChar(0x2013) + QStringLiteral(" ms") : QString::asprintf("%d ms", rtt),
+                m_rttDigits),
+        // QChar(0x25BC) for the same reason as the up-triangle above.
+        reading(QChar(0x25BC) + QString::asprintf(" %.1f Mbps", m_rxMbps), m_rxDigits),
+        // Use QChar(0x25CF) directly rather than a byte-escape QStringLiteral —
+        // \xe2\x97\x8f gets misinterpreted as 3 Latin-1 codepoints (â + 2 control
+        // chars) on some compile-paths, rendering as garbage. QChar(0x25CF) is
+        // unambiguous: a single UTF-16 code unit pointing to ● (U+25CF).
+        reading(QString(QChar(0x25CF)), 0)};
+    // No round trip yet: the place it will take.
+    readings[Rtt].width = qMax(readings[Rtt].width, metrics.horizontalAdvance(
+        widestReading(QStringLiteral("0 ms"), metrics, m_rttDigits)));
+    return readings;
+}
+
+std::array<bool, ConnectionSegment::kReadings> ConnectionSegment::readingsForWidth(int pixels) const
+{
+    std::array<bool, kReadings> shown{};
+    const QFontMetrics metrics(connectionTextFont(this), this);
+    const QList<Reading> readings = localReadings(metrics);
+    int used = 0;
+    // The radio's stream first, the commands sent to it last.
+    for (const int index : {Rx, Rtt, Audio, Tx}) {
+        const int width = (used > 0 ? kReadingGap : 0) + readings.at(index).width;
+        shown[index] = used + width <= pixels;
+        used += shown[index] ? width : 0;
+    }
+    return shown;
+}
+
+QString ConnectionSegment::localTextForWidth(int pixels) const
+{
+    const QList<Reading> readings = localReadings(QFontMetrics(connectionTextFont(this), this));
+    const auto shown = readingsForWidth(pixels);
+    QStringList texts;
+    for (int i = 0; i < kReadings; ++i) {
+        if (shown[i]) { texts << readings.at(i).text; }
+    }
+    return texts.join(QLatin1Char(' '));
 }
 
 bool ConnectionSegment::showsDisconnectedPrompt() const
 {
     return m_state == ConnectionState::Disconnected && remotePresentationText().isEmpty();
+}
+
+void ConnectionSegment::setStartupWaitText(const QString& text)
+{
+    m_startupWait = !text.isEmpty();
+    setRemoteStatusText(text);
+}
+
+bool ConnectionSegment::needsWholeLine() const
+{
+    return showsDisconnectedPrompt() || (m_startupWait && m_state != ConnectionState::Connected);
+}
+
+void ConnectionSegment::setCoveredFrom(int x)
+{
+    if (m_coveredFrom == x) { return; }
+    m_coveredFrom = x;
+    update();
 }
 
 QString ConnectionSegment::disconnectedPrompt() const
@@ -496,27 +640,47 @@ QString ConnectionSegment::remotePresentationText() const
     return m_remoteStatusText + QStringLiteral("  ·  ") + m_remoteTelemetryText;
 }
 
+QStringList ConnectionSegment::remoteParts() const
+{
+    return remotePresentationText().split(kPartSeparator, Qt::SkipEmptyParts);
+}
+
 QString ConnectionSegment::remoteTextForWidth(int pixels) const
 {
+    const QFontMetrics metrics(connectionTextFont(this), this);
+    // Decided at each part's widest normal reading, so no part comes and goes
+    // as the numbers change.
+    const int separator = metrics.horizontalAdvance(kPartSeparator);
     const QString full = remotePresentationText();
+    const QStringList parts = remoteParts();
+    int fullWidth = parts.isEmpty() ? 0 : -separator;
+    for (const QString& part : parts) { fullWidth += separator + widestPartWidth(part, metrics); }
+    if (qMax(fullWidth, metrics.horizontalAdvance(full)) <= pixels) { return full; }
     if (m_remoteMetrics.size() != 4 || m_state != ConnectionState::Connected) {
-        return full;
+        // Whole parts from the front; words too long by themselves end in "…".
+        QStringList fitting;
+        int used = -separator;
+        for (const QString& part : parts) {
+            used += separator + widestPartWidth(part, metrics);
+            if (used > pixels) { break; }
+            fitting << part;
+        }
+        return fitting.isEmpty() ? metrics.elidedText(parts.value(0), Qt::ElideRight, pixels)
+                                 : fitting.join(kPartSeparator);
     }
-    const QFontMetrics metrics(QFont(QStringLiteral("SF Mono"), 10, QFont::DemiBold));
-    if (metrics.horizontalAdvance(full) <= pixels) { return full; }
     QStringList visible;
+    int used = -separator;
     // Traffic and Core RTT identify the live link first; audio and Core-radio
     // readings join when there is room. The full four groups remain in the
     // accessible name even when a narrow window clips the row.
     for (int index : {0, 3, 1, 2}) {
-        QStringList proposed = visible;
-        proposed << m_remoteMetrics.at(index);
-        if (metrics.horizontalAdvance(proposed.join(QStringLiteral(" · "))) <= pixels) {
-            visible = proposed;
+        const int width = separator + widestPartWidth(m_remoteMetrics.at(index), metrics);
+        if (used + width <= pixels) {
+            used += width;
+            visible << m_remoteMetrics.at(index);
         }
     }
-    return visible.isEmpty() ? metrics.elidedText(m_remoteMetrics.first(), Qt::ElideRight, pixels)
-                             : visible.join(QStringLiteral(" · "));
+    return visible.join(kPartSeparator);
 }
 
 void ConnectionSegment::setRttMs(int ms)
@@ -540,6 +704,10 @@ void ConnectionSegment::setRttMs(int ms)
     m_rttSamples.enqueue(ms);
     while (m_rttSamples.size() > kRttSmoothingWindow) {
         m_rttSamples.dequeue();
+    }
+    if (digitsOf(smoothedRttMs()) > m_rttDigits) {
+        m_rttDigits = digitsOf(smoothedRttMs());
+        updateGeometry();
     }
     if (smoothedRttMs() != shownBefore) {
         update();
@@ -701,11 +869,18 @@ void ConnectionSegment::paintEvent(QPaintEvent*)
     int x = kConnectionTextLeft;
     const int textY = height() / 2 + 4;
 
-    const QString remoteText = remoteTextForWidth(width() - x - kConnectionTextRightPad);
-    if (!remoteText.isEmpty()) {
+    // The badge floats over the segment's end when the bar is narrow.
+    const bool covered = m_coveredFrom >= 0 && m_coveredFrom < width();
+    const int right = covered ? m_coveredFrom : width();
+    const QFontMetrics metrics = p.fontMetrics();
+    m_textRight = x;
+
+    const int room = right - x - kConnectionTextRightPad;
+    if (!remotePresentationText().isEmpty()) {
         p.setPen(WorkspacePreview::roleColour(QColor("#c8d8e8"), "text"));
-        p.drawText(x, textY, p.fontMetrics().elidedText(
-            remoteText, Qt::ElideRight, width() - x - kConnectionTextRightPad));
+        const QString shown = remoteTextForWidth(room);
+        p.drawText(x, textY, shown);
+        m_textRight = x + metrics.horizontalAdvance(shown);
         m_lastRttX1 = x;
         m_lastRttX2 = width();
         m_lastPipX1 = m_lastPipX2 = 0;
@@ -720,64 +895,55 @@ void ConnectionSegment::paintEvent(QPaintEvent*)
         return;
     }
 
+    // Each reading keeps the room of its widest value, so the ones after it
+    // stay put; without the room for all of them whole readings go.
+    const QList<Reading> readings = localReadings(metrics);
+    const auto shown = readingsForWidth(room);
+    const auto draw = [&](ReadingIndex index, const QColor& color, int* x1, int* x2) {
+        if (x1 != nullptr) { *x1 = *x2 = 0; }
+        if (!shown[index]) { return; }
+        const QString& text = readings.at(index).text;
+        p.setPen(color);
+        p.drawText(x, textY, text);
+        m_textRight = x + metrics.horizontalAdvance(text);
+        if (x1 != nullptr) { *x1 = x; *x2 = m_textRight; }
+        x += readings.at(index).width + kReadingGap;
+    };
+
     // ── 2. ▲ Mbps — NereusSDR → radio (commands; small, kbps territory) ──
     // Reads m_txMbps which is the call-site's "client→radio" byte rate
     // (RadioConnection::txByteRate, recorded per outbound packet at
     // RadioConnection.cpp:1914 [@HEAD]). Client perspective: ▲ = up
     // = uploading commands to the radio.
-    //
-    // Glyph is built via QChar(0x25B2) rather than a UTF-8 byte-escape
-    // string passed to QString::asprintf — same fix as ebe9030 applied
-    // to the audio pip. asprintf with a leading "\xe2\x96\xb2" prefix
-    // gets misinterpreted as Latin-1 codepoints on the macOS compile
-    // path, rendering as garbage rather than a triangle.
-    p.setPen(WorkspacePreview::statusColour(QColor("#a0d8a0"), "ok"));
-    const QString tx = QChar(0x25B2) + QString::asprintf(" %.1f Mbps", m_txMbps);
-    p.drawText(x, textY, tx);
-    x += p.fontMetrics().horizontalAdvance(tx) + 10;
+    const QColor rateColor = WorkspacePreview::statusColour(QColor("#a0d8a0"), "ok");
+    draw(Tx, rateColor, nullptr, nullptr);
 
     // ── 3. RTT readout (smoothed) — clickable region ──────────────────────
     // Uses the rolling-mean smoothedRttMs() so the readout calms instead
     // of jumping per-ping. Color thresholds operate on the smoothed
     // value too, so the green/yellow/red transitions don't flicker.
-    const int rttDisplay = smoothedRttMs();
-    p.setPen(rttColor(rttDisplay));
-    // QChar(0x2013) for the en-dash placeholder — same byte-escape
-    // misinterpretation risk as the Mbps glyphs above; build via QChar.
-    const QString rttText = (rttDisplay < 0)
-        ? QChar(0x2013) + QStringLiteral(" ms")
-        : QString::asprintf("%d ms", rttDisplay);
-    p.drawText(x, textY, rttText);
-    m_lastRttX1 = x;
-    m_lastRttX2 = x + p.fontMetrics().horizontalAdvance(rttText);
-    x = m_lastRttX2 + 10;
+    draw(Rtt, rttColor(smoothedRttMs()), &m_lastRttX1, &m_lastRttX2);
 
     // ── 4. ▼ Mbps — radio → NereusSDR (I/Q stream; large, Mbps) ──────────
     // Reads m_rxMbps which is the call-site's "radio→client" byte rate
     // (RadioConnection::rxByteRate, recorded per inbound packet at
     // RadioConnection.cpp:1272 [@HEAD]). Client perspective: ▼ = down
     // = downloading I/Q from the radio.
-    //
-    // QChar(0x25BC) for the same reason as the up-triangle above.
-    p.setPen(WorkspacePreview::statusColour(QColor("#a0d8a0"), "ok"));
-    const QString rx = QChar(0x25BC) + QString::asprintf(" %.1f Mbps", m_rxMbps);
-    p.drawText(x, textY, rx);
-    x += p.fontMetrics().horizontalAdvance(rx) + 10;
+    int rxX1 = 0;
+    int rxX2 = 0;
+    draw(Rx, rateColor, &rxX1, &rxX2);
+    if (!shown[Rtt]) {
+        // The round trip has no room: the rate opens the same window.
+        m_lastRttX1 = rxX1;
+        m_lastRttX2 = rxX2;
+    }
 
     // ── 5. ● audio pip ────────────────────────────────────────────────────
     // Was: vertical separator "|" + ♪ (U+266A). ♪ is absent in Menlo (the
     // SF Mono fallback on macOS), rendering as garbage. Replaced with ●
     // (U+25CF BLACK CIRCLE), universally available in every monospace font.
     // The circle colour already encodes audio state — semantically cleaner.
-    p.setPen(audioPipColor(m_audioFlow));
-    // Use QChar(0x25CF) directly rather than a byte-escape QStringLiteral —
-    // \xe2\x97\x8f gets misinterpreted as 3 Latin-1 codepoints (â + 2 control
-    // chars) on some compile-paths, rendering as garbage. QChar(0x25CF) is
-    // unambiguous: a single UTF-16 code unit pointing to ● (U+25CF).
-    const QString pip(QChar(0x25CF));   // ● BLACK CIRCLE — color = audio state
-    p.drawText(x, textY, pip);
-    m_lastPipX1 = x;
-    m_lastPipX2 = x + p.fontMetrics().horizontalAdvance(pip);
+    draw(Audio, audioPipColor(m_audioFlow), &m_lastPipX1, &m_lastPipX2);
 }
 
 void ConnectionSegment::mousePressEvent(QMouseEvent* event)
@@ -1031,6 +1197,9 @@ bool TitleBar::eventFilter(QObject* watched, QEvent* event)
         && (event->type() == QEvent::Show || event->type() == QEvent::Hide
             || event->type() == QEvent::Resize)) {
         m_hbox->invalidate();
+        updateBadgeCover();
+    } else if (watched == m_profileRailDock.data() && event->type() == QEvent::Move) {
+        updateBadgeCover();
     }
     return QWidget::eventFilter(watched, event);
 }
@@ -1043,8 +1212,18 @@ bool TitleBar::event(QEvent* event)
     const bool handled = QWidget::event(event);
     if (event->type() == QEvent::LayoutRequest || event->type() == QEvent::Resize) {
         updateVolumeForm();
+        updateBadgeCover();
     }
     return handled;
+}
+
+void TitleBar::updateBadgeCover()
+{
+    constexpr int kBadgeGap = 4;
+    const bool shown = m_profileRailDock && m_profileRailDock->isVisible();
+    const int from = shown ? m_profileRailDock->x() - kBadgeGap - m_connectionSegment->x() : -1;
+    m_connectionSegment->setCoveredFrom(
+        shown && from < m_connectionSegment->width() ? qMax(0, from) : -1);
 }
 
 int TitleBar::segmentWidthSideBySide() const
@@ -1068,9 +1247,10 @@ void TitleBar::updateVolumeForm()
         return;
     }
     // The collapsed badge is anchored to the title and floats over the
-    // left stretch. Keep that space clear of the local connection prompt.
-    const int badgeSpace = m_connectionSegment->showsDisconnectedPrompt()
-                              && m_profileRailDock && m_profileRailDock->isVisible()
+    // left stretch. Keep that space clear of the segment: always for a line
+    // that has to be read whole, while there is room for the readings.
+    const bool wholeLine = m_connectionSegment->needsWholeLine();
+    const int badgeSpace = m_profileRailDock && m_profileRailDock->isVisible()
         ? m_profileRailDock->sizeHint().width() + ProfileRailDock::kTitleGap
         : 0;
     if (!m_stacked) {
@@ -1084,9 +1264,10 @@ void TitleBar::updateVolumeForm()
     const bool stack = m_stacked ? sideBySide < need + kSideBySideReturnSpare
                                  : sideBySide < need;
     setVolumeStacked(stack);
-    if (m_leftTitleStretch->minimumSize().width() != badgeSpace) {
-        const QSizePolicy::Policy policy = badgeSpace > 0 ? QSizePolicy::MinimumExpanding
-                                                         : QSizePolicy::Expanding;
+    const QSizePolicy::Policy policy = badgeSpace > 0 && wholeLine ? QSizePolicy::MinimumExpanding
+                                                                   : QSizePolicy::Expanding;
+    if (m_leftTitleStretch->sizeHint().width() != badgeSpace
+        || m_leftTitleStretch->sizePolicy().horizontalPolicy() != policy) {
         m_leftTitleStretch->changeSize(badgeSpace, 0, policy, QSizePolicy::Minimum);
         m_hbox->invalidate();
     }

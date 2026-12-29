@@ -190,6 +190,16 @@ private slots:
         QCOMPARE(currentMark(rig.text()), -1);
     }
 
+    // A toggle by software sends nothing, so it lights nothing.
+    void sendDoesNotLightWithoutSending()
+    {
+        Rig rig;
+        rig.text()->setPlainText(QStringLiteral("CQ TEST"));
+        rig.button("cwxSend")->toggle();
+        QVERIFY(!rig.cwx()->isSending());
+        QVERIFY(!rig.button("cwxSend")->isChecked());
+    }
+
     void escapeInTheTextStops()
     {
         Rig rig;

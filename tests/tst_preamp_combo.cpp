@@ -279,44 +279,40 @@ private slots:
         applet.setBoardCapabilities(model.boardCapabilities());
         QCheckBox* const toggle = applet.findChild<QCheckBox*>(QStringLiteral("RxRx1PreampToggle"));
         QVERIFY(toggle);
-        QVERIFY(!toggle->isHidden());
-        QVERIFY(toggle->isEnabled());
+        QVERIFY(toggle->isVisibleTo(&applet));
+        QVERIFY(!toggle->isEnabled());
         QVERIFY(!toggle->isChecked());
+        QCOMPARE(toggle->toolTip(), model.boardCapabilities().rx1PreampUnavailableReason());
+        QVERIFY(!toggle->toolTip().isEmpty());
         quint8 after[1444]{};
         connection.composeCmdHighPriorityForTest(after);
         QCOMPARE(after[1403], before[1403]);
 
-        // The existing local edit is queued, and still reaches the bare
-        // connection after event delivery without init/connect/socket I/O.
-        toggle->click();
-        QVERIFY(toggle->isChecked());
-        QTRY_VERIFY(([&] {
-            quint8 packet[1444]{};
-            connection.composeCmdHighPriorityForTest(packet);
-            return (packet[1403] & 0x02) != 0;
-        })());
-        QSignalSpy edits(toggle, &QCheckBox::toggled);
+        // Bypass widget disablement: nothing reaches the radio.
+        toggle->setChecked(true);
+        QCoreApplication::processEvents();
+        connection.composeCmdHighPriorityForTest(after);
+        QCOMPARE(after[1403], before[1403]);
         applet.setBoardCapabilities(model.boardCapabilities());
         QCOMPARE(applet.findChildren<QCheckBox*>(QStringLiteral("RxRx1PreampToggle")).size(), 1);
         QCOMPARE(applet.findChild<QCheckBox*>(QStringLiteral("RxRx1PreampToggle")), toggle);
-        QVERIFY(toggle->isChecked());
+        QVERIFY(!toggle->isChecked());
 
         for (HPSDRHW board : {HPSDRHW::Hermes, HPSDRHW::Unknown, HPSDRHW::Saturn}) {
             model.setBoardForTest(board);
             QVERIFY(!model.boardCapabilities().p2PreampPerAdc);
             applet.setBoardCapabilities(model.boardCapabilities());
             QVERIFY(toggle->isHidden());
-            QVERIFY(toggle->isChecked());
         }
         model.setBoardForTest(HPSDRHW::OrionMKII);
         applet.setBoardCapabilities(model.boardCapabilities());
         QCOMPARE(applet.findChild<QCheckBox*>(QStringLiteral("RxRx1PreampToggle")), toggle);
-        QVERIFY(!toggle->isHidden());
-        QVERIFY(toggle->isChecked());
-        QCOMPARE(edits.count(), 0);
+        QVERIFY(toggle->isVisibleTo(&applet));
+        QVERIFY(!toggle->isEnabled());
+        QVERIFY(!toggle->isChecked());
         QCoreApplication::processEvents();
         connection.composeCmdHighPriorityForTest(after);
-        QVERIFY((after[1403] & 0x02) != 0);
+        QCOMPARE(after[1403], before[1403]);
         QCOMPARE(connection.socketReceiveBufferForTest(), -1);
     }
 
@@ -356,15 +352,15 @@ private slots:
         QCoreApplication::processEvents();
         quint8 packet[1444]{};
         connection.composeCmdHighPriorityForTest(packet);
-        QCOMPARE(packet[1403] & 0x02, 0);
+        QCOMPARE(int(packet[1403]), 0);
         QCOMPARE(connection.socketReceiveBufferForTest(), -1);
     }
 
     // R-R3-46: a remote window is built before the Core's radio is known.
     // When the Core's board arrives (MainWindow hands currentRadioChanged
     // to setBoardCapabilities) and it is a dual-ADC board, the RX1 preamp
-    // toggle is built then, follows the Core's `stepAtt` object and writes
-    // to it; a single-ADC board hides it again.
+    // toggle is built then, disabled with the radio's reason; a single-ADC
+    // board hides it again.
     void rxapplet_remote_rx1_preamp_toggle_arrives_with_the_cores_board()
     {
         RadioModel remote(RadioModel::Role::Remote);
@@ -384,11 +380,13 @@ private slots:
         QVERIFY(!toggle->isEnabled());
         QVERIFY(!toggle->toolTip().isEmpty());
 
+        // Connected, it stays so: the radio has no switchable RX1 preamp.
         stepAtt->setWindowAvailability(true, QString());
-        QVERIFY(toggle->isEnabled());
-        stepAtt->setRx1Preamp(true);
-        QVERIFY(toggle->isChecked());
-        toggle->click();
+        QVERIFY(toggle->isVisibleTo(&applet));
+        QVERIFY(!toggle->isEnabled());
+        QVERIFY(!toggle->isChecked());
+        QCOMPARE(toggle->toolTip(), remote.boardCapabilities().rx1PreampUnavailableReason());
+        toggle->setChecked(true);
         QVERIFY(!stepAtt->rx1Preamp());
 
         // A second board message builds nothing new.

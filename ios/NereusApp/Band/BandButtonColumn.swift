@@ -1,5 +1,10 @@
 // NereusSDR for iOS: the desktop's button column at the band's top-left, on the iPad and the phone held sideways, and the menus it opens
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-12-22: Station logbook plan Tasks 32 and 34, a LOG row on a phone held sideways and on the iPad.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23: Station logbook plan Task 34, the column's clearance read by the logging card's meters.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import NereusBand
 import SwiftUI
@@ -56,14 +61,57 @@ enum BandColumnLayout {
 
     /// How many columns the buttons take on a band `bandHeight` tall: one
     /// while all eight fit down the band, else two columns of four side by
-    /// side, all in view (spec DC14, JJ 2026-10-24).
-    static func columns(bandHeight: CGFloat) -> Int {
-        columnHeight(rows: buttonCount) <= menuMaxHeight(bandHeight: bandHeight) ? 1 : 2
+    /// side, all in view (spec DC14, JJ 2026-10-24). `log` says the block
+    /// has its LOG row too, a ninth.
+    /// `wide` says a control of the pan's foot stands where LOG's row would
+    /// come down to in one column (``logMeets``).
+    static func columns(bandHeight: CGFloat, log: Bool = false, wide: Bool = false) -> Int {
+        log && wide ? 2 : columnHeight(rows: buttonCount + (log ? 1 : 0)) <= menuMaxHeight(bandHeight: bandHeight) ? 1 : 2
     }
+
+    /// The rows down the block: LOG's is as wide as the block, under the others.
+    static func rows(columns: Int, log: Bool = false) -> Int {
+        buttonCount / columns + (log ? 1 : 0)
+    }
+
+    /// LOG's row, the block's last.
+    static func logFrame(bandHeight: CGFloat, leadingInset: CGFloat) -> CGRect {
+        let block = frame(bandHeight: bandHeight, leadingInset: leadingInset, folded: false, log: true)
+        return CGRect(x: block.minX + padding, y: block.maxY - padding - buttonHeight,
+                      width: block.width - 2 * padding, height: buttonHeight)
+    }
+
+    /// Whether the block in one column would come down on `controls` with LOG
+    /// (zoom at the foot of one of the iPad's stacked pans).
+    static func logMeets(_ controls: [CGRect], bandHeight: CGFloat, leadingInset: CGFloat) -> Bool {
+        let block = frame(bandHeight: bandHeight, leadingInset: leadingInset, folded: false, log: true)
+            .insetBy(dx: -clearance, dy: -clearance)
+        return columns(bandHeight: bandHeight, log: true) == 1 && controls.contains { $0.intersects(block) }
+    }
+
+    /// Whether LOG gives way to an open menu of the column: on a band where
+    /// LOG makes the column two wide, the menu would stand further right and
+    /// take PTT with it. Without LOG both are where they always were.
+    static func logWaits(bandHeight: CGFloat, menuOpen: Bool, wide: Bool = false) -> Bool {
+        menuOpen && columns(bandHeight: bandHeight, log: true, wide: wide) != columns(bandHeight: bandHeight)
+    }
+
+    /// The column's reported frames as they are without LOG, which PTT keeps
+    /// to so that LOG never moves it. The block with LOG ends above PTT
+    /// where LOG makes it wider (``LogButtonTests``).
+    static func withoutLog(_ boxes: [CGRect], bandHeight: CGFloat) -> [CGRect] {
+        let own = PttLatch.columnFrames(boxes)
+        let width = columnWidth(columns: columns(bandHeight: bandHeight))
+        return boxes.map { box in
+            own.contains(box)
+                ? CGRect(x: box.minX, y: box.minY, width: min(box.width, width), height: box.height) : box
+        }
+    }
+
     /// Where the column stands on the band, which the Roundtable card and tags keep off.
-    static func frame(bandHeight: CGFloat, leadingInset: CGFloat, folded: Bool) -> CGRect {
-        let columns = folded ? 1 : columns(bandHeight: bandHeight)
-        let rows = folded ? 1 : buttonCount / columns
+    static func frame(bandHeight: CGFloat, leadingInset: CGFloat, folded: Bool, log: Bool = false, wide: Bool = false) -> CGRect {
+        let columns = folded ? 1 : columns(bandHeight: bandHeight, log: log, wide: wide)
+        let rows = folded ? 1 : rows(columns: columns, log: log)
         return CGRect(x: leadingInset + origin, y: origin, width: columnWidth(columns: columns),
                       height: min(columnHeight(rows: rows), menuMaxHeight(bandHeight: bandHeight)))
     }
@@ -71,7 +119,7 @@ enum BandColumnLayout {
     /// Between the column and a menu beside it.
     static let menuGap: CGFloat = 2
     /// The space the PTT and the keyed meters keep from what is open.
-    static let clearance: CGFloat = 8
+    nonisolated static let clearance: CGFloat = 8
     /// The menus' widths: the band grid four across (as the board's
     /// `.dp-bandgrid`), the flag's antenna menu, the VAX channels, the step
     /// attenuator, and the pill (the board's `.dp-pill`, 340).
@@ -415,6 +463,13 @@ struct BandButtonColumn: View {
     let onOpen: (PanIdentity) -> Void
     /// Where the PTT is held while keyed (``PttLatch``), for the note to keep clear of.
     var pttHold: PttLatchHold?
+    /// Whether an RX or TX panel is open over the band, which hides the buttons
+    /// from VoiceOver. An open menu is closed by the panel.
+    var underPanel = false
+    /// LOG's action, where the block has its row; nil without it.
+    var openLog: (() -> Void)?
+    @Environment(\.logIsWide) private var logIsWide
+    @Environment(\.iPadLayout) private var iPadLayout
 
     /// The Core's words for the column's last refused request, shown for a moment.
     @State private var shownNote: String?
@@ -440,7 +495,7 @@ struct BandButtonColumn: View {
          openSetup: @escaping () -> Void,
          onSetupDefaults: @escaping (DisplayPillTab, PanIdentity) -> Void,
          onOpenPage: @escaping (String) -> Void, onOpen: @escaping (PanIdentity) -> Void,
-         pttHold: PttLatchHold? = nil) {
+         pttHold: PttLatchHold? = nil, underPanel: Bool = false, openLog: (() -> Void)? = nil) {
         self.pan = pan
         _open = open
         _folded = folded
@@ -458,6 +513,8 @@ struct BandButtonColumn: View {
         self.onOpenPage = onOpenPage
         self.onOpen = onOpen
         self.pttHold = pttHold
+        self.underPanel = underPanel
+        self.openLog = openLog
     }
 
     var body: some View {
@@ -465,7 +522,7 @@ struct BandButtonColumn: View {
             let x = leadingInset + BandColumnLayout.origin
             let y = BandColumnLayout.origin
             let maxHeight = BandColumnLayout.menuMaxHeight(bandHeight: proxy.size.height)
-            let columns = folded ? 1 : BandColumnLayout.columns(bandHeight: proxy.size.height)
+            let columns = folded ? 1 : BandColumnLayout.columns(bandHeight: proxy.size.height, log: openLog != nil, wide: logIsWide)
             let columnWidth = BandColumnLayout.columnWidth(columns: columns)
             ZStack(alignment: .topLeading) {
                 if open != nil {
@@ -492,6 +549,16 @@ struct BandButtonColumn: View {
                 .reportsBandColumnFrame()
                 .padding(.leading, x)
                 .padding(.top, y)
+                // Where the column scrolls instead, it cuts off what is beside it.
+                if !folded, BandColumnLayout.columnHeight(
+                    rows: BandColumnLayout.rows(columns: columns, log: openLog != nil)) <= maxHeight {
+                    reason(rxReason, row: 1, columns: columns)
+                        .padding(.leading, x)
+                        .padding(.top, y)
+                    reason(tnfReason, row: 2, columns: columns)
+                        .padding(.leading, x)
+                        .padding(.top, y)
+                }
                 if let open, !folded {
                     menu(open, columns: columns)
                         .frame(maxHeight: maxHeight, alignment: .top)
@@ -570,7 +637,7 @@ struct BandButtonColumn: View {
     /// flags and where the PTT goes.
     private func notePlace(bandSize: CGSize, x: CGFloat, y: CGFloat, columnWidth: CGFloat, columns: Int,
                            maxHeight: CGFloat) -> CGRect {
-        let rows = folded ? 1 : BandColumnLayout.buttonCount / columns
+        let rows = folded ? 1 : BandColumnLayout.rows(columns: columns, log: openLog != nil)
         let column = CGRect(x: x, y: y, width: columnWidth,
                             height: min(BandColumnLayout.columnHeight(rows: rows), maxHeight))
         var avoid = [column]
@@ -585,11 +652,13 @@ struct BandButtonColumn: View {
         let keyed = main.transmit.ptt.transmitting
         let maxX = bandSize.width - trailingInset - PttButton.inset
         // Keyed, the PTT stays where it was when transmitting began (PttLatch).
+        // LOG does not move it.
+        let around = BandColumnLayout.withoutLog(avoid, bandHeight: bandSize.height)
         let ptt = PttLatch.shown(pttHold?.latch, PttLatch.Inputs(
             keyed: keyed, home: home, maxX: maxX,
-            receive: BandColumnLayout.pttFrame(home: home, avoid: avoid, flags: flags, maxX: maxX),
-            keyedRule: BandColumnLayout.pttFrame(home: home, avoid: avoid, flags: flags, keyed: true, maxX: maxX),
-            column: [column]))
+            receive: BandColumnLayout.pttFrame(home: home, avoid: around, flags: flags, maxX: maxX),
+            keyedRule: BandColumnLayout.pttFrame(home: home, avoid: around, flags: flags, keyed: true, maxX: maxX),
+            column: PttLatch.columnFrames(around)))
         return BandColumnLayout.notePlace(bandSize: bandSize, trailingInset: trailingInset, height: noteHeight,
                                           maxWidth: leadingInset > 0 ? Self.noteMaxWidthSideways
                                               : Self.noteMaxWidth,
@@ -641,11 +710,12 @@ struct BandButtonColumn: View {
             if folded {
                 foldButton
             } else if columns > 1 {
+                VStack(alignment: .leading, spacing: BandColumnLayout.gap) {
                 HStack(alignment: .top, spacing: BandColumnLayout.gap) {
                     VStack(alignment: .leading, spacing: BandColumnLayout.gap) {
                         foldButton
-                        rxButton(columns: columns)
-                        tnfButton(columns: columns)
+                        rxButton
+                        tnfButton
                         // From src/gui/SpectrumOverlayPanel.cpp:500-535 ("BAND", "ANT", "Display", "VAX", "ATT"), in its order
                         menuButton("BAND", .band, id: "band")
                     }
@@ -656,17 +726,20 @@ struct BandButtonColumn: View {
                         menuButton("ATT", .attenuator, id: "attenuator")
                     }
                 }
+                logRow(columns: columns)
+                }
             } else {
                 VStack(alignment: .leading, spacing: BandColumnLayout.gap) {
                     foldButton
-                    rxButton(columns: columns)
-                    tnfButton(columns: columns)
+                    rxButton
+                    tnfButton
                     // From src/gui/SpectrumOverlayPanel.cpp:500-535 ("BAND", "ANT", "Display", "VAX", "ATT"), in its order
                     menuButton("BAND", .band, id: "band")
                     menuButton("ANT", .antenna, id: "antenna")
                     menuButton("Display", .display, id: "display")
                     menuButton("VAX", .vax, id: "vax")
                     menuButton("ATT", .attenuator, id: "attenuator")
+                    logRow(columns: columns)
                 }
             }
         }
@@ -674,6 +747,39 @@ struct BandButtonColumn: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(pan.title)
         .accessibilityIdentifier("bandColumn")
+        .hiddenUnderPanel(underPanel)
+    }
+
+    private var rxReason: String? { sheet.addSliceOnPanReason(radio: main.radioName) }
+
+    private var tnfReason: String? { sheet.canAddNotch ? nil : sheet.notchUnavailableReason }
+
+    /// LOG, as wide as the block, where a phone held sideways has it (design section 9.2).
+    @ViewBuilder
+    private func logRow(columns: Int) -> some View {
+        if let openLog {
+            Button(action: openLog) {
+                LogCount { tally in
+                    HStack(spacing: 4) {
+                        Text("LOG")
+                            .font(.system(size: 13, weight: .heavy))
+                        if let tally {
+                            Text(iPadLayout.isIPad ? "\(tally.counted)/\(tally.needed)" : "\(tally.counted) of \(tally.needed)")
+                                .font(.system(size: 12, weight: .semibold))
+                                .monospacedDigit()
+                                .minimumScaleFactor(0.6)
+                        }
+                    }
+                    .lineLimit(1)
+                }
+                    .frame(width: BandColumnLayout.columnWidth(columns: columns) - 2 * BandColumnLayout.padding,
+                           height: BandColumnLayout.buttonHeight)
+            }
+            .buttonStyle(WorkspaceButtonStyle(.glass))
+            .accessibilityLabel("Log a contact")
+            .modifier(LogCountSpoken())
+            .accessibilityIdentifier("bandColumn.log")
+        }
     }
 
     private var foldButton: some View {
@@ -683,28 +789,22 @@ struct BandButtonColumn: View {
         .accessibilityLabel(folded ? "Show the buttons" : "Fold the buttons away")
     }
 
-    private func rxButton(columns: Int) -> some View {
-        let rxReason = sheet.addSliceOnPanReason(radio: main.radioName)
-        return withReason(rxReason, columns: columns) {
-            // From src/gui/SpectrumOverlayPanel.cpp:474 ("+RX")
-            columnButton("+RX", id: "rx", lit: false, disabled: rxReason != nil) {
-                sheet.addSlice(on: pan)
-            }
-            .accessibilityLabel("Add a slice on this pan")
-            .accessibilityHint(rxReason ?? "")
+    private var rxButton: some View {
+        // From src/gui/SpectrumOverlayPanel.cpp:474 ("+RX")
+        columnButton("+RX", id: "rx", lit: false, disabled: rxReason != nil) {
+            sheet.addSlice(on: pan)
         }
+        .accessibilityLabel("Add a slice on this pan")
+        .accessibilityHint(rxReason ?? "")
     }
 
-    private func tnfButton(columns: Int) -> some View {
-        let tnfReason = sheet.canAddNotch ? nil : sheet.notchUnavailableReason
-        return withReason(tnfReason, columns: columns) {
-            // From src/gui/SpectrumOverlayPanel.cpp:489 ("+TNF")
-            columnButton("+TNF", id: "tnf", lit: false, disabled: tnfReason != nil) {
-                sheet.addNotch()
-            }
-            .accessibilityLabel("Add a notch in the active slice's passband")
-            .accessibilityHint(tnfReason ?? "")
+    private var tnfButton: some View {
+        // From src/gui/SpectrumOverlayPanel.cpp:489 ("+TNF")
+        columnButton("+TNF", id: "tnf", lit: false, disabled: tnfReason != nil) {
+            sheet.addNotch()
         }
+        .accessibilityLabel("Add a notch in the active slice's passband")
+        .accessibilityHint(tnfReason ?? "")
     }
 
     /// Scrolls the open menu's button into view, where the column scrolls.
@@ -750,28 +850,28 @@ struct BandButtonColumn: View {
         .accessibilityIdentifier("bandColumn.\(id)")
     }
 
-    /// A greyed button with its reason beside the whole column (past the
-    /// second column when there are two), outside the column's frame so
-    /// the PTT keeps to the column.
-    private func withReason(_ reason: String?, columns: Int, @ViewBuilder button: () -> some View) -> some View {
-        button()
-            .overlay(alignment: .leading) {
-                if let reason {
-                    Text(reason)
-                        .font(.system(size: 11))
-                        .foregroundStyle(ChromeColours.textDim)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.8)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .workspacePanel(radius: WorkspacePalette.chipRadius)
-                        .frame(width: Self.reasonWidth, alignment: .leading)
-                        .offset(x: BandColumnLayout.columnWidth(columns: columns) - 2 * BandColumnLayout.padding + 6)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                        .accessibilityIdentifier("bandColumnReason")
-                }
-            }
+    /// Why the button `row` places down is greyed, beside the whole column
+    /// (past the second column when there are two) and centred on the button.
+    /// Drawn beside the column and not in it: VoiceOver's group of the
+    /// buttons is as wide as all that is drawn in it, hidden or not.
+    @ViewBuilder
+    private func reason(_ reason: String?, row: Int, columns: Int) -> some View {
+        if let reason {
+            Text(reason)
+                .font(.system(size: 11))
+                .foregroundStyle(ChromeColours.textDim)
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .workspacePanel(radius: WorkspacePalette.chipRadius)
+                .frame(width: Self.reasonWidth, height: BandColumnLayout.buttonHeight, alignment: .leading)
+                .offset(x: BandColumnLayout.columnWidth(columns: columns) - BandColumnLayout.padding + 6,
+                        y: BandColumnLayout.padding
+                            + CGFloat(row) * (BandColumnLayout.buttonHeight + BandColumnLayout.gap))
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
     }
 
     /// The widest a greyed button's reason beside it runs.

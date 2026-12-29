@@ -19,6 +19,12 @@
 // AI-assisted via Claude Code.
 // 2026-12-12: Isolate the two-pan UI fixture from saved pan layouts.
 // J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+// 2026-12-25: The release pictures' Core (UITestReleaseTour). J.J. Boyd
+// (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-27: Driving Mode plan Task 11, the record of what keyed, for the
+// Driving tab's lock test. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-22: Station logbook plan Task 34, an invented log for the iPad's keyboard tests.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 #if DEBUG
 import Combine
@@ -61,9 +67,14 @@ enum UITestBand {
     /// Beside ``argument``: a Core that lets this device transmit, with the
     /// link up for the PTT. Its `tx.key` is accepted (epoch 1) and its
     /// `tx.unkey` too, so a tap on PTT keys and a second unkeys as with a
-    /// Core, and the keyed meters show while keyed. The app keeps no
-    /// microphone with it, so nothing asks iOS for one.
+    /// Core, and the keyed meters show while keyed. Slice A also carries an
+    /// AGC-T that takes writes, for the Driving tab, and with Driving Mode on
+    /// its frequency and step take them too, and a slice can be made active. The app keeps no microphone with it, so
+    /// nothing asks iOS for one.
     static let keyedArgument = "-NereusKeyedFixture"
+    /// The Core sends the modulation monitor for this mode, "AM" or "LSB",
+    /// and slice A is in it, so the TX panel shows that monitor.
+    static let monitorEnvironment = "NEREUS_UITEST_MONITOR"
     /// Beside ``ConnectionFlow/showBandArgument``: the launch's first return
     /// to where the operator was keeps the Panadapter tab, whatever tab the
     /// phone kept from an earlier run (the UI tests share one simulator).
@@ -144,6 +155,8 @@ enum UITestBand {
     /// With ``roundtableArgument``: a server that reads frequencies, with two more
     /// frequencies on the band, and slice A's frequency writes taken as a drag makes them.
     static let roundtableFrequencyArgument = "-NereusRoundtableFrequency"
+    /// An invented log of a Core that is not in reach, in a temporary folder.
+    static let logArgument = "-NereusLogFixture"
     static let roundtableRoomId = "lsb-7236400"
     static let roundtableViewedRoom = "lsb-7225000"
     static let roundtableViewedHz = 7_225_000.0
@@ -155,9 +168,9 @@ enum UITestBand {
     /// `resources/setup/display.json`), so the Display pill and Setup's eight
     /// Display pages show as they do with a Core.
     static let displayEnvironment = "NEREUS_UITEST_DISPLAY"
-    /// Beside ``argument``: the Core offers recordings (version 3), its
-    /// document the JSON this holds, so Setup > Recording settings shows as
-    /// it does with a Core.
+    /// Beside ``argument``: the Core offers recordings (version 3, or 4 with
+    /// the Digital Spectrum Recorder in it), its document the JSON this
+    /// holds, so Setup > Recording settings shows as it does with a Core.
     static let recordingsEnvironment = "NEREUS_UITEST_RECORDINGS"
     static let centreHz = 7_244_500.0
     static let spanHz = 48_000.0
@@ -177,6 +190,9 @@ enum UITestBand {
         let noRotor = arguments.contains(noRotorArgument)
         let bandMenu = arguments.contains(bandMenuArgument)
         let twoPans = arguments.contains(twoPansArgument)
+        let monitor = environment[monitorEnvironment]
+        let fx = arguments.contains(UITestFx.argument) ? UITestFx(mirror: mirror) : nil
+        Self.fx = fx
         if twoPans {
             // Each launch seeds A and B on Pan 1. Restoring a previous test's
             // empty Pan 2 would disable Add a pan before it can move B there.
@@ -188,6 +204,7 @@ enum UITestBand {
         }
         let roundtable = arguments.contains(roundtableArgument)
         let recordings = environment[recordingsEnvironment].flatMap { $0.isEmpty ? nil : $0 }
+        let recordingsVersion: Int64 = recordings?.contains(#""dsr":{"#) == true ? 4 : 3
         let bandStack = arguments.contains(bandStackArgument) ? environment[bandStackEnvironment].flatMap { path in
             FileManager.default.contents(atPath: path).flatMap { String(data: $0, encoding: .utf8) }
         } : nil
@@ -197,9 +214,15 @@ enum UITestBand {
         }
         regionDocument = (json: bandStack ?? "", revision: 1)
         let roundtableFrequency = roundtable && arguments.contains(roundtableFrequencyArgument)
+        let tour = UITestReleaseTour(environment)
+        // The Driving tab tunes slice A and sets its mode; the other keyed tests keep its frequency.
+        let driving = keyed && app.phoneSettings.drivingMode
+        drivingKeyLog = driving ? UITestKeyLog() : nil
         app.useBandFixturePropertySender { [weak mirror] write in
             guard write.properties.count == 1, let entry = write.properties.first,
-                  write.key == "slice:0" && entry.name == "afGain"
+                  tour != nil || write.key == "slice:0" && entry.name == "afGain"
+                    || keyed && write.key == "slice:0" && entry.name == "agcThreshold"
+                    || driving && write.key == "slice:0" && ["frequency", "stepHz", "dspMode"].contains(entry.name)
                     || twoPans && write.key.hasPrefix("slice:") && entry.name == "panKey"
                     || roundtableFrequency && write.key == "slice:0" && entry.name == "frequency" else {
                 throw LinkSendError.notConnected
@@ -231,9 +254,16 @@ enum UITestBand {
           + (roundtable ? [.init(ordinal: 12, name: RoundtableModel.capabilityName, value: .i64(roundtableFrequency ? 2 : 1))] : [])
           + (bandSelect ? [.init(ordinal: 13, name: PanSheetModel.bandSelectCapability, value: .i64(1))] : [])
           + (bandStack == nil ? [] : [.init(ordinal: 14, name: BandStack.capability, value: .i64(1))])
-          + (recordings == nil ? [] : [.init(ordinal: 16, name: RecordingsClient.capabilityName, value: .i64(3))])
+          + (recordings == nil ? [] : [.init(ordinal: 16, name: RecordingsClient.capabilityName, value: .i64(recordingsVersion))])
+          + (fx == nil ? [] : UITestFx.capabilities)
+          + (monitor == nil ? [] : [.init(name: AmModulationReading.capabilityName, value: .i64(1)),
+                                    .init(name: SsbModulationReading.capabilityName, value: .i64(1))])
           + (general == nil ? [] : [.init(ordinal: 4, name: "setupDescriptionVersion", value: .i64(31)),
                                     .init(ordinal: 15, name: "transmitSettingsVersion", value: .i64(9))]))))
+        if let tour {
+            mirror.apply(.capabilities(LinkMessage.Capabilities(properties: tour.capabilities)))
+        }
+        fx?.create()
         if let bandStack {
             mirror.apply(.objectCreate(LinkMessage.ObjectCreate(key: BandStack.objectKey, className: "BandStackFacade",
                                                                properties: [
@@ -263,6 +293,7 @@ enum UITestBand {
                 json = json.replacingOccurrences(of: #""id":"rotor","label":"Rotor","offered":false"#,
                                                  with: #""id":"rotor","label":"Rotor","offered":true"#)
             }
+            json = tour?.catalogue(json) ?? json
             mirror.apply(.objectCreate(LinkMessage.ObjectCreate(key: CatalogFeed.objectKey, className: "StationCatalog",
                                                                properties: [
                 .init(ordinal: 0, name: "json", value: .utf8(json)),
@@ -271,7 +302,7 @@ enum UITestBand {
         }
         mirror.apply(.objectCreate(LinkMessage.ObjectCreate(key: "slice:0", className: "SliceModel", properties: [
             .init(ordinal: 1, name: "frequency", value: .f64(sliceHz)),
-            .init(ordinal: 2, name: "dspMode", value: .enumeration(0)),
+            .init(ordinal: 2, name: "dspMode", value: .enumeration(monitor == "AM" ? 6 : 0)),
             .init(ordinal: 3, name: "filterLow", value: .i64(-3000)),
             .init(ordinal: 4, name: "filterHigh", value: .i64(-100)),
             .init(ordinal: 6, name: "stepHz", value: .i64(100)),
@@ -284,8 +315,15 @@ enum UITestBand {
             .init(ordinal: 15, name: "signalStrengthDbm", value: .f64(-72)),
             .init(ordinal: 28, name: "sampleRateHz", value: .i64(192_000)),
             .init(ordinal: 35, name: "locked", value: .bool(false)),
-        ] + (bandMenu ? [.init(ordinal: 30, name: "band", value: .i64(3))] : [])
+        ] + (keyed ? [.init(ordinal: 44, name: "agcThreshold", value: .i64(-80))] : [])
+          + (bandMenu ? [.init(ordinal: 30, name: "band", value: .i64(3))] : [])
           + (twoPans ? [.init(ordinal: 36, name: "panKey", value: .utf8("pan-0"))] : []))))
+        if let tour {
+            mirror.apply(.delta(tour.slice))
+            for message in tour.objects(setup: environment[UITestReleaseTour.setupEnvironment]) {
+                mirror.apply(message)
+            }
+        }
         if twoPans {
             mirror.apply(.objectCreate(LinkMessage.ObjectCreate(key: "slice:1", className: "SliceModel", properties: [
                 .init(ordinal: 1, name: "frequency", value: .f64(secondSliceHz)),
@@ -362,11 +400,15 @@ enum UITestBand {
             app.recordings.handle(.stateChanged(.ready))
         }
         if bandMenu || keyed {
-            linkForBandMenu(app, keyed: keyed, takesRegion: general != nil,
+            linkForBandMenu(app, keyed: keyed, activates: driving, takesRegion: general != nil, recordings: recordings,
                             reports: roundtableFrequency && keyed ? app.records : nil)
         }
+        tour?.link(app)
         if keyed {
             app.useBandFixtureLinkUpForTransmit()
+        }
+        if arguments.contains(logArgument) {
+            Task { await fillLog(app.logbook) }
         }
         if roundtable {
             // The in-process Core has no readAt handler. Seed its own stream
@@ -414,6 +456,10 @@ enum UITestBand {
         }
     }
 
+    /// The Core's plugins, with ``UITestFx/argument``.
+    @MainActor
+    private(set) static var fx: UITestFx?
+
     /// With ``twoPans``: the watch on the pans Add a pan opens.
     @MainActor
     private static var secondPans: AnyCancellable?
@@ -438,7 +484,7 @@ enum UITestBand {
     /// The settings proxy and the command client up as on a live link, and
     /// the Core's answers to what they send (``bandMenuArgument``).
     @MainActor
-    private static func linkForBandMenu(_ app: AppModel, keyed: Bool, takesRegion: Bool,
+    private static func linkForBandMenu(_ app: AppModel, keyed: Bool, activates: Bool, takesRegion: Bool, recordings: String?,
                                         reports: RecordStreamClient?) {
         let settings = app.settings
         let mirror = app.mirror
@@ -447,7 +493,8 @@ enum UITestBand {
         let sliceVerb = PanSheetModel.addSliceVerb
         let notchAtSliceVerb = PanSheetModel.addNotchVerb
         let selectBandVerb = PanSheetModel.selectBandVerb
-        app.useBandFixtureCommandSender { [weak settings, weak reports] message in
+        let activateVerb = BandSlicesModel.activateVerb
+        app.useBandFixtureCommandSender { [weak app, weak settings, weak reports] message in
             switch message {
             case .settingsWrite(let write) where takesRegion && write.key == regionSetting:
                 Task { @MainActor in
@@ -469,10 +516,19 @@ enum UITestBand {
                                                                    properties: write.properties))))
                 }
             case .commandInvoke(let invoke) where keyed && ["tx.key", "tx.unkey"].contains(invoke.verb):
+                if activates {
+                    Task { @MainActor in
+                        // The app sends each in several copies, with one id: the Core does it once.
+                        if drivingKeyIds.insert(invoke.id).inserted {
+                            drivingKeyLog?.record(invoke.verb)
+                        }
+                    }
+                }
                 // The Core keys this device (epoch 1) and releases it.
                 let values: [LinkMessage.PropertyEntry]? = invoke.verb == "tx.key"
                     ? [.init(name: "epoch", value: .i64(1))] : nil
                 Task { @MainActor [weak reports] in
+                    freshReadings?.cancel()
                     if let reports {
                         let now = Int64(Date().timeIntervalSince1970 * 1000)
                         // The room can end before the unkey acknowledgement.
@@ -483,13 +539,42 @@ enum UITestBand {
                             .filter { keyed || $0.id != "turn:12" }
                         reports.apply(.init(stream: RoundtableModel.frequencyStreamPrefix + roundtableRoomId,
                                             generation: 1, reset: true, upserts: records, removes: []))
+                        if keyed { sendFreshReadings(of: records, to: reports) }
                     }
                     await commands.handle(.message(.commandResult(.init(verb: invoke.verb, id: invoke.id,
                                                                         accepted: true, reason: "",
                                                                         affected: [], values: values))))
                 }
+            case .commandInvoke(let invoke) where activates && invoke.verb == activateVerb:
+                // The Core makes the slice this device's active one.
+                Task { @MainActor in
+                    await commands.handle(.message(.commandResult(.init(verb: invoke.verb, id: invoke.id, accepted: true,
+                                                                        reason: "", affected: []))))
+                    guard case .i64(let id)? = invoke.args.first?.value else { return }
+                    for slice in mirror.objects(ofClass: BandSlicesModel.sliceClass) {
+                        mirror.apply(.delta(.init(key: slice.key, properties: [
+                            .init(ordinal: 11, name: "active", value: .bool(slice.key == "slice:\(id)")),
+                        ])))
+                    }
+                }
             case .commandInvoke(let invoke) where keyed && invoke.verb == "tx.keepalive":
                 break
+            case .commandInvoke(let invoke) where keyed && recordings != nil
+                && ["voiceKeyer.send", "voiceKeyer.stop"].contains(invoke.verb):
+                // The Core's voice keyer keys the radio as this device, and stops.
+                let sends = invoke.verb == "voiceKeyer.send"
+                Task { @MainActor [weak app] in
+                    await commands.handle(.message(.commandResult(.init(
+                        verb: invoke.verb, id: invoke.id, accepted: true, reason: "", affected: ["recordings"],
+                        values: sends ? [.init(name: "deviceId", value: .utf8(voiceDeviceId))] : nil))))
+                    guard let app, let recordings else { return }
+                    voiceMessage(on: sends, in: recordings, app)
+                }
+            case .commandInvoke(let invoke) where invoke.verb.hasPrefix("rxPlugins."):
+                Task { @MainActor in
+                    guard let fx = Self.fx else { return }
+                    await commands.handle(.message(fx.answer(invoke)))
+                }
             case .commandInvoke(let invoke) where [notchVerb, sliceVerb, notchAtSliceVerb, selectBandVerb]
                 .contains(invoke.verb) || invoke.verb.hasPrefix("bandStack."):
                 let reason = "UI fixture: " + (invoke.verb == notchVerb ? notchText(invoke.args)
@@ -508,6 +593,68 @@ enum UITestBand {
         settings.handle(.message(.settingsSnapshot(.init(properties: takesRegion
             ? [.init(name: regionSetting, value: .utf8(regionAtStart))] : []))))
         Task { await commands.handle(.stateChanged(.ready)) }
+    }
+
+    /// This device, as the fixture's Core names it.
+    private static let voiceDeviceId = "ui-test-device"
+    @MainActor private static var recordingsRevision: Int64 = 1
+
+    /// Message 1 of the recordings `document` goes out from this device, or has ended.
+    @MainActor
+    private static func voiceMessage(on: Bool, in document: String, _ app: AppModel) {
+        guard var fields = (try? JSONSerialization.jsonObject(with: Data(document.utf8))) as? [String: Any],
+              var keyer = fields["voiceKeyer"] as? [String: Any] else {
+            return
+        }
+        let sending: [String: Any] = ["n": 1, "positionMs": 0, "lengthMs": 60_000, "waitingMs": 0,
+                                      "by": "This device", "deviceId": voiceDeviceId]
+        keyer["sending"] = on ? sending : NSNull()
+        fields["voiceKeyer"] = keyer
+        guard let json = try? JSONSerialization.data(withJSONObject: fields) else {
+            return
+        }
+        recordingsRevision += 1
+        let delta = LinkMessage.delta(.init(key: RecordingsDocument.objectKey, properties: [
+            .init(ordinal: 0, name: "json", value: .utf8(String(decoding: json, as: UTF8.self))),
+            .init(ordinal: 1, name: "revision", value: .i64(recordingsRevision)),
+        ]))
+        app.mirror.apply(delta)
+        app.recordings.handle(.message(delta))
+        app.mirror.apply(.delta(.init(key: "txState", properties: [
+            .init(ordinal: 0, name: "keyed", value: .bool(on)),
+            .init(name: "keyedForSeconds", value: .i64(on ? 4 : 0)),
+            .init(ordinal: 18, name: "holderDeviceId",
+                  value: .utf8(on ? app.main.transmit.thisDeviceId ?? voiceDeviceId : "")),
+        ])))
+    }
+
+    /// The listeners' readings of our transmission, once a second while PTT
+    /// is down.
+    @MainActor
+    private static var freshReadings: Task<Void, Never>?
+
+    /// Sends the keyed room's readings again each second with the time they
+    /// are taken, as a real Core does (RoundtableClient::kReadingIntervalMs).
+    /// The app drops a reading older than 20 s, so one sent only as PTT went
+    /// down was gone before a slow test let go.
+    @MainActor
+    private static func sendFreshReadings(of records: [LinkMessage.RecordBatch.Record],
+                                          to reports: RecordStreamClient) {
+        let readings = records.filter { $0.fields["record"] == .string("reading") }
+        freshReadings = Task { @MainActor [weak reports] in
+            while true {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled, let reports else { return }
+                let now = Double(Int64(Date().timeIntervalSince1970 * 1000))
+                let fresh = readings.map { original in
+                    var record = original
+                    record.fields["t"] = .number(now)
+                    return record
+                }
+                reports.apply(.init(stream: RoundtableModel.frequencyStreamPrefix + roundtableRoomId,
+                                    generation: 1, reset: false, upserts: fresh, removes: []))
+            }
+        }
     }
 
     /// The document's new region, sent as the Core sends a change.
@@ -597,6 +744,20 @@ enum UITestBand {
     @MainActor static var holdLog: UITestHoldLog?
     /// With ``roundtableArgument``: every ask to key, for the swipes' never-key tests.
     @MainActor static var keyLog: UITestKeyLog?
+    /// Every `tx.key` and `tx.unkey` the Core got with Driving Mode on, read on the Driving tab.
+    @MainActor static var drivingKeyLog: UITestKeyLog?
+    @MainActor private static var drivingKeyIds: Set<UInt32> = []
+
+    /// Three invented contacts.
+    @MainActor
+    private static func fillLog(_ logbook: LogbookModel) async {
+        await logbook.use(core: "invented core")
+        for (call, time, band, mode) in [("K4QSH", "184400", "40m", "SSB"), ("K7QRC", "185100", "20m", "CW"),
+                                         ("W1QRA", "190200", "40m", "SSB")] {
+            let fields = ["CALL": call, "QSO_DATE": "20261220", "TIME_ON": time, "BAND": band, "MODE": mode]
+            _ = try? await logbook.save(ChangeSet(title: "Logged \(call)", ContactChange(uid: UUID(), action: .add, fields: fields)))
+        }
+    }
 
     /// Slice A's room on the band list: four stations, K4ABC talking.
     private static func roundtableSummary(now: Int64) -> LinkMessage.RecordBatch.Record {

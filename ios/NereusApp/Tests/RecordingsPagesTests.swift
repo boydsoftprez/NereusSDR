@@ -57,7 +57,7 @@ struct RecordingsPagesTests {
          {"id":"networkDiagnostics","label":"Network Diagnostics","where":"both","offered":true}]
         """.utf8))
         let entries = StationToolList.entries(tools: older, connected: true, olderCore: false)
-        #expect(entries.map(\.id) == ["vaxAudio", "voiceKeyer", "recordings", "networkDiagnostics", "rotor"])
+        #expect(entries.map(\.id) == ["logbook", "vaxAudio", "voiceKeyer", "recordings", "networkDiagnostics", "rotor"])
         let row = try #require(entries.first { $0.id == "recordings" })
         #expect(row.title == "Recordings" && row.tag == .core && row.page == .recordings)
         #expect(!row.enabled && row.reason == RecordingsClient.updateReason && row.detail == RecordingsClient.updateReason)
@@ -389,6 +389,24 @@ struct RecordingsPagesTests {
         #expect(model.reason == nil && model.onAirReason == RecordingsClient.updateReason)
         await model.setOnAir(.txEq, true)
         #expect(rig.sent.invokes.isEmpty)
+        // So do the recording levels, in words of their own, showing what this Core does: 0 dB.
+        #expect(model.levelsReason == RecordingSettingsModel.olderCoreLevelsText && model.settings.receiveLevelDb == 0)
+        await model.setReceiveLevel(-6)
+        #expect(rig.sent.invokes.isEmpty)
+    }
+
+    @Test("a recording level goes to the Core and shows at once")
+    func settingsLevels() async {
+        let rig = await Flag.rig(version: 5)
+        Flag.publish(rig, Flag.document(), revision: 1)
+        let model = RecordingSettingsModel(client: rig.client)
+        #expect(await Eventually.holds { model.levelsReason == nil })
+        let task = Task { await model.setMyVoiceLevel(40) }
+        #expect(await Eventually.holds { rig.sent.invokes.count == 1 })
+        #expect(rig.sent.invokes.first?.args == [.init(name: "myVoiceLevelDb", value: .i64(10))])
+        #expect(model.settings.myVoiceLevelDb == 10)
+        #expect(RecordingSettingsModel.levelText(10) == "+10 dB" && RecordingSettingsModel.levelText(-3) == "-3 dB")
+        task.cancel()
     }
 
     @Test("not connected, every group dims with the note and nothing is sent")

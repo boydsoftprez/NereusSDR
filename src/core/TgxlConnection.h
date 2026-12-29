@@ -9,6 +9,9 @@
 //   NereusSDR is also GPLv3. Attribution follows GPLv3 section 5 requirements.
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26  sweepOlderThanLink: the tuner was tuning before its link
+//                 came up. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-05-18  Ported in C++20/Qt6 for NereusSDR by J.J. Boyd (KG4VCF),
 //                 with AI-assisted transformation via Anthropic Claude Code.
 //                 Layout from AetherSDR src/core/TgxlConnection.{h,cpp} [@0cd4559].
@@ -91,6 +94,9 @@ public:
     static constexpr int kPollKeyedMs = 62;
 
     bool    isConnected() const { return m_connected; }
+    // The sweep under way was started before this link came up: nobody here
+    // is asked for a carrier. False once the tuner reports it over.
+    bool    sweepOlderThanLink() const { return m_sweepOlderThanLink; }
     QString version()     const { return m_version; }
     QString peerAddress() const { return m_socket->peerAddress().toString(); }
     quint16 peerPort()    const { return m_socket->peerPort(); }
@@ -246,6 +252,8 @@ private:
                                const QString& reason);
     quint32 writeProtocolCommand(const QString& cmd);
     void noteDeviceKeys(const QMap<QString, QString>& kvs);
+    void beginSweepWatch();
+    void noteSweepAge(const QMap<QString, QString>& kvs);
 
     // 2026-05-26 KG4VCF: probe the kernel for the local source IP
     // it would use to reach `host` and explicitly bind m_socket to
@@ -266,6 +274,9 @@ private:
     bool       m_devicePttA{false};
     bool       m_devicePttB{false};
     bool       m_deviceTuning{false};
+    // sweepOlderThanLink()
+    bool       m_firstStatusRead{false};
+    bool       m_sweepOlderThanLink{false};
     // One `status` in flight: the poll does not ask again while the tuner
     // has not answered the one before. The vendor's own program never does
     // (TunerGeniusDesktop, 9,598 polls in

@@ -228,6 +228,8 @@ private struct ConfirmationWindowContent: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .ignoresSafeArea()
+        // A window of its own does not have the app root's.
+        .environment(\.sheetTransmit, main.transmit)
         .animation(.easeOut(duration: 0.2), value: devices.question?.id)
         .animation(.easeOut(duration: 0.2), value: take.asked?.id)
         .animation(.easeOut(duration: 0.2), value: bandStackRegion.asked?.id)

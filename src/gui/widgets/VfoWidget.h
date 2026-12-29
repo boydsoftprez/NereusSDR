@@ -15,6 +15,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - The wheel over a digit of the frequency tunes that digit
+//                 (wheelTunesDigits, continueDigitTurn), off by default. Idea by
+//                 Joe Torrey (WD5Y). J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-12-23 - APF type, bandwidth and gain. Simo (IU3QEZ), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-11-15 - The RXL tag on the "You control" line: rxlTagForTest,
 //                topLineForTest, rxlTagText. J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
@@ -119,6 +125,13 @@
 //                 playButton(), floatingButtonsBuilt() and
 //                 floatingButtonStyleSheet() for it. J.J. Boyd (KG4VCF),
 //                 with AI-assisted implementation via Anthropic Claude Code.
+//   2026-12-19 - The FX button (the slice's receive plugin slot): row 2,
+//                 column 3 of the DSP grid, its quick controls and the
+//                 chooser (receive plugins plan Task 8). Brian Sutton
+//                 (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-21 - Receive plugins phase 2: FX follows its Core's availability.
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 //=================================================================
@@ -431,6 +444,7 @@ namespace NereusSDR {
 class VaxChannelSelector;  // forward declaration — full include in VfoWidget.cpp
 class RadioModel;          // forward declaration — Phase 3F closeout (AntennaPickerMenu wiring)
 class WidgetDevicePainter;
+class FlagFrequencyLabel;     // VfoWidget.cpp: the frequency, with one digit lit
 enum class HPSDRModel : int;  // forward declaration — Phase 3P-I-b T9
 
 // Floating VFO flag widget — AetherSDR pattern.
@@ -588,6 +602,23 @@ public:
     // frequencyChanged, and refuses a locked slice or one this window only
     // listens to. Returns whether the frequency changed.
     bool tuneFromDrag(double hz);
+    // Wheel over a digit (Setup > General > Options, off by default): the
+    // wheel over a digit of the frequency tunes by that digit's place, and
+    // the digit under the pointer is lit. This computer's setting, for every
+    // flag in the window; off, the wheel tunes by the step everywhere.
+    static constexpr const char* kWheelTunesDigitsKey = "WheelTunesFlagDigit";
+    static bool wheelTunesDigits();
+    static void setWheelTunesDigits(bool on);
+    // A flag slides along the pan as it tunes, so the wheel's next notch can
+    // land beside the digit, or on the pan. While the pointer stays where it
+    // is the turn keeps its digit: the pan offers its wheel events here first.
+    // True when this flag took the event.
+    bool continueDigitTurn(QWheelEvent* event);
+    // The place lit (0 = 1 Hz, 3 = 1 kHz), -1 for none, and a place's box in
+    // flag coordinates.
+    int litDigitPlaceForTest() const;
+    QRect digitBoxForTest(int place) const;
+
     // Opens the frequency for typing, as a double click on it does. The caller
     // decides whether this window may change the slice.
     void beginFrequencyEdit();
@@ -619,6 +650,9 @@ public:
     QWidget* topLineForTest() const { return m_topLine; }
     void setApfEnabled(bool v);
     void setApfTuneHz(int hz);
+    void setApfType(int type);
+    void setApfBandwidthHz(int hz);
+    void setApfGain(int gain);
 
     // --- Mode container visibility (S1.9) ---
     // Shows/hides the three mode containers embedded in DspTab based on the
@@ -747,6 +781,8 @@ public:
     QString nrRefusalForTest() const { return m_nrRefusal; }
     // R-R3-49: the DSP grid's DFNR button (hidden while DFNR cannot run).
     QPushButton* dfnrButtonForTest() const { return m_dfnrBtn; }
+    // Receive plugins plan Task 8: the FX button (the slice's plugin slot).
+    QPushButton* fxButtonForTest() const { return m_fxBtn; }
     QPushButton* mnrButtonForTest() const { return m_mnrBtn; }
 
     int sliceIndex() const { return m_sliceIndex; }
@@ -947,6 +983,9 @@ signals:
     void snbChanged(bool enabled);
     void apfChanged(bool enabled);
     void apfTuneHzChanged(int hz);
+    void apfTypeChanged(int type);
+    void apfBandwidthHzChanged(int hz);
+    void apfGainChanged(int gain);
 
     // --- Audio tab signals (S1.8c) ---
     void panChanged(double pan);           // -1.0 to 1.0
@@ -967,6 +1006,8 @@ signals:
     // --- NR setup dialog request (right-click on any NR bank button → Task 18) ---
     void openNrSetupRequested(NereusSDR::NrSlot slot);
     void openNrSetupForSliceRequested(NereusSDR::NrSlot slot, int sliceId);
+    // Receive plugins plan Task 8: Setup's NR/ANF page, Plugins tab.
+    void openPluginSetupRequested(int sliceId);
     void openNnrModelsRequested(int sliceId);
 
     // --- Setup dialog request (e.g. AGC-T right-click → open settings) ---
@@ -1027,6 +1068,8 @@ private slots:
     // Phase 3F Sub-Epic C Task 9: TX badge click slot. Emits
     // txHandoffRequested with the slice this flag represents.
     void onTxBadgeClicked();
+    // Lights the TX badge without asking for the slice.
+    void showTxMark(bool lit);
 
 protected:
     void hideEvent(QHideEvent* event) override;
@@ -1066,6 +1109,11 @@ private:
     void onNrSelectionRefused(const QString& reason);
     void showNr1Popup(const QPoint& globalPos);
     void showRxlPopup(const QPoint& globalPos);
+    // Receive plugins plan Task 8: FX (design 4.8, V14-V16).
+    void showFxPopup(const QPoint& globalPos);
+    void onFxClicked(bool checked);
+    void openFxChooser();
+    void refreshFxButton();
     void showNr2Popup(const QPoint& globalPos);
     void showNr3Popup(const QPoint& globalPos);
     void showNr4Popup(const QPoint& globalPos);
@@ -1097,8 +1145,14 @@ private:
     NereusSDR::RadioModel* m_radioModel{nullptr};
     // R-R3-49: the model's DFNR and MNR availability signals.
     std::array<QMetaObject::Connection, 3> m_nrAvailabilityConns;
+    // Receive plugins plan Task 8: the FX button follows the slice.
+    std::array<QMetaObject::Connection, 3> m_fxSliceConns;
+    // Receive plugins phase 2: whether FX can be used follows the Core.
+    QMetaObject::Connection m_fxAvailabilityConn;
     QMetaObject::Connection m_radeV2AvailabilityConn;
+    QMetaObject::Connection m_apfShapeConn;
     void refreshRadeV2Modes();
+    void updateApfShapeAvailability();
     void refreshRadePolicy();
     QString radeStatusPrefix() const;
 
@@ -1313,6 +1367,7 @@ private:
     QPushButton*        m_anfToggle{nullptr};
     QPushButton*        m_snbToggle{nullptr};
     QPushButton*        m_rxlToggle{nullptr};
+    QPushButton*        m_fxBtn{nullptr};   // receive plugin slot (plan Task 8)
     RxLevelerMode       m_rxlMode{RxLevelerMode::Off};
     // The mode a left-click restores after Off. Auto until the operator
     // picks Custom on the setup page.
@@ -1321,6 +1376,13 @@ private:
     QLabel*             m_apfLabel{nullptr};        // "APF" row label (S1.9 — promoted from local)
     QSlider*            m_apfTuneSlider{nullptr};
     QLabel*             m_apfTuneLabel{nullptr};
+    // Type, bandwidth and gain, shown with the tune slider.
+    QWidget*            m_apfParams{nullptr};
+    QComboBox*          m_apfTypeCmb{nullptr};
+    QSlider*            m_apfBwSlider{nullptr};
+    QLabel*             m_apfBwLabel{nullptr};
+    QSlider*            m_apfGainSlider{nullptr};
+    QLabel*             m_apfGainLabel{nullptr};
     FmOptContainer*        m_fmContainer{nullptr};
     DigOffsetContainer*    m_digContainer{nullptr};
     RttyMarkShiftContainer* m_rttyContainer{nullptr};
@@ -1386,6 +1448,19 @@ private:
     // True when pos (flag coordinates) lands on a ScrollableLabel.
     bool pressOnScrollableLabel(const QPoint& pos) const;
     WheelStepAccumulator m_wheelSteps;
+
+    // --- Wheel over a digit (2026-12-25) ---
+    FlagFrequencyLabel* m_digitLabel{nullptr};   // m_freqLabel, by its own type
+    QTimer* m_digitTurnTimer{nullptr};           // runs while a turn keeps its digit
+    int     m_digitTurnPlace{-1};
+    QPointF m_digitPointer;                      // where the pointer last was, global
+    bool    m_digitPointerLeft{true};
+    bool digitWheelActs() const;
+    // The place the wheel at this event tunes, or -1 for the step.
+    int  digitPlaceFor(const QWheelEvent& event) const;
+    void hoverDigit(const QPointF& labelPos, const QPointF& globalPos);
+    void leaveDigit();
+    void endDigitTurn();
 
     // --- Task 14a: slice access ---
     QLabel*     m_accessLine{nullptr};

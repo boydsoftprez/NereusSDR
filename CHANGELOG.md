@@ -1,19 +1,834 @@
 # Changelog
 
-## [Unreleased]
+## [2026.12.3] - 2026-12-28
+
+Update the desktop and Core together. See the
+[upgrade checklist](https://github.com/boydsoftprez/NereusSDR/blob/v2026.12.3/docs/guides/upgrading-to-2026.12.3.md)
+before your first transmission. The phone app updates separately through
+[TestFlight](https://testflight.apple.com/join/61K3p3xn).
+
+### What's new
+
+- **Station logbook:** one log for the station, in its own window on a computer and on iPhone and iPad.
+- **Audio plugins (FX):** run an audio effect plugin on a slice's receive audio, with controls on a computer, iPhone and iPad.
+- **Transmit:** power limits for each band, pulsed tune, and PA gain calibration run from a computer.
+- **Noise reduction:** NNR has voice and CW models, and ANF has its own settings on every receiver.
+- **CW:** choose the peak filter's type, width and gain, and set break-in and keyer speed from keys, MIDI or a deck.
+- **Lost link:** a Protocol 2 radio is now found again and reconnected by itself, as Protocol 1 radios already were.
+- **Amplifiers and tuners:** an **AMP** button, plus HF-Auto buttons and WaveNode meters over USB on a computer (HF-Auto and WaveNode not tried on real hardware).
+- **Fewer dropouts** at the radio's speaker and in a window on another computer.
+
+### Before you transmit
+
+**Transmit faults in 2026.12.2.** The last release has these faults. All are
+fixed here:
+
+- With slices on different bands, the radio could transmit on another band's
+  antenna.
+- A slice changed to another band while another device was listening on its
+  receive antenna kept its old band's transmit antenna.
+- The transmit slice tuned, while transmitting, onto a band another slice was
+  already on kept its old band's antenna.
+- After a band change while transmitting, the next transmission used the old
+  band's power and PA gain.
+- After a band change while transmitting, the panadapter could go back to the
+  old band when you let go.
+- Tuning past a band edge while transmitting kept you on the air outside the
+  band.
+- Closing the transmit slice while transmitting could move the radio to the
+  next slice's frequency before the transmitter was off.
+- A refused tune still switched the antenna to the band you never reached.
+- With extended transmit on, a Protocol 1 radio could key above 61.44 MHz.
+
+**Check your Antenna Control table once** if your bands use different transmit
+antennas. An antenna that 2026.12.2 saved for the wrong band is still there.
+
+**You may now see a key refused**, with one of these: **The radio is still being
+set for this band. Try again.** or **This radio does not transmit above
+61.44 MHz.** Nothing is transmitted above 61.44 MHz.
+
+These fixes have not been tried on a radio. Use a dummy load the first time.
+
+**If you used a test build with transverters.** This release has no
+transverters. A slice you leave on a transverter opens here as an ordinary
+slice at its IF, and can transmit there. Disconnect the transverter first.
+Before you install, move every slice off every transverter in the test build.
+If you have already installed, check each slice's frequency and antenna before
+you transmit.
+
+**Check your SWL tab.** Output pins ticked on the **SWL** tab of **Setup >
+Hardware Config > OC Outputs** (**Hermes Lite Control** on a Hermes Lite 2)
+now switch on the shortwave bands. If an amplifier or a filter is wired to
+them, check those ticks before you use it. A Hermes Lite 2 with the **N2ADR**
+filter on now switches pin 7 on shortwave receive.
+
+**Check "Penny Ext Control enabled".** This box, on the same **OC Outputs**
+page, did nothing before. If you unticked it at some time, all your output pins
+go off after this update, on receive and transmit, and so does anything wired
+to them, such as an amplifier, a filter or an antenna switch. Tick it again to
+have the pins back at once.
+
+**Not yet tried on real hardware.** These passed their software tests, but at
+the time of writing nobody had tried them on the equipment they are meant for:
+
+- **PA gain calibration** has run only against a simulated radio. No real
+  radio has been keyed by it. Use a dummy load, watch your own wattmeter and
+  be ready to press **Stop**.
+- **The VAX TX slider and the noise gate** have not been tried on a radio or
+  by ear. The gate has also not been tried with a remote microphone, VAX or a
+  recording.
+- **ANF settings and the CW peak filter** have not been tried on a radio or
+  by ear.
+- **The new key, controller, deck and CAT actions** have not been tried with
+  a radio, controller, deck or CAT program.
+- **Watt meter correction** has not been tried on a radio by us. The values
+  are Yuri's (EU2AV).
+- **Power limits** have not been tried on a radio.
+- **Pulsed tune** has not been keyed into a dummy load or an antenna. One rare
+  gap is known: with the tune power set to 5 W or less, on a radio that really
+  sends more and reads its power very seldom, TUNE can keep pulsing where a
+  steady carrier would have tripped SWR protection.
+- **AMP, the DX outputs that follow the band and the shortwave output pins**
+  have not been tried on a radio or with an amplifier.
+- **The output pins and receive filters holding steady** while a band change
+  or a new slice starts another receiver was tried only against a simulated
+  Protocol 2 radio. Protocol 1 has had software tests only.
+- **TX Audio Check** has not been tried on a real radio or by ear. **The CFC
+  spectrum** has not been tried on a radio.
+- **The frozen window fix** has not been tried on a radio or with a real TCI
+  program, and we could not reproduce the freeze itself. **The rule for old
+  presses** (PTT, foot switch, controllers, hot keys and VOX) has not been
+  tried on a radio.
+- **The transmit antenna, band change and band edge fixes** at the end of
+  Transmit, the display after a band change, and what a remote window shows
+  when the Core stops a key have not been tried on a radio. Use a dummy load
+  the first time.
+- **The receive antenna after closing a slice** has not been tried on a radio.
+- **FX audio plugins.** A plugin has run on a Windows Core and on a Linux Core
+  (arm64) with a real radio, on an earlier build. The finished code has not.
+  The iPhone and iPad FX controls have not been used with a real Core and
+  plugin, or on a real phone or iPad. A plugin's own window on Linux, and
+  holding transmit while a plugin starts, have not been tried.
+- **The logbook** was checked with invented contacts. LoTW, QRZ, eQSL, POTA,
+  SOTAwatch, a DX cluster, WSJT-X and a real radio have not been tried.
+- **The HF-Auto buttons** have not been tried on a real tuner. Watch the
+  tuner's own front panel.
+- **WaveNode over USB** has not been tried on a real meter, and its watts have
+  not been checked.
+- **The serial port foot switch** has been tried only on a test port, not with
+  a real serial port or switch.
+- **Waiting for a radio that is starting up**, and asking a typed-in radio
+  what it is, have been tried only against a simulated radio, and not against
+  a Protocol 2 one.
+- **Reconnecting by itself after a lost link** has been tried only against a
+  simulated radio, and not with a computer that sleeps or a pulled cable. The
+  same goes for **transmit ending after a stop of 1 second or more**.
+- **The fix for a slow unkey on Windows** has not been tried on a radio.
+- **The drive fix** for the Core has not been tried in the app with a drive
+  that does not answer.
+- **Fewer speaker dropouts** has been tried against simulated and recorded
+  network traffic. Nobody has listened to it on a station yet.
+- **The recording levels and MON from before PureSignal** have not been tried
+  on a radio or by ear, and neither has **the narrower RADE V2 filter**.
+- **Steadier PA volts and amps** and **the transmit meters after a reconnect**
+  have been tried only without a real radio.
+- **Moving the window between monitors** was tried with a program doing the
+  move. Nobody has dragged it there by hand.
+- **The new controls and the slider fix on the iPhone and iPad** have not been
+  tried on a real phone or radio.
+- **Driving Mode** has had PTT tried on an iPhone, with a radio on a dummy
+  load. Slices on two bands, VOX with **Stop**, taking transmit from another
+  device, and an iPad have not been tried on real equipment.
+- **macOS and Linux:** most of the new screens and the last fixes had been
+  tried only on Windows.
+
+### Station logbook
+
+- One log for the station, with its own window: **Tools > Logbook**. Log from
+  the desktop, the iPhone or iPad, or WSJT-X. The frequency, band, mode and
+  time come from your transmit slice.
+- The mode a contact is logged with always shows in the entry form, and you can
+  change it for that contact. RADE is logged as **Digital voice (FreeDV)**.
+- While the **QSO Log** applet shows, you type the callsign there, and the
+  **QRZ** panel is only that station's card. By itself the QRZ panel keeps its
+  own callsign box.
+- Import and export ADIF, and export CSV and Cabrillo.
+- Correct, delete and undo, with the history of each contact. The Core backs
+  the log up every night and before big changes, and **Look** shows what a
+  restore would do first. The desktop asks before it deletes 20 or more
+  contacts at once.
+- Wavelog is kept in step both ways after a first look that only counts. QRZ,
+  eQSL and LoTW get new contacts and bring back confirmations. Corrections and
+  deletions are not sent to QRZ, eQSL or LoTW.
+- The band map shades your slice's own filter, in any mode, and follows it when
+  you change it.
+- Maps, awards, statistics, spots by what you need, spot sending, CQ World Wide
+  and ARRL Field Day, and parks and summits. POTA and SOTAwatch spots are
+  finished on their own pages.
+- Country flags show beside country names on the desktop, iPhone and iPad.
+- If the Core comes back with an older log, a computer or phone that has
+  contacts the log now lacks offers to add them.
+- The iPhone's logging sheet and the iPad's logging card have a PTT button.
+- **Help > Logbook Guide** opens the guide.
+- **Color spots by DXCC history** now starts on once your log has contacts.
+- A WSJT-X address of 127.0.0.1 now listens on this computer only.
+- A spot from WSJT-X now has its mode. Clicking an FT8 spot on 40 meters sets
+  DIGU; it set LSB.
+- **Fixed:** FT4 and other WSJT-X decodes were sent to PSK Reporter as FT8. They
+  now go with their own mode, and none is sent before WSJT-X has named its mode.
+- On a Linux Core, make the storage key before you save a sign-in. See the
+  [README](README.md#shared-logbook-and-wavelog-on-a-paired-core).
+- If you used an earlier test build of the logbook: an older version cannot
+  open the upgraded log. A dated copy is saved beside it first. See the
+  [logbook guide](docs/manual/22-logbook.md#before-you-upgrade).
+- The exchange with Wavelog was tried on a throwaway Wavelog 3.2.6 with
+  invented contacts. LoTW, QRZ, eQSL, POTA, SOTAwatch, a DX cluster, WSJT-X and
+  a real radio have not been tried yet.
+
+### RADE V2
+
+- RADE2-U and RADE2-L now use a 1000 Hz filter (1000 to 2000 Hz) on receive
+  and transmit instead of RADE V1's 1700 Hz. Strong signals close to a V2
+  station no longer reach the decoder. A saved filter still at the old width
+  changes once after the update, and any other width you set stays. RADE V1
+  is unchanged.
+- Moving transmit to another slice sets the transmit filter for that slice's
+  RADE version, and puts your own filter back when it is not in RADE.
+- The mode tab in the VFO flag shows all of RADE2-U and RADE2-L.
+- **Fixed:** going from RADE to another mode with the flag's mode tab open cut
+  off most of the new mode's filter buttons.
+
+### Recordings and transmit monitor
+
+- **Fixed:** the **Play** buttons in the rows of the Recordings window had no
+  name for a screen reader.
+- Your voice in contact recordings and in MON no longer carries the
+  PureSignal correction, which made it sound distorted. In AM and FM you
+  now hear and record your audio itself.
+- Setup → Recordings has a recording level for what you hear and one for
+  your own voice, on the desktop, iPhone and iPad. Both start at -3 dB and
+  change the recording only. Remote use needs an updated Core.
+- Loud peaks in a recording are turned down smoothly instead of being cut
+  off, including received audio with AGC Slope at 0.
 
 ### WDSP 2.2.0
 
 - Choose Voice Standard, Voice Premium, CW Standard or CW Premium in NNR.
   Each receiver remembers one choice for CWU and CWL and one for other modes.
   Voice Standard remains the default. Existing choices and voice model files carry over.
-- With a synchronized diversity pair running, the station desktop or the
-  paired desktop controlling the slice can use **Auto null broadband noise**
+- With a synchronized diversity pair running, the desktop that runs the radio
+  or the paired desktop controlling the slice can use **Auto null broadband noise**
   in Tools → Diversity. The dialog shows acquisition and lock status.
   Switch it off to resume the saved manual phase and gain. The ANAN-G2E
   has a single ADC and cannot run this mode.
 - The PureSignal applet and bench show when low TX peaks are holding up
   recalibration. The existing correction stays applied.
+- **NNR on 64-bit Arm Linux**, including a Raspberry Pi, runs the models with
+  tuned code that takes less processor time than WDSP's own and produces the
+  same audio. In our tests a Raspberry Pi 4 kept up with Voice Premium on one
+  receiver. CW Premium has very little headroom there.
+- **Fixed:** shutting down the DSP, or PureSignal's correction with it, could
+  touch a part that had never started or had already stopped. A damaged filter
+  cache is now thrown away instead of half loaded. Thanks to Joe Torrey
+  (WD5Y).
+- **Fixed:** **About** named WDSP v1.29. It now shows the version in use.
+
+### Receive
+
+- **Audio plugins on receive.** A new FX button beside the noise reduction
+  buttons on each slice's VFO flag runs an audio effect plugin on that
+  slice's receive audio, after noise reduction, so the speaker, VAX, TCI and
+  recordings all hear it. Right-click FX to choose a plugin, adjust its
+  controls, or open its own window. **Reset**
+  puts the controls back to the plugin's defaults. Plugins come from the standard plugin
+  folders or a folder you choose in Setup, NR/ANF, Plugins. FX is off and
+  empty until you choose one, and nothing is scanned at startup unless a
+  plugin you chose is missing from the list. A plugin that is too slow or
+  misbehaves is bypassed and FX says why, and FX is bypassed during RADE. One that
+  crashes NereusSDR while it starts is skipped the next time, until you
+  choose it again. A search for plugins that gets stuck, as on a network folder
+  that does not answer, is given up on after a minute, and Rescan tries again.
+  Transmit waits while a plugin starts, and a key you were holding needs a new
+  press. A remote
+  window's FX runs the Core's plugins: choose one, turn it on and off and
+  move its controls from there. The plugin is installed on the computer
+  running the Core, and its own window opens only there. The iPhone and iPad
+  app has the same FX button, controls and plugin list. Both ends need this
+  version. Thanks to Brian Sutton (W4KZO).
+- **ANF** has its own Taps, Delay, Gain, Leak and Position on
+  Setup → DSP → NR/ANF. Each receiver keeps its own, and they start where
+  ANF has always run, so nothing sounds different until you move one. A
+  remote window can set them once its Core is updated.
+  ([#785](https://github.com/boydsoftprez/NereusSDR/issues/785))
+- The **speaker volume** starts at 50% on a new installation. It started at
+  100%. If you are upgrading, yours is kept: if you never moved it, it stays at
+  100%. Thanks to Joe Torrey (WD5Y).
+- The ANF tab in Setup → DSP → NR/ANF is headed **Automatic Notch Filter**.
+  It said Adaptive Noise Filter.
+- In Setup → DSP → NR/ANF, the number beside each slider follows a change
+  you make somewhere else, such as the slice flag. Only the slider moved
+  before.
+- **DSP → NR** lists all four NNR choices: Voice Standard, Voice Premium, CW
+  Standard and CW Premium. They follow the active slice. One you cannot use
+  is grayed out and says why. Thanks to Joe Torrey (WD5Y).
+- **Choose the CW peak filter's type, bandwidth and gain** in Setup → DSP → CW
+  or, in CW with APF on, in the slice flag's DSP tab: Double Pole, Matched,
+  Gaussian or Bi-Quad, 10 to 150 Hz, 0 to 10 dB, kept by each receiver. It
+  now starts as Gaussian at 150 Hz, which cuts signals more than 100 Hz away
+  much harder than before. Tune spans 250 Hz either side of your pitch, as in
+  Thetis. A remote window needs an updated Core for the three new settings.
+  Thanks to Simo (IU3QEZ).
+- **Fixed:** the peak filter could turn unstable when its center was below
+  about 507 Hz. Thanks to Simo (IU3QEZ).
+- **Fixed:** in CW, the **Filter passband** pane and **Filter Display** drew
+  the passband one CW pitch away from the signal you heard. Both now draw it
+  where the signal you hear is. Thanks to Simo (IU3QEZ).
+- **Fixed:** in CW, two or more filter buttons could light at once. Only the
+  closest one lights now.
+- **Fixed:** **Audio Chain** gave a slice a number, such as **Slice 4** for
+  slice D. It now uses the slice's letter.
+- **Fixed:** the radio's own speaker or headphone jack could drop short pieces
+  of sound when the computer was briefly late sending to the radio. This is
+  fixed for Protocol 1 and Protocol 2 radios.
+- **Fixed:** with Extended View on, when **B** switched to a narrower band the
+  old display width could briefly bypass the Alex filter. Thanks to Sigi
+  (DH1KLM).
+- **Fixed:** closing a slice could leave the radio on that slice's receive
+  antenna. The radio now goes back to the antenna shown on the first slice that
+  is left. In a remote window this needs the Core updated.
+  The antenna does not move while another open slice is listening on it.
+
+### Transmit
+
+- **TX Audio Check now plays your processed audio**, so you can hear your
+  equalizer, CFC and compressor without transmitting. It plays the same audio
+  as **MON**. It is in the parametric
+  view of the TX equalizer. It plays at the monitor volume on the monitor's
+  output, whether or not **MON** is on, so use headphones. It never keys the
+  radio. Transmit is blocked while it runs, so what you are listening to cannot
+  go on the air, and a key pressed during it tells you how to turn it off. A
+  microphone button still held when you turn it off then keys. It needs VOX
+  off, stops when you close the window or disconnect, and works only on the
+  computer that runs the radio. It has not been tried on a real radio or by
+  ear. Thanks to Joe Torrey (WD5Y).
+- **The CFC window can show your live transmit spectrum** behind both curves,
+  with peak hold and a floor, as the TX equalizer does. It works from a remote
+  window too, once its Core is updated. It has not been tried on a radio.
+  Thanks to Joe Torrey (WD5Y).
+- **Watt Meter Correction by Band** in **Setup > PA > Watt Meter** sets what
+  the watts shown are multiplied by on each band, 160 to 6 m, from 0.50 to
+  2.00. The Anvelina PRO III reads high on the low bands and now starts with
+  0.91 on 160 m, 0.92 on 80 m and 0.96 on 40 m; every other radio starts with
+  1.00. The method and the values are Yuri's (EU2AV). SWR and the power you
+  transmit do not change. If you had already changed the calibration points on
+  that page, every band stays at 1.00 until you change it or press **Reset to
+  defaults**.
+- **Limit the power on each band.** Right-click the **RF Power** or **Tune
+  Pwr** slider and choose **Limit** to set the most it can send on the band you
+  are on. A red mark on the slider shows where the limit is. **Setup > Transmit >
+  Power** lists both limits for every band. A limit only lowers power, and
+  every band starts with none. TUNE and 2-Tone on **Use Fixed Drive** ignore
+  them. A remote window or phone needs permission to transmit to change the
+  Core's limits or the tune power, and an older Core needs an update first.
+- **Pulsed tune.** Turn it on in Setup > Transmit > Power and **TUNE** sends
+  short pulses instead of a steady carrier, which keeps the average power, and
+  the heat, down while you adjust an amplifier or a tuner. The power in each
+  pulse is your tune power, under the same limit for the band. Choose the
+  pulses per second, the on time and the ramp; Setup says whether they fit, and
+  TUNE stays steady when they do not, or when a pulse is too short for the
+  radio to read the SWR in it. The button reads **PULSING...** while it runs.
+  If SWR protection is on and the radio's power readings are too slow or too
+  smooth to show it the pulses, TUNE goes steady by itself so that a bad antenna
+  is still seen, and the button reads **TUNING...** as usual. With protection
+  off, or at a power too low for it to act on, TUNE keeps pulsing. Pulsed tune
+  starts off. TUNE pulses when you
+  start it, from the button or with a key, controller or CAT command. PA Gain Calibration, a tune
+  cycle a Tuner Genius XL starts, and a tuner or amplifier that asks NereusSDR
+  to tune as it asks a FlexRadio always get a steady carrier. If a Tuner Genius
+  XL starts to tune while your TUNE is pulsing, that TUNE stays steady until it
+  ends. A remote window sets it once its Core is updated. **SWR protection is off until you turn it on** with
+  **Enable Protection SWR >** on the same page, which lights the warning; the
+  power drops only with **Reduce Pwr if protected** ticked too.
+- The **TX** gain slider on the VAX panel now sets the level of the audio you
+  transmit from VAX. It did nothing before. If yours was saved below 100%,
+  you will see less drive after this update. Raise the slider to get it
+  back. Thanks to Joe Torrey (WD5Y).
+- **Audio stage lights**: five small lights on the transmit panel show the
+  level of the leveler, EQ, CFC, compressor and ALC while you talk, and turn
+  red with a **!** at 0 dBFS or more. Click one to open **Audio Chain**. Turn
+  them on with **Show audio stage lights** in the panel's **⋯** menu. They
+  start off. A remote window needs a Core of 2026.12.1 or later. Thanks to
+  Joe Torrey (WD5Y).
+- **DEXP**, the noise gate, now lowers the background noise you transmit
+  between words. It only moved its meter before. While it is on, your voice
+  goes out up to about 62 ms later at the standard Look Ahead setting. DIGU,
+  DIGL, DRM and RADE are not gated. Thanks to Joe Torrey (WD5Y).
+- **PA Gain Calibration** on Setup → PA → PA Gain sets the PA gain and the
+  drive-step values of the bands you tick, into a dummy load. The first **Go**
+  on a band keys the 10 W to 90 W steps, starting low, and the second keys the
+  radio's rated power. It never goes above 100 W, so a radio rated for 200 W is
+  calibrated up to 100 W only. Each step has its own power limit, and the run unkeys and stops on
+  high SWR, too much power, no power, or power that disappears. The results go
+  into a new profile, never the one you started from. While it runs, the output
+  pins you ticked under **Amp pins** stay off, and **AMP** goes back to how you
+  had it afterward. The **Amp pins** boxes, the reset buttons and
+  the Anvelina's DX output choice and switches in **OC Outputs** are grayed out
+  until then. A ticked DX output you switched on by hand goes off for the run
+  and comes back after it. **It has not yet been run on a real
+  radio.** Thanks to Simo (IU3QEZ).
+- Run **PA Gain Calibration** from a remote window that may transmit. The Core
+  does the work and stops, unkeys and puts everything back if that window goes
+  away, loses permission, or another device takes transmit. It needs an
+  updated Core. Pressing MOX, TUNE, PTT or a key also ends the run without
+  transmitting. Before it starts, it names the antenna port that needs the
+  dummy load. Esc in any NereusSDR window on the computer that started the run stops it, and
+  so does leaving the PA Gain page. Before you start, take an automatic tuner
+  out of line or turn off HF-Auto's **Follow my transmit frequency**. While it runs,
+  **Tune Pwr** shows the highest power the run goes to on that band, not the
+  power of each step.
+- **Copy Bands** on the same page copies the bands you choose from another PA
+  profile into the active one. Thanks to Simo (IU3QEZ).
+- The old **Auto-Calibrate** box on that page is gone. While ticked, it saved
+  any forward power reading into the gain table, so it could leave the table
+  wrong. If you ever ticked it, check your table. **Reset Defaults** brings
+  back the factory values. Thanks to Joe Torrey (WD5Y).
+- **Fixed:** the **POWER** reading on the transmit panel could stop short of
+  the real power, for example a few watts high with no power out. It now
+  settles on the radio's own number.
+- In a wide window, the **Use Max** heading on that page sits over its boxes.
+  The line that said PureSignal can re-tune the gain table is gone, because it
+  never does.
+- **Max W** and **Use Max** on the same page are grayed out. They never
+  limited power. The new RF Power and Tune limits do. Your saved values are
+  kept.
+- **Stop All TX** pressed just after **2-Tone**, while it was still turning
+  **TUNE** or **MOX** off, left the 2-Tone button lit with nothing on the air.
+  The button now goes off.
+- **Fixed:** a voice key pressed on another device, while the Core was still
+  waiting for that device's microphone, could key the radio after **Stop All
+  TX**, the time-out or a lost radio. The stop now wins. The device shows **The
+  Core already stopped this transmission. Key again to transmit.**
+- **Fixed:** with a screen reader, the **TX** mark on a slice flag, the transmit
+  slice letters and CWX **Send** could light and do nothing. The mark and the
+  letters now move the transmitter. **Send** still needs a press.
+- **Fixed on Windows:** when the computer was very short of processor time,
+  letting go of transmit could take seconds to reach the radio, and **Stop All
+  TX** too, while the receive picture kept running. The radio and an amplifier
+  stayed keyed until then. Both now go out ahead of received data.
+- **Fixed on every radio with more than one transmit antenna:** with slices on
+  different bands, the radio could transmit on another band's antenna. A new
+  slice kept the 20 m transmit antenna and saved it for its own band when you
+  gave it transmit. CW sent with the radio's own key used the antenna of the
+  band you tuned last. A change in **Antenna Control** reached only some of the
+  slices on that band, and the others could put the old antenna back. If your
+  bands use different transmit antennas, check that table once: a wrong one
+  saved by an earlier version is still there.
+- **Fixed:** when the receive antenna stayed as it was because another device
+  was listening on it, a slice changed to another band kept its old band's
+  transmit antenna too, transmitted on it and saved it for the new band.
+- **Fixed:** the transmit slice tuned, while transmitting, onto a band another
+  slice was already on kept transmitting on its old band's antenna.
+- **Fixed:** after you changed band while transmitting, the next transmission
+  went out with the old band's power and PA gain until you tuned again.
+  The new band's are now set as soon as you let go.
+- **Fixed:** after you changed band while transmitting, the panadapter could go
+  back to the old band when you let go, with the slice's flag out of view. It
+  now shows the new band at the zoom it had.
+- **Fixed in a remote window:** over a slow link, a dot or dash key held right
+  after a quick tap could stop sending after a moment. So could text sent right
+  after you stopped CW that had only just begun.
+- **Fixed in a remote window:** tuning while transmitting moved the display
+  twice as far as the slice, so its flag could leave the view.
+- **Fixed:** tuning past a band edge while transmitting kept you on the air
+  outside the band. So did XIT, a wider transmit filter or a mode change. The
+  transmission now ends before the change reaches the radio, with the same
+  message as a key pressed there. Extended transmit still passes the edges it
+  passed before, and tuning straight into another band keeps you on the air.
+  A remote window also says why, and its **MOX**, **TUNE** or **2-Tone** button
+  goes dark at once. This needs the Core and the window updated.
+  The second of RADE that is still sent after you let go ends the same way,
+  on another band too. With CW sent from the radio's own key, the key goes off
+  before the radio moves outside the band.
+- **Fixed:** **Audio Chain** showed -400.0 dBFS for a stage with nothing to
+  read, such as the leveler while a recording is sent without it. It now shows
+  a dash.
+- **Fixed:** the title of the **RX Equalizer** showed the slice's number, not
+  its letter.
+- **Fixed:** closing the transmit slice while transmitting could move the radio
+  to the next slice's frequency before the transmitter was off.
+- **Fixed:** a tune that was refused, because no receiver was free for it,
+  still switched the antenna to the band you never reached.
+- **Fixed on Protocol 1 radios, Hermes Lite 2 included:** with extended
+  transmit on, a slice above 61.44 MHz, such as on 2 m, could key the radio.
+  Transmit there is now refused on every radio, with a message.
+
+### Radio control
+
+- **Switch CW break-in and QSK, and set the CW speed**, from a key, a MIDI
+  controller or a deck. New actions also cover the peak filter, RIT, XIT, the
+  filter's width, shift and edges, and CWL and CWU. None has a default key.
+  Thanks to Simo (IU3QEZ).
+- **Fixed on Windows:** Setup → DSP → CW, while open, now follows the CW speed,
+  keyer and break-in when they change elsewhere, as from a key or the CW applet.
+- **More actions for keys, controllers and decks**: each band and mode, NR1 to
+  NR4, NB1, NB2, SNB, AGC, squelch, binaural, balance, CTUN and 100 kHz steps.
+  Thanks to Simo (IU3QEZ).
+- **Search the action lists** on the MIDI, Knobs and front panel pages: open a
+  list and type part of a name. Thanks to Simo (IU3QEZ).
+- **CAT** answers `ZZAA`, `ZZAB` and `ZZAY` (peak filter gain, bandwidth and
+  type) and `ZZCM` (the radio's sidetone). Thanks to Simo (IU3QEZ).
+- **A switch on a serial port can key the radio.** NereusSDR now turns on the
+  RTS and DTR lines of the port you choose under **Input PTT**, so a foot
+  switch or switch box wired to them works. Other CAT ports are left alone.
+  With no slice chosen for that CAT channel, the switch keys the transmit
+  slice. Thanks to Joe Torrey (WD5Y).
+- The wait between keying up and RF is now a steady 30 ms. On Windows the
+  coarse system clock could make it shorter or longer. Thanks to Joe Torrey
+  (WD5Y).
+- The **RX1 preamp** checkbox is grayed out on radios that have no
+  switchable RX1 preamp. It switched RX2's input instead. Use the step
+  attenuator for RX1.
+- A Hermes Lite 2 with the **N2ADR** filter off keeps the output pins you set
+  yourself. Connecting, or opening Setup, used to clear them. Opening Setup
+  no longer changes the output pins on other radios either. Thanks to Joe
+  Torrey (WD5Y).
+- A radio you add by its address while it is off, with the model on
+  **Auto**, is no longer taken for a Hermes Lite. NereusSDR asks the radio
+  what it is before it connects, from the Connect button or by itself at
+  startup. Radios saved this way before are put right the same way. If the
+  radio does not answer, a message says so. Thanks to Joe Torrey (WD5Y).
+- **DX OUT 7 to 10 can follow the band** on an Anvelina PRO III. In **Setup >
+  Hardware Config > OC Outputs** choose **Follow the band**, then tick the
+  bands each output is on for, separately for receive and transmit, beside
+  pins 1 to 7. They start as **Switch by hand**, as before, and changing the
+  choice keeps your switches and your ticks. A remote window needs an updated
+  Core. Thanks to Joe Torrey (WD5Y) and Yuri (EU2AV).
+- **AMP**, a new button beside **TUNE** on the transmit panel, decides whether
+  the output pins you use to key an amplifier may switch. Tick those pins
+  under **Amp pins** in **Setup > Hardware Config > OC Outputs** (**Hermes Lite
+  Control** on a Hermes Lite 2), for receive and transmit. Until you tick one,
+  the button is grayed out and nothing changes. It also shows grayed before you
+  connect and on a radio with no output pins. It starts off, and only you turn
+  it on: TUNE never changes it. It waits while you transmit and while a PA gain
+  calibration runs. It works on amplifiers keyed from an open-collector pin, not from
+  the PTT output jack or the network. A remote window needs an updated Core.
+  While you transmit, the transmit pins, the **TX Pin Action mapping** boxes,
+  **Penny Ext Control enabled**, the amp pin boxes, the DX output choice and the
+  reset buttons in Setup are grayed out. Thanks to Joe Torrey (WD5Y).
+- **Fixed:** **Penny Ext Control enabled** in **Setup > Hardware Config > OC
+  Outputs** (**Hermes Lite Control** on a Hermes Lite 2) now works. It did
+  nothing before. Untick it and output pins 1 to 7 stay off, on receive and
+  transmit, and so do DX OUT 7 to 10 while they follow the band. DX outputs you
+  switch by hand are left alone. Tick it and the pins come back at once. If you
+  unticked it before this update, your pins go off now. On a Hermes Lite 2 with
+  the **N2ADR** filter on it is grayed out and has no effect, because those pins
+  choose the transmit filters. A remote window needs an updated Core.
+- **Fixed:** output pins ticked on the **SWL** tab of **Setup > Hardware
+  Config > OC Outputs** now switch on the shortwave bands, 120 m to 11 m. They
+  did nothing before. If an amplifier or a filter is wired to these pins,
+  check the ticks on the SWL tab before you use it. On a Hermes Lite 2 with
+  the N2ADR filter board, the board's broadcast filter (pin 7) now comes on
+  for shortwave reception. The receive pins follow the radio's first receiver
+  (on a Hermes Lite 2, the highest one in use), so a remote window that tunes
+  another receiver does not switch them. On transmit they follow the band you
+  transmit on.
+- **Fixed:** the output pins and receive filters no longer blink on receive
+  when a band change or a new slice starts another receiver.
+- If your radio is still starting up when NereusSDR opens, auto-connect
+  keeps trying for 60 seconds and says it is waiting. It used to give up
+  after one try. **Stop waiting**, **Disconnect** or connecting to something
+  else ends it. Thanks to Joe Torrey (WD5Y).
+- **After a lost link, NereusSDR finds its Protocol 2 radio again and
+  reconnects by itself**, for example after the computer slept or a network
+  cable came loose. You used to have to connect again by hand. It always comes
+  back on receive: a key you still hold does nothing until you let go and press
+  it again, and VOX is off until you turn it back on. **Cancel retry** in
+  **Connections**, **Radio > Disconnect** or connecting to something else ends
+  the wait. A radio that another program is using is left alone until it is
+  free. A try that fails is followed by the next one until the radio is back.
+  The title bar and the bottom bar say **Waiting for radio** meanwhile. If the lost link
+  opened **Connections** and you have not used it, it closes again when the
+  radio is back. A Protocol 1 radio already came back by itself; VOX is now off
+  there too, and the radio's own PTT needs a new press.
+- **If the whole program or the computer stops or sleeps for 1 second or more
+  while you transmit, that transmission is over.** The radio stays on receive
+  when the program goes on, on Protocol 1 and 2, in the window and on a Core.
+  It used to key again by itself. Let go and press again to transmit, and turn
+  VOX back on if you use it.
+- **Fixed:** a **TUNE** started on the Tuner Genius itself while its link was
+  down no longer makes the radio key when the link comes back.
+- **Fixed:** after a connection try that timed out, the radio could be left
+  running and then show as in use. NereusSDR now stops it.
+- **Fixed:** a Hermes Lite 2 or another Protocol 1 radio that missed the first
+  start message did not connect, and you had to press **Connect** again.
+  NereusSDR now sends the message up to five times. It has not been tried on a
+  real radio.
+- **Fixed:** when you pressed **Connect** and the radio did not answer, nothing
+  said so. The window now tells you, and what to check.
+- The radio lists, and **Connections** in a remote window, show the **model
+  you chose**, or the one the radio reports, instead of the name of its board.
+  A radio you added by address and the same radio found on the network are one
+  row, with your name and settings. Thanks to Joe Torrey (WD5Y).
+- **Fixed:** the window no longer freezes for good after the computer was slow
+  while the TCI server was on.
+- If the window freezes for more than a quarter of a second, or the whole
+  program or the computer stops or sleeps, a press that is already over no
+  longer keys the radio. This goes for the radio's own PTT, a
+  foot switch on a serial port, MIDI and USB controller buttons and pedals,
+  deck keys, a front panel, the space bar and the transmit hot keys, and for
+  **MOX**, **TUNE**, **2-TONE** or PTT pressed on another device while the Core was
+  held up. If you are still holding it, it keys, and letting go always unkeys at once. A **MOX**,
+  **TUNE**, **2-TONE** or **VOX** key pressed during the freeze can turn
+  transmit off but never on, and so can a click on a button in the window that
+  transmits. A click, key, PTT or front panel press from during the
+  freeze still ends a PA gain calibration. **VOX** does not key on sound from during the
+  freeze. CAT and TCI programs work as before. After a long pause, the
+  waterfall jumps over the missed time instead of replaying it.
+
+### Panadapter and containers
+
+- The **Display** panel shows the whole name and value of every row at its
+  usual width. The numbers beside Ref Level and Dyn Range and the name Color
+  Scheme were cut off.
+- A **Filter Display** in its own container updates by itself. It used to
+  wait for the mouse to move over it. It also fills the height of its
+  container and follows a resize.
+  ([#930](https://github.com/boydsoftprez/NereusSDR/issues/930))
+- **Show FreeDV Reporter spots on the panadapter**, on the FreeDV tab in
+  Spot Hub, takes FreeDV Reporter spots off the panadapter. They stay in
+  the Spot List and in FreeDV Reporter.
+  ([#927](https://github.com/boydsoftprez/NereusSDR/issues/927))
+- A new **slice flag** shows the slice's real settings from the start. RIT,
+  XIT, lock and the rest could show their factory positions until you
+  changed them. Thanks to Joe Torrey (WD5Y).
+- **Keep this width** in the menu of a panel docked at the top or bottom holds
+  the panel at the width it has now. When the window changes size, the other
+  panels there take up the change. The choice is kept when you restart.
+- **Make the Roundtable inspector taller.** Drag its bottom or top edge to
+  show more stations. The corner grip still resizes everything together.
+  Double-click an edge to fit the stations again. Each workspace remembers
+  its height. Thanks to Brian Sutton (W4KZO).
+- **Turn the wheel over a digit** of the frequency on a slice flag to tune by
+  that digit. The digit under the pointer lights up. Elsewhere on the flag
+  the wheel still tunes by the step. Turn it on with **Wheel over a digit
+  tunes that digit** in **Setup > General > Options**. It starts off. Thanks
+  to Joe Torrey (WD5Y).
+- Readings from an **external meter** that sends XML no longer carry the
+  outer tag in their names, as in Thetis. Meters you already set up keep
+  working. Thanks to Joe Torrey (WD5Y).
+- The background of a **text overlay** fills its whole box when it swaps
+  between receive and transmit. It covered only a strip at the top. Thanks
+  to Joe Torrey (WD5Y).
+- **Text** and **Text box** are in the list of things you can add to a
+  container. To change the words, right-click the item and choose **Edit
+  text**, or double-click it while arranging. The item that shows a reading
+  as text is now called **Text readout**. Thanks to Joe Torrey (WD5Y).
+- **Buttons, sliders, drop-downs, check boxes, round choices and number boxes
+  you cannot use** are gray everywhere in the app, words and arrows too. Many
+  looked the same as live ones. A button that is lit stays lit.
+- **The bottom bar no longer draws "You control" over the mode** in a small
+  window. When everything does not fit, the lesser readings fold into the
+  bar's **…** mark, as they were meant to. Point at it to see which.
+- **Fixed:** text that was cut off or ran under something else: the peak
+  percentages in the **AM Mod Monitor**, the name of a panel in a top or
+  bottom strip, and the link speeds at the top of the window. A narrow window
+  now leaves out a whole reading, and the volume sliders may stack sooner.
+  Stacked, their number boxes are whole.
+- **Fixed:** a panel docked in the workspace could resize its neighbors and
+  scramble their meters. Thanks to Joe Torrey (WD5Y).
+- **Fixed:** on Windows, moving the window to a monitor with another display
+  scale, for example from 100 % to 150 %, could close NereusSDR. The window now
+  also gets its picture back by itself when Windows resets the graphics card.
+- **Fixed:** NereusSDR could crash when its window closed with **Setup** open,
+  for example when you switched from your radio to a Core. Thanks to Simo
+  (IU3QEZ).
+- **Fixed:** on Windows, a display with no slice kept a strip of the old trace
+  and waterfall at its edges.
+- **Fixed:** picking a slice in another mode left the **RX** panel's filter
+  buttons on the old mode's widths, so a CW slice could be given an SSB
+  filter. The buttons now follow the slice.
+- **Fixed:** in the container editor, turning the mouse wheel to scroll the
+  **Properties** no longer changes the drop-down or number under the pointer.
+  Click into a number first to change it with the wheel.
+- **Fixed:** after you transmitted, a slice flag could stay away from its
+  line. In a remote window a change of sideband could leave it on the wrong
+  side.
+- **Fixed:** in CW, keyed with nothing being sent, the panadapter and
+  **Filter passband** kept showing the last receive trace.
+- **Fixed:** many drop-downs had no arrow, the **Opacity** slider on **Setup >
+  Display > View** looked usable when it was off, and the container editor's
+  resize grip could open in the middle of the window.
+- **Fixed:** a signal just above S9 could read **S9+0**. It now reads **S9**.
+  Thanks to Joe Torrey (WD5Y).
+- Labels and tips use American spelling, as in **Canvas Background Color**.
+- The waterfall takes less processor time to color each line. It looks the
+  same. Thanks to Joe Torrey (WD5Y).
+
+### Remote operation
+
+- **Fixed:** a remote window could show an old value after a change made in
+  that same window. **RF Power** and **Tune Power** kept the last band's
+  values when you tuned to another band. The other slice kept its old transmit
+  antenna. The transmit filter did not follow a change into or out of RADE.
+  The window now shows what the Core uses. This needs the Core updated.
+- **Fixed:** closing a slice on another band left a remote window's display on
+  that band, with no signals and no flag. It now goes to the slice that is left.
+- **Fixed:** sound in a remote window could drop out for a moment when the
+  network delivered it late, even with sound still waiting to play. The window
+  now covers the gap before playback runs dry.
+- The **TX** mark at the bottom right of a remote window lights while the Core
+  transmits, and reads **Held** while the Core holds the power off. It stayed
+  gray. It also lights when another device on that Core transmits.
+- **Fixed:** the **SWR Prot** light in a remote window now follows the Core's
+  SWR protection. It never lit.
+- **Fixed:** the TX profile box in a remote window went empty while the Core's
+  radio was lost. It now keeps the profile it had. This needs an updated Core.
+- **Fixed:** a new container in a remote window started on Slice A even if the
+  window had no Slice A. It now starts on the active slice.
+- **AM Mod Monitor** in a remote window says why it has no readings while you
+  transmit in a mode other than AM, SAM or DSB. It said NO CARRIER.
+- **Starting with `--station`** connects to a Core you have not saved. The
+  window stayed disconnected and gave no reason. Without the certificate
+  fingerprint it still does not connect, but now says the connection failed,
+  with the reason in the connection details.
+- **Fixed:** in **Setup > Cores > Your Cores**, the name of the selected Core
+  was black on a dark background. It now reads clearly.
+- The bottom of a remote window says **No Core name** when the Core has none,
+  and shows the name to a window signed in with a token too. Both said "Core
+  name not reported".
+- **Fixed:** a transmission could stay keyed for seconds after you let go,
+  while the Core looked at its drives. Receive controls and other devices
+  waited too. This happened when the first device signed in, and every few
+  seconds with a recorder set to a drive of its own. It was seen with a
+  disconnected network drive on Windows. The fix is for every platform, and
+  only Windows has been tried. The drive list now fills in when the drives
+  answer.
+- **Fixed on Windows:** the installer now lets the Core that keeps running
+  after you close the window receive data from the radio. Only NereusSDR itself
+  was let through the Windows firewall, so that Core could find the radio and
+  hear nothing. Uninstalling removes the permission.
+- **Fixed on Windows:** a remote window could damage its own memory when its
+  microphone closed, which can crash it later.
+- **Fixed on Windows:** NereusSDR could crash while closing, after it had run
+  long enough to start a second log file.
+- **Fixed:** a second NereusSDR started with **--profile** emptied the first
+  one's DX cluster, POTA, SpotCollector, WSJT-X and FreeDV Reporter log files.
+  Each profile now keeps its own, and its own folder for support bundles.
+  Without a profile nothing moves.
+
+### Meters and tuners
+
+- **Read a WaveNode power meter directly over USB**, on Windows, macOS and
+  Linux, plugged into this computer or into the Core. Open **Tools > WaveNode…**
+  and pick the meter. It shows forward, peak and reflected power and SWR, in a
+  remote window too. NereusSDR only reads: it never sends anything to the
+  meter. **This has not been tried on a real meter, and the watts have not been
+  checked.** Compare them with a power you know. **Capture…** saves a
+  short recording you can send us. Thanks to Joe Torrey (WD5Y) for the
+  meter's USB details.
+
+- **Work a Palstar HF-Auto from NereusSDR.** **Tools > HF-Auto…** has Auto,
+  Bypass, ANT 1 to 3 and **Set to my transmit frequency**, and can follow your
+  transmit frequency when you stop tuning. Turn on **Allow control** first.
+  Nothing is sent while you transmit. A remote window works the Core's tuner.
+  **The buttons have not been tried on a real tuner.** Check the tuner's own
+  display.
+- The HF-Auto panel shows the tuner's frequency and antenna in bypass too.
+- **PA volts and amps on the status bar hold steadier.** The numbers no longer
+  jump with every reading. Only the display is smoothed: protection,
+  calibration and logs use the readings as they come. Thanks to Joe Torrey
+  (WD5Y).
+- **Fixed:** the LEVELER, ALC, MIC and compression meters stayed blank for the
+  rest of the session after the radio dropped and came back.
+- **Fixed:** **Values received** in **Tools > Meter Data Sources (MMIO)** did
+  not change while the window was open. It now follows what arrives, and
+  **Remove** there is gray when no source is picked.
+- **Fixed:** with an amplifier, the small text under a power bar in a narrow
+  panel was cut in the middle of **LIM**. It now shows the peak alone there.
+- **Fixed:** on a 200 W radio, the watt numbers on the **S-Meter** lay over each
+  other. Numbers that do not fit are now left out.
+- **Fixed:** with **AM Mod Monitor** open, the window stayed slow after a
+  transmission. The panel now goes back to how it looked before, and no longer
+  shows **CARRIER LOW** or a red peak light for a transmission that has ended.
+
+### iPhone and iPad app
+
+These reach phones and iPads with the app's next build. The new settings need
+an updated Core. With an older one they stay in place, grayed out, and say why.
+
+- **Driving Mode** adds a **Driving** tab for use on the road, with a large
+  frequency display, a signal meter, a small band view you can drag or tap to
+  tune, a tuning wheel, buttons for band, mode, volume and slice, and a large
+  **PTT** that transmits on the slice in view. A lock leaves only PTT,
+  **Stop**, volume and mute working, and **Settings** holds noise, filter
+  width, power, VOX and more. It is off until you turn on **Driving Mode** in
+  **Setup > General > Navigation**. Thanks to Brian Sutton (W4KZO)
+  ([#943](https://github.com/boydsoftprez/NereusSDR/pull/943)).
+- **Fixed:** on a busy phone or iPad, a quick drag on a slider could be lost,
+  so RF Power or Tune could stay higher than where you let go. Sliders such as
+  RF Power, Tune and AF Gain now end where you lift your finger.
+- **Fixed:** when a call, a scroll or another app took a touch away during a
+  drag, a slider such as RF Power or AF Gain could go on showing where your
+  finger had been instead of the Core's value.
+- **Fixed:** in the app's **Setup**, resting a finger on a slider could put an
+  old value back over a newer one from the Core.
+- **FX**, on the RX panel and the **Modes** tab, chooses and controls the audio
+  plugins on your Core's computer.
+- **The logbook.** Log contacts from the iPhone or iPad, with a copy that works
+  with no signal and sends what you log when the Core is back. It needs a Core
+  with the logbook.
+- **Recording levels** are in **Setup > Recording settings**.
+- **Fixed:** an iPad could freeze when the Roundtable box reached the foot of
+  the applet column. Earlier versions of the app were not tested for this.
+- **Fixed:** in CW, two or more filter buttons could light at once. Only the
+  closest one lights now, as on the desktop.
+- **Fixed:** on the iPhone and iPad, some sheets and questions cover PTT, so a
+  key or TUNE could not be ended without closing them first: the Diversity and
+  monitor settings sheets, the recorder's **Go to a time**, the Roundtable
+  settings and first question, the display's gradient, the key backup and the
+  Core's questions. While the device transmits, they now show the red **TX**
+  mark with **Stop**. The new FX and logbook sheets show it too. **Stop** also
+  shows for, and ends, a voice message or typed CW this device is sending; it
+  did not show for those before. It does not show for VOX, which ends when you
+  turn **VOX** off.
+- **ANF settings.** The **Modes** tab has an **ANF** button beside the noise
+  reduction settings: Taps, Delay, Gain, Leak and Position for the active
+  slice. The same settings are in **Setup > DSP > NR/ANF**.
+- **The CW peak filter's type, bandwidth and gain** are on the **Modes** tab
+  below **APF tune**.
+- **Watt Meter Correction by Band** is in **Setup > PA > Watt Meter**, as on
+  the desktop. A band you have not set shows the number the radio starts with.
+- **Power limits for each band.** The TX panel has a **Limit** row under **RF
+  Power** and **Tune Pwr** for the band you transmit on, and a red mark on the
+  slider shows where the limit is. **Setup > Transmit > Power** lists both
+  limits for every band.
+- **Pulsed tune** is in **Setup > Transmit > Power**, in the Tune group, with
+  its pulses per second, on time and ramp, and whether TUNE will pulse with
+  them on your radio. The app's **TUNE** button reads **PULSING...** while it
+  sends pulses, and **TUNE** again if the Core turns that TUNE steady.
+- **AMP** beside **TUNE** on the TX panel lets the output pins you ticked for
+  an amplifier switch, or not. You tick the pins in NereusSDR on a computer.
+  It works on amplifiers keyed from an open-collector pin.
+- **While a PA gain calibration runs** at the Core, the Tune limits and **AMP**
+  are grayed out on the phone and say why.
+- **Gain** and **Leak** of NR1 and ANF in **Setup > DSP > NR/ANF** count from 1
+  to 1000, as on the desktop and the **Modes** tab.
+- On an iPad, **Setup > PA > PA Gain** says why **Max W** and **Use Max** are
+  grayed out.
+- **RX1 preamp** on the **Modes** tab is grayed out and says why on a radio
+  that cannot switch it.
+- **FreeDV Reporter spots** can be turned on or off on the band from
+  **Tools > Spot Hub > FreeDV**.
+- The names beside the noise reduction settings on the **Modes** tab no longer
+  break in the middle of a word.
+- **PA Gain Calibration** has its place in **Setup > PA > PA Gain**. The app
+  does not run it; the page says where to run it on a computer.
+- **When another device has the transmitter,** the TX panel says which one just
+  below **TUNE**, **AMP**, **MOX** and **2-Tone**, with **Take transmit** under
+  it. Both used to be at the foot of the panel.
+- **With VoiceOver on an iPhone,** the band under an open RX or TX panel no
+  longer answers in place of the panel's own buttons. VoiceOver also skips
+  marks and labels in the app that only repeat what a button already says.
 
 ## [2026.12.2] - 2026-12-19
 
@@ -155,7 +970,7 @@ the Intel Mac package. At 1200 px on Linux the disconnected message can
 still be clipped. Use **Click to connect** in the bottom bar to open
 Connections.
 
-[Upgrade checklist](https://github.com/boydsoftprez/NereusSDR/blob/v2026.12.1/docs/guides/upgrading-to-2026.12.1.md) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
+[Upgrade checklist](https://github.com/boydsoftprez/NereusSDR/blob/v2026.12.1/docs/guides/upgrading-to-2026.12.1.md) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/xGGQedbFjB)
 
 ### Workspaces and instruments
 
@@ -486,7 +1301,7 @@ Changes since desktop/Core 2026.11.1. Update the Core and desktop together.
 The iPhone and iPad app is delivered separately. Changes in that app are listed
 under **iPhone and iPad app** and reach phones and iPads with its next build.
 
-[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
+[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/xGGQedbFjB)
 
 ### Recordings
 
@@ -761,7 +1576,7 @@ Changes since desktop/Core 2026.11.0. Update the Core and desktop together.
 The iPhone and iPad app is delivered separately. Changes in that app are listed
 under **iPhone and iPad app** and reach phones and iPads with its next build.
 
-[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
+[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/xGGQedbFjB)
 
 ### Meters and containers
 
@@ -1068,7 +1883,7 @@ These reach phones and iPads with the app's next build, not with this download.
 
 This is the combined desktop and Core release for 2026.11.0. See the [bench checklist](https://github.com/boydsoftprez/NereusSDR/blob/v2026.11.0/docs/guides/bench-2026.11.0.md) for operating checks and recorded acceptance.
 
-[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
+[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/xGGQedbFjB)
 
 Upgrading from 2026.10.1? Start with the [upgrade note](https://nereussdr.com/guides/upgrading-to-2026.11.0.html).
 
@@ -1677,7 +2492,7 @@ supported behavior.
 
 This is the combined release candidate for 2026.10.2. The latest stable release remains 2026.10.1. See the [bench checklist](https://github.com/boydsoftprez/NereusSDR/blob/v2026.10.2-rc1/docs/guides/bench-2026.10.2.md) for candidate acceptance.
 
-[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
+[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/xGGQedbFjB)
 
 Upgrading from 2026.10.1? Start with the [upgrade note](https://nereussdr.com/guides/upgrading-to-2026.10.2.html).
 
@@ -2217,7 +3032,7 @@ to each other as before.
 
 ## [2026.10.1] - 2026-10-17
 
-[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
+[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/xGGQedbFjB)
 
 Upgrading from 2026.10.0? Start with the [upgrade note](https://nereussdr.com/guides/upgrading-to-2026.10.1.html).
 
@@ -2926,7 +3741,7 @@ Advanced, and each control appears on one page only.
 
 **Your station. Wherever you operate.**
 
-[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
+[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/xGGQedbFjB)
 
 Upgrading from 0.5.2? Start with the [upgrade checklist](https://nereussdr.com/guides/upgrading-to-2026.10.0.html).
 For a new station computer, follow the [Raspberry Pi OS Lite / Armbian Core install guide](https://nereussdr.com/guides/install-core-sbc.html).
@@ -3208,7 +4023,7 @@ import and WAV/IQ recording remain future work.
 | Solve a connection or audio problem | [Troubleshooting](https://nereussdr.com/manual/11-troubleshooting.html) |
 
 Visit [nereussdr.com](https://nereussdr.com/) for the project overview and
-join [Discord](https://discord.gg/m35ERjwRe) for questions, station discussion
+join [Discord](https://discord.gg/xGGQedbFjB) for questions, station discussion
 and feedback. Please use [GitHub Issues](https://github.com/boydsoftprez/NereusSDR/issues)
 for tracked bug reports, including your OS, radio model, protocol and log.
 

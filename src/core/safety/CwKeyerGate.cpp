@@ -9,6 +9,9 @@
 //   2026-10-26: CW transmit early fix wave M5: the not-CW refusal carries
 //               notReady, not the band plan's code. J.J. Boyd (KG4VCF),
 //               AI-assisted via Claude Code.
+//   2026-12-27: the keyer waits for the new band's drive after a band change
+//               under a key. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//               Claude Code.
 // =================================================================
 
 #include "core/safety/CwKeyerGate.h"
@@ -81,6 +84,10 @@ CwKeyerGateResult evaluateCwKeyerGate(const CwKeyerGateInputs& in)
             return refused(TxRefusal{in.bandPlan.refusalCode, in.bandPlan.reason, QByteArray()});
         }
         return refused(TxRefusals::bandPlan(in.bandPlan.reason));
+    }
+    if (in.bandChangePending) {
+        return refused(withCode(TxRefusals::kNotReady,
+                                QString::fromLatin1(kCwGateBandChangeText)));
     }
     if (!in.interlockRefusal.isEmpty()) {
         return refused(interlockRefusalFor(in.interlockRefusal));

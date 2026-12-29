@@ -11,6 +11,15 @@
 // transmit scene refuses to run if one exists).
 //
 // Modification history (NereusSDR):
+//   2026-12-28: The rename box on Your Cores in each state, the settings of
+//               the rotor, Nereus band and web image items, and the flag's
+//               Mode tab in RADE2 and after it. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
+//   2026-12-27: Scenes for receive plugins, RADE2, the PA readings and the
+//               longest logbook words. Every callsign in the scenes is made up.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-27: The QRZ panel beside the QSO Log and alone. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-05: The rotor Setup page's scrolled scene (look-dialog-setup-
 //               rotor--scrolled) shows the new "Other programs" group.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -70,6 +79,9 @@
 //   2026-10-25 - roundtable-panel-twenty: slice A in 14.212 USB, the
 //                 header's 10-character frequency at 340, 298 and 260 px.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-22 - The look-logbook-* scenes: the logbook window over the
+//                 invented log. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-10-25 - Every roundtable-* scene runs with the workspace look on
 //                 (Scene::workspacePreview), the app's default. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -374,6 +386,7 @@
 #include "models/AmplifierModel.h"
 #include "gui/instruments/PowerReadingDescriptor.h"
 #include "gui/instruments/NeedleInstrument.h"
+#include "gui/meters/FilterDisplayItem.h"
 #include "gui/meters/ItemGroup.h"
 #include "gui/meters/presets/CompositePresetItem.h"
 #include "gui/applets/SectionParts.h"
@@ -390,6 +403,9 @@
 #include "gui/meters/LEDItem.h"
 #include "gui/meters/NereusBandButtonItem.h"
 #include <QLinearGradient>
+#include <QBuffer>
+#include <QImage>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QToolButton>
 #include <QUrl>
@@ -433,6 +449,8 @@
 #include <QRegularExpression>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QSemaphore>
+#include <QWheelEvent>
 #include <QWindow>
 #include <QSplitter>
 #include <QSplitterHandle>
@@ -461,6 +479,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -483,7 +502,56 @@
 #include "core/session/StationClient.h"
 #include "gui/AboutDialog.h"
 #include "gui/AddCustomRadioDialog.h"
+#include "fakes/FakeLogbookAccess.h"
+#include "fakes/WsjtxPackets.h"
+#include "core/WsjtxClient.h"
+#include "core/logbook/WsjtxLogging.h"
+#include "gui/logbook/panels/WsjtxPanel.h"
 #include "gui/AmpViewWindow.h"
+#include "core/SpotSourceHost.h"
+#include "gui/logbook/LogbookLayouts.h"
+#include "gui/applets/QrzApplet.h"
+#include "gui/logbook/LogChanger.h"
+#include "gui/logbook/LogWorkBar.h"
+#include "gui/logbook/LogbookWindow.h"
+#include "gui/logbook/PanelArea.h"
+#include "gui/logbook/panels/AwardsPanel.h"
+#include "gui/logbook/CardPicture.h"
+#include "gui/logbook/panels/BeamMap.h"
+#include "gui/logbook/panels/BackupsPanel.h"
+#include "gui/logbook/panels/CheckLogPanel.h"
+#include "gui/logbook/panels/LocationsPanel.h"
+#include "gui/logbook/panels/SyncPanel.h"
+#include "gui/setup/logbook/WavelogLogPage.h"
+#include "models/logbook/LotwSigner.h"
+#include "models/logbook/SecondCopy.h"
+#include "models/logbook/StationPlaces.h"
+#include "core/logbook/ContactFields.h"
+#include "core/logbook/LogbookSchema.h"
+#include "core/logbook/ServiceQueue.h"
+#include "gui/logbook/panels/ConfirmationsPanel.h"
+#include "gui/logbook/panels/QrzLogbookPanel.h"
+#include "core/logbook/ServiceQueue.h"
+#include "gui/logbook/panels/CabrilloDialog.h"
+#include "gui/logbook/panels/ContactEditor.h"
+#include "gui/logbook/panels/ContestPanel.h"
+#include "gui/logbook/panels/ImportPreview.h"
+#include "gui/logbook/panels/LogTablePanel.h"
+#include "gui/logbook/panels/MapPanel.h"
+#include "gui/logbook/SendSpotDialog.h"
+#include "gui/logbook/panels/AlertsPanel.h"
+#include "gui/logbook/panels/BandMapPanel.h"
+#include "gui/logbook/panels/NewContactPanel.h"
+#include "gui/logbook/panels/OnAirPanel.h"
+#include "gui/logbook/panels/ParksPanel.h"
+#include "gui/logbook/panels/StationPanel.h"
+#include "gui/logbook/panels/StatisticsPanel.h"
+#include "models/SpotModel.h"
+#include "models/logbook/ActivationInProgress.h"
+#include "models/logbook/ContactInProgress.h"
+#include "models/logbook/LiveSpots.h"
+#include "models/logbook/ContestInProgress.h"
+#include "models/logbook/PlaceNames.h"
 #include "gui/ConnectionPanel.h"
 #include "gui/ConnectionSelector.h"
 #include "gui/CoreTargetEditor.h"
@@ -510,6 +578,8 @@
 #include "gui/setup/HardwarePage.h"
 #include "gui/setup/KnobsSetupPage.h"
 #include "core/recordings/dsr/DsrRingFile.h"
+#include "gui/setup/CoresSetupPage.h"
+#include "gui/setup/CoreSettingsContext.h"
 #include "gui/setup/DsrSetupPage.h"
 #include "gui/setup/RecordingsSetupPage.h"
 #include "gui/setup/TciLogWindow.h"
@@ -518,6 +588,15 @@
 #include "gui/widgets/TxBoundConfirmDialog.h"
 #include "models/Band.h"
 #include "core/WdspTypes.h"
+#include "core/WdspEngine.h"
+#include "core/RxChannel.h"
+#include "core/plugins/AudioPlugin.h"
+#include "core/plugins/PluginHost.h"
+#include "core/plugins/PluginListSource.h"
+#include "core/session/RxPluginsFacade.h"
+#include "gui/plugins/PluginChooserDialog.h"
+#include "gui/plugins/PluginLoadingOverlay.h"
+#include "models/RxPluginController.h"
 #include "core/meters/SliceMeterPump.h"
 #include "gui/DiversityDialog.h"
 #include "gui/MainWindow.h"
@@ -553,7 +632,11 @@
 #include "gui/applets/TxCfcDialog.h"
 #include "gui/applets/TxEqDialog.h"
 #include "gui/containers/ContainerManager.h"
+#include "gui/applets/AppletPanelWidget.h"
+#include "gui/applets/QsoLogApplet.h"
+#include "gui/StyleConstants.h"
 #include "gui/styles/WorkspacePreview.h"
+#include "models/SpotModel.h"
 #include "gui/containers/ContainerSettingsDialog.h"
 #include "gui/containers/ContainerTypes.h"
 #include "gui/containers/ContainerWidget.h"
@@ -590,6 +673,24 @@
 #include "core/StationTciController.h"
 #include "models/StationTciModel.h"
 #include "fakes/FakeStationLink.h"
+#include "FakePaGainCalibrationHost.h"
+#include "core/PaGainCalibrationStatus.h"
+#include "core/safety/PulsedTuneSampleGate.h"
+#include "gui/PureSignalInstruments.h"
+#include "gui/hotkeys/devices/AndromedaPanel.h"
+#include "core/PaGainCalibrationService.h"
+#include "core/PaProfileManager.h"
+#include "core/CalibrationController.h"
+#include "core/accessories/HfAutoControl.h"
+#include "core/accessories/HfAutoMonitor.h"
+#include "core/accessories/WaveNodeUsb.h"
+#include "gui/applets/AudioToolsDialog.h"
+#include "gui/applets/DisplayApplet.h"
+#include "gui/applets/HfAutoPanel.h"
+#include "gui/applets/ModMonitorApplet.h"
+#include "gui/setup/ActionSearchCombo.h"
+#include "gui/setup/PaSetupPages.h"
+#include "models/AudioTools.h"
 #include "fakes/FakeRecordingsAccess.h"
 #include "gui/recordings/FlagRecordPlay.h"
 #include "gui/recordings/RecordingsPanel.h"
@@ -4798,7 +4899,7 @@ void sceneCwTransmit(SceneContext& ctx, CwTransmitPose pose, bool look)
         }
         phcw->showPage(1);
         if (auto* text = cwx->findChild<QTextEdit*>(QStringLiteral("cwxText"))) {
-            text->setPlainText(QStringLiteral("CQ CQ DE KG4VCF KG4VCF K"));
+            text->setPlainText(QStringLiteral("CQ CQ DE KG4QRV KG4QRV K"));
         }
         CwKeyerController* keyer = c.model->cwKeyerController();
         c.notes.append(QStringLiteral("%1; radio posed as %2 (RadioModel::setLastRadioInfoForTest%3); "
@@ -4865,7 +4966,7 @@ QList<ConnectionTargetRow> sampleConnectionRows()
                  QStringLiteral("Hermes Lite 2"), QStringLiteral("This computer's Core"),
                  QStringLiteral("192.168.1.31"), QStringLiteral("Saved / not seen"), true, true, true});
     rows.append({QStringLiteral("saved:hilltop"), ConnectionTargetKind::SavedCore,
-                 QStringLiteral("K1ABC Hilltop Core"), QStringLiteral("ANAN-7000DLE"),
+                 QStringLiteral("K1QSK Hilltop Core"), QStringLiteral("ANAN-7000DLE"),
                  QStringLiteral("192.168.1.40:4433"), QStringLiteral("Saved, ready to connect"),
                  true, true, true});
     ConnectionTargetRow lan{QStringLiteral("lan:shack"), ConnectionTargetKind::LanCore,
@@ -4882,7 +4983,7 @@ SavedCoreTarget sampleSavedCore()
 {
     SavedCoreTarget target;
     target.id = QStringLiteral("hilltop");
-    target.label = QStringLiteral("K1ABC Hilltop Core");
+    target.label = QStringLiteral("K1QSK Hilltop Core");
     target.connection.url = QStringLiteral("wss://192.168.1.40:4433");
     target.connection.token = QStringLiteral("q7Lw2Rk9Tz4Hn8Vb");
     target.connection.fingerprint =
@@ -6601,18 +6702,18 @@ void placeSampleSpots(SceneContext& ctx, SpectrumWidget* s)
     const double single2 = std::round((c - bw * 0.22) / 100.0) * 100.0;
     const double single3 = std::round((c + bw * 0.14) / 100.0) * 100.0;
     const double cluster = std::round((c + bw * 0.30) / 100.0) * 100.0;
-    add(1, QStringLiteral("K1AAA"), single1, QStringLiteral("SSB"), QStringLiteral("Cluster"),
-        QStringLiteral("W2BBB"), QStringLiteral("59 in NH"), 12);
-    add(2, QStringLiteral("VE3CCC"), single2, QStringLiteral("SSB"), QStringLiteral("RBN"),
-        QStringLiteral("N4DDD"), QString(), 18);
-    add(3, QStringLiteral("G4EEE"), single3, QStringLiteral("SSB"), QStringLiteral("POTA"),
-        QStringLiteral("KG4FFF"), QStringLiteral("K-1234"), 25);
-    const QStringList calls = {QStringLiteral("DL1GGG"), QStringLiteral("F5HHH"), QStringLiteral("EA3III"),
-                               QStringLiteral("I2JJJ"), QStringLiteral("OH1KKK"), QStringLiteral("SP5LLL"),
-                               QStringLiteral("JA1MMM")};
+    add(1, QStringLiteral("K1QTU"), single1, QStringLiteral("SSB"), QStringLiteral("Cluster"),
+        QStringLiteral("W2QUM"), QStringLiteral("59 in NH"), 12);
+    add(2, QStringLiteral("VE3QRA"), single2, QStringLiteral("SSB"), QStringLiteral("RBN"),
+        QStringLiteral("N4QSW"), QString(), 18);
+    add(3, QStringLiteral("G4QTD"), single3, QStringLiteral("SSB"), QStringLiteral("POTA"),
+        QStringLiteral("KG4QUQ"), QStringLiteral("K-1234"), 25);
+    const QStringList calls = {QStringLiteral("DL1QRS"), QStringLiteral("F5QSL"), QStringLiteral("EA3QTH"),
+                               QStringLiteral("I2QUZ"), QStringLiteral("OH1QRE"), QStringLiteral("SP5QSP"),
+                               QStringLiteral("JA1QTJ")};
     for (int i = 0; i < calls.size(); ++i) {
         add(10 + i, calls.at(i), cluster + i * 50.0, QStringLiteral("SSB"), QStringLiteral("Cluster"),
-            QStringLiteral("W1NNN"), QString(), 20 + i);
+            QStringLiteral("W1QUT"), QString(), 20 + i);
     }
     s->setSpotMarkers(spots);
     pump(kFinalSettleMs);
@@ -6840,9 +6941,9 @@ struct PosedRoundtable {
         // The station's identity and mute list, put back afterwards.
         auto& settings = AppSettings::instance();
         const QList<std::pair<QString, QString>> posed{
-            {QStringLiteral("User/Callsign"), QStringLiteral("KG4VCF")},
+            {QStringLiteral("User/Callsign"), QStringLiteral("KG4QRV")},
             {QStringLiteral("User/GridSquare"), QStringLiteral("EM73tu")},
-            {QStringLiteral("Roundtable/MuteList"), QStringLiteral("N9JNK,KD9QRT,W2LOUD")}};
+            {QStringLiteral("Roundtable/MuteList"), QStringLiteral("N9QRF,KD9QRT,W2QSCX")}};
         for (const auto& [key, value] : posed) {
             saved.insert(key, settings.value(key));
             settings.setValue(key, value);
@@ -6955,15 +7056,15 @@ void poseRoundtableRooms(RoundtableModel& model)
     QJsonArray rooms{
         room(QStringLiteral("lsb-3873000"), QStringLiteral("80m"), 3873000, 6, QStringLiteral("quiet"), {}, 540000),
         room(kRoundtableRoom, QStringLiteral("40m"), 7185000, 6, QStringLiteral("talking"),
-             {QStringLiteral("W1TLK")}, 0),
+             {QStringLiteral("W1QTO")}, 0),
         room(QStringLiteral("lsb-7200000"), QStringLiteral("40m"), 7200000, 4, QStringLiteral("unknown"), {}, 0),
         room(QStringLiteral("lsb-7249000"), QStringLiteral("40m"), 7249000, 3, QStringLiteral("doubled"),
-             {QStringLiteral("K4QQ"), QStringLiteral("N4RRR")}, 0),
+             {QStringLiteral("K4QUX"), QStringLiteral("N4QRY")}, 0),
         room(QStringLiteral("usb-14212000"), QStringLiteral("20m"), 14212000, 12, QStringLiteral("talking"),
-             {QStringLiteral("VE3XYZ")}, 0),
+             {QStringLiteral("VE3QSG")}, 0),
         room(QStringLiteral("usb-14313000"), QStringLiteral("20m"), 14313000, 5, QStringLiteral("quiet"), {}, 180000),
         room(QStringLiteral("cw-14040000"), QStringLiteral("20m"), 14040000, 2, QStringLiteral("talking"),
-             {QStringLiteral("DL1ABC")}, 0)};
+             {QStringLiteral("DL1QTR")}, 0)};
     model.applyRooms(QJsonObject{{QStringLiteral("rooms"), rooms}});
 }
 
@@ -6971,17 +7072,17 @@ QJsonArray roundtableMembers()
 {
     return QJsonArray{
         // Your own reading of the talker: the box's hint carries it.
-        roundtableMember(QStringLiteral("me"), QStringLiteral("KG4VCF"), QStringLiteral("EM73"), -1,
+        roundtableMember(QStringLiteral("me"), QStringLiteral("KG4QRV"), QStringLiteral("EM73"), -1,
                          roundtableReading(-73, 600), true),
-        roundtableMember(QStringLiteral("t"), QStringLiteral("W1TLK"), QStringLiteral("FN42"), 1290,
+        roundtableMember(QStringLiteral("t"), QStringLiteral("W1QTO"), QStringLiteral("FN42"), 1290,
                          roundtableReading(-71, 800)),
-        roundtableMember(QStringLiteral("a"), QStringLiteral("W4ABC"), QStringLiteral("EM85"), 210,
+        roundtableMember(QStringLiteral("a"), QStringLiteral("W4QUB"), QStringLiteral("EM85"), 210,
                          roundtableReading(-64, 1500)),
-        roundtableMember(QStringLiteral("b"), QStringLiteral("N3XYZ"), QStringLiteral("FM19"), 880,
+        roundtableMember(QStringLiteral("b"), QStringLiteral("N3QRN"), QStringLiteral("FM19"), 880,
                          roundtableReading(-88, 2500)),
-        roundtableMember(QStringLiteral("c"), QStringLiteral("K9AWY"), QStringLiteral("EN52"), 940,
+        roundtableMember(QStringLiteral("c"), QStringLiteral("K9QSI"), QStringLiteral("EN52"), 940,
                          roundtableReading(-93, 1200), false, true),
-        roundtableMember(QStringLiteral("d"), QStringLiteral("VE3OLD"), QStringLiteral("FN03"), 1210,
+        roundtableMember(QStringLiteral("d"), QStringLiteral("VE3QTV"), QStringLiteral("FN03"), 1210,
                          roundtableReading(-97, 46000))};
 }
 
@@ -7001,27 +7102,27 @@ void poseRoundtableRoomOn(RoundtableModel& model, bool keyed)
     poseRoundtableRooms(model);
     const QJsonArray now = keyed
         ? QJsonArray{roundtableTurn(40, QStringLiteral("talking"),
-                                    QJsonArray{roundtableTalker(QStringLiteral("me"), QStringLiteral("KG4VCF"))},
+                                    QJsonArray{roundtableTalker(QStringLiteral("me"), QStringLiteral("KG4QRV"))},
                                     65000, QJsonValue::Null, true)}
         : QJsonArray{roundtableTurn(30, QStringLiteral("talking"),
-                                    QJsonArray{roundtableTalker(QStringLiteral("t"), QStringLiteral("W1TLK"))},
+                                    QJsonArray{roundtableTalker(QStringLiteral("t"), QStringLiteral("W1QTO"))},
                                     42000, QJsonValue::Null)};
     const QJsonArray earlier{
         roundtableTurn(22, QStringLiteral("unknown"), QJsonArray{}, 300000, 240000),
         roundtableTurn(21, QStringLiteral("talking"),
-                       QJsonArray{roundtableTalker(QStringLiteral("a"), QStringLiteral("W4ABC"))}, 520000, 330000),
+                       QJsonArray{roundtableTalker(QStringLiteral("a"), QStringLiteral("W4QUB"))}, 520000, 330000),
         roundtableTurn(20, QStringLiteral("talking"),
-                       QJsonArray{roundtableTalker(QStringLiteral("me"), QStringLiteral("KG4VCF"))}, 760000, 540000,
+                       QJsonArray{roundtableTalker(QStringLiteral("me"), QStringLiteral("KG4QRV"))}, 760000, 540000,
                        true)};
     const QJsonArray messages{
-        roundtableMessage(1, QStringLiteral("a"), QStringLiteral("W4ABC"), 600000,
+        roundtableMessage(1, QStringLiteral("a"), QStringLiteral("W4QUB"), 600000,
                           QStringLiteral("Good evening all, 40 is in fine shape tonight.")),
-        roundtableMessage(2, QStringLiteral("j"), QStringLiteral("N9JNK"), 420000, QStringLiteral("ignore me")),
-        roundtableMessage(3, QStringLiteral("b"), QStringLiteral("N3XYZ"), 300000,
+        roundtableMessage(2, QStringLiteral("j"), QStringLiteral("N9QRF"), 420000, QStringLiteral("ignore me")),
+        roundtableMessage(3, QStringLiteral("b"), QStringLiteral("N3QRN"), 300000,
                           QStringLiteral("Who was that on at the top of the hour? Strong but no ID.")),
-        roundtableMessage(4, QStringLiteral("t"), QStringLiteral("W1TLK"), 120000,
-                          QStringLiteral("KG4VCF you are S9 here in Boston, nice audio.")),
-        roundtableMessage(5, QStringLiteral("a"), QStringLiteral("W4ABC"), 30000,
+        roundtableMessage(4, QStringLiteral("t"), QStringLiteral("W1QTO"), 120000,
+                          QStringLiteral("KG4QRV you are S9 here in Boston, nice audio.")),
+        roundtableMessage(5, QStringLiteral("a"), QStringLiteral("W4QUB"), 30000,
                           QStringLiteral("Net check-ins at 0100Z, same frequency."))};
     model.applyRoom(QJsonObject{{QStringLiteral("type"), QStringLiteral("room")},
                                    {QStringLiteral("id"), kRoundtableRoom},
@@ -7116,10 +7217,10 @@ struct WindowRoundtable {
                                {QStringLiteral("talkers"), QJsonArray::fromStringList(talkers)},
                                {QStringLiteral("last"), kRoundtableNow}};
         };
-        rooms.append(room(7170000, QStringLiteral("talking"), {QStringLiteral("K4ABC")}, 9));
+        rooms.append(room(7170000, QStringLiteral("talking"), {QStringLiteral("K4QUK")}, 9));
         rooms.append(room(7170050, QStringLiteral("unknown"), {}, 4));
-        rooms.append(room(7170100, QStringLiteral("talking"), {QStringLiteral("N3XYZ")}, 5));
-        rooms.append(room(7170150, QStringLiteral("doubled"), {QStringLiteral("W2AB"), QStringLiteral("K2CD")}, 3));
+        rooms.append(room(7170100, QStringLiteral("talking"), {QStringLiteral("N3QRN")}, 5));
+        rooms.append(room(7170150, QStringLiteral("doubled"), {QStringLiteral("W2QRU"), QStringLiteral("K2QSM")}, 3));
         rooms.append(room(7170200, QStringLiteral("quiet"), {}, 2));
         rooms.append(room(7176000, QStringLiteral("talking"), {QStringLiteral("VE3QRP")}, 7));
         rooms.append(room(7176050, QStringLiteral("quiet"), {}, 2));
@@ -7164,9 +7265,9 @@ struct WindowRoundtable {
         };
 
         const bool doubled = talk == StripTalk::Double;
-        QJsonArray talkers{station(home, QStringLiteral("t"), QStringLiteral("W1TLK"), kDial, true)};
+        QJsonArray talkers{station(home, QStringLiteral("t"), QStringLiteral("W1QTO"), kDial, true)};
         if (doubled) {
-            talkers.append(station(home, QStringLiteral("u"), QStringLiteral("K4QQ"), kDial + 40, true));
+            talkers.append(station(home, QStringLiteral("u"), QStringLiteral("K4QUX"), kDial + 40, true));
         }
         struct Listener {
             const char* ref;
@@ -7176,10 +7277,10 @@ struct WindowRoundtable {
             double km;
         };
         static constexpr Listener kListeners[]{
-            {"me", "KG4VCF", -76, 600, -1},   {"r1", "N4RDR", -68, 400, 610},
-            {"r2", "KD8LMN", -80, 1200, 880}, {"r3", "W4ABC", -64, 1500, 210},
-            {"r4", "N3XYZ", -88, 2500, 1040}, {"r5", "K9AWY", -93, 3200, 940},
-            {"r6", "VE3OLD", -97, 4100, 1210}};
+            {"me", "KG4QRV", -76, 600, -1},   {"r1", "N4QTA", -68, 400, 610},
+            {"r2", "KD8QUW", -80, 1200, 880}, {"r3", "W4QUB", -64, 1500, 210},
+            {"r4", "N3QRN", -88, 2500, 1040}, {"r5", "K9QSI", -93, 3200, 940},
+            {"r6", "VE3QTV", -97, 4100, 1210}};
         QJsonArray homeStations = talkers;
         QJsonArray members = talkers;
         const int count = std::clamp(listeners, 0, static_cast<int>(std::size(kListeners)));
@@ -7205,19 +7306,19 @@ struct WindowRoundtable {
         const QString pair = QStringLiteral("lsb-7160000");
         const QJsonArray rooms{
             summary(home, doubled ? QStringLiteral("doubled") : QStringLiteral("talking"),
-                    doubled ? QStringList{QStringLiteral("W1TLK"), QStringLiteral("K4QQ")}
-                            : QStringList{QStringLiteral("W1TLK")},
+                    doubled ? QStringList{QStringLiteral("W1QTO"), QStringLiteral("K4QUX")}
+                            : QStringList{QStringLiteral("W1QTO")},
                     homeStations),
-            summary(talker, QStringLiteral("talking"), {QStringLiteral("K4ABC")},
-                    QJsonArray{station(talker, QStringLiteral("a"), QStringLiteral("K4ABC"), 7172000, true),
-                               station(talker, QStringLiteral("b"), QStringLiteral("W6ABC"), 7172000, false),
-                               station(talker, QStringLiteral("c"), QStringLiteral("G0ABC"), 7172000, false)}),
+            summary(talker, QStringLiteral("talking"), {QStringLiteral("K4QUK")},
+                    QJsonArray{station(talker, QStringLiteral("a"), QStringLiteral("K4QUK"), 7172000, true),
+                               station(talker, QStringLiteral("b"), QStringLiteral("W6QRD"), 7172000, false),
+                               station(talker, QStringLiteral("c"), QStringLiteral("G0QSQ"), 7172000, false)}),
             summary(quiet, QStringLiteral("quiet"), {},
                     QJsonArray{station(quiet, QStringLiteral("q"), QStringLiteral("W2QQQ"), 7178000, false),
-                               station(quiet, QStringLiteral("r"), QStringLiteral("N4RRR"), 7178000, false)}),
-            summary(pair, QStringLiteral("doubled"), {QStringLiteral("AA5ABC"), QStringLiteral("K0ABC")},
-                    QJsonArray{station(pair, QStringLiteral("d"), QStringLiteral("AA5ABC"), 7160000, true),
-                               station(pair, QStringLiteral("e"), QStringLiteral("K0ABC"), 7160040, true)})};
+                               station(quiet, QStringLiteral("r"), QStringLiteral("N4QRY"), 7178000, false)}),
+            summary(pair, QStringLiteral("doubled"), {QStringLiteral("AA5QTS"), QStringLiteral("K0QUL")},
+                    QJsonArray{station(pair, QStringLiteral("d"), QStringLiteral("AA5QTS"), 7160000, true),
+                               station(pair, QStringLiteral("e"), QStringLiteral("K0QUL"), 7160040, true)})};
         model->applyRooms(QJsonObject{{QStringLiteral("frequencyVersion"), 1}, {QStringLiteral("rooms"), rooms}});
 
         const QJsonObject turn{{QStringLiteral("id"), kTurn},
@@ -7255,8 +7356,8 @@ struct WindowRoundtable {
                                {QStringLiteral("family"), QStringLiteral("lsb")},
                                {QStringLiteral("keyed"), false}};
         };
-        const QJsonArray stations{station(QStringLiteral("w4"), QStringLiteral("W4ECN")),
-                                  station(QStringLiteral("me"), QStringLiteral("KG4VCF"))};
+        const QJsonArray stations{station(QStringLiteral("w4"), QStringLiteral("W4QRH")),
+                                  station(QStringLiteral("me"), QStringLiteral("KG4QRV"))};
         model->applyRooms(QJsonObject{
             {QStringLiteral("frequencyVersion"), 1},
             {QStringLiteral("rooms"), QJsonArray{QJsonObject{{QStringLiteral("id"), home},
@@ -7621,7 +7722,7 @@ void appendRoundtableScenes(QVector<Scene>& scenes)
         }});
     };
     panelScene(QStringLiteral("roundtable-panel-room"), [](PosedRoundtable&, RoundtablePanel&) {},
-               QStringLiteral("slice A in 7.185 LSB with W1TLK talking, five readings (one away, one "
+               QStringLiteral("slice A in 7.185 LSB with W1QTO talking, five readings (one away, one "
                               "stale), three earlier turns and a muted message"));
     panelScene(QStringLiteral("roundtable-panel-reading"),
                [](PosedRoundtable& rt, RoundtablePanel& panel) {
@@ -7631,11 +7732,11 @@ void appendRoundtableScenes(QVector<Scene>& scenes)
                        {QStringLiteral("members"), roundtableMembers()},
                        {QStringLiteral("now"), QJsonArray{roundtableTurn(
                             50, QStringLiteral("talking"),
-                            QJsonArray{roundtableTalker(QStringLiteral("b"), QStringLiteral("N3XYZ"))}, 15000,
+                            QJsonArray{roundtableTalker(QStringLiteral("b"), QStringLiteral("N3QRN"))}, 15000,
                             QJsonValue::Null)}},
                        {QStringLiteral("earlier"), QJsonArray{}},
                        {QStringLiteral("messages"),
-                        QJsonArray{roundtableMessage(9, QStringLiteral("b"), QStringLiteral("N3XYZ"), 90000,
+                        QJsonArray{roundtableMessage(9, QStringLiteral("b"), QStringLiteral("N3QRN"), 90000,
                                                      QStringLiteral("Anyone up for a contact on 20?"))}}});
                    panel.readRoom(QStringLiteral("usb-14212000"));
                },
@@ -7649,11 +7750,11 @@ void appendRoundtableScenes(QVector<Scene>& scenes)
                        {QStringLiteral("members"), roundtableMembers()},
                        {QStringLiteral("now"), QJsonArray{roundtableTurn(
                             50, QStringLiteral("talking"),
-                            QJsonArray{roundtableTalker(QStringLiteral("b"), QStringLiteral("N3XYZ"))}, 15000,
+                            QJsonArray{roundtableTalker(QStringLiteral("b"), QStringLiteral("N3QRN"))}, 15000,
                             QJsonValue::Null)}},
                        {QStringLiteral("earlier"), QJsonArray{}},
                        {QStringLiteral("messages"),
-                        QJsonArray{roundtableMessage(9, QStringLiteral("b"), QStringLiteral("N3XYZ"), 90000,
+                        QJsonArray{roundtableMessage(9, QStringLiteral("b"), QStringLiteral("N3QRN"), 90000,
                                                      QStringLiteral("Anyone up for a contact on 20?"))}}});
                    panel.setSliceFrequency(14212000);
                    panel.followSlice(0);
@@ -7698,7 +7799,7 @@ void appendRoundtableScenes(QVector<Scene>& scenes)
             captureRoundtableColumnWidths(ctx, &panel, QStringLiteral("roundtable-keyed"));
             panel.close();
         });
-        ctx.notes.append(QStringLiteral("KG4VCF transmitting for 1:05 in 7.185 LSB"));
+        ctx.notes.append(QStringLiteral("KG4QRV transmitting for 1:05 in 7.185 LSB"));
     }});
 
     // The pop-out window at the mockup's three sizes: one column, two, and
@@ -7883,10 +7984,11 @@ void appendRoundtableScenes(QVector<Scene>& scenes)
     // default split leaves pan 1 enough waterfall for the details below);
     // `details`: 0 none, 1 open downward, 2 open upward.
     using StripTalk = WindowRoundtable::StripTalk;
+    // `drag` pulls the details' bottom edge that far before the picture.
     const auto stripScene = [&scenes](const QString& name, StripTalk talk, int listeners, float spectrumFrac,
-                                      int details, const QString& note) {
+                                      int details, const QString& note, int drag = 0) {
         scenes.append({name, QStringLiteral("2v"), false,
-                       [name, talk, listeners, spectrumFrac, details, note](SceneContext& ctx) {
+                       [name, talk, listeners, spectrumFrac, details, note, drag](SceneContext& ctx) {
             onRoundtableClock([&] {
                 WindowRoundtable rt(ctx.model, true);
                 if (rt.model == nullptr) {
@@ -7908,6 +8010,7 @@ void appendRoundtableScenes(QVector<Scene>& scenes)
                         return;
                     }
                     if (auto* open = s->findChild<RoundtableFrequencyPeek*>(); open != nullptr && open->isOpen()) {
+                        if (drag != 0) { open->setChosenHeight(std::nullopt); }
                         open->closePeek();
                     }
                     if (savedFrac > 0.0f) {
@@ -7940,6 +8043,18 @@ void appendRoundtableScenes(QVector<Scene>& scenes)
                     sendMouse(s, QEvent::MouseButtonRelease, line.center(), Qt::LeftButton, Qt::NoButton);
                     pump(kFinalSettleMs);
                 }
+                auto* const open = s->findChild<RoundtableFrequencyPeek*>();
+                if (drag != 0 && open != nullptr && open->isOpen()) {
+                    // As the operator does: its bottom edge, pulled.
+                    QWidget* const edge = open->bottomEdgeForTest();
+                    const QPoint at = middleOf(edge);
+                    sendMouse(edge, QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton);
+                    sendMouse(edge, QEvent::MouseMove, at + QPoint(0, drag), Qt::NoButton, Qt::LeftButton);
+                    sendMouse(edge, QEvent::MouseButtonRelease, middleOf(edge), Qt::LeftButton, Qt::NoButton);
+                    pump(kFinalSettleMs);
+                    ctx.notes.append(QStringLiteral("%1: bottom edge pulled %2 px, now %3 px tall")
+                                         .arg(name).arg(drag).arg(open->inspectorRect().height()));
+                }
                 captureWindow(ctx, name);
                 if (details > 0) {
                     checkRoundtableDetails(ctx, name, details == 2);
@@ -7955,12 +8070,12 @@ void appendRoundtableScenes(QVector<Scene>& scenes)
         }});
     };
     stripScene(QStringLiteral("roundtable-strip-talking"), StripTalk::Talking, 5, 0.0f, 0,
-               QStringLiteral("W1TLK talking on 7.185 LSB with 5 listeners (you among them); other frequencies: "
-                              "K4ABC talking on 7.172, a quiet 7.178 and a double on 7.160"));
+               QStringLiteral("W1QTO talking on 7.185 LSB with 5 listeners (you among them); other frequencies: "
+                              "K4QUK talking on 7.172, a quiet 7.178 and a double on 7.160"));
     stripScene(QStringLiteral("roundtable-strip-more"), StripTalk::Talking, 7, 0.0f, 0,
-               QStringLiteral("W1TLK talking on 7.185 LSB with 7 listeners: the line ends in +N more"));
+               QStringLiteral("W1QTO talking on 7.185 LSB with 7 listeners: the line ends in +N more"));
     stripScene(QStringLiteral("roundtable-strip-double"), StripTalk::Double, 5, 0.0f, 0,
-               QStringLiteral("W1TLK and K4QQ on top of each other on your 7.185 LSB, 5 listening"));
+               QStringLiteral("W1QTO and K4QUX on top of each other on your 7.185 LSB, 5 listening"));
     stripScene(QStringLiteral("roundtable-strip-quiet"), StripTalk::Nobody, 0, 0.0f, 0,
                QStringLiteral("Roundtable on with nobody on the band: the strip is empty"));
     stripScene(QStringLiteral("roundtable-strip-details"), StripTalk::Talking, 5, 0.0f, 1,
@@ -7968,6 +8083,10 @@ void appendRoundtableScenes(QVector<Scene>& scenes)
     stripScene(QStringLiteral("roundtable-strip-details-short"), StripTalk::Talking, 5, 0.80f, 2,
                QStringLiteral("the details opened from your line with under 140 px of waterfall: they open "
                               "upward over the spectrum"));
+    stripScene(QStringLiteral("roundtable-strip-details-smallest"), StripTalk::Talking, 5, 0.0f, 1,
+               QStringLiteral("the details pulled as small as they go"), -3000);
+    stripScene(QStringLiteral("roundtable-strip-details-largest"), StripTalk::Talking, 5, 0.0f, 1,
+               QStringLiteral("the details pulled as tall as they go"), 3000);
 
     // JJ's capture, steady: his frequency with 0, 1 and 2 reports, the dial near
     // pan 1's right end (as in his window) and near its left end, the details
@@ -8039,7 +8158,7 @@ void appendRoundtableScenes(QVector<Scene>& scenes)
                                                                 .arg(rect.width()).arg(rect.height()));
                 }
                 ctx.checks.append(check);
-                ctx.notes.append(QStringLiteral("an unknown signal on 7.185 LSB, W4ECN and you on it, %1 of 2 reporting; "
+                ctx.notes.append(QStringLiteral("an unknown signal on 7.185 LSB, W4QRH and you on it, %1 of 2 reporting; "
                                                 "dial near pan 1's %2 end; details %3")
                                      .arg(reports)
                                      .arg(rightEnd ? QStringLiteral("right") : QStringLiteral("left"))
@@ -8081,7 +8200,7 @@ void appendRoundtableScenes(QVector<Scene>& scenes)
             });
         }});
     };
-    const QString room = QStringLiteral("Roundtable") + dot + QStringLiteral("%1") + dot + QStringLiteral("W1TLK");
+    const QString room = QStringLiteral("Roundtable") + dot + QStringLiteral("%1") + dot + QStringLiteral("W1QTO");
     flagScene(QStringLiteral("roundtable-flag-live"), [](WindowRoundtable& rt) { rt.live(false); },
               room.arg(6), 0);
     flagScene(QStringLiteral("roundtable-flag-mention"),
@@ -8111,7 +8230,7 @@ void appendRoundtableScenes(QVector<Scene>& scenes)
                   rt.rt.state.applyStationValue("hidden", true);
                   rt.setLink(RoundtableModel::LinkState::Hidden, kRoundtableNow);
               },
-              QStringLiteral("Hidden") + dot + QStringLiteral("6") + dot + QStringLiteral("W1TLK"), 0);
+              QStringLiteral("Hidden") + dot + QStringLiteral("6") + dot + QStringLiteral("W1QTO"), 0);
 
     // Roundtable plan Task 15: the panel docked in a real MainWindow's
     // applet column, live in room 7.185 with W1TLK talking: the window, the
@@ -8460,7 +8579,7 @@ void appendMenuScenes(QVector<Scene>& scenes)
                 }
             }
             if (spot.x() < 0) {
-                c.failure = QStringLiteral("the K1AAA spot label was not placed");
+                c.failure = QStringLiteral("the K1QTU spot label was not placed");
                 return;
             }
             shootPopup(c, QStringLiteral("menu-spectrum-context--spot"), [s, spot] {
@@ -8730,7 +8849,7 @@ void appendMenuScenes(QVector<Scene>& scenes)
             FreeDVStationModel* stations = c.model->freeDvStationModel();
             FreeDVStation st;
             st.sid = QStringLiteral("preview-1");
-            st.callsign = QStringLiteral("K1AAA");
+            st.callsign = QStringLiteral("K1QTU");
             st.gridSquare = QStringLiteral("FN42");
             st.version = QStringLiteral("2.0.0");
             st.frequencyHz = 14236000;
@@ -8896,7 +9015,7 @@ void appendMenuScenes(QVector<Scene>& scenes)
             }
             shootToolTip(c, QStringLiteral("tooltip-spectrum--spot"), globalAt(s, spot), [s, spot] {
                 sendMouse(s, QEvent::MouseMove, spot, Qt::NoButton, Qt::NoButton);
-            }, QStringLiteral("K1AAA"));
+            }, QStringLiteral("K1QTU"));
             // Any point of the badge the hover path answers.
             QPoint clusterAt(-1, -1);
             const QRect badge = s->spotClustersForTest().constFirst().rect;
@@ -9103,11 +9222,11 @@ QList<RecordingEntry> recPlayEntries(int sliceId)
         qint64 agoSeconds;
         qint64 lengthMs;
     };
-    const Row rows[] = {{7236400, "K4ABC", 1800, 312000},  {7236400, "W1XYZ", 5400, 205000},
-                        {14250000, "", 9000, 64000},       {7200000, "N4QQ", 86400, 540000},
-                        {3880000, "", 90000, 1210000},     {14313000, "VE3ABC", 170000, 188000},
-                        {7188000, "", 200000, 95000},      {21300000, "EA8XX", 260000, 402000},
-                        {7191000, "KD4Z", 400000, 150000}};
+    const Row rows[] = {{7236400, "K4QUK", 1800, 312000},  {7236400, "W1QSZ", 5400, 205000},
+                        {14250000, "", 9000, 64000},       {7200000, "N4QTE", 86400, 540000},
+                        {3880000, "", 90000, 1210000},     {14313000, "VE3QUP", 170000, 188000},
+                        {7188000, "", 200000, 95000},      {21300000, "EA8QRJ", 260000, 402000},
+                        {7191000, "KD4QST", 400000, 150000}};
     const QDateTime now(QDate(2026, 11, 15), QTime(15, 2), QTimeZone::utc());
     QList<RecordingEntry> out;
     int n = 0;
@@ -9165,7 +9284,7 @@ FlagRecordPlay* poseRecPlay(SceneContext& ctx, RecPlayPose pose)
         emit access->kept(QJsonObject{{QStringLiteral("seq"), 1},
                                       {QStringLiteral("slice"), slice},
                                       {QStringLiteral("id"), QStringLiteral("rec-1")},
-                                      {QStringLiteral("name"), QStringLiteral("7.236.400 LSB K4ABC")},
+                                      {QStringLiteral("name"), QStringLiteral("7.236.400 LSB K4QUK")},
                                       {QStringLiteral("lengthMs"), 83000},
                                       {QStringLiteral("reason"), QStringLiteral("device")},
                                       {QStringLiteral("device"), QStringLiteral("iPhone")}});
@@ -9261,23 +9380,23 @@ QList<RecordingEntry> panelRecordings()
     const QDateTime n = kRecordingsNow;
     constexpr qint64 kMb = 1000 * 1000;
     return {recordingRow(QStringLiteral("p1"), RecordingKind::Contact, 0, n.addSecs(-1800), 312000, 9 * kMb, 7185000,
-                         QStringLiteral("LSB"), QStringLiteral("K4ABC")),
+                         QStringLiteral("LSB"), QStringLiteral("K4QUK")),
             recordingRow(QStringLiteral("p2"), RecordingKind::WholePan, -1, n.addSecs(-5400), 600000, 1650 * kMb,
                          7220000, QString(), QString(), QStringLiteral("40 m net, whole pan")),
             recordingRow(QStringLiteral("p3"), RecordingKind::Contact, 0, n.addSecs(-9000), 205000, 6 * kMb, 7236400,
-                         QStringLiteral("LSB"), QStringLiteral("W1XYZ")),
+                         QStringLiteral("LSB"), QStringLiteral("W1QSZ")),
             recordingRow(QStringLiteral("p4"), RecordingKind::Sound, -1, n.addSecs(-86400), 64000, 2 * kMb, 14250000,
                          QStringLiteral("USB"), QString()),
             recordingRow(QStringLiteral("p5"), RecordingKind::Contact, 1, n.addSecs(-90000), 540000, 15 * kMb, 7200000,
-                         QStringLiteral("LSB"), QStringLiteral("N4QQ")),
+                         QStringLiteral("LSB"), QStringLiteral("N4QTE")),
             recordingRow(QStringLiteral("p6"), RecordingKind::Contact, 0, n.addSecs(-170000), 1210000, 34 * kMb,
                          3880000, QStringLiteral("LSB"), QString()),
             recordingRow(QStringLiteral("p7"), RecordingKind::Contact, 1, n.addSecs(-200000), 188000, 5 * kMb,
-                         14313000, QStringLiteral("USB"), QStringLiteral("VE3ABC")),
+                         14313000, QStringLiteral("USB"), QStringLiteral("VE3QUP")),
             recordingRow(QStringLiteral("p8"), RecordingKind::Sound, -1, n.addSecs(-260000), 402000, 11 * kMb, 21300000,
-                         QStringLiteral("USB"), QStringLiteral("EA8XX")),
+                         QStringLiteral("USB"), QStringLiteral("EA8QRJ")),
             recordingRow(QStringLiteral("p9"), RecordingKind::Contact, 0, n.addSecs(-400000), 150000, 4 * kMb, 7191000,
-                         QStringLiteral("LSB"), QStringLiteral("KD4Z"))};
+                         QStringLiteral("LSB"), QStringLiteral("KD4QST"))};
 }
 
 // recordings-window/'s eight.
@@ -9287,21 +9406,21 @@ QList<RecordingEntry> windowRecordings()
     constexpr qint64 kMb = 1000 * 1000;
     QList<RecordingEntry> out{
         recordingRow(QStringLiteral("w1"), RecordingKind::Contact, 0, at(14, 15, 2), 312000, 15 * kMb, 7188000,
-                     QStringLiteral("LSB"), QStringLiteral("W4XYZ")),
+                     QStringLiteral("LSB"), QStringLiteral("W4QTF")),
         recordingRow(QStringLiteral("w3"), RecordingKind::Sound, -1, at(14, 13, 5), 390000, 6 * kMb, 7198500,
-                     QStringLiteral("LSB"), QStringLiteral("K4ABC")),
+                     QStringLiteral("LSB"), QStringLiteral("K4QUK")),
         recordingRow(QStringLiteral("w2"), RecordingKind::WholePan, -1, at(14, 13, 2), 600000, 460 * kMb, 7185000,
                      QString(), QString(), QStringLiteral("Sunday net")),
         recordingRow(QStringLiteral("w4"), RecordingKind::Contact, 1, at(13, 23, 11), 2410000, 116 * kMb, 3873000,
-                     QStringLiteral("LSB"), QStringLiteral("N4RDR")),
+                     QStringLiteral("LSB"), QStringLiteral("N4QTA")),
         recordingRow(QStringLiteral("w6"), RecordingKind::Contact, 0, at(13, 21, 5), 95000, 4600 * 1000, 14250000,
                      QStringLiteral("USB"), QString()),
         recordingRow(QStringLiteral("w5"), RecordingKind::WholePan, -1, at(13, 21, 0), 900000, 690 * kMb, 14250000,
                      QString(), QString(), QStringLiteral("20 m opening")),
         recordingRow(QStringLiteral("w8"), RecordingKind::Sound, -1, at(12, 18, 22), 640000, 10 * kMb, 7200000,
-                     QStringLiteral("LSB"), QStringLiteral("AA5ABC")),
+                     QStringLiteral("LSB"), QStringLiteral("AA5QTS")),
         recordingRow(QStringLiteral("w7"), RecordingKind::WholePan, -1, at(12, 18, 15), 1800000, 1380 * kMb, 7200000,
-                     QString(), QStringLiteral("AA5ABC"))};
+                     QString(), QStringLiteral("AA5QTS"))};
     return out;
 }
 
@@ -11671,11 +11790,1871 @@ void appendContainerParityScenes(QVector<Scene>& scenes)
     add(QStringLiteral("container-parity-long-title"), sceneParityLongTitle);
 }
 
+// An invented station, with an invented answer from QRZ and a drawn photo.
+void enterInventedContact(ContactInProgress& contact)
+{
+    const QString call = QStringLiteral("ZL2QRI");
+    contact.setCall(call);
+    pump(kDialogSettleMs); // The log answers first.
+    contact.answerLookup(call, true,
+        {{"call", call}, {"name", "Invented Operator"}, {"city", "Sampleton"}, {"country", "New Zealand"},
+         {"grid", "RE78"}, {"lat", "-41.3"}, {"lon", "174.8"}, {"class", "General"}, {"lotw", "yes"}, {"eqsl", "yes"},
+         {"mailQsl", "no"}, {"email", "operator@example.org"}, {"photoUrl", "https://example.org/photo.png"}}, {});
+    QImage photo(240, 200, QImage::Format_RGB32);
+    photo.fill(QColor(0x5a, 0x84, 0xa6));
+    QPainter paint(&photo);
+    paint.fillRect(0, 130, 240, 70, QColor(0x4c, 0x6b, 0x3f));
+    paint.setPen(QPen(QColor(0x22, 0x28, 0x2e), 6));
+    paint.drawLine(120, 30, 120, 170);
+    paint.drawLine(60, 50, 180, 50);
+    paint.end();
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    photo.save(&buffer, "PNG");
+    contact.setPhoto(call, bytes);
+}
+
+QDateTime logbookNow() { return QDateTime(QDate(2026, 12, 20), QTime(14, 32, 10), QTimeZone::utc()); }
+
+// Stations nobody is, on the air now.
+void addInventedSpots(SpotModel& spots)
+{
+    int index = 0;
+    for (const auto& [call, mhz, mode] : {std::tuple("3B8QXA", "14.195", "USB"), std::tuple("VU2QXB", "21.005", "CW"),
+                                          std::tuple("DL9QXC", "18.120", "USB"), std::tuple("JA9QXD", "28.027", "CW"),
+                                          std::tuple("ZL9QXE", "14.074", "FT8"), std::tuple("PY9QXF", "3.512", "CW")}) {
+        spots.applySpotStatus(++index, {{"callsign", call}, {"rx_freq", mhz}, {"mode", mode}});
+    }
+}
+
+// The map panel by itself in a frame of the workspace's color, as small as it
+// may be and at half the window; and the small map of the Station panel.
+void sceneLogbookMapSizes(SceneContext& ctx)
+{
+    prepareForDialog(ctx);
+    AppSettings::instance().setValue(QStringLiteral("User/GridSquare"), QStringLiteral("EM85AA"));
+    QTemporaryDir folder;
+    Test::FakeLogbookAccess log;
+    if (!openInventedLog(log, folder.path())) {
+        ctx.failure = QStringLiteral("the invented log could not be filled");
+        return;
+    }
+    SpotModel spots;
+    LiveSpots live(&spots, &log, nullptr, logbookNow);
+    addInventedSpots(spots);
+    QWidget board(nullptr, Qt::Window);
+    board.setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea, false);
+    board.setAttribute(Qt::WA_StyledBackground);
+    board.setObjectName(QStringLiteral("mapBoard"));
+    board.setStyleSheet(WorkspacePreview::lookQss(QStringLiteral("QWidget#mapBoard { background: %1; }").arg(Style::kPanelBg), &board));
+    MapPanel map(&log, &board, logbookNow);
+    map.setSpots(&live, [](int) { return QString(); });
+    const auto take = [&](const QString& image, const QSize& size) {
+        board.resize(size);
+        map.resize(size);
+        board.show();
+        pump(kDialogSettleMs);
+        captureDialog(ctx, &board, QStringLiteral("look-logbook-map-sizes--") + image);
+    };
+    const auto click = [&map](const char* name) { map.findChild<QPushButton*>(QLatin1String(name))->click(); };
+    for (const bool beam : {false, true}) {
+        click(beam ? "mapBeam" : "mapWorld");
+        const QString view = beam ? QStringLiteral("-beam") : QStringLiteral("-world");
+        take(QStringLiteral("least") + view, map.usableMinimum());
+        take(QStringLiteral("half") + view, {750, 700});
+        take(QStringLiteral("wide") + view, {1488, 420});
+    }
+    click("mapWorld");
+    click("mapGrids");
+    click("mapColors");
+    take(QStringLiteral("grids"), {1000, 560});
+    const QPointF home = map.canvas()->screen(*GreatCircle::fromMaidenhead(QStringLiteral("EM85")));
+    QWheelEvent wheel(home, map.canvas()->mapToGlobal(home), {}, {0, 900}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+    QCoreApplication::sendEvent(map.canvas(), &wheel);
+    take(QStringLiteral("grids-near"), {1000, 560});
+    click("mapBeam");
+    take(QStringLiteral("grids-beam"), {1000, 560});
+    click("mapGrids");
+    click("mapColors");
+    map.hide();
+    BeamMap small(&board);
+    small.setHome(GreatCircle::fromMaidenhead(QStringLiteral("EM85AA")));
+    small.setStation(GreatCircle::fromMaidenhead(QStringLiteral("JN58")), 70.0);
+    small.setGeometry(14, 14, 172, 172);
+    small.show();
+    take(QStringLiteral("small"), {200, 200});
+}
+
+// The Awards panel by itself: as small as it may be, in half a window and in a
+// whole one, and each kind of award on its wall.
+void sceneLogbookAwardSizes(SceneContext& ctx)
+{
+    prepareForDialog(ctx);
+    QTemporaryDir folder;
+    Test::FakeLogbookAccess log;
+    if (!openInventedLog(log, folder.path())) {
+        ctx.failure = QStringLiteral("the invented log could not be filled");
+        return;
+    }
+    // Some more, with islands, counties, parks and summits.
+    log.worker->ask<bool>(&log, [](LogbookStore& store) {
+        LogbookStore::ImportResult result;
+        return store.importAdif(QStringLiteral(NEREUS_TEST_DATA_DIR "/logbook/awards.adi"), result);
+    }, {});
+    QWidget board(nullptr, Qt::Window);
+    board.setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea, false);
+    board.setAttribute(Qt::WA_StyledBackground);
+    board.setObjectName(QStringLiteral("awardBoard"));
+    board.setStyleSheet(WorkspacePreview::lookQss(QStringLiteral("QWidget#awardBoard { background: %1; }").arg(Style::kPanelBg), &board));
+    AwardsPanel panel(&log, &board);
+    const auto take = [&](const QString& image, const QSize& size) {
+        board.resize(size);
+        panel.resize(size);
+        board.show();
+        pump(kDialogSettleMs);
+        captureDialog(ctx, &board, QStringLiteral("look-logbook-awards-sizes--") + image);
+    };
+    take(QStringLiteral("least"), panel.usableMinimum());
+    take(QStringLiteral("half"), {665, 390});
+    take(QStringLiteral("whole"), {1496, 740});
+    constexpr QSize kUsual(985, 700);
+    for (const Award award : kAwards) {
+        panel.showAward(award);
+        take(awardId(award), kUsual);
+    }
+    panel.showAward(Award::States);
+    panel.showFilter({QStringLiteral("20m"), {}});
+    panel.showOnlyNeeded(true);
+    take(QStringLiteral("needed"), kUsual);
+    take(QStringLiteral("needed-least"), panel.usableMinimum());
+}
+
+// The Statistics panel by itself: as small as it may be, all of it at several
+// widths, and without contacts.
+void sceneLogbookStatisticsSizes(SceneContext& ctx)
+{
+    prepareForDialog(ctx);
+    AppSettings::instance().setValue(QStringLiteral("User/GridSquare"), QStringLiteral("EM85AA"));
+    QTemporaryDir folder;
+    Test::FakeLogbookAccess log;
+    if (!openInventedLog(log, folder.path())) {
+        ctx.failure = QStringLiteral("the invented log could not be filled");
+        return;
+    }
+    const auto take = [&ctx](Test::FakeLogbookAccess& of, const QString& image, const QSize& size, const LogFilter& filter = {}) {
+        QWidget board(nullptr, Qt::Window);
+        board.setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea, false);
+        board.setAttribute(Qt::WA_StyledBackground);
+        board.setObjectName(QStringLiteral("statsBackground"));
+        board.setStyleSheet(WorkspacePreview::lookQss(QStringLiteral("QWidget#statsBackground { background: %1; }").arg(Style::kPanelBg), &board));
+        StatisticsPanel panel(&of, &board);
+        panel.showContacts(filter);
+        board.resize(size);
+        panel.resize(size);
+        board.show();
+        pump(kDialogSettleMs);
+        captureDialog(ctx, &board, QStringLiteral("look-logbook-stats-sizes--") + image);
+    };
+    take(log, QStringLiteral("least"), {300, 200});
+    take(log, QStringLiteral("narrow"), {300, 2100});
+    take(log, QStringLiteral("medium"), {470, 1900});
+    take(log, QStringLiteral("two-columns"), {870, 1300});
+    take(log, QStringLiteral("wide"), {1484, 900});
+    take(log, QStringLiteral("full-window"), {2540, 1300});
+    LogFilter filter;
+    filter.bands = {QStringLiteral("20m")};
+    filter.modeGroups = {QStringLiteral("CW")};
+    take(log, QStringLiteral("filtered"), {870, 1200}, filter);
+    Test::FakeLogbookAccess none;
+    none.openLog(folder.filePath(QStringLiteral("none.sqlite")));
+    take(none, QStringLiteral("empty"), {470, 300});
+    take(none, QStringLiteral("nothing-found"), {470, 300}, filter);
+    // Neither the contacts nor the station say where they were made from.
+    QFile source(QStringLiteral(NEREUS_TEST_DATA_DIR "/logbook/invented.adi"));
+    QFile placeless(folder.filePath(QStringLiteral("placeless.adi")));
+    if (!source.open(QIODevice::ReadOnly) || !placeless.open(QIODevice::WriteOnly)) {
+        ctx.failure = QStringLiteral("the contacts without a place could not be written");
+        return;
+    }
+    placeless.write(source.readAll().replace("<MY_GRIDSQUARE:", "<APP_NEREUS_NOGRID:"));
+    placeless.close();
+    Test::FakeLogbookAccess nowhere;
+    nowhere.openLog(folder.filePath(QStringLiteral("nowhere.sqlite")));
+    nowhere.worker->ask<bool>(&nowhere, [path = placeless.fileName()](LogbookStore& store) {
+        LogbookStore::ImportResult result;
+        return store.importAdif(path, result);
+    }, {});
+    AppSettings::instance().setValue(QStringLiteral("User/GridSquare"), QString());
+    take(nowhere, QStringLiteral("no-grid-square"), {870, 1300});
+}
+
+// The Log panel at work, in the Review layout: what is selected, the filters,
+// the menus, the editor and an import.
+using LogbookPose = std::function<void(SceneContext&, LogbookWindow&, Test::FakeLogbookAccess&, const QString&)>;
+void appendLogPanelScenes(const std::function<void(const QString&, const QString&, bool, bool, const LogbookPose&)>& add)
+{
+    const QString review = QStringLiteral("Review");
+    const auto panelIn = [](LogbookWindow& window) {
+        return dynamic_cast<LogTablePanel*>(window.panels()->panel(QStringLiteral("log")));
+    };
+    const auto select = [panelIn](LogbookWindow& window, int first, int count) {
+        auto* const table = panelIn(window)->findChild<QTableView*>(QStringLiteral("logTable"));
+        table->clearSelection();
+        for (int row = first; row < first + count; ++row) {
+            table->selectionModel()->setCurrentIndex(table->model()->index(row, 0),
+                                                     QItemSelectionModel::Select | QItemSelectionModel::Rows);
+        }
+    };
+    const auto popup = [](SceneContext& ctx, LogbookWindow& window, QMenu* menu, const QString& image) {
+        menu->popup(window.mapToGlobal(QPoint(40, 40)));
+        captureDialog(ctx, menu, image);
+        menu->close();
+    };
+    add(QStringLiteral("look-logbook-log-filtered"), review, true, true,
+        [panelIn, select](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess&, const QString& image) {
+        LogFilter filter;
+        filter.bands = {QStringLiteral("20m"), QStringLiteral("15m")};
+        filter.confirmed = 0;
+        filter.from = QDateTime(QDate(2023, 1, 1), QTime(0, 0), QTimeZone::utc());
+        window.showInLog(filter);
+        pump(kDialogSettleMs);
+        select(window, 1, 3);
+        panelIn(window)->say(QStringLiteral("Changed 5 contacts."), QUuid::createUuid());
+        captureDialog(ctx, &window, image);
+        filter = {};
+        filter.first = QStringLiteral("band");
+        window.showInLog(filter);
+        pump(2 * kDialogSettleMs);
+        QWidget* const chip = panelIn(window)->findChild<QWidget*>(QStringLiteral("logChip_first_band"));
+        for (QScrollArea* const area : panelIn(window)->findChildren<QScrollArea*>()) {
+            if (area->isAncestorOf(chip)) { area->ensureWidgetVisible(chip); }
+        }
+        captureDialog(ctx, &window, image + QStringLiteral("-first"));
+    });
+    add(QStringLiteral("look-logbook-log-choosing"), QStringLiteral("Operate"), true, true,
+        [panelIn](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess&, const QString& image) {
+        // Narrow at both sizes, and as tall as the window.
+        const auto alone = [](const char* id, int width) {
+            return QJsonObject{{"width", width}, {"panels", QJsonArray{QJsonObject{{"id", id}, {"height", 100}}}}};
+        };
+        window.panels()->setArrangement({{"columns", QJsonArray{alone("log", 38), alone("map", 62)}}});
+        LogFilter filter;
+        filter.bands = {QStringLiteral("20m")};
+        filter.modeGroups = {QStringLiteral("PHONE")};
+        window.showInLog(filter);
+        pump(kDialogSettleMs);
+        auto* const filters = panelIn(window)->findChild<QAbstractButton*>(QStringLiteral("logFilters"));
+        if (!filters->isChecked()) { filters->click(); }
+        pump(kDialogSettleMs);
+        captureDialog(ctx, &window, image);
+    });
+    add(QStringLiteral("look-logbook-log-menus"), review, true, true,
+        [panelIn, select, popup](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess&, const QString& image) {
+        select(window, 1, 1);
+        const std::unique_ptr<QMenu> menu(panelIn(window)->menuForSelected(&window));
+        popup(ctx, window, menu.get(), image + QStringLiteral("-row"));
+        popup(ctx, window, menu->findChild<QMenu*>(QStringLiteral("logColumnsMenu")), image + QStringLiteral("-columns"));
+        popup(ctx, window, window.findChild<QMenu*>(QStringLiteral("logbookViewsMenu")), image + QStringLiteral("-views"));
+        popup(ctx, window, window.findChild<QMenu*>(QStringLiteral("logbookExportMenu")), image + QStringLiteral("-export"));
+    });
+    for (const int count : {1, 5, 24}) {
+        add(QStringLiteral("look-logbook-log-edit-%1").arg(count), review, true, true,
+            [panelIn, select, count](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
+            select(window, 1, count);
+            log.answer = {{"ok", true}, {"changes", QJsonArray{QJsonObject{
+                {"seq", 9}, {"uid", panelIn(window)->selected().first().toString(QUuid::WithoutBraces)}, {"rev", 2}, {"action", "edit"},
+                {"fields", QJsonObject{{"NAME", QJsonArray{"Al", "Alma"}}}}, {"at", "2026-12-02T10:00:00Z"},
+                {"received", "2026-12-02T10:00:00Z"}, {"device", "Bench phone"}, {"source", "operator"}}}}};
+            panelIn(window)->editSelected();
+            ContactEditor* const editor = panelIn(window)->editor();
+            pump(kDialogSettleMs);
+            captureDialog(ctx, editor, image);
+            if (count == 1) {
+                const auto type = [editor](const QString& name, const QString& text) {
+                    auto* const edit = qobject_cast<QLineEdit*>(editor->field(name));
+                    edit->setText(text);
+                    emit edit->textEdited(text);
+                };
+                type(QStringLiteral("CALL"), {});
+                type(QStringLiteral("TIME"), QStringLiteral("2031-01-01 12:00"));
+                type(QStringLiteral("FREQ"), QStringLiteral("13.9"));
+                type(QStringLiteral("GRIDSQUARE"), QStringLiteral("ZZ99"));
+                editor->save();
+                pump(kDialogSettleMs);
+                captureDialog(ctx, editor, image + QStringLiteral("-refused"));
+            }
+            editor->reject();
+        });
+    }
+    // A change to many contacts while it runs, and what came of one whose
+    // panel is gone.
+    add(QStringLiteral("look-logbook-log-changing"), review, true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
+        LogChanger::Job job;
+        job.title = QStringLiteral("Moved contacts to Deleted");
+        job.action = LogAction::Delete;
+        job.said = [](const LogChanger::Outcome& outcome) {
+            return QStringLiteral("Moved %1 to Deleted.").arg(partInWords(outcome.done, outcome.asked));
+        };
+        log.log()->ask<QVector<LogContact>>(&window, [](LogbookStore& store) { return store.page({}, {}, 0, 200).rows; },
+                                            [&job](const QVector<LogContact>& rows) {
+            for (const LogContact& one : rows) { job.contacts.append(one.uid); }
+        });
+        pump(kDialogSettleMs);
+        auto* const asker = new QObject(&window);
+        auto* const changer = new LogChanger(&log, asker);
+        auto go = std::make_shared<QSemaphore>();
+        const QPointer<LogbookWorker> worker = log.log();
+        worker->ask<bool>(&window, [go](LogbookStore&) { return go->tryAcquire(1, 20000); }, {});
+        changer->run(job, {});
+        pump(LogWorkBar::kPatienceMs + kDialogSettleMs);
+        captureDialog(ctx, &window, image);
+        delete asker;
+        go->release();
+        pump(kDialogSettleMs);
+        captureDialog(ctx, &window, image + QStringLiteral("-told"));
+        LogWork::of(&log)->undo();
+        pump(kDialogSettleMs);
+        LogWork::of(&log)->setTold();
+    });
+    add(QStringLiteral("look-logbook-log-import"), review, true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
+        // Two of the log, one close to one of them, one that is no contact and
+        // some new ones.
+        QTemporaryDir folder;
+        const QString path = folder.filePath(QStringLiteral("field-day.adi"));
+        QFile source(QStringLiteral(NEREUS_TEST_DATA_DIR "/logbook/invented.adi"));
+        QFile file(path);
+        if (!source.open(QIODevice::ReadOnly) || !file.open(QIODevice::WriteOnly)) {
+            ctx.failure = QStringLiteral("%1: the file could not be made").arg(image);
+            return;
+        }
+        QByteArrayList records;
+        while (records.size() < 5 && !source.atEnd()) {
+            const QByteArray line = source.readLine();
+            if (line.startsWith("<CALL")) { records << line; }
+        }
+        file.write(records.at(0) + records.at(1) + QByteArray(records.at(2)).replace("151746", "151830") + "<BAND:3>20m <EOR>\n");
+        const bool small = image.endsWith(QStringLiteral("--small"));
+        for (int i = 0; i < 12; ++i) {
+            // Others the second time, as the first are in the log by then.
+            file.write("<CALL:6>K8QS" + QByteArray(1, static_cast<char>('A' + i)) + (small ? "S" : "L")
+                       + " <QSO_DATE:8>20260627 <TIME_ON:6>1812" + QByteArray::number(10 + i) + " <BAND:3>40m <MODE:2>CW <EOR>\n");
+        }
+        file.close();
+        log.answer = {{"ok", true}, {"services", QJsonArray{"wavelog", "eqsl", "lotw"}}};
+        ImportPreview preview(&log, &window);
+        preview.start(path);
+        pump(kDialogSettleMs);
+        captureDialog(ctx, &preview, image);
+        preview.add();
+        pump(kDialogSettleMs);
+        captureDialog(ctx, &preview, image + QStringLiteral("-done"));
+        preview.reject();
+    });
+}
+
+// Check log with something wrong in it, who to ask for a card, and the cards.
+template <typename Add>
+void appendCheckScenes(const Add& add)
+{
+    add(QStringLiteral("look-logbook-check"), QStringLiteral("Review"), true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
+        auto* const check = dynamic_cast<CheckLogPanel*>(window.panels()->panel(QStringLiteral("checkLog")));
+        if (!check) {
+            ctx.failure = QStringLiteral("%1: there is no Check log panel").arg(image);
+            return;
+        }
+        if (!image.endsWith(QLatin1String("--small"))) {
+            // Every eighth contact gets one of these.
+            log.worker->ask<QVector<LogContact>>(check, [](LogbookStore& store) { return store.page({}, {}, 0, 64).rows; },
+                                                 [&log](const QVector<LogContact>& contacts) {
+                const QVector<QMap<QString, QString>> wrong{
+                    {{"BAND", "160m"}}, {{"STATION_CALLSIGN", "W1QRA"}, {"CALL", "W1QRA"}}, {{"GRIDSQUARE", "RF80"}},
+                    {{"MODE", "WARBLE"}, {"SUBMODE", ""}}, {{"BAND", "70cm"}}, {{"FREQ", ""}}, {{"BAND", "6m"}}, {{"GRIDSQUARE", ""}}};
+                ChangeSet set;
+                set.opId = QUuid::createUuid();
+                for (qsizetype i = 0; i * 8 < contacts.size(); ++i) {
+                    const LogContact& one = contacts.at(i * 8);
+                    set.changes.append({one.uid, LogAction::Edit, one.rev, wrong.at(i % wrong.size())});
+                }
+                log.apply(set, [](const ApplyResult&) {});
+            });
+        }
+        pump(3 * kDialogSettleMs);
+        check->showRule(QStringLiteral("band-and-frequency"));
+        pump(kDialogSettleMs);
+        captureDialog(ctx, &window, image);
+        captureDialog(ctx, check, image + QStringLiteral("-panel"));
+        check->showRule(QStringLiteral("no-grid"));
+        pump(kDialogSettleMs);
+        captureDialog(ctx, check, image + QStringLiteral("-panel-no-fix"));
+    });
+    add(QStringLiteral("look-logbook-cards"), QStringLiteral("Awards"), true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
+        QWidget* const panel = window.panels()->panel(QStringLiteral("confirmations"));
+        if (!panel) {
+            ctx.failure = QStringLiteral("%1: there is no Confirmations panel").arg(image);
+            return;
+        }
+        AppSettings::instance().setValue(QStringLiteral("User/Callsign"), QStringLiteral("W1QRA"));
+        if (!image.endsWith(QLatin1String("--small"))) {
+            // Most of the invented contacts lose their confirmation.
+            log.worker->ask<QVector<LogContact>>(panel, [](LogbookStore& store) { return store.page({}, {}, 0, 180).rows; },
+                                                 [&log](const QVector<LogContact>& contacts) {
+                for (qsizetype at = 0; at < contacts.size(); at += LogbookStore::kBatch) {
+                    ChangeSet set;
+                    set.opId = QUuid::createUuid();
+                    for (const LogContact& one : contacts.mid(at, LogbookStore::kBatch)) {
+                        set.changes.append({one.uid, LogAction::Edit, one.rev, {{"LOTW_QSL_RCVD", "N"}, {"QSL_RCVD", "N"}}});
+                    }
+                    log.apply(set, [](const ApplyResult&) {});
+                }
+            });
+            pump(3 * kDialogSettleMs);
+        }
+        const auto press = [panel](const char* name) {
+            panel->findChild<QPushButton*>(QString::fromLatin1(name))->click();
+            pump(kDialogSettleMs);
+        };
+        press("confirmationsAsk");
+        captureDialog(ctx, &window, image + QStringLiteral("-ask"));
+        press("confirmationsCard");
+        for (const auto& [button, part] : {std::pair<const char*, const char*>{"cardNightSky", "-night-sky"},
+                                           {"cardBeamMap", "-beam-map"}, {"cardPlain", "-plain"}}) {
+            press(button);
+            captureDialog(ctx, panel, image + QString::fromLatin1(part));
+        }
+        captureDialog(ctx, &window, image);
+        if (image.endsWith(QLatin1String("--small"))) {
+            press("confirmationsAsk");
+            press("confirmationsAskAll");
+            pump(2 * kDialogSettleMs);
+            captureDialog(ctx, panel, image + QStringLiteral("-asked"));
+        }
+        const auto unmatched = [](int id, const char* service, const char* call, const char* at, const char* band, const char* mode,
+                                  bool several, int withStation) {
+            return QJsonObject{{"id", id}, {"service", service}, {"call", call}, {"at", at}, {"band", band}, {"mode", mode},
+                               {"several", several}, {"withStation", withStation}};
+        };
+        QJsonArray rows{
+            unmatched(1, "eqsl", "JA9QXD", "2026-12-20T10:15:00Z", "20m", "FT8", false, 3),
+            unmatched(2, "lotw", "DL9QXC", "2026-12-18T21:40:00Z", "160m", "OLIVIA", true, 12),
+            unmatched(3, "eqsl", "VP9QXA/MM", "2026-12-11T03:05:00Z", "40m", "CW", false, 0),
+            unmatched(4, "qrzLogbook", "G9QXA", "", "15m", "SSB", false, 1)};
+        log.answer = {{"ok", true}, {"total", rows.size()}, {"confirmations", rows}};
+        press("confirmationsUnmatched");
+        captureDialog(ctx, &window, image + QStringLiteral("-not-in-log"));
+        captureDialog(ctx, panel, image + QStringLiteral("-not-in-log-panel"));
+        rows.removeFirst();
+        log.answer = {{"ok", true}, {"total", rows.size()}, {"confirmations", rows}};
+        for (QPushButton* const hide : panel->findChildren<QPushButton*>(QStringLiteral("unmatchedHide"))) {
+            if (hide->accessibleName().endsWith(QLatin1String("JA9QXD"))) { hide->click(); }
+        }
+        pump(kDialogSettleMs);
+        captureDialog(ctx, panel, image + QStringLiteral("-not-mine"));
+        log.answer = {{"ok", true}, {"total", 0}, {"confirmations", QJsonArray()}};
+        press("confirmationsUnmatched");
+        captureDialog(ctx, panel, image + QStringLiteral("-none-left"));
+        log.answer = {{"ok", true}};
+        if (image.endsWith(QLatin1String("--small"))) {
+            // The latest contact is now one from a park, without a grid there.
+            AppSettings::instance().setValue(QStringLiteral("User/GridSquare"), QStringLiteral("EM85aa"));
+            ChangeSet set;
+            set.opId = QUuid::createUuid();
+            set.changes = {{QUuid::createUuid(), LogAction::Add, 0,
+                            {{"CALL", "K4QSH"}, {"QSO_DATE", "20261220"}, {"TIME_ON", "134600"}, {"BAND", "20m"}, {"MODE", "SSB"},
+                             {"RST_SENT", "59"}, {"NAME", "Alma"}, {"STATION_CALLSIGN", "W1QRA"}, {"MY_POTA_REF", "US-9004"}}}};
+            log.apply(set, [](const ApplyResult&) {});
+            pump(2 * kDialogSettleMs);
+            press("confirmationsCard");
+            for (const auto& [button, part] : {std::pair<const char*, const char*>{"cardNightSky", "-park-night-sky"},
+                                               {"cardBeamMap", "-park-beam-map"}, {"cardPlain", "-park-plain"}}) {
+                press(button);
+                captureDialog(ctx, panel, image + QString::fromLatin1(part));
+            }
+            AppSettings::instance().remove(QStringLiteral("User/GridSquare"));
+        }
+        AppSettings::instance().remove(QStringLiteral("User/Callsign"));
+    });
+    add(QStringLiteral("look-logbook-qrz"), QStringLiteral("Sync"), true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
+        QWidget* const panel = window.panels()->panel(QStringLiteral("qrzLogbook"));
+        if (!panel) {
+            ctx.failure = QStringLiteral("%1: there is no QRZ logbook panel").arg(image);
+            return;
+        }
+        const auto row = [](int at, const char* call, const char* when, const char* mode, const char* more, double mhz, bool confirmed) {
+            return QJsonObject{{"row", at}, {"call", call}, {"at", when}, {"mhz", mhz}, {"mode", mode}, {"country", more}, {"confirmed", confirmed}};
+        };
+        const auto differs = [](const char* name, const char* here, const char* there) {
+            return QJsonObject{{"name", name}, {"here", here}, {"there", there}};
+        };
+        const QHash<QString, QJsonArray> lists{
+            {"onlyThere", {row(0, "JA9QXD", "2026-12-20T10:15:00Z", "FT8", "Japan", 14.074, true),
+                           row(1, "DL9QXC", "2026-12-18T21:40:00Z", "CW", "Fed. Rep. of Germany", 7.012, false),
+                           row(2, "VP9QXA/MM", "2026-12-11T03:05:00Z", "USB", "", 21.285, false),
+                           row(3, "G9QXA", "2026-11-30T17:22:00Z", "USB", "England", 14.255, false)}},
+            {"different", {QJsonObject{{"row", 0}, {"uid", QUuid::createUuid().toString()}, {"call", "F9QXB"}, {"at", "2026-12-01T10:00:00Z"},
+                                       {"fields", QJsonArray{differs("NAME", "Marcel", "Marcel Exemple"), differs("RST_RCVD", "59", "57")}}},
+                           QJsonObject{{"row", 1}, {"uid", QUuid::createUuid().toString()}, {"call", "I9QXE"}, {"at", "2026-11-28T10:00:00Z"},
+                                       {"fields", QJsonArray{differs("QTH", "Esempio", "Esempio Marittima")}}}}},
+            {"onlyHere", {QJsonObject{{"row", 0}, {"uid", QUuid::createUuid().toString()}, {"call", "EA9QXF"}, {"at", "2026-12-21T08:12:00Z"},
+                                      {"band", "40m"}, {"mode", "CW"}}}},
+            {"changed", {QJsonObject{{"uid", QUuid::createUuid().toString()}, {"call", "SM9QXG"}, {"at", "2026-12-19T18:01:00Z"},
+                                     {"band", "20m"}, {"mode", "SSB"}, {"deleted", true}}}}};
+        QJsonObject state{{"ok", true}, {"signedIn", false}, {"enabled", false}, {"state", "off"}, {"problem", ""}, {"waiting", 0}};
+        QJsonObject start;
+        const auto before = std::exchange(log.answers, {});
+        log.answers = [&state, &start, lists](const QJsonObject& request) {
+            const QString what = request.value("do").toString();
+            if (what == u"state") { return state; }
+            if (what == u"compared") {
+                const QJsonArray rows = lists.value(request.value("list").toString());
+                return QJsonObject{{"ok", true}, {"rows", rows}, {"total", rows.size()}};
+            }
+            return what == u"set" ? start : QJsonObject{{"ok", true}};
+        };
+        const auto look = [&](const char* part) {
+            log.setDocument({}); // The Core says that something is different.
+            pump(2 * kDialogSettleMs);
+            captureDialog(ctx, panel, image + QString::fromLatin1(part));
+        };
+        const auto press = [panel](const char* name) {
+            panel->findChild<QPushButton*>(QString::fromLatin1(name))->click();
+            pump(kDialogSettleMs);
+        };
+        look("-off");
+        state.insert("signedIn", true);
+        look("-not-sending");
+        start = {{"ok", false}, {"needsStart", true}, {"older", 1204}, {"reason", ""}};
+        press("qrzSend");
+        captureDialog(ctx, panel, image + QStringLiteral("-older"));
+        press("qrzNotYet");
+        state.insert("enabled", true);
+        state.insert("waiting", 3);
+        state.insert("changedSinceSent", 1);
+        look("-sending");
+        state.insert("compare", QJsonObject{{"id", "1"}, {"phase", "reading"}, {"read", 750}});
+        look("-comparing");
+        state.insert("compare", QJsonObject{{"id", "1"}, {"phase", "done"}, {"read", 1208}, {"onlyThere", 4}, {"different", 2}, {"onlyHere", 1},
+                                            {"confirmations", 5}, {"confirmedCalls", QJsonArray{"JA8QXE", "K4QSH", "W3QSD", "DL8QXC", "K8QSH"}},
+                                            {"same", 1204}, {"deletedHere", 1}});
+        look("-compared");
+        captureDialog(ctx, &window, image);
+        auto* const table = panel->findChild<QAbstractScrollArea*>(QStringLiteral("qrzTable"));
+        table->verticalScrollBar()->setValue(table->verticalScrollBar()->maximum() * 2 / 3);
+        pump(kDialogSettleMs);
+        for (QPushButton* const use : panel->findChildren<QPushButton*>(QStringLiteral("qrzUse"))) {
+            if (use->accessibleName().contains(QLatin1String("Report"))) { use->click(); }
+        }
+        pump(kDialogSettleMs);
+        captureDialog(ctx, panel, image + QStringLiteral("-different"));
+        state.remove("compare");
+        state.insert("bringIn", QJsonObject{{"phase", "done"}, {"asked", 4}, {"added", 4}, {"confirmed", 5}, {"changed", 1}, {"left", 0},
+                                            {"problem", ""}, {"group", QUuid::createUuid().toString(QUuid::WithoutBraces)}});
+        look("-brought-in");
+        press("qrzMessageClose");
+        panel->findChild<QPushButton*>(QStringLiteral("qrzSendOn"))->hide(); // The next poses brought nothing in.
+        state.remove("bringIn");
+        state.insert("refused", QJsonArray{QJsonObject{{"uid", QUuid::createUuid().toString()}, {"call", "OH9QXH"}, {"attempts", 1},
+                                                       {"reason", "Unable to add QSO to database: outside date range"}}});
+        state.insert("problem", "QRZ did not take 1 contact. Correct it in the log and try again.");
+        look("-refused-contact");
+        state.remove("refused");
+        state.insert("problem", problemText(QStringLiteral("qrzLogbook"), ServiceProblem::SubscriptionEnded, 3));
+        look("-subscription");
+        state.insert("problem", "This QRZ logbook key is for W9QXY, and your callsign is W1QRA. Nothing is sent or read until you confirm that this is right.");
+        state.insert("otherCallsign", true);
+        look("-other-callsign");
+        state.insert("otherCallsign", false);
+        state.insert("problem", problemText(QStringLiteral("qrzLogbook"), ServiceProblem::KeyRefused, 3));
+        state.insert("keyRefused", true);
+        look("-key-refused");
+        log.setState(LogbookAccess::State::NotConnected, QStringLiteral("Core offline. What you log is kept here and sent when it is back."));
+        look("-core-offline");
+        log.setState(LogbookAccess::State::Ready, {});
+        log.answers = before;
+    });
+}
+
+// Three that WSJT-X logged and two that wait: one that was already logged, and
+// one that came with automatic logging off.
+void hearInventedContacts(WsjtxClient& client, WsjtxLogging& logging)
+{
+    client.startListening(QStringLiteral("127.0.0.1"), 0); // This computer, any free port.
+    logging.setAutomatic(true);
+    Test::WsjtxContact contact;
+    int minute = 5;
+    for (const auto& [call, mode] : {std::pair{"K1QUCX", "FT8"}, {"VE3QROX", "FT4"}, {"TF3QSXX", "FT8"}, {"K1QUCX", "FT8"},
+                                      {"G4QTYX", "FT8"}}) {
+        if (minute == 17) { logging.setAutomatic(false); }
+        contact.call = QString::fromLatin1(call);
+        contact.mode = QString::fromLatin1(mode);
+        contact.on = QDateTime(QDate(2026, 12, 20), QTime(14, minute), QTimeZone::utc());
+        minute += 3;
+        client.processPacketForTest(Test::wsjtxLogged(contact));
+        pump(200);
+    }
+    AppSettings::instance().remove(QStringLiteral("WsjtxLogAutomatically"));
+}
+
+// Invented parks and summits, as a Core answers about them.
+QJsonObject answerInventedPlaces(const QJsonObject& request)
+{
+    const QHash<QString, QString> names{{"NZ-9001", "Sampleton Bay Reserve"}, {"NZ-9002", "Invented Ridge Forest"},
+                                        {"BR-9003", "Parque Inventado"}, {"OH/QR-001", "Keksitty Kukkula"},
+                                        {"US-9004", "Made Up Lake State Park"}, {"SM/QR-901", "Uppdiktad Topp"},
+                                        {"GR-9005", "Invented Olive Grove"}};
+    QJsonArray rows;
+    for (const QJsonValue& one : request.value("references").toArray()) {
+        if (names.contains(one.toString())) { rows.append(QJsonArray{one, names.value(one.toString()), 1.0, 2.0}); }
+    }
+    return {{"ok", true}, {"places", rows}, {"next", ""}};
+}
+
+// Invented spots around the radio's frequency and on other bands.
+void hearInventedSpots(SpotModel& spots, const QDateTime& now)
+{
+    struct Heard { const char* call; double mhz; const char* mode; int minutes; const char* comment = ""; };
+    constexpr Heard kHeard[] = {
+        {"SM5QRA", 14.2050, "USB", 2, "SM/QR-901"},  {"OH2QRB", 14.2150, "USB", 7, "OH/QR-001"},  {"JA1QRC", 14.2240, "USB", 4},
+        {"LU4QRD", 14.2310, "USB", 1},  {"G4QRE", 14.2360, "RADE", 3},  {"DL3QRF", 14.2415, "USB", 11},
+        {"ZL2QRI", 14.2503, "USB", 0, "NZ-9001,NZ-9002"},  {"F5QRG", 14.2510, "USB", 5},   {"EA8QRH", 14.2610, "USB", 8},
+        {"VK3QRJ", 14.2700, "USB", 14}, {"PY2QRK", 14.2850, "USB", 6, "BR-9003 cq"},  {"W6QRL", 14.2920, "USB", 9},
+        {"ZS6QRM", 14.0740, "FT8", 2},  {"OZ1QRN", 14.0250, "CW", 12},  {"SV1QRO", 7.0220, "CW", 3, "GR-9005"},
+        {"I2QRP", 7.1550, "LSB", 16},   {"HB9QRQ", 21.0250, "CW", 5},   {"K4QRR", 21.2950, "USB", 1},
+        {"CE3QRS", 28.4500, "USB", 9},  {"GM4QRT", 28.0740, "FT8", 4},
+        {"3B8QXA", 21.0740, "FT8", 1},  {"OX3QXC", 7.0740, "FT8", 3},   {"5R8QXD", 18.1000, "FT8", 6},
+        {"A35QXE", 24.9150, "FT8", 2},  {"VP8QXB", 14.0740, "FT8", 5},  {"VE3QRU", 3.7800, "LSB", 19}};
+    int index = 0;
+    for (const Heard& heard : kHeard) {
+        spots.applySpotStatus(++index, {{"callsign", heard.call}, {"rx_freq", QString::number(heard.mhz, 'f', 6)},
+            {"mode", heard.mode}, {"source", "Cluster"}, {"comment", heard.comment},
+            {"timestamp", QString::number(now.addSecs(-60 * heard.minutes).toSecsSinceEpoch())}});
+    }
+}
+
+// Invented contacts from an invented park or summit, or with one.
+void logInventedPortable(Test::FakeLogbookAccess& log, int count, const QDateTime& from, const QMap<QString, QString>& more)
+{
+    ChangeSet set;
+    for (int i = 0; i < count; ++i) {
+        const QDateTime at = from.addSecs(60 * i);
+        QMap<QString, QString> fields{{"CALL", QStringLiteral("K%1QS%2").arg(i % 10).arg(QChar(u'A' + i % 26))},
+            {"QSO_DATE", at.toString("yyyyMMdd")}, {"TIME_ON", at.toString("HHmmss")}, {"BAND", "20m"}, {"MODE", "SSB"}};
+        fields.insert(more);
+        set.changes.append({QUuid::createUuid(), LogAction::Add, 0, fields});
+    }
+    log.apply(set, {});
+}
+
+// The logbook window over the invented log, with plain panels where the real
+// ones are still to come, at the two sizes it is designed for.
+// What the Core of these scenes answers. Everything in it is invented.
+void serveSync(Test::FakeLogbookAccess& log)
+{
+    const auto places = std::make_shared<QJsonArray>();
+    log.answers = [&log, places](const QJsonObject& asked) -> QJsonObject {
+        const QString type = asked.value("type").toString();
+        const QString action = asked.value("action").toString();
+        const QString service = asked.value("service").toString();
+        if (type == u"locations") {
+            if (action == u"save") {
+                QJsonObject place = asked.value("location").toObject();
+                place.insert("contacts", places->isEmpty() ? 143 : 0);
+                places->append(place);
+            }
+            return {{"ok", true}, {"locations", *places}};
+        }
+        if (type == u"service" && asked.value("do").toString() == u"locations") {
+            return {{"ok", true}, {"locations", QJsonArray{QJsonObject{{"id", "home"}, {"wavelog", 1}}, QJsonObject{{"id", "cabin"}, {"wavelog", "doNotSend"}}}},
+                    {"stations", QJsonArray{QJsonObject{{"id", 1}, {"name", "Main station"}, {"callsign", "W1QRA"}, {"grid", "EM85AA"}},
+                                            QJsonObject{{"id", 2}, {"name", "Club"}, {"callsign", "W1QRA"}, {"grid", "EM75"}}}}};
+        }
+        if (type == u"service" && asked.value("do").toString() == u"state") {
+            QJsonObject out{{"ok", true}, {"service", service}, {"state", "off"}, {"problem", ""}, {"waiting", 0}};
+            if (service == u"wavelog" || service == u"qrz") { out.insert("state", "ok"); }
+            if (service == u"wavelog") {
+                out.insert("check", QJsonObject{{"compared", true}, {"lastLook", logbookNow().addSecs(-180).toUTC().toString(Qt::ISODate)}});
+            }
+            if (service == u"qrzLogbook" || service == u"lotw") {
+                const bool lotw = service == u"lotw";
+                out.insert("state", "ok");
+                out.insert("signedIn", true);
+                out.insert("enabled", true);
+                out.insert("waiting", lotw ? 6 : 0);
+                out.insert("confirmed", lotw ? 61 : 48);
+                out.insert("confirmationsAt", logbookNow().addSecs(lotw ? -30000 : -9000).toUTC().toString(Qt::ISODate));
+            }
+            if (service == u"eqsl") {
+                out.insert("state", "waiting");
+                out.insert("waiting", 24);
+                out.insert("confirmed", 85);
+                out.insert("inboxAt", logbookNow().addSecs(-7200).toUTC().toString(Qt::ISODate));
+            }
+            return out;
+        }
+        if (asked.value("do").toString() == u"places") { return answerInventedPlaces(asked); }
+        if (type == u"backup" && action == u"list") {
+            QJsonArray rows;
+            const QDateTime last(logbookNow().date(), QTime(7, 0), QTimeZone::utc());
+            for (const auto& [id, days, why, contacts] : {std::tuple{"b0", 0, "You asked", 160}, {"b1", 1, "Nightly", 158}, {"b2", 2, "Nightly", 151},
+                                                          {"b3", 3, "Before a large change", 131}, {"b4", 9, "Weekly", 120}}) {
+                rows.append(QJsonObject{{"id", id}, {"at", last.addDays(-days).toString(Qt::ISODate)}, {"why", why}, {"contacts", contacts}});
+            }
+            return {{"ok", true}, {"backups", rows}};
+        }
+        if (type == u"backup" && action == u"preview") {
+            return {{"ok", true}, {"bringsBack", 9}, {"movesToDeleted", 2}, {"changes", 1}, {"leftOut", 0},
+                    {"sampleWords", QJsonArray{"K1QTU, 2026-10-02, 20m SSB", "K2QUG, 2026-10-02, 20m SSB", "K3QRR, 2026-10-03, 40m CW",
+                                               "K4QSB, 2026-10-03, 40m CW", "K5QTN, 2026-10-05, 15m FT8", "K6QUI, 2026-10-05, 15m FT8",
+                                               "K7QRV, 2026-10-06, 10m SSB", "K8QSK, 2026-12-20, 20m SSB", "K9QTU, 2026-12-20, 20m SSB",
+                                               "K0QUM, 2026-11-11, 17m CW"}}};
+        }
+        return log.answer; // A pose says there what everything else is answered.
+    };
+}
+
+void saveInventedPlaces(StationPlaces& places)
+{
+    places.save({{"id", "home"}, {"name", "Home"}, {"callsign", "W1QRA"}, {"grid", "EM85AA"}, {"watts", 100}, {"antenna", "Dipole"},
+                 {"contacts", 143}}, {});
+    places.save({{"id", "cabin"}, {"name", "Cabin by the lake"}, {"callsign", "W1QRA"}, {"grid", "EM75XX"}, {"watts", 20},
+                 {"antenna", "End fed wire"}, {"contacts", 0}}, {});
+}
+
+// Sync, each question, locations, backups and each problem.
+template <class Add>
+void appendSyncScenes(const Add& add)
+{
+    using Shot = std::function<void(SceneContext&, LogbookWindow&, Test::FakeLogbookAccess&, const QString&)>;
+    // Questions about the first contacts of the invented log.
+    const auto ask = [](Test::FakeLogbookAccess& log, QuestionKind kind, int count, const std::function<QJsonObject(const QVector<LogContact>&)>& details) {
+        log.worker->ask<bool>(&log, [=](LogbookStore& store) {
+            const QVector<LogContact> rows = store.page({}, {}, 0, count).rows;
+            QVector<QUuid> contacts;
+            for (const LogContact& one : rows) { contacts.append(one.uid); }
+            return store.saveQuestion({QUuid::createUuid(), kind, contacts, details(rows), logbookNow(), {}});
+        }, [&log](bool) { emit log.changed(); });
+    };
+    const auto question = [&](const QString& name, const Shot& make, bool blocked = false) {
+        add(QStringLiteral("look-logbook-question-") + name, QStringLiteral("Sync"), true, true,
+            [make, blocked](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
+            if (!image.endsWith(QLatin1String("--small"))) { make(ctx, window, log, image); }
+            if (blocked) {
+                log.setDocument({{"questions", 1}, {"services", QJsonArray{QJsonObject{{"id", "wavelog"}, {"state", "waiting"}, {"waiting", 3},
+                    {"problem", problemText(QStringLiteral("wavelog"), ServiceProblem::NoAnswer, 3)}}}}});
+            } else {
+                log.setDocument({{"questions", 1}, {"services", QJsonArray{QJsonObject{{"id", "wavelog"}, {"state", "ok"}, {"waiting", 0}}}}});
+            }
+            pump(3 * kDialogSettleMs);
+            captureDialog(ctx, &window, image);
+        });
+    };
+    const auto changed = [ask](SceneContext&, LogbookWindow&, Test::FakeLogbookAccess& log, const QString&) {
+        ask(log, QuestionKind::BothChanged, 1, [](const QVector<LogContact>& rows) {
+            return QJsonObject{{"account", "x"}, {"call", rows.first().entry.call}, {"state", "s"},
+                {"lines", QJsonArray{QJsonObject{{"field", "RST_RCVD"}, {"ours", "57"}, {"theirs", "55"}},
+                                     QJsonObject{{"field", "COMMENT"}, {"ours", "Good signal, typed here"}, {"theirs", "Card sent, typed in Wavelog"}}}}};
+        });
+    };
+    question(QStringLiteral("both-changed"), changed);
+    question(QStringLiteral("blocked"), changed, true);
+    question(QStringLiteral("gone"), [ask](SceneContext&, LogbookWindow&, Test::FakeLogbookAccess& log, const QString&) {
+        ask(log, QuestionKind::GoneFromWavelog, 1, [](const QVector<LogContact>& rows) {
+            return QJsonObject{{"account", "x"}, {"call", rows.first().entry.call}, {"count", 1}};
+        });
+    });
+    for (const bool refilled : {false, true}) {
+        question(refilled ? QStringLiteral("refilled") : QStringLiteral("gone-many"),
+                 [ask, refilled](SceneContext&, LogbookWindow&, Test::FakeLogbookAccess& log, const QString&) {
+            ask(log, QuestionKind::GoneFromWavelog, 63, [refilled](const QVector<LogContact>& rows) {
+                QJsonArray calls;
+                for (const LogContact& one : rows.mid(0, 20)) { calls.append(one.entry.call); }
+                QJsonObject out{{"account", "x"}, {"count", rows.size()}, {"checkFirst", true}, {"calls", calls}};
+                if (refilled) { out.insert("refilled", true); }
+                return out;
+            });
+        });
+    }
+    question(QStringLiteral("corrected"), [ask](SceneContext&, LogbookWindow&, Test::FakeLogbookAccess& log, const QString&) {
+        ask(log, QuestionKind::GoneFromWavelog, 63, [](const QVector<LogContact>& rows) {
+            QJsonArray calls;
+            for (const LogContact& one : rows.mid(0, 20)) { calls.append(one.entry.call); }
+            return QJsonObject{{"account", "x"}, {"count", rows.size()}, {"checkFirst", true}, {"calls", calls}, {"refilled", true}, {"corrected", true}};
+        });
+    });
+    question(QStringLiteral("same"), [ask](SceneContext&, LogbookWindow&, Test::FakeLogbookAccess& log, const QString&) {
+        log.worker->ask<bool>(&log, [](LogbookStore& store) {
+            const LogContact one = store.page({}, {}, 0, 1).rows.first();
+            QMap<QString, QString> fields = LogbookStore::fieldsIn(one.adif);
+            for (const char* const blank : {"NAME", "GRIDSQUARE"}) { fields.remove(QLatin1StringView(blank)); }
+            fields.insert("RST_RCVD", "57");
+            ChangeSet twice;
+            twice.opId = QUuid::createUuid();
+            twice.title = QStringLiteral("Added %1").arg(one.entry.call);
+            twice.source = LogSource::Operator;
+            twice.device = QStringLiteral("Phone");
+            const QUuid second = QUuid::createUuid();
+            twice.changes = {{second, LogAction::Add, 0, fields}};
+            store.apply(twice);
+            return store.saveQuestion({QUuid::createUuid(), QuestionKind::SameContact, {one.uid, second},
+                                       QJsonObject{{"call", one.entry.call}}, logbookNow(), {}});
+        }, [&log](bool) { emit log.changed(); });
+    });
+    add(QStringLiteral("look-logbook-history"), QStringLiteral("Sync"), true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
+        if (!image.endsWith(QLatin1String("--small"))) {
+            log.worker->ask<bool>(&log, [](LogbookStore& store) {
+                const auto set = [&store](const QUuid& uid, LogAction action, const QMap<QString, QString>& fields, const QString& title,
+                                          LogSource source, const QString& device) {
+                    ChangeSet out;
+                    out.opId = QUuid::createUuid();
+                    out.title = title;
+                    out.source = source;
+                    out.device = device;
+                    const std::optional<LogContact> now = store.contact(uid);
+                    out.changes = {{uid, action, now ? now->rev : 0, fields}};
+                    store.apply(out);
+                    return out.opId;
+                };
+                const LogContact one = store.page({}, {}, 0, 1).rows.first();
+                set(one.uid, LogAction::Edit, {{"NAME", "Alma"}}, QStringLiteral("Edited %1").arg(one.entry.call), LogSource::Operator, QStringLiteral("Shack"));
+                const LogContact two = store.page({}, {}, 1, 1).rows.first();
+                store.undo(set(two.uid, LogAction::Delete, {}, QStringLiteral("Deleted %1").arg(two.entry.call), LogSource::Operator, QStringLiteral("Phone")),
+                           QUuid::createUuid(), {});
+                set(one.uid, LogAction::Edit, {{"NAME", "Bo"}}, QStringLiteral("Corrected %1").arg(one.entry.call), LogSource::Wavelog, {});
+                set(QUuid::createUuid(), LogAction::Add, {{"CALL", "K1QRA"}, {"QSO_DATE", "20261219"}, {"TIME_ON", "140000"}, {"BAND", "20m"}, {"MODE", "SSB"}},
+                    QStringLiteral("Added K1QRA"), LogSource::Wavelog, {});
+                return true;
+            }, [&log](bool) { emit log.changed(); });
+        }
+        pump(3 * kDialogSettleMs);
+        captureDialog(ctx, &window, image);
+        window.panels()->show(QStringLiteral("sync"));
+        window.panels()->fill(QStringLiteral("sync"));
+        pump(kDialogSettleMs);
+        captureDialog(ctx, &window, image + QStringLiteral("-filled"));
+        window.panels()->fill(QStringLiteral("sync"));
+    });
+    add(QStringLiteral("look-logbook-locations"), QStringLiteral("Sync"), true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess&, const QString& image) {
+        window.panels()->show(QStringLiteral("locations"));
+        pump(2 * kDialogSettleMs);
+        captureDialog(ctx, &window, image);
+        auto* const menu = window.findChild<QMenu*>(QStringLiteral("logbookLocationMenu"));
+        menu->popup(window.mapToGlobal(QPoint(420, 80)));
+        captureDialog(ctx, menu, image + QStringLiteral("-menu"));
+        menu->close();
+        window.panels()->panel(QStringLiteral("locations"))->findChild<QPushButton*>(QStringLiteral("locationEdit"))->click();
+        pump(kDialogSettleMs);
+        auto* const editor = window.findChild<LocationEditor*>();
+        captureDialog(ctx, editor, image + QStringLiteral("-edit"));
+        editor->close();
+        pump(kDialogSettleMs);
+    });
+    for (const bool gone : {false, true}) {
+        add(gone ? QStringLiteral("look-logbook-backups-log-gone") : QStringLiteral("look-logbook-backups"), QStringLiteral("Sync"), true, true,
+            [gone](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
+            if (gone && !image.endsWith(QLatin1String("--small"))) {
+                log.answers = [before = log.answers](const QJsonObject& asked) {
+                    QJsonObject out = before(asked);
+                    if (asked.value("action") == "list" && asked.value("type") == "backup") {
+                        out.insert("replace", true);
+                        out.insert("missing", true);
+                    }
+                    return out;
+                };
+                log.setDocument({{"logProblem", "The log file is missing or empty. The newest backup is from 20 Dec 2026 07:00 and has 160 contacts. "
+                                                "Use it, or start a new log, under Backups."}});
+            }
+            window.panels()->fill(QStringLiteral("backups"));
+            pump(kDialogSettleMs);
+            QWidget* const panel = window.panels()->panel(QStringLiteral("backups"));
+            if (!panel->findChild<QWidget*>(QStringLiteral("backupLook"))) {
+                panel->findChildren<QPushButton*>(QStringLiteral("backupLookAt")).at(1)->click();
+            }
+            pump(2 * kDialogSettleMs);
+            captureDialog(ctx, &window, image + QStringLiteral("-filled"));
+            window.panels()->fill(QStringLiteral("backups"));
+            pump(kDialogSettleMs);
+            captureDialog(ctx, &window, image);
+        });
+    }
+    add(QStringLiteral("look-logbook-backups-only-here"), QStringLiteral("Sync"), true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
+        log.setDocument({{"onlyHere", 9}});
+        window.panels()->fill(QStringLiteral("backups"));
+        pump(kDialogSettleMs);
+        // This log is no device's copy, which is where they are read from.
+        auto* const some = window.panels()->panel(QStringLiteral("backups"))->findChild<QLabel*>(QStringLiteral("onlyHereSome"));
+        some->setText(QStringLiteral("W1QSW, K9QTD, VE3QSG, DL1QTR, JA1QUQ, G4QRS and 3 more"));
+        some->show();
+        pump(kDialogSettleMs);
+        captureDialog(ctx, &window, image + QStringLiteral("-filled"));
+        window.panels()->fill(QStringLiteral("backups"));
+        pump(kDialogSettleMs);
+        captureDialog(ctx, &window, image);
+    });
+    struct Trouble {
+        const char* name;
+        const char* service;
+        ServiceProblem problem;
+        int waiting;
+        const char* missing;
+    };
+    for (const Trouble& one : {Trouble{"wavelog-key", "wavelog", ServiceProblem::KeyRefused, 12, ""},
+                               {"wavelog-silent", "wavelog", ServiceProblem::NoAnswer, 3, ""},
+                               {"wavelog-permission", "wavelog", ServiceProblem::KeyLacksPermission, 3, "Delete QSOs"},
+                               {"wavelog-old", "wavelog", ServiceProblem::TooOld, 2, ""},
+                               {"qrz-password", "qrz", ServiceProblem::PasswordRefused, 0, ""},
+                               {"qrz-subscription", "qrz", ServiceProblem::SubscriptionEnded, 0, ""},
+                               {"lotw-certificate", "lotw", ServiceProblem::CertificateExpired, 40, ""},
+                               {"tqsl-missing", "lotw", ServiceProblem::ProgramMissing, 40, ""},
+                               {"eqsl-password", "eqsl", ServiceProblem::PasswordRefused, 24, ""},
+                               {"wsjtx-silent", "wsjtx", ServiceProblem::NotHeard, 0, ""},
+                               {"cluster-silent", "cluster", ServiceProblem::NoAnswer, 0, ""},
+                               {"core-offline", "core", ServiceProblem::NoAnswer, 4, ""},
+                               {"log-damaged", "log", ServiceProblem::None, 0, ""},
+                               {"two", "two", ServiceProblem::KeyRefused, 12, ""}}) {
+        add(QStringLiteral("look-logbook-problem-") + QLatin1String(one.name), LogbookLayouts::names().first(), true, true,
+            [one](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
+            const QString service = QLatin1String(one.service) == u"two" ? QStringLiteral("wavelog") : QString::fromLatin1(one.service);
+            const QString words = problemText(service, one.problem, one.waiting, QString::fromLatin1(one.missing));
+            const bool waits = one.problem == ServiceProblem::NoAnswer || one.problem == ServiceProblem::KeyLacksPermission;
+            if (!image.endsWith(QLatin1String("--small"))) {
+                log.answers = [before = log.answers, service, words, waits, two = QLatin1String(one.service) == u"two"](const QJsonObject& asked) {
+                    QJsonObject out = before(asked);
+                    if (asked.value("do") != "state") { return out; }
+                    if (asked.value("service").toString() == service) {
+                        out.insert("state", waits ? "waiting" : "broken");
+                        out.insert("problem", words);
+                    } else if (two && asked.value("service") == "qrz") {
+                        out.insert("state", "broken");
+                        out.insert("problem", problemText(QStringLiteral("qrz"), ServiceProblem::PasswordRefused, 0));
+                    }
+                    return out;
+                };
+            }
+            if (service == u"core") {
+                log.setDocument({{"waiting", one.waiting}});
+                log.setState(LogbookAccess::State::NotConnected, QStringLiteral("Connect to the Core to do this."));
+            } else if (service == u"log") {
+                log.setDocument({{"problem", LogbookSchema::damagedReason()
+                                             + QStringLiteral(" The newest good backup is from 20 Dec 2026 07:00 and has 160 contacts.")}});
+            } else if (service == u"wavelog") {
+                log.setDocument({{"services", QJsonArray{QJsonObject{{"id", "wavelog"}, {"state", waits ? "waiting" : "broken"},
+                                                                     {"waiting", one.waiting}, {"problem", words}}}}});
+                log.setState(LogbookAccess::State::Ready, {});
+            } else {
+                log.setState(LogbookAccess::State::Ready, {});
+            }
+            if (service == u"wsjtx") { window.setLocalProblem({service, words, false}); }
+            pump(kDialogSettleMs);
+            captureDialog(ctx, &window, image);
+        });
+    }
+}
+
+// The longest a contact is likely to say, in the log and being entered.
+QMap<QString, QString> longestContact()
+{
+    return {{"CALL", "VP2E/KG4QRV/P"}, {"NAME", "Maximiliana Featherstonehaugh-Montgomery"}, {"QTH", "Llanfairpwllgwyngyll-by-the-Sea"},
+            {"STATE", "NC"}, {"COUNTRY", "Saint Vincent and the Grenadines"}, {"GRIDSQUARE", "FK93JD17"}, {"RST_SENT", "59+20"},
+            {"RST_RCVD", "59+20"}, {"POTA_REF", "NZ-9001,NZ-9002,US-9004,BR-9003,GR-9005"},
+            {"COMMENT", "Portable on a windy hill with a wire in a tree, 5 W from a battery, thanks for the patience and the second report"}};
+}
+
+bool logLongestContact(Test::FakeLogbookAccess& log)
+{
+    QMap<QString, QString> fields = longestContact();
+    fields.insert({{"QSO_DATE", "20261220"}, {"TIME_ON", "143000"}, {"FREQ", "14.250300"}, {"BAND", "20m"}, {"MODE", "SSB"}, {"SUBMODE", "USB"},
+                   {"TX_PWR", "1500"}, {QString::fromLatin1(ContactFields::kLocation), "Grandmother's cabin on the far side of the lake"}});
+    bool saved = false;
+    bool done = false;
+    log.worker->ask<bool>(&log, [fields](LogbookStore& store) {
+        ContactChange change;
+        change.uid = QUuid::createUuid();
+        change.action = LogAction::Add;
+        change.fields = fields;
+        ChangeSet set;
+        set.opId = QUuid::createUuid();
+        set.changes = {change};
+        return store.apply(set).status == ApplyResult::Status::Applied;
+    }, [&](bool ok) {
+        saved = ok;
+        done = true;
+    });
+    for (int i = 0; i < 200 && !done; ++i) { pump(20); }
+    return saved;
+}
+
+void enterLongestContact(ContactInProgress& contact)
+{
+    const QMap<QString, QString> all = longestContact();
+    const QString call = all.value("CALL");
+    contact.setCall(call);
+    pump(kDialogSettleMs);
+    contact.answerLookup(call, true, {{"call", call}, {"name", all.value("NAME")}, {"city", all.value("QTH")}, {"country", all.value("COUNTRY")},
+        {"grid", all.value("GRIDSQUARE")}, {"class", "Extra"}, {"lotw", "yes"}, {"eqsl", "yes"}, {"mailQsl", "yes"},
+        {"email", "maximiliana.featherstonehaugh-montgomery@example.org"}}, {});
+    for (auto it = all.cbegin(); it != all.cend(); ++it) {
+        if (it.key() != u"CALL") { contact.type(it.key(), it.value()); }
+    }
+    pump(kDialogSettleMs);
+}
+
+// Two parks and a summit activated, in DIGU without a mode picked, and a spot
+// that took the place of what was typed.
+void askForInventedMode(ContactInProgress& contact)
+{
+    contact.setRadio(RadioNow::from(WavelogRadio{{14074000, QStringLiteral("DIGU"), 'A'}, std::nullopt}));
+    contact.activation()->start(Activation::Program::Pota, QStringLiteral("US-9004,NZ-9002"), QStringLiteral("EM85AA"));
+    pump(kDialogSettleMs);
+    contact.setCall(QStringLiteral("K4QRR"));
+    contact.type(QStringLiteral("COMMENT"), QStringLiteral("Heard twice"));
+    contact.replaceWith(QStringLiteral("ZL2QRI"));
+    pump(kDialogSettleMs);
+}
+
+void appendLogbookScenes(QVector<Scene>& scenes)
+{
+    constexpr QSize kLarge(1512, 869);
+    constexpr QSize kSmall(900, 600);
+    using Pose = std::function<void(SceneContext&, LogbookWindow&, Test::FakeLogbookAccess&, const QString&)>;
+    const auto add = [&scenes, kLarge, kSmall](const QString& name, const QString& layout, bool panels, bool radio,
+                                               const Pose& pose = {}) {
+        scenes.append({name, QStringLiteral("2v"), true,
+                       [=](SceneContext& ctx) {
+            prepareForDialog(ctx);
+            QTemporaryDir folder;
+            Test::FakeLogbookAccess log;
+            if (!openInventedLog(log, folder.path())) {
+                ctx.failure = QStringLiteral("%1: the invented log could not be filled").arg(name);
+                return;
+            }
+            const QString mode = name.endsWith(QStringLiteral("-rade")) ? QStringLiteral("RADE2-U") : QStringLiteral("USB");
+            const WavelogSync::Reader reader = [radio, mode] {
+                return radio ? std::optional<WavelogRadio>(WavelogRadio{{14250300, mode, 'A'}, std::nullopt})
+                             : std::nullopt;
+            };
+            LogbookWindow window(&log, reader, nullptr, logbookNow);
+            // As openWindow does: only an unshown window gets this
+            // empty band on top.
+            window.setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea, false);
+            AppSettings::instance().setValue(QStringLiteral("User/GridSquare"), QStringLiteral("EM85AA"));
+            ContactInProgress contact(nullptr, logbookNow);
+            contact.setLogbook(&log);
+            SpotModel spots;
+            LiveSpots live(&spots, &log, nullptr, logbookNow);
+            // Contacts from WSJT-X, from invented packets.
+            WsjtxClient wsjtxClient;
+            WsjtxLogging wsjtx(&wsjtxClient, [&log] { return &log; }, folder.filePath(QStringLiteral("waiting.json")),
+                               nullptr, {60000, 0});
+            StationPlaces places(&log);
+            SecondCopy second(&log);
+            if (panels) {
+                serveSync(log);
+                saveInventedPlaces(places);
+                contact.setStationPlaces(&places);
+                window.panels()->addKind(QStringLiteral("sync"), LogbookLayouts::panelTitle(QStringLiteral("sync")),
+                    [&log](QWidget* parent) { return new SyncPanel(&log, parent, logbookNow); });
+                window.panels()->addKind(QStringLiteral("locations"), LogbookLayouts::panelTitle(QStringLiteral("locations")),
+                    [&log, &places](QWidget* parent) { return new LocationsPanel(&log, &places, parent); });
+                window.panels()->addKind(QStringLiteral("backups"), LogbookLayouts::panelTitle(QStringLiteral("backups")),
+                    [&log, &second](QWidget* parent) { return new BackupsPanel(&log, &second, parent); });
+                window.panels()->addKind(QStringLiteral("wsjtx"), LogbookLayouts::panelTitle(QStringLiteral("wsjtx")),
+                    [&wsjtx, &live](QWidget* parent) {
+                        auto* panel = new WsjtxPanel(&wsjtx, parent);
+                        panel->setSpots(&live, [](int) { return QString(); });
+                        return panel;
+                    });
+                contact.setRadioReader([reader] {
+                    RadioNow now = RadioNow::from(reader());
+                    now.lowHz = double(now.hz) + 200;
+                    now.highHz = double(now.hz) + 2900;
+                    return now;
+                });
+                const GoToSpot stay = [](int) { return QString(); };
+                live.lightLampOf(&contact);
+                const auto put = [&window](const char* id, const std::function<LogbookPanel*(QWidget*)>& make) {
+                    window.panels()->addKind(QLatin1String(id), LogbookLayouts::panelTitle(QLatin1String(id)), make);
+                };
+                put("onAir", [&live, &contact, stay](QWidget* parent) { return new OnAirPanel(&live, &contact, stay, parent); });
+                put("bandMap", [&live, &contact, stay](QWidget* parent) {
+                    return new BandMapPanel(&live, &contact, stay, [](double) { return QString(); }, parent);
+                });
+                put("parks", [&live, &contact, stay](QWidget* parent) {
+                    auto* panel = new ParksPanel(&live, &contact, stay, parent);
+                    panel->setSpotting([](const QString&, const QString&) {});
+                    return panel;
+                });
+                put("alerts", [&live](QWidget* parent) { return new AlertsPanel(&live, parent); });
+                window.addStrip(new AlertStrip(&live, stay, &window));
+                AlertRule country{{}, "Any new country", {}, {}, {}, {}, {SpotNeed::NewCountry}, true, true};
+                AlertRule pacific{{}, "Callsigns that begin with VK on 20m", {"VK"}, {}, {"20m"}, {}, {}, false, true};
+                AlertRule off{{}, "Japan, anything new", {}, {"Japan"}, {}, {}, {SpotNeed::NewCountry, SpotNeed::NewOnBand, SpotNeed::NewForMode}, false, false};
+                for (const AlertRule& rule : {country, pacific, off}) { live.saveRule(rule); }
+                hearInventedSpots(spots, logbookNow());
+                window.panels()->addKind(QStringLiteral("new"), LogbookLayouts::panelTitle(QStringLiteral("new")),
+                    [&contact, &live, stay](QWidget* parent) {
+                        auto* panel = new NewContactPanel(&contact, nullptr, parent);
+                        panel->setSpots(&live, stay);
+                        panel->setSpotting([] {});
+                        return panel;
+                    });
+                window.panels()->addKind(QStringLiteral("station"), LogbookLayouts::panelTitle(QStringLiteral("station")),
+                    [&contact](QWidget* parent) { return new StationPanel(&contact, nullptr, parent); });
+                window.panels()->addKind(QStringLiteral("map"), LogbookLayouts::panelTitle(QStringLiteral("map")),
+                    [&log, &live, stay](QWidget* parent) {
+                        auto* panel = new MapPanel(&log, parent, logbookNow);
+                        panel->setSpots(&live, stay);
+                        return panel;
+                    });
+                window.panels()->addKind(QStringLiteral("log"), LogbookLayouts::panelTitle(QStringLiteral("log")),
+                    [&log](QWidget* parent) { return new LogTablePanel(&log, parent, logbookNow); });
+                window.panels()->addKind(QStringLiteral("stats"), LogbookLayouts::panelTitle(QStringLiteral("stats")),
+                    [&log](QWidget* parent) { return new StatisticsPanel(&log, parent); });
+                window.panels()->addKind(QStringLiteral("checkLog"), LogbookLayouts::panelTitle(QStringLiteral("checkLog")),
+                    [&log](QWidget* parent) { return new CheckLogPanel(&log, parent); });
+                window.panels()->addKind(QStringLiteral("confirmations"), LogbookLayouts::panelTitle(QStringLiteral("confirmations")),
+                    [&log](QWidget* parent) { return new ConfirmationsPanel(&log, parent); });
+                window.panels()->addKind(QStringLiteral("awards"), LogbookLayouts::panelTitle(QStringLiteral("awards")),
+                    [&log](QWidget* parent) { return new AwardsPanel(&log, parent); });
+                window.panels()->addKind(QStringLiteral("qrzLogbook"), LogbookLayouts::panelTitle(QStringLiteral("qrzLogbook")),
+                    [&log](QWidget* parent) { return new QrzLogbookPanel(&log, parent); });
+                window.panels()->addKind(QStringLiteral("contest"), LogbookLayouts::panelTitle(QStringLiteral("contest")),
+                    [&contact](QWidget* parent) { return new ContestPanel(contact.contest(), parent); });
+                const bool contest = name.startsWith(QStringLiteral("look-logbook-contest"));
+                if (contest && name != QStringLiteral("look-logbook-contest-none")
+                    && !enterInventedContest(log, name.contains(QStringLiteral("field-day")), logbookNow())) {
+                    ctx.failure = QStringLiteral("%1: the invented contest could not be entered").arg(name);
+                    return;
+                }
+                enterInventedContact(contact);
+                contact.setSpotted("NZ-9001,NZ-9002", {});
+                if (name == QStringLiteral("look-logbook-asks-mode")) { askForInventedMode(contact); }
+                if (name == QStringLiteral("look-logbook-longest-text")) {
+                    places.save({{"id", "far"}, {"name", "Grandmother's cabin on the far side of the lake"}, {"callsign", "VP2E/W1QRA/P"},
+                                 {"grid", "FK93JD17"}, {"watts", 1500}, {"antenna", "Three element beam on a telescoping mast"}, {"contacts", 1}}, {});
+                    places.use(QStringLiteral("far"));
+                    if (!logLongestContact(log)) {
+                        ctx.failure = QStringLiteral("%1: the contact could not be logged").arg(name);
+                        return;
+                    }
+                    enterLongestContact(contact);
+                }
+            }
+            AppSettings::instance().setValue(QStringLiteral("User/GridSquare"), radio ? QStringLiteral("EM85AA") : QString());
+            window.setLocation(radio ? QStringLiteral("EM85AA") : QString());
+            if (panels) {
+                window.setPlaces(&places);
+                window.setContact(&contact);
+            }
+            window.showLayout(layout);
+            if (panels && layout == QStringLiteral("Digital")) { hearInventedContacts(wsjtxClient, wsjtx); }
+            for (const QSize size : {kLarge, kSmall}) {
+                const QString image = size == kLarge ? name : name + QStringLiteral("--small");
+                window.resize(size);
+                window.show();
+                pump(kDialogSettleMs);
+                if (window.size() != size) {
+                    ctx.failure = QStringLiteral("%1: the window is %2 by %3").arg(image).arg(window.width()).arg(window.height());
+                    return;
+                }
+                if (pose) {
+                    pose(ctx, window, log, image);
+                } else {
+                    captureDialog(ctx, &window, image);
+                }
+            }
+            window.hide();
+        }, true});
+    };
+    const QStringList names = LogbookLayouts::names();
+    for (const QString& layout : names) {
+        add(QStringLiteral("look-logbook-") + layout.toLower().replace(QLatin1Char(' '), QLatin1Char('-')), layout, true, true);
+    }
+    add(QStringLiteral("look-logbook-dx-chase-quiet"), QStringLiteral("DX chase"), true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess&, const QString& image) {
+        if (auto* const strip = window.findChild<QPushButton*>(QStringLiteral("alertStripDismiss")); strip->isVisible()) {
+            strip->click();
+        }
+        pump(kDialogSettleMs);
+        captureDialog(ctx, &window, image);
+    });
+    add(QStringLiteral("look-logbook-asks-mode"), names.first(), true, true);
+    add(QStringLiteral("look-logbook-operate-rade"), names.first(), true, true);
+    add(QStringLiteral("look-logbook-no-panels"), names.first(), false, false);
+    // The QSO Log panel at its narrowest: in two modes, with another mode
+    // picked, and without a radio.
+    scenes.append({QStringLiteral("look-logbook-qso-narrow"), QStringLiteral("2v"), true, [](SceneContext& ctx) {
+        prepareForDialog(ctx);
+        QTemporaryDir folder;
+        Test::FakeLogbookAccess log;
+        if (!openInventedLog(log, folder.path())) {
+            ctx.failure = QStringLiteral("look-logbook-qso-narrow: the invented log could not be filled");
+            return;
+        }
+        struct Pose { const char* name; const char* radio; const char* picked; };
+        for (const Pose& pose : {Pose{"rade", "RADE2-U", ""}, Pose{"usb", "USB", ""}, Pose{"usb-freedv", "USB", "FREEDV"},
+                                 Pose{"no-radio", "", "FREEDV"}}) {
+            ContactInProgress contact(nullptr, logbookNow);
+            contact.setLogbook(&log);
+            StationPlaces places(&log);
+            contact.setStationPlaces(&places);
+            const QString mode = QString::fromLatin1(pose.radio);
+            contact.setRadio(mode.isEmpty() ? RadioNow() : RadioNow::from(WavelogRadio{{14250300, mode, 'A'}, std::nullopt}));
+            enterInventedContact(contact);
+            contact.type(QStringLiteral("BAND"), QStringLiteral("160m"));
+            contact.type(QStringLiteral("MODE"), QString::fromLatin1(pose.picked));
+            AppletPanelWidget panel;
+            auto* const applet = new QsoLogApplet(nullptr, &contact, &panel);
+            panel.addApplet(applet);
+            panel.clearHeaderWidget();
+            // The main window's panel is never narrower than what is in it.
+            panel.resize(std::max(Style::kAppletPanelW, applet->minimumSizeHint().width()), 560);
+            panel.show();
+            pump(kDialogSettleMs);
+            captureDialog(ctx, &panel, QStringLiteral("look-logbook-qso-narrow--") + QLatin1String(pose.name));
+        }
+    }, true});
+    const auto file = [](SceneContext& ctx, LogbookWindow& window, const QString& image) {
+        window.panels()->panel(QStringLiteral("contest"))->findChild<QPushButton*>(QStringLiteral("exportContest"))->click();
+        auto* const dialog = window.findChild<CabrilloDialog*>();
+        if (!dialog) {
+            ctx.failure = QStringLiteral("%1: the form did not open").arg(image);
+            return;
+        }
+        dialog->findChild<QLineEdit*>(QStringLiteral("cabrilloName"))->setText(QStringLiteral("Invented Operator"));
+        pump(kDialogSettleMs);
+        captureDialog(ctx, dialog, image + QStringLiteral("-file"));
+        dialog->reject();
+        pump(kDialogSettleMs);
+    };
+    const auto setUp = [](SceneContext& ctx, LogbookWindow& window, const char* button, const QString& image) {
+        window.panels()->panel(QStringLiteral("contest"))->findChild<QPushButton*>(QLatin1String(button))->click();
+        auto* const form = window.findChild<ContestSetup*>();
+        if (!form) {
+            ctx.failure = QStringLiteral("%1: the form did not open").arg(image);
+            return;
+        }
+        pump(kDialogSettleMs);
+        captureDialog(ctx, form, image);
+        form->reject();
+        pump(kDialogSettleMs);
+    };
+    // Before a contest, with the forms that start one. Then Field Day.
+    add(QStringLiteral("look-logbook-contest-none"), QStringLiteral("Contest"), true, true,
+        [setUp](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess&, const QString& image) {
+        captureDialog(ctx, &window, image);
+        setUp(ctx, window, "startCqWw", image + QStringLiteral("-cq-ww"));
+        if (ctx.failure.isEmpty()) { setUp(ctx, window, "startFieldDay", image + QStringLiteral("-field-day")); }
+    });
+    add(QStringLiteral("look-logbook-contest-field-day"), QStringLiteral("Contest"), true, true,
+        [setUp, file](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess&, const QString& image) {
+        captureDialog(ctx, &window, image);
+        setUp(ctx, window, "changeContest", image + QStringLiteral("-change"));
+        if (ctx.failure.isEmpty()) { file(ctx, window, image); }
+    });
+    // The file of CQ World Wide, and the panel while the Core cannot be reached.
+    add(QStringLiteral("look-logbook-contest-offline"), QStringLiteral("Contest"), true, true,
+        [file](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
+        log.setState(LogbookAccess::State::Ready, {});
+        file(ctx, window, image);
+        log.setState(LogbookAccess::State::NotConnected, QStringLiteral("Connect to the Core to do this."));
+        pump(kDialogSettleMs);
+        captureDialog(ctx, &window, image);
+    });
+    scenes.append({QStringLiteral("look-logbook-map-sizes"), QStringLiteral("2v"), true, sceneLogbookMapSizes, true});
+    scenes.append({QStringLiteral("look-logbook-awards-sizes"), QStringLiteral("2v"), true, sceneLogbookAwardSizes, true});
+    scenes.append({QStringLiteral("look-logbook-stats-sizes"), QStringLiteral("2v"), true, sceneLogbookStatisticsSizes, true});
+    // The best day of the statistics, opened in the Log panel.
+    add(QStringLiteral("look-logbook-stats-opened"), QStringLiteral("Stats"), true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess&, const QString& image) {
+        window.showInLog({});
+        pump(kDialogSettleMs);
+        // The figures come when the log has counted, which can take longer.
+        const auto figure = [&window] {
+            return window.panels()->panel(QStringLiteral("stats"))->findChild<QAbstractButton*>(QStringLiteral("statsBestDay"));
+        };
+        for (int i = 0; i < 200 && !figure(); ++i) { pump(50); }
+        if (!figure()) {
+            ctx.failure = QStringLiteral("%1: the statistics have no figures").arg(image);
+            return;
+        }
+        figure()->click();
+        pump(kDialogSettleMs);
+        captureDialog(ctx, &window, image);
+    });
+    add(QStringLiteral("look-logbook-map-beam"), QStringLiteral("Map"), true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
+        auto* const map = dynamic_cast<MapPanel*>(window.panels()->panel(QStringLiteral("map")));
+        map->findChild<QPushButton*>(QStringLiteral("mapBeam"))->click();
+        log.worker->ask<QVector<LogContact>>(map, [](LogbookStore& store) {
+            return store.contactsAt({}, {QStringLiteral("JN45")}, 4, 1);
+        }, [map](const QVector<LogContact>& found) {
+            if (!found.isEmpty()) { map->select({found.first().uid}); }
+        });
+        pump(kDialogSettleMs);
+        captureDialog(ctx, &window, image);
+    });
+    // The longest words: entered and in the log, then chosen, then edited.
+    add(QStringLiteral("look-logbook-longest-text"), names.first(), true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess&, const QString& image) {
+        auto* const panel = dynamic_cast<LogTablePanel*>(window.panels()->panel(QStringLiteral("log")));
+        auto* const table = panel->findChild<QTableView*>(QStringLiteral("logTable"));
+        table->clearSelection();
+        pump(2 * kDialogSettleMs);
+        captureDialog(ctx, &window, image);
+        table->selectRow(0);
+        pump(2 * kDialogSettleMs);
+        captureDialog(ctx, &window, image + QStringLiteral("-chosen"));
+        panel->editSelected();
+        pump(kDialogSettleMs);
+        captureDialog(ctx, panel->editor(), image + QStringLiteral("-edit"));
+        panel->editor()->reject();
+        pump(kDialogSettleMs);
+    });
+    // Chosen in the Log panel, and so on the map and in the Station panel. Then
+    // several, and one that was just deleted there.
+    for (const auto& [scene, layout] : {std::pair{QStringLiteral("look-logbook-chosen"), names.first()},
+                                        {QStringLiteral("look-logbook-chosen-review"), QStringLiteral("Review")}}) {
+        add(scene, layout, true, true,
+            [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess&, const QString& image) {
+            auto* const table = window.panels()->panel(QStringLiteral("log"))->findChild<QTableView*>(QStringLiteral("logTable"));
+            table->selectRow(2);
+            pump(2 * kDialogSettleMs);
+            captureDialog(ctx, &window, image);
+            table->selectAll();
+            pump(2 * kDialogSettleMs);
+            captureDialog(ctx, &window, image + QStringLiteral("-several"));
+            table->selectRow(1);
+            pump(2 * kDialogSettleMs);
+            window.panels()->panel(QStringLiteral("station"))->findChild<QPushButton*>(QStringLiteral("chosenDelete"))->click();
+            pump(2 * kDialogSettleMs);
+            captureDialog(ctx, &window, image + QStringLiteral("-deleted"));
+        });
+    }
+    add(QStringLiteral("look-logbook-trouble"), names.first(), true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
+        log.setDocument({{"problem", ""}, {"waiting", 3},
+                         {"services", QJsonArray{QJsonObject{{"id", "wavelog"}, {"state", "broken"}, {"waiting", 12},
+                              {"problem", "Wavelog does not take this key. 12 contacts are waiting."}}}}});
+        captureDialog(ctx, &window, image);
+    });
+    add(QStringLiteral("look-logbook-filled"), names.first(), true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess&, const QString& image) {
+        if (window.panels()->filling().isEmpty()) { window.panels()->fill(QStringLiteral("map")); }
+        captureDialog(ctx, &window, image);
+    });
+    // The QSO Log and QRZ panels of the main window, with the same station.
+    for (const QString& name : {QStringLiteral("look-logbook-main-window"), QStringLiteral("look-logbook-main-window-asks-mode"),
+                                QStringLiteral("look-logbook-main-window-rade"), QStringLiteral("look-logbook-main-window-no-call"),
+                                QStringLiteral("look-logbook-main-window-signed-out"),
+                                QStringLiteral("look-logbook-main-window-sign-in-form"),
+                                QStringLiteral("look-logbook-main-window-own-sign-in"),
+                                QStringLiteral("look-logbook-main-window-qrz-alone")}) {
+    scenes.append({name, QStringLiteral("2v"), false, [name](SceneContext& ctx) {
+        QTemporaryDir folder;
+        Test::FakeLogbookAccess log;
+        if (!openInventedLog(log, folder.path())) {
+            ctx.failure = QStringLiteral("%1: the invented log could not be filled").arg(name);
+            return;
+        }
+        ContactInProgress* const contact = ctx.model->contactInProgress();
+        const auto putBack = qScopeGuard([&] {
+            contact->clear();
+            contact->setLogbook(ctx.model->logbook());
+        });
+        contact->setLogbook(&log);
+        auto* const qrz = ctx.window->findChild<QrzApplet*>();
+        const auto qrzBack = qScopeGuard([&] { qrz->setLogbook(ctx.model->logbook()); });
+        const bool own = name.endsWith(QStringLiteral("-own-sign-in"));
+        const bool form = name.endsWith(QStringLiteral("-sign-in-form"));
+        const bool signedOut = form || name.endsWith(QStringLiteral("-signed-out"));
+        log.answer.insert(QStringLiteral("signedIn"), !own && !signedOut);
+        log.answer.insert(QStringLiteral("canSignIn"), !own && !form);
+        if (signedOut) {
+            log.answer.insert(QStringLiteral("ok"), false);
+            log.answer.insert(QStringLiteral("reason"), QStringLiteral("QRZ is not set up on this Core."));
+        }
+        log.answers = [&log](const QJsonObject& request) {
+            return request.value("do").toString() == "places" ? answerInventedPlaces(request) : log.answer;
+        };
+        qrz->setLogbook(&log); // Which is signed in to QRZ, but for some of them.
+        if (own) {
+            qrz->client()->setTransportForTest([](const QUrl&, const QrzClient::ReplyHandler& deliver) {
+                deliver("<?xml version=\"1.0\"?><QRZDatabase><Session><Key>invented</Key></Session></QRZDatabase>", {});
+            });
+            qrz->findChild<QLineEdit*>(QStringLiteral("qrzUsername"))->setText(QStringLiteral("W1QRA"));
+            qrz->findChild<QLineEdit*>(QStringLiteral("qrzPassword"))->setText(QStringLiteral("invented"));
+            qrz->findChild<QPushButton*>(QStringLiteral("qrzSignIn"))->click();
+        }
+        const bool asks = name.endsWith(QStringLiteral("asks-mode"));
+        const QString mode = asks ? QStringLiteral("DIGU")
+            : name.endsWith(QStringLiteral("-rade")) ? QStringLiteral("RADE2-U") : QStringLiteral("USB");
+        contact->setRadioReader([asks, mode] {
+            return RadioNow::from(WavelogRadio{{asks ? 14074000 : 14250300, mode, 'A'},
+                                               std::nullopt});
+        });
+        auto* const visibility = ctx.window->findChild<AppletVisibilityController*>();
+        runWindowScene(ctx, twoBandPoses(), 0, [&](SceneContext&) {
+            for (const QString& id : visibility->registeredIds()) { visibility->setVisible(id, false); }
+            visibility->setVisible(QStringLiteral("QsoLog"), !name.endsWith(QStringLiteral("-qrz-alone")));
+            visibility->setVisible(QStringLiteral("Qrz"), true);
+            if (name.endsWith(QStringLiteral("-no-call"))) { return; }
+            if (signedOut) {
+                contact->setCall(QStringLiteral("ZL2QRI"));
+                contact->lookUpNow();
+                pump(kDialogSettleMs);
+                if (form) { qrz->findChild<QPushButton*>(QStringLiteral("qrzSetUp"))->click(); }
+                return;
+            }
+            enterInventedContact(*contact);
+            contact->setSpotted("NZ-9001,NZ-9002", {});
+            if (asks) { askForInventedMode(*contact); }
+        });
+        if (ctx.failure.isEmpty()) { captureWindow(ctx, name); }
+    }});
+    }
+    // The dialog that sends a spot, in each of its states. The cluster is only
+    // said to be connected: nothing here connects or sends.
+    scenes.append({QStringLiteral("look-logbook-send-spot"), QStringLiteral("2v"), true, [](SceneContext& ctx) {
+        prepareForDialog(ctx);
+        Test::FakeLogbookAccess log;
+        SpotSourceHost* const sources = ctx.model->spotSourceHost();
+        const auto cluster = [sources](const QString& state) {
+            sources->setStationForwarder([](const QByteArray&, const QString&, const QString&, QString*) { return false; });
+            sources->applyStationValue("dxClusterState", state);
+        };
+        const auto show = [&](const QString& state, const QString& reference, const QJsonObject& answer,
+                              const std::function<void(SendSpotDialog&)>& pose) {
+            log.answers = [answer](const QJsonObject& request) {
+                return request.value("do").toString() == "places" ? answerInventedPlaces(request) : answer;
+            };
+            PlaceNames places;
+            places.setLogbook(&log);
+            SendSpotDialog::Ways ways;
+            ways.logbook = &log;
+            ways.sources = sources;
+            ways.places = &places;
+            ways.openSpotHub = [] {};
+            ways.openPage = [](const QUrl&) { return true; };
+            SendSpotDialog dialog(ways, {QStringLiteral("K1QSLX"), 14250000, QStringLiteral("USB"), reference}, nullptr);
+            dialog.show();
+            pump(kDialogSettleMs);
+            if (pose) { pose(dialog); }
+            pump(kDialogSettleMs);
+            dialog.adjustSize();
+            captureDialog(ctx, &dialog, QStringLiteral("look-logbook-send-spot--") + state);
+        };
+        const auto press = [](const char* name) {
+            return [name](SendSpotDialog& dialog) { dialog.findChild<QPushButton*>(QLatin1String(name))->click(); };
+        };
+        const auto result = [](bool ok, const QString& text) {
+            return QJsonObject{{"ok", true}, {"results", QJsonArray{QJsonObject{{"to", "cluster"}, {"ok", ok}, {"text", text}}}}};
+        };
+        const QString park = QStringLiteral("US-9004");
+        cluster(SpotSourceHost::kConnected);
+        show(QStringLiteral("ready"), park, {}, {});
+        show(QStringLiteral("summit"), QStringLiteral("OH/QR-001"), {}, {});
+        show(QStringLiteral("two-parks"), QStringLiteral("NZ-9001,NZ-9002"), {}, {});
+        show(QStringLiteral("too-long"), park, {}, [](SendSpotDialog& dialog) {
+            dialog.findChild<QLineEdit*>(QStringLiteral("spotComment"))->setText(QStringLiteral("a comment that is much too long"));
+        });
+        show(QStringLiteral("sent"), park, result(true, {}), press("clusterButton"));
+        show(QStringLiteral("dropped"), park,
+             result(false, QStringLiteral("The DX cluster's connection dropped while sending. The spot may have been sent.")),
+             press("clusterButton"));
+        show(QStringLiteral("no-answer"), park,
+             {{"ok", false}, {"reason", "The Core did not answer."}, {"unanswered", true}}, press("clusterButton"));
+        show(QStringLiteral("older-core"), park, {{"ok", false}, {"reason", "-"}, {"unknown", true}}, press("clusterButton"));
+        show(QStringLiteral("copied"), park, {}, press("potaButton"));
+        cluster(SpotSourceHost::kOff);
+        show(QStringLiteral("not-connected"), {}, {}, {});
+    }, true});
+    // At a park: most of a park's contacts made, and the other station in two.
+    add(QStringLiteral("look-logbook-parks"), QStringLiteral("Parks and summits"), true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
+        const QVariant call = AppSettings::instance().value(QStringLiteral("User/Callsign"));
+        const auto putBack = qScopeGuard([call] { AppSettings::instance().setValue(QStringLiteral("User/Callsign"), call); });
+        AppSettings::instance().setValue(QStringLiteral("User/Callsign"), QStringLiteral("W1QRA"));
+        auto* const panel = window.findChild<ParksPanel*>();
+        if (QPushButton* const activate = panel->findChild<QPushButton*>(QStringLiteral("activate")); activate->isVisible()) {
+            panel->findChild<QLineEdit*>(QStringLiteral("ownPlace"))->setText(QStringLiteral("US-9004"));
+            activate->click();
+            pump(kDialogSettleMs);
+            const QDateTime from(QDate(2026, 12, 20), QTime(13, 40), QTimeZone::utc());
+            logInventedPortable(log, 7, from, {{"MY_POTA_REF", "US-9004"}});
+            logInventedPortable(log, 3, from.addDays(-40), {{"POTA_REF", "NZ-9001"}});
+            logInventedPortable(log, 1, from.addDays(-30), {{"POTA_REF", "BR-9003"}});
+            pump(kDialogSettleMs);
+        }
+        captureDialog(ctx, &window, image);
+    });
+    // The Parks and summits panel by itself, in each of its states.
+    scenes.append({QStringLiteral("look-logbook-parks-states"), QStringLiteral("2v"), true, [](SceneContext& ctx) {
+        prepareForDialog(ctx);
+        const QVariant call = AppSettings::instance().value(QStringLiteral("User/Callsign"));
+        const auto putBack = qScopeGuard([call] {
+            AppSettings::instance().setValue(QStringLiteral("User/Callsign"), call);
+            AppSettings::instance().remove(QStringLiteral("Logbook/Parks/Show"));
+        });
+        const auto show = [&ctx](const QString& state, const std::function<void(ParksPanel&, Test::FakeLogbookAccess&, QDateTime&)>& pose,
+                                 bool hasLog = true, const QSize& size = QSize(460, 700)) {
+            AppSettings::instance().setValue(QStringLiteral("User/Callsign"), QStringLiteral("W1QRA"));
+            AppSettings::instance().setValue(QStringLiteral("Logbook/Parks/Show"), QStringLiteral("POTA"));
+            QTemporaryDir folder;
+            Test::FakeLogbookAccess log;
+            log.answers = answerInventedPlaces;
+            if (hasLog) { log.openLog(folder.filePath(QStringLiteral("log.sqlite"))); }
+            QDateTime now(QDate(2026, 12, 20), QTime(14, 32, 10), QTimeZone::utc());
+            ContactInProgress contact(nullptr, [&now] { return now; });
+            contact.setLogbook(&log);
+            SpotModel spots;
+            LiveSpots live(&spots, &log, nullptr, [&now] { return now; });
+            hearInventedSpots(spots, now);
+            if (hasLog) {
+                const QDateTime before = now.addDays(-40);
+                logInventedPortable(log, 3, before, {{"POTA_REF", "NZ-9001"}});
+                logInventedPortable(log, 2, before, {{"POTA_REF", "BR-9003"}});
+                logInventedPortable(log, 2, before, {{"SOTA_REF", "OH/QR-001"}});
+            }
+            ParksPanel panel(&live, &contact, [](int) { return QString(); }, nullptr);
+            panel.setSpotting([](const QString&, const QString&) {});
+            QObject::connect(&panel, &LogbookPanel::contactsWanted, &panel, [](const LogFilter&) {});
+            panel.setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea, false);
+            panel.resize(size);
+            panel.show();
+            pump(kDialogSettleMs);
+            pose(panel, log, now);
+            pump(kDialogSettleMs);
+            captureDialog(ctx, &panel, QStringLiteral("look-logbook-parks-states--") + state);
+        };
+        constexpr QSize panelMinimum(290, 700);
+        const auto press = [](ParksPanel& panel, const char* name) {
+            panel.findChild<QPushButton*>(QLatin1String(name))->click();
+            pump(kDialogSettleMs);
+        };
+        const auto activate = [press](ParksPanel& panel, const QString& place) {
+            panel.findChild<QLineEdit*>(QStringLiteral("ownPlace"))->setText(place);
+            press(panel, "activate");
+        };
+        const auto worked = [](Test::FakeLogbookAccess& log, int count, const QDateTime& now, const char* field, const char* place) {
+            logInventedPortable(log, count, now.addSecs(-60 * count), {{QLatin1String(field), QLatin1String(place)}});
+        };
+        show(QStringLiteral("idle"), [](ParksPanel&, Test::FakeLogbookAccess&, QDateTime&) {});
+        show(QStringLiteral("not-a-park"), [activate](ParksPanel& panel, Test::FakeLogbookAccess&, QDateTime&) {
+            activate(panel, QStringLiteral("the lake"));
+        });
+        show(QStringLiteral("just-started"), [activate](ParksPanel& panel, Test::FakeLogbookAccess&, QDateTime&) {
+            activate(panel, QStringLiteral("US-9004"));
+        });
+        show(QStringLiteral("two-parks-complete"), [=](ParksPanel& panel, Test::FakeLogbookAccess& log, QDateTime& now) {
+            activate(panel, QStringLiteral("US-9004,NZ-9002"));
+            worked(log, 11, now, "MY_POTA_REF", "US-9004,NZ-9002");
+            worked(log, 11, now, "MY_POTA_REF", "US-9004,NZ-9002"); // Duplicates.
+        });
+        show(QStringLiteral("last-hour"), [=](ParksPanel& panel, Test::FakeLogbookAccess& log, QDateTime& now) {
+            activate(panel, QStringLiteral("US-9004"));
+            now = QDateTime(now.date(), QTime(23, 18, 30), QTimeZone::utc());
+            worked(log, 7, now, "MY_POTA_REF", "US-9004");
+        });
+        show(QStringLiteral("new-day"), [=](ParksPanel& panel, Test::FakeLogbookAccess& log, QDateTime& now) {
+            activate(panel, QStringLiteral("US-9004"));
+            worked(log, 10, now, "MY_POTA_REF", "US-9004");
+            now = QDateTime(now.date().addDays(1), QTime(0, 12, 30), QTimeZone::utc());
+            worked(log, 2, now, "MY_POTA_REF", "US-9004");
+        });
+        show(QStringLiteral("finished"), [=](ParksPanel& panel, Test::FakeLogbookAccess& log, QDateTime& now) {
+            activate(panel, QStringLiteral("US-9004"));
+            worked(log, 10, now, "MY_POTA_REF", "US-9004");
+            pump(kDialogSettleMs);
+            press(panel, "finishActivation");
+        });
+        show(QStringLiteral("summits"), [press](ParksPanel& panel, Test::FakeLogbookAccess&, QDateTime&) {
+            press(panel, "showSummits");
+        });
+        show(QStringLiteral("summit-started"), [=](ParksPanel& panel, Test::FakeLogbookAccess& log, QDateTime& now) {
+            press(panel, "showSummits");
+            activate(panel, QStringLiteral("SM/QR-901"));
+            worked(log, 3, now, "MY_SOTA_REF", "SM/QR-901");
+        });
+        // The narrowest it is made for.
+        show(QStringLiteral("narrow"), [=](ParksPanel& panel, Test::FakeLogbookAccess& log, QDateTime& now) {
+            press(panel, "showSummits");
+            activate(panel, QStringLiteral("SM/QR-901"));
+            worked(log, 3, now, "MY_SOTA_REF", "SM/QR-901");
+        }, true, panelMinimum);
+        show(QStringLiteral("no-callsign"), [activate](ParksPanel& panel, Test::FakeLogbookAccess&, QDateTime&) {
+            AppSettings::instance().setValue(QStringLiteral("User/Callsign"), QString());
+            activate(panel, QStringLiteral("US-9004"));
+        });
+        show(QStringLiteral("no-log"), [](ParksPanel&, Test::FakeLogbookAccess&, QDateTime&) {}, false);
+    }, true});
+    add(QStringLiteral("look-logbook-menus"), names.first(), true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess&, const QString& image) {
+        auto* const list = window.findChild<QMenu*>(QStringLiteral("logbookPanelsMenu"));
+        list->popup(window.mapToGlobal(QPoint(40, 40)));
+        captureDialog(ctx, list, image + QStringLiteral("-panels"));
+        list->close();
+        const std::unique_ptr<QMenu> panel(window.panels()->menuFor(QStringLiteral("map"), &window));
+        panel->popup(window.mapToGlobal(QPoint(40, 40)));
+        captureDialog(ctx, panel.get(), image + QStringLiteral("-panel"));
+        panel->close();
+    });
+    appendLogPanelScenes(add);
+    appendCheckScenes(add);
+    appendSyncScenes(add);
+}
+
+// Setup's logbook pages. The Core, the services and everything on them are
+// invented, and nothing here connects.
+struct LogbookSetupPose {
+    const char* name;
+    const char* page;
+    QMap<QString, QJsonObject> services; // What is different from a station where all works.
+    std::function<void(QWidget&)> press;
+    bool olderCore{false};
+    bool ownRadio{false};
+    bool hasTqsl{true};
+};
+
+QJsonObject inventedServiceState(const QString& service)
+{
+    const auto ago = [](int seconds) { return logbookNow().addSecs(-seconds).toUTC().toString(Qt::ISODate); };
+    QJsonObject out{{"ok", true}, {"service", service}, {"state", "ok"}, {"problem", ""}, {"waiting", 0}, {"signedIn", true},
+                    {"canSignIn", true}, {"enabled", true}, {"lastOk", ago(240)}};
+    if (service == u"wavelog") {
+        out.insert("address", "log.example.org");
+        out.insert("station", 1);
+        out.insert("check", QJsonObject{{"compared", true}, {"lastLook", ago(180)}, {"lastReading", ago(1500)}, {"unsure", 0}, {"problem", ""}});
+    } else if (service == u"qrzLogbook") {
+        out.insert("callsign", "W1QRA");
+        out.insert("nightly", true);
+        out.insert("confirmed", 48);
+        out.insert("confirmationsAt", ago(9000));
+    } else if (service == u"eqsl") {
+        out.insert("confirmed", 85);
+        out.insert("inboxAt", ago(7200));
+        out.insert("locations", QJsonArray{QJsonObject{{"location", ""}, {"nickname", "Home"}}, QJsonObject{{"location", "Home"}, {"nickname", "Home"}},
+                                           QJsonObject{{"location", "Cabin by the lake"}, {"nickname", ""}, {"waiting", 14}}});
+    } else if (service == u"lotw") {
+        out.insert("confirmed", 61);
+        out.insert("confirmationsAt", ago(30000));
+        out.insert("locations", QJsonArray{QJsonObject{{"location", "Home"}, {"tqsl", "Home"}, {"chosen", true}, {"send", true}},
+                                           QJsonObject{{"location", "Cabin by the lake"}, {"chosen", false}, {"send", true}, {"waiting", 14}},
+                                           QJsonObject{{"location", "Club"}, {"chosen", true}, {"send", false}}});
+    } else if (service == u"pota" || service == u"sota") {
+        out.insert("state", service == u"pota" ? "on" : "off");
+        out.insert("count", service == u"pota" ? 61234 : 0);
+    }
+    return out;
+}
+
+QJsonObject inventedSetupAnswer(const QMap<QString, QJsonObject>& services, const QJsonObject& asked)
+{
+    const QString service = asked.value("service").toString();
+    const QString what = asked.value("do").toString();
+    if (what == u"state") {
+        QJsonObject out = inventedServiceState(service);
+        const QJsonObject other = services.value(service);
+        for (auto it = other.begin(); it != other.end(); ++it) { out.insert(it.key(), it.value()); }
+        return out;
+    }
+    const QJsonArray stations{QJsonObject{{"id", 1}, {"name", "Main station"}, {"callsign", "W1QRA"}, {"grid", "EM85AA"}},
+                              QJsonObject{{"id", 2}, {"name", "Club"}, {"callsign", "W1QRA"}, {"grid", "EM75"}}};
+    if (what == u"test" && service == u"wavelog") {
+        const QJsonObject other = services.value(service).value("test").toObject();
+        return !other.isEmpty() ? other
+            : QJsonObject{{"ok", true}, {"stations", stations},
+                          {"permissions", QJsonArray{"qso:read", "qso:write", "qso:delete", "station:read", "radio:write"}}};
+    }
+    if (what == u"locations" && services.value(service).contains("locationsAnswer")) {
+        return services.value(service).value("locationsAnswer").toObject();
+    }
+    if (what == u"signIn" && services.value(service).contains("signIn")) { return services.value(service).value("signIn").toObject(); }
+    if (what == u"locations") {
+        return {{"ok", true}, {"stations", stations},
+                {"locations", QJsonArray{QJsonObject{{"id", "home"}, {"name", "Home"}, {"callsign", "W1QRA"}, {"grid", "EM85AA"}, {"wavelog", 1}},
+                                         QJsonObject{{"id", "cabin"}, {"name", "Cabin by the lake"}, {"callsign", "W1QRA"}, {"grid", "EM75XX"}, {"wavelog", "doNotSend"}},
+                                         QJsonObject{{"id", "park"}, {"name", "Park, August"}, {"callsign", "W1QRA/P"}, {"grid", "EM84"}, {"wavelog", 0}}}}};
+    }
+    if (what == u"firstLook") {
+        const auto some = [](const QStringList& calls) {
+            QJsonArray out;
+            for (const QString& call : calls) { out.append(QJsonObject{{"call", call}}); }
+            return out;
+        };
+        return {{"ok", true}, {"here", 1412}, {"wavelog", 1530}, {"same", 1377}, {"different", 9}, {"onlyHere", 24}, {"onlyWavelog", 142},
+                {"unsure", QJsonObject{{"here", 2}, {"wavelog", 2}}}, {"doNotSend", 14},
+                {"unmapped", QJsonArray{QJsonObject{{"id", "park"}, {"name", "Park, August"}, {"contacts", 31}}}},
+                {"samples", QJsonObject{{"onlyWavelog", some({"JA9QXD", "DL9QXA", "VK9QXB", "G9QXC"})}, {"onlyHere", some({"3B8QXA", "OX3QXC", "5R8QXD", "A35QXE"})},
+                                        {"different", some({"VE3QRU", "VP8QXB", "K9QXA", "K9QXB"})}}}};
+    }
+    return {{"ok", true}};
+}
+
+void appendLogbookSetupScenes(QVector<Scene>& scenes)
+{
+    const auto problem = [](const char* service, ServiceProblem which, int waiting, const QString& name = {}) {
+        return QJsonObject{{"state", waiting > 0 && which == ServiceProblem::NoAnswer ? "waiting" : "broken"}, {"waiting", waiting},
+                           {"problem", problemText(QLatin1String(service), which, waiting, name)}};
+    };
+    const QJsonObject off{{"state", "off"}, {"signedIn", false}, {"enabled", false}, {"address", ""}, {"check", QJsonValue()}, {"confirmationsAt", ""},
+                          {"inboxAt", ""}, {"confirmed", 0}, {"nightly", false}, {"locations", QJsonArray()}, {"callsign", ""}};
+    QJsonObject notRunning = off;
+    notRunning.insert("canSignIn", QJsonValue());
+    const QMap<QString, QJsonObject> nothing{{"wavelog", off}, {"qrz", off}, {"qrzLogbook", off}, {"eqsl", off}, {"lotw", off}};
+    QJsonObject lacks = problem("wavelog", ServiceProblem::KeyLacksPermission, 3, QStringLiteral("Delete QSOs"));
+    lacks.insert("test", QJsonObject{{"ok", false}, {"reason", lacks.value("problem")},
+                                     {"permissions", QJsonArray{"qso:read", "qso:write", "station:read", "radio:write"}}});
+    // As the Core names them for that kind of key.
+    const QJsonArray olderStations{QJsonObject{{"id", 1}, {"name", "Main station · W1QRA (#1)"}}, QJsonObject{{"id", 2}, {"name", "Club · W1QRA (#2)"}}};
+    const auto olderPlaces = [](bool listed, const QJsonArray& stations) {
+        return QJsonObject{{"ok", true}, {"listed", listed}, {"stations", stations},
+            {"locations", QJsonArray{QJsonObject{{"id", "home"}, {"name", "Home"}, {"callsign", "W1QRA"}, {"grid", "EM85AA"}, {"wavelog", 1}},
+                                     QJsonObject{{"id", "cabin"}, {"name", "Cabin by the lake"}, {"callsign", "W1QRA"}, {"grid", "EM75XX"}, {"wavelog", "doNotSend"}},
+                                     QJsonObject{{"id", "park"}, {"name", "Park, August"}, {"callsign", "W1QRA/P"}, {"grid", "EM84"}, {"wavelog", 2}}}}};
+    };
+    const QJsonObject oldKey{{"check", QJsonValue()}, {"note", "This key can only add contacts."},
+                             {"test", QJsonObject{{"ok", true}, {"stations", olderStations}}}, {"locationsAnswer", olderPlaces(true, olderStations)}};
+    QJsonObject oldKeyUnlisted = oldKey;
+    oldKeyUnlisted.insert("locationsAnswer", olderPlaces(false, QJsonArray{olderStations.first(), QJsonObject{{"id", 2}, {"name", "Wavelog location 2"}}}));
+    const auto look = [](QWidget& page) {
+        if (auto* const wavelog = qobject_cast<WavelogLogPage*>(&page)) { wavelog->startFirstLook(); }
+    };
+    const auto replace = [](QWidget& page) { page.findChild<QPushButton*>(QStringLiteral("wavelogReplace"))->click(); };
+    const QJsonObject weaker{{"signIn", QJsonObject{{"ok", false}, {"weaker", true}, {"missing", QJsonArray{"Read QSOs", "Delete QSOs"}},
+        {"reason", "This key can do less than the one in use. It lacks: Read QSOs, Delete QSOs. The one from before is still in use."}}}};
+    const auto enterWeaker = [replace](QWidget& page) {
+        replace(page);
+        page.findChild<QLineEdit*>(QStringLiteral("wavelogServer"))->setText(QStringLiteral("https://log.example.org"));
+        page.findChild<QLineEdit*>(QStringLiteral("wavelogKey"))->setText(QStringLiteral("invented"));
+        page.findChild<QPushButton*>(QStringLiteral("wavelogTest"))->click();
+    };
+    const QJsonObject before{{"before", 31}, {"beforeDay", "2026-12-20"}};
+    QJsonObject leftOut = before;
+    leftOut.insert("leftOut", 12);
+    leftOut.insert("leftOutWords", "TQSL left out 12 contacts. LoTW had them already, or they are outside the dates of your certificate.");
+    leftOut.insert("leftOutContacts", QJsonArray{QJsonObject{{"call", "K9QXA"}}, QJsonObject{{"call", "K9QXB"}}, QJsonObject{{"call", "VE3QRU"}}});
+    const QVector<LogbookSetupPose> poses{
+        {"wavelog-weaker-key", "Wavelog", {{"wavelog", weaker}}, enterWeaker},
+        {"lotw-left-out", "LoTW", {{"lotw", leftOut}}, {}},
+        {"eqsl-before", "eQSL", {{"eqsl", before}}, {}},
+        {"qrz-before", "QRZ", {{"qrzLogbook", before}}, {}},
+        {"overview", "Overview", {}, {}},
+        {"overview-new", "Overview", nothing, {}},
+        {"overview-problems", "Overview", {{"wavelog", problem("wavelog", ServiceProblem::NoAnswer, 12)}, {"qrz", problem("qrz", ServiceProblem::PasswordRefused, 0)},
+                                           {"lotw", problem("lotw", ServiceProblem::CertificateExpired, 24)}, {"eqsl", problem("eqsl", ServiceProblem::PasswordRefused, 7)}}, {}},
+        {"wavelog", "Wavelog", {}, {}},
+        {"wavelog-new", "Wavelog", nothing, {}},
+        {"wavelog-replace", "Wavelog", {}, replace},
+        {"wavelog-permission", "Wavelog", {{"wavelog", lacks}}, {}},
+        {"wavelog-old-key", "Wavelog", {{"wavelog", oldKey}}, {}},
+        {"wavelog-old-key-unlisted", "Wavelog", {{"wavelog", oldKeyUnlisted}}, {}},
+        {"wavelog-first-look", "Wavelog", {}, look},
+        {"wavelog-too-old", "Wavelog", {{"wavelog", problem("wavelog", ServiceProblem::TooOld, 1204)}}, {}},
+        {"wavelog-own-radio", "Wavelog", {}, {}, false, true},
+        {"wavelog-older-core", "Wavelog", {}, {}, true},
+        {"wavelog-not-running", "Wavelog", {{"wavelog", notRunning}}, {}},
+        {"qrz", "QRZ", {}, {}},
+        {"qrz-new", "QRZ", nothing, {}},
+        {"qrz-problems", "QRZ", {{"qrz", problem("qrz", ServiceProblem::PasswordRefused, 0)}, {"qrzLogbook", problem("qrzLogbook", ServiceProblem::SubscriptionEnded, 3)}}, {}},
+        {"lotw", "LoTW", {}, {}},
+        {"lotw-new", "LoTW", nothing, {}, false, false, false},
+        {"lotw-problem", "LoTW", {{"lotw", problem("lotw", ServiceProblem::CertificateExpired, 24)}}, {}},
+        {"eqsl", "eQSL", {}, {}},
+        {"eqsl-new", "eQSL", nothing, {}},
+        {"eqsl-problem", "eQSL", {{"eqsl", problem("eqsl", ServiceProblem::PasswordRefused, 7)}}, {}},
+        {"wsjtx", "WSJT-X", {}, {}},
+        {"wsjtx-elsewhere", "WSJT-X", {}, [](QWidget& page) {
+            page.findChild<QPushButton*>(QStringLiteral("wsjtxElsewhere"))->click();
+            // Not the address of the computer that makes the picture.
+            page.findChild<QLabel*>(QStringLiteral("wsjtxServer"))->setText(QStringLiteral("192.0.2.17"));
+        }},
+        {"spots", "Spots", {}, {}},
+    };
+    for (const LogbookSetupPose& pose : poses) {
+        const QString name = QStringLiteral("look-dialog-setup-logbook-") + QLatin1String(pose.name);
+        scenes.append({name, QStringLiteral("2v"), true, [pose, name](SceneContext& ctx) {
+            prepareForDialog(ctx);
+            QTemporaryDir folder;
+            QFile tqsl(folder.filePath(QStringLiteral("tqsl")));
+            QFile places(folder.filePath(QStringLiteral("station_data")));
+            if (!tqsl.open(QIODevice::WriteOnly) || !places.open(QIODevice::WriteOnly)) {
+                ctx.failure = QStringLiteral("%1: no temporary folder").arg(name);
+                return;
+            }
+            tqsl.close();
+            tqsl.setPermissions(QFile::ReadOwner | QFile::ExeOwner);
+            places.write("<StationDataFile><StationData name=\"Home\"><CALL>W1QRA</CALL></StationData>"
+                         "<StationData name=\"Cabin\"><CALL>W1QRA</CALL></StationData></StationDataFile>");
+            places.close();
+            AppSettings::instance().setValue(QStringLiteral("User/Callsign"), QStringLiteral("W1QRA"));
+            Test::FakeLogbookAccess log;
+            log.answers = [services = pose.services](const QJsonObject& asked) { return inventedSetupAnswer(services, asked); };
+            if (pose.olderCore) { log.setState(LogbookAccess::State::NeedsNewerCore, QStringLiteral("This Core needs an update for the logbook.")); }
+            RadioModel radio(pose.ownRadio ? RadioModel::Role::Local : RadioModel::Role::Remote);
+            radio.setLogbook(&log);
+            auto* const signer = new LotwSigner(&log, &radio);
+            signer->runnerForTest().setPlacesForTest(pose.hasTqsl ? QStringList{tqsl.fileName()} : QStringList(), {places.fileName()});
+            new WsjtxLogging(radio.wsjtx(), [&log] { return &log; }, folder.filePath(QStringLiteral("waiting.json")), &radio, {60000, 0});
+            auto* const wavelog = new WavelogSync([] { return std::optional<WavelogRadio>(); }, &radio);
+            SetupDialog dialog(&radio, nullptr, wavelog);
+            dialog.setStationSettingsAvailable(true);
+            for (const QSize size : {QSize(900, 1000), QSize(820, 600)}) {
+                const QString image = size.height() > 600 ? name + QStringLiteral("--tall") : name + QStringLiteral("--short");
+                dialog.resize(size);
+                dialog.selectPage(QLatin1String(pose.page));
+                dialog.show();
+                pump(3 * kDialogSettleMs);
+                QWidget* const page = dialog.realizedPageForTest(QLatin1String(pose.page));
+                if (!page) {
+                    ctx.failure = QStringLiteral("%1: the page did not open").arg(image);
+                    return;
+                }
+                if (pose.press && (size.height() > 600 || QLatin1StringView(pose.page) == u"WSJT-X")) {
+                    pose.press(*page);
+                    pump(2 * kDialogSettleMs);
+                }
+                captureDialog(ctx, &dialog, image);
+                // The rest of a page that is longer than the window.
+                QScrollBar* bar = nullptr;
+                for (QScrollArea* const area : page->findChildren<QScrollArea*>()) {
+                    if (area->verticalScrollBar()->maximum() > 0) { bar = area->verticalScrollBar(); }
+                }
+                if (auto* const area = qobject_cast<QScrollArea*>(page); area && area->verticalScrollBar()->maximum() > 0) { bar = area->verticalScrollBar(); }
+                for (int step = 1; bar && step < 6; ++step) {
+                    const int at = std::min(bar->maximum(), step * bar->pageStep());
+                    bar->setValue(at);
+                    pump(kDialogSettleMs);
+                    captureDialog(ctx, &dialog, image + QStringLiteral("-%1").arg(step + 1));
+                    if (at == bar->maximum()) { break; }
+                }
+                if (bar) { bar->setValue(0); }
+            }
+            dialog.hide();
+        }, true});
+    }
+}
+
 } // namespace
+
+// The screens release 2026.12.3 changed, at the end of this file.
+// `setupPages`: the dialog-setup-* scenes, which the runner looks for in
+// setupPageScenes only; otherwise all the others.
+void appendReleaseScenes(QVector<Scene>& scenes, bool setupPages);
 
 QVector<Scene> fixedScenes()
 {
     QVector<Scene> scenes;
+
+    appendLogbookScenes(scenes);
+    appendLogbookSetupScenes(scenes);
 
     scenes.append({QStringLiteral("baseline-default"), QStringLiteral("1"), false,
                    [](SceneContext& ctx) {
@@ -12683,6 +14662,7 @@ QVector<Scene> fixedScenes()
     appendInventoryDialogScenes(scenes);
     appendRoundtableScenes(scenes);
     appendMenuScenes(scenes);
+    appendReleaseScenes(scenes, false);
     return scenes;
 }
 
@@ -13380,6 +15360,7 @@ void sceneRecordingsSetup(SceneContext& ctx, const QString& name, bool sdCard)
     QJsonObject settings{{QStringLiteral("keepMyVoice"), true},  {QStringLiteral("sidesApart"), false},
                          {QStringLiteral("autoStart"), false},   {QStringLiteral("autoStop"), true},
                          {QStringLiteral("quietMinutes"), 2},    {QStringLiteral("format"), QStringLiteral("mp3")},
+                         {QStringLiteral("receiveLevelDb"), -3}, {QStringLiteral("myVoiceLevelDb"), -3},
                          {QStringLiteral("disk"), QString()},    {QStringLiteral("disks"), disks}};
     auto* access = new FakeRecordingsAccess(ctx.window);
     QJsonObject doc = FakeRecordingsAccess::document({}, 1, QString(), settings);
@@ -13388,6 +15369,8 @@ void sceneRecordingsSetup(SceneContext& ctx, const QString& name, bool sdCard)
     index0.insert(QStringLiteral("usedBytes"), qint64(1400) * 1000 * 1000);
     index0.insert(QStringLiteral("freeBytes"), (sdCard ? 58 : 412) * gb);
     doc.insert(QStringLiteral("index"), index0);
+    // The SD card scene is also an older Core, with no recording levels.
+    access->version = sdCard ? RecordingsSetupPage::kLevelsVersion - 1 : RecordingsSetupPage::kLevelsVersion;
     access->setDocument(doc);
     page->setAccess(access);
     pump(kTabSettleMs);
@@ -13759,7 +15742,1556 @@ QVector<Scene> setupPageScenes(MainWindow* window)
         }});
     }
     dialog->close();
+    appendReleaseScenes(scenes, true);
     return scenes;
+}
+
+// ---- the screens release 2026.12.3 changed ---------------------------------
+//
+// States the page and window scenes above do not reach: an older Core, a
+// value set, a calibration under way, a meter that sends. Each uses a radio
+// model of its own, so nothing here changes the window's, and nothing
+// connects, keys or opens a device.
+
+namespace {
+
+constexpr auto kReleaseMac = "02:00:00:00:12:03";
+
+// A radio model that says it is connected to `model`. It has no connection.
+std::unique_ptr<RadioModel> releaseRadio(HPSDRModel model)
+{
+    auto radio = std::make_unique<RadioModel>();
+    radio->setHpsdrModelForTest(model);
+    RadioInfo info;
+    info.macAddress = QString::fromLatin1(kReleaseMac);
+    info.boardType = radio->hardwareProfile().effectiveBoard;
+    radio->setLastRadioInfoForTest(info);
+    radio->setConnectionStateForTest(ConnectionState::Connected);
+    radio->addSlice(QStringLiteral("pan-0"));
+    CalibrationController& cal = radio->calibrationControllerMutable();
+    cal.setMacAddress(QString::fromLatin1(kReleaseMac));
+    cal.load();
+    if (cal.paCalProfile().boardClass == PaCalBoardClass::None) {
+        cal.setPaCalProfile(PaCalProfile::defaults(paCalBoardClassFor(model)));
+    }
+    if (PaProfileManager* profiles = radio->paProfileManager()) {
+        profiles->setMacAddress(QString::fromLatin1(kReleaseMac));
+        profiles->load(model);
+    }
+    return radio;
+}
+
+// A window's model on a Core that has none of this release's features.
+struct OlderCore {
+    Test::FakeStationLink link;
+    RadioModel model{RadioModel::Role::Remote};
+
+    OlderCore()
+    {
+        model.setHpsdrModelForTest(HPSDRModel::ANVELINAPRO3);
+        model.attachStation(&link);
+        model.setConnectionStateForTest(ConnectionState::Connected);
+        model.setStationAnfTuningVersion(0);
+        model.setStationApfShapeVersion(0);
+        model.setStationWattMeterCorrectionVersion(0);
+        model.setStationPowerLimitsVersion(0);
+        model.setStationPaGainCalibrationVersion(0);
+        model.setStationPulsedTuneVersion(0);
+        // As a remote window has them once it is connected: the Core's
+        // receiver, and the radio's own table until the Core's arrives.
+        model.addSliceWithStationId(0);
+        model.calibrationControllerMutable().setPaCalProfile(
+            PaCalProfile::defaults(paCalBoardClassFor(HPSDRModel::ANVELINAPRO3)));
+    }
+    ~OlderCore() { model.detachStation(); }
+};
+
+// Setup over `model`, on a page and tab, with `show` scrolled into view.
+std::unique_ptr<SetupDialog> releaseSetup(SceneContext& ctx, RadioModel* model, const QString& page,
+                                          const QStringList& tabs = {}, const QString& show = {})
+{
+    prepareForDialog(ctx);
+    auto dialog = std::make_unique<SetupDialog>(model);
+    dialog->selectPage(page);
+    dialog->show();
+    pump(kDialogSettleMs);
+    poseSetupTree(dialog.get(), page);
+    if (!selectSetupTabs(ctx, dialog.get(), tabs)) {
+        return nullptr;
+    }
+    if (!show.isEmpty()) {
+        QWidget* target = nullptr;
+        for (QWidget* w : dialog->findChildren<QWidget*>()) {
+            const auto* box = qobject_cast<QGroupBox*>(w);
+            if (w->objectName() == show || (box != nullptr && box->title() == show)) {
+                target = w;
+            }
+        }
+        if (target == nullptr) {
+            ctx.failure = QStringLiteral("Setup > %1 has no %2").arg(page, show);
+            return nullptr;
+        }
+        for (QWidget* up = target->parentWidget(); up != nullptr; up = up->parentWidget()) {
+            if (auto* area = qobject_cast<QScrollArea*>(up)) {
+                area->verticalScrollBar()->setValue(target->mapTo(area->widget(), QPoint()).y() - kScrollOverlapPx);
+                break;
+            }
+        }
+        pump(kTabSettleMs);
+    }
+    clearScrollBarHover(dialog.get());
+    return dialog;
+}
+
+// Runs `open`, which blocks in a modal dialog, and grabs that dialog. Not
+// captureModal: Setup, under it, is a visible QDialog too.
+void captureOverSetup(SceneContext& ctx, const QString& name, const std::function<void()>& open)
+{
+    bool shown = false;
+    QTimer::singleShot(kDialogSettleMs, ctx.window, [&ctx, &shown, name] {
+        QWidget* const dialog = QApplication::activeModalWidget();
+        if (dialog == nullptr) { return; }
+        shown = true;
+        captureDialog(ctx, dialog, name);
+        dialog->close();
+    });
+    open();
+    pump(kDialogSettleMs);
+    if (!shown && ctx.failure.isEmpty()) {
+        ctx.failure = QStringLiteral("%1: the dialog never opened").arg(name);
+    }
+}
+
+enum class CalPose { Idle, Prompt, Keyed, Keep, Results, Question, CopyBands };
+
+// The PA Gain calibration box against a fake power amplifier.
+void scenePaGainCalibration(SceneContext& ctx, const QString& name, CalPose pose)
+{
+    PaGainCalTest::FakePaHost host;
+    const auto radio = releaseRadio(HPSDRModel::ANVELINAPRO3);
+    PaGainCalibrationRun::Timings timings;
+    timings.pollMs = 1;
+    timings.capMs = pose == CalPose::Keyed ? 60000 : 40;
+    timings.pauseMs = 0;
+    timings.agreement = 0.02;
+    radio->paGainCalibrationService()->setHostForTest(&host);
+    radio->paGainCalibrationService()->setTimingsForTest(timings);
+    host.trueGain[int(Band::Band20m)] = 48.0;
+    const auto dialog = releaseSetup(ctx, radio.get(), QStringLiteral("PA Gain"));
+    auto* page = dialog ? dialog->findChild<PaGainByBandPage*>() : nullptr;
+    if (page == nullptr) {
+        ctx.failure = QStringLiteral("%1: no PA Gain page").arg(name);
+        return;
+    }
+    using State = PaGainCalibrationRun::State;
+    const auto waitFor = [&](State state) {
+        QElapsedTimer t;
+        t.start();
+        while (radio->paGainCalibrationStatus().state != state && t.elapsed() < 10000) {
+            pump(5);
+        }
+        if (radio->paGainCalibrationStatus().state != state && ctx.failure.isEmpty()) {
+            ctx.failure = QStringLiteral("%1: the calibration did not get to state %2").arg(name).arg(int(state));
+        }
+    };
+    const auto start = [&](const QVector<Band>& bands) {
+        for (int i = 0; i <= int(Band::Band6m); ++i) {
+            page->calibrationBandCheckForTest(Band(i))->setChecked(bands.contains(Band(i)));
+        }
+        page->setLoadConfirmedForTest(true);
+        page->calStartButtonForTest()->click();
+        waitFor(State::AwaitSteps);
+    };
+    if (pose == CalPose::Question) {
+        captureOverSetup(ctx, name, [page] { page->calStartButtonForTest()->click(); });
+    } else if (pose == CalPose::CopyBands) {
+        PaProfileManager* const profiles = radio->paProfileManager();
+        const PaProfile second = *profiles->activeProfile();
+        profiles->saveProfile(QStringLiteral("Bench 100 W"), second);
+        captureOverSetup(ctx, name, [page] { page->copyBandsButtonForTest()->click(); });
+    } else {
+        if (pose == CalPose::Prompt) {
+            start({Band::Band20m, Band::Band17m});
+        } else if (pose == CalPose::Keyed) {
+            start({Band::Band20m});
+            host.frozenSample = true;
+            host.lastForward = 9.2;
+            page->calGoButtonForTest()->click();
+        } else if (pose != CalPose::Idle) {
+            start({Band::Band20m, Band::Band17m});
+            page->calGoButtonForTest()->click();
+            waitFor(State::AwaitFull);
+            page->calGoButtonForTest()->click();
+            waitFor(State::AwaitSteps);
+            (pose == CalPose::Keep ? page->calStopButtonForTest() : page->calSkipButtonForTest())->click();
+            waitFor(pose == CalPose::Keep ? State::AskKeep : State::Done);
+        }
+        pump(kDialogSettleMs);
+        for (QScrollArea* area : page->findChildren<QScrollArea*>()) {
+            if (area->objectName() != QLatin1String("paGainTableFrame")) {
+                area->verticalScrollBar()->setValue(area->verticalScrollBar()->maximum());
+            }
+        }
+        if (ctx.failure.isEmpty()) {
+            captureDialog(ctx, dialog.get(), name);
+        }
+    }
+    radio->requestPaGainCalibrationStop();
+    radio->answerPaGainCalibrationKeep(false);
+}
+
+// A panel `width` wide, in a tool window over the main window.
+void capturePanel(SceneContext& ctx, const QString& name, QWidget* panel, int width)
+{
+    prepareForDialog(ctx);
+    QWidget host(ctx.window, Qt::Tool);
+    host.setObjectName(QStringLiteral("ReleasePanelHost"));
+    host.setAttribute(Qt::WA_StyledBackground);
+    auto* column = new QVBoxLayout(&host);
+    column->setContentsMargins(0, 0, 0, 0);
+    column->addWidget(panel);
+    column->addStretch();
+    host.setFixedWidth(width);
+    host.show();
+    pump(kDialogSettleMs);
+    host.adjustSize();
+    captureDialog(ctx, &host, name);
+    column->removeWidget(panel);
+    panel->setParent(nullptr);
+}
+
+// The docked panel's default width.
+constexpr int kReleasePanelPx = 260;
+
+void appendReleaseSetupScenes(QVector<Scene>& scenes)
+{
+    const auto add = [&scenes](const QString& name, const std::function<void(SceneContext&, const QString&)>& run) {
+        scenes.append({name, QStringLiteral("2v"), true, [name, run](SceneContext& ctx) { run(ctx, name); }});
+    };
+    // This release's settings on a Core that does not have them.
+    const struct { const char* name; const char* page; const char* tab; const char* show; } older[] = {
+        {"dialog-remote-setup-nr-anf--anf--older-core", "NR/ANF", "ANF", ""},
+        {"dialog-remote-setup-cw--older-core", "CW", "", "APF"},
+        {"dialog-remote-setup-pa-gain--older-core", "PA Gain", "", "paGainCalibrationPanel"},
+        {"dialog-remote-setup-watt-meter--older-core", "Watt Meter", "", "wattMeterCorrectionGroup"},
+        {"dialog-remote-setup-power--older-core", "Power", "", "grpPowerLimits"},
+        {"dialog-remote-setup-power--pulsed-tune-older-core", "Power", "", "chkPulsedTune"}};
+    for (const auto& s : older) {
+        add(QString::fromLatin1(s.name),
+            [page = QString::fromLatin1(s.page), tab = QString::fromLatin1(s.tab),
+             show = QString::fromLatin1(s.show)](SceneContext& ctx, const QString& name) {
+            OlderCore core;
+            const auto dialog = releaseSetup(ctx, &core.model, page,
+                                             tab.isEmpty() ? QStringList() : QStringList{tab}, show);
+            if (!dialog) { return; }
+            // What the main window pushes once this window may transmit, so
+            // only what the Core lacks is gray.
+            dialog->setTransmitPermitted(true);
+            constexpr int kNewestTransmitSettings = 20;   // past the newest version
+            for (int version = 1; version <= kNewestTransmitSettings; ++version) {
+                dialog->setTransmitSettingsPermitted(true, QString(), version);
+            }
+            pump(kTabSettleMs);
+            captureDialog(ctx, dialog.get(), name);
+        });
+    }
+    // Every slider gray: a window with no Core.
+    for (const char* tab : {"NR2", "NR4"}) {
+        add(QStringLiteral("dialog-remote-setup-nr-anf--%1--no-core").arg(QString::fromLatin1(tab).toLower()),
+            [tab = QString::fromLatin1(tab)](SceneContext& ctx, const QString& name) {
+            RadioModel model{RadioModel::Role::Remote};
+            const auto dialog = releaseSetup(ctx, &model, QStringLiteral("NR/ANF"), {tab});
+            if (!dialog) { return; }
+            dialog->setStationSettingsAvailable(false, QStringLiteral("Connect to a Core to change this."));
+            captureDialog(ctx, dialog.get(), name);
+        });
+    }
+    add(QStringLiteral("dialog-setup-watt-meter--corrected"), [](SceneContext& ctx, const QString& name) {
+        const auto radio = releaseRadio(HPSDRModel::ANVELINAPRO3);
+        const auto dialog = releaseSetup(ctx, radio.get(), QStringLiteral("Watt Meter"), {},
+                                         QStringLiteral("wattMeterCorrectionGroup"));
+        if (dialog) { captureDialog(ctx, dialog.get(), name); }
+    });
+    add(QStringLiteral("dialog-setup-power--limits-set"), [](SceneContext& ctx, const QString& name) {
+        const auto radio = releaseRadio(HPSDRModel::ANVELINAPRO3);
+        radio->requestPowerLimit(false, Band::Band20m, 40);
+        radio->requestPowerLimit(true, Band::Band20m, 55);
+        radio->requestPowerLimit(false, Band::Band160m, 0);
+        const auto dialog = releaseSetup(ctx, radio.get(), QStringLiteral("Power"), {},
+                                         QStringLiteral("grpPowerLimits"));
+        if (dialog) { captureDialog(ctx, dialog.get(), name); }
+    });
+    // Pulsed TUNE's rows, on: pulses that fit, and an on time that does not.
+    for (const bool fits : {true, false}) {
+        add(fits ? QStringLiteral("dialog-setup-power--pulsed-tune-on")
+                 : QStringLiteral("dialog-setup-power--pulsed-tune-does-not-fit"),
+            [fits](SceneContext& ctx, const QString& name) {
+            const auto radio = releaseRadio(HPSDRModel::ANVELINAPRO3);
+            TransmitModel& tx = radio->transmitModel();
+            tx.setPulsedTuneMinOnMs(safety::PulsedTuneSampleGate::kMinFullPowerPairedMs);
+            tx.setPulsedTune(true);
+            if (!fits) { tx.setPulsedTuneOnPercent(90); }
+            const auto dialog = releaseSetup(ctx, radio.get(), QStringLiteral("Power"), {},
+                                             QStringLiteral("chkPulsedTune"));
+            if (dialog) { captureDialog(ctx, dialog.get(), name); }
+        });
+    }
+    // The output pins while TUNE is on, and open again after it.
+    for (const bool after : {false, true}) {
+        add(after ? QStringLiteral("dialog-setup-oc-outputs--after-tune")
+                  : QStringLiteral("dialog-setup-oc-outputs--tune-on"),
+            [after](SceneContext& ctx, const QString& name) {
+            const auto radio = releaseRadio(HPSDRModel::ANVELINAPRO3);
+            const auto dialog = releaseSetup(ctx, radio.get(), QStringLiteral("Hardware Config"));
+            auto* page = dialog ? dialog->findChild<HardwarePage*>() : nullptr;
+            if (page == nullptr) {
+                ctx.failure = QStringLiteral("%1: no Hardware Config page").arg(name);
+                return;
+            }
+            page->onCurrentRadioChanged(posedRadio(HPSDRHW::OrionMKII, HPSDRModel::ANVELINAPRO3));
+            if (!selectSetupTabs(ctx, dialog.get(), {QStringLiteral("OC Outputs")})) { return; }
+            radio->transmitModel().setTune(true);
+            pump(kTabSettleMs);
+            if (after) {
+                radio->transmitModel().setTune(false);
+                pump(kTabSettleMs);
+            }
+            captureDialog(ctx, dialog.get(), name);
+        });
+    }
+    // The table after a calibration saved new gains for 40 m and 20 m, with
+    // the page open.
+    add(QStringLiteral("dialog-setup-pa-gain--table-after-calibration"),
+        [](SceneContext& ctx, const QString& name) {
+        const auto radio = releaseRadio(HPSDRModel::ANVELINAPRO3);
+        PaProfileManager* const profiles = radio->paProfileManager();
+        const QString copy = QStringLiteral("AutoCal 2026-12-26 ANVELINAPRO3");
+        PaProfile calibrated(copy, HPSDRModel::FIRST, /*isFactoryDefault=*/false);
+        calibrated.copySettings(*profiles->activeProfile());
+        profiles->saveProfile(copy, calibrated);
+        profiles->setActiveProfile(copy);
+        const auto dialog = releaseSetup(ctx, radio.get(), QStringLiteral("PA Gain"));
+        if (!dialog) { return; }
+        calibrated.setGainForBand(Band::Band40m, 48.7f);
+        calibrated.setGainForBand(Band::Band20m, 47.3f);
+        for (int step = 0; step < 9; ++step) {
+            calibrated.setAdjust(Band::Band40m, step, 0.9f - 0.1f * float(step));
+            calibrated.setAdjust(Band::Band20m, step, 1.8f - 0.2f * float(step));
+        }
+        profiles->saveProfile(copy, calibrated);
+        pump(kTabSettleMs);
+        captureDialog(ctx, dialog.get(), name);
+    });
+    const struct { const char* name; CalPose pose; } calibration[] = {
+        {"dialog-setup-pa-gain--calibration-idle", CalPose::Idle},
+        {"dialog-setup-pa-gain--calibration-prompt", CalPose::Prompt},
+        {"dialog-setup-pa-gain--calibration-keyed", CalPose::Keyed},
+        {"dialog-setup-pa-gain--calibration-keep", CalPose::Keep},
+        {"dialog-setup-pa-gain--calibration-results", CalPose::Results},
+        {"dialog-pa-gain-calibration-question", CalPose::Question},
+        {"dialog-pa-gain-copy-bands", CalPose::CopyBands}};
+    for (const auto& s : calibration) {
+        add(QString::fromLatin1(s.name), [pose = s.pose](SceneContext& ctx, const QString& name) {
+            scenePaGainCalibration(ctx, name, pose);
+        });
+    }
+    // The searchable action list, whole and searched, with a refused action's row.
+    for (const bool searched : {false, true}) {
+        add(searched ? QStringLiteral("dialog-action-search--searched") : QStringLiteral("dialog-action-search"),
+            [searched](SceneContext& ctx, const QString& name) {
+            const auto radio = releaseRadio(HPSDRModel::ANVELINAPRO3);
+            const auto dialog = releaseSetup(ctx, radio.get(), QStringLiteral("MIDI"));
+            auto* combo = dialog ? dialog->findChild<ActionSearchCombo*>() : nullptr;
+            if (combo == nullptr) {
+                ctx.failure = QStringLiteral("%1: no action list on the MIDI page").arg(name);
+                return;
+            }
+            combo->setEnabled(true);
+            combo->showPopup();
+            auto* popup = combo->findChild<QFrame*>(QStringLiteral("actionSearchPopup"));
+            if (popup == nullptr) {
+                ctx.failure = QStringLiteral("%1: the action list did not open").arg(name);
+                return;
+            }
+            if (searched) { combo->searchFieldForTest()->setText(QStringLiteral("nr")); }
+            captureDialog(ctx, popup, name);
+            popup->close();
+        });
+    }
+}
+
+void appendReleaseTransmitScenes(QVector<Scene>& scenes)
+{
+    enum class Tx { LimitsOff, LimitsSet, LimitsOlderCore, Pulsing, LightsIdle, LightsTalking, LightsLoud, LightsOlderCore };
+    const struct { const char* name; Tx pose; } poses[] = {
+        {"dialog-tx-panel--limits-off", Tx::LimitsOff},
+        {"dialog-tx-panel--limits-set", Tx::LimitsSet},
+        {"dialog-tx-panel--limits-older-core", Tx::LimitsOlderCore},
+        {"dialog-tx-panel--pulsing", Tx::Pulsing},
+        {"dialog-tx-panel--stage-lights-idle", Tx::LightsIdle},
+        {"dialog-tx-panel--stage-lights-talking", Tx::LightsTalking},
+        {"dialog-tx-panel--stage-lights-too-loud", Tx::LightsLoud},
+        {"dialog-tx-panel--stage-lights-older-core", Tx::LightsOlderCore}};
+    for (const auto& s : poses) {
+        const QString name = QString::fromLatin1(s.name);
+        scenes.append({name, QStringLiteral("2v"), true, [name, pose = s.pose](SceneContext& ctx) {
+            const bool limits = pose == Tx::LimitsOff || pose == Tx::LimitsSet || pose == Tx::Pulsing;
+            const auto radio = limits ? releaseRadio(HPSDRModel::ANVELINAPRO3) : nullptr;
+            OlderCore core;
+            RadioModel* const model = limits ? radio.get() : &core.model;
+            model->transmitModel().setPower(80);
+            const Band band = Band::Band20m;
+            if (SliceModel* slice = model->activeSlice()) { slice->setFrequency(14.2e6); }
+            model->transmitModel().setTunePowerForBand(band, 30);
+            if (pose == Tx::LimitsSet) {
+                model->requestPowerLimit(false, band, 40);
+                model->requestPowerLimit(true, band, 55);
+            }
+            auto applet = std::make_unique<TxApplet>(model);
+            const bool lights = !limits && pose != Tx::LimitsOlderCore;
+            applet->stageLightsAction()->setChecked(lights);
+            if (lights) {
+                TransmitModel& tx = model->transmitModel();
+                tx.setTxLevelerOn(true);
+                tx.setTxEqEnabled(true);
+                tx.setCfcEnabled(pose == Tx::LightsLoud);
+                tx.setCpdrOn(true);
+                if (pose == Tx::LightsOlderCore) { applet->setStageLightsAvailable(false); }
+            }
+            // The levels go in just before the grab, past the timers' stop.
+            const auto before = ctx.beforeGrab;
+            ctx.beforeGrab = [&](QWidget* w) {
+                if (before) { before(w); }
+                auto* tools = model->findChild<AudioTools*>();
+                if (tools != nullptr && pose == Tx::LightsTalking) {
+                    emit tools->audioFrame(-1, {}, 0, {-20.0, -14.0, -60.0, -7.0, -9.0, -3.0});
+                } else if (tools != nullptr && pose == Tx::LightsLoud) {
+                    emit tools->audioFrame(-1, {}, 0, {-20.0, -6.0, -3.0, 2.1, -4.0, -1.0});
+                }
+            };
+            if (pose == Tx::Pulsing) {
+                // The TUNE button as it looks while TUNE pulses; nothing keys.
+                QPushButton* const tune = applet->tuneButton();
+                const QSignalBlocker blocked(tune);
+                tune->setChecked(true);
+                model->transmitModel().setTunePulsing(true);
+            }
+            capturePanel(ctx, name, applet.get(), kReleasePanelPx);
+            ctx.beforeGrab = before;
+            if (!ctx.failure.isEmpty() || lights || pose == Tx::Pulsing) { return; }
+            // The right-click menus of RF Power and Tune.
+            for (const bool tune : {false, true}) {
+                QMenu menu(ctx.window);
+                applet->fillPowerLimitMenu(menu, tune);
+                menu.popup(ctx.window->mapToGlobal(QPoint(40, 40)));
+                const QString stem = name + (tune ? QStringLiteral("--menu-tune") : QStringLiteral("--menu-rf-power"));
+                captureDialog(ctx, &menu, stem);
+                QAction* entry = menu.actions().value(0);
+                if (entry != nullptr && entry->isEnabled() && entry->menu() != nullptr) {
+                    entry->menu()->popup(ctx.window->mapToGlobal(QPoint(80, 80)));
+                    captureDialog(ctx, entry->menu(), stem + QStringLiteral("-choices"));
+                    entry->menu()->close();
+                }
+                menu.close();
+            }
+        }});
+    }
+}
+
+// A WaveNode on the bench: the meters found, and the bytes each read gives.
+class PreviewWaveNode final : public WaveNodeInput {
+public:
+    PreviewWaveNode(QList<Device> found, Fault fault, bool sends)
+        : m_found(std::move(found)), m_fault(fault), m_sends(sends) {}
+    Fault scan(QList<Device>* found) override { *found = m_found; return Fault::None; }
+    Fault open(const Device&) override { return m_fault; }
+    bool read(QByteArray* bytes) override
+    {
+        *bytes = m_sends ? packet() : QByteArray();
+        return true;
+    }
+    void close() override {}
+    int pollMs() const override { return 100; }
+
+private:
+    // docs/protocols/wavenode-usb.md: about 100 W forward on sensor 1.
+    QByteArray packet()
+    {
+        QByteArray p(64, '\0');
+        const auto put = [&p](int at, double volts) {
+            const int count = int(std::lround(volts / 3.6 * 4095));
+            p[at] = char(count & 0xff);
+            p[at + 1] = char(count >> 8);
+        };
+        p[0] = 0x01;
+        put(1, 1.0);
+        put(3, 0.2);
+        put(17, 1.4);
+        p[56] = char(m_number++);
+        p[61] = char(0xff);
+        p[62] = char(0xf0);
+        return p;
+    }
+
+    QList<Device> m_found;
+    Fault m_fault;
+    bool m_sends;
+    quint8 m_number{0};
+};
+
+QDialog* openFromMenu(QMenu& menu, const QString& words, QWidget& owner)
+{
+    for (QAction* action : menu.actions()) {
+        if (action->text().contains(words)) { action->trigger(); }
+    }
+    return owner.findChild<QDialog*>();
+}
+
+void appendReleaseAccessoryScenes(QVector<Scene>& scenes)
+{
+    using Fault = WaveNodeInput::Fault;
+    enum class Wave { NoneFound, Off, Waiting, Live, Missing, NoDriver, Denied, Busy, OlderCore };
+    const struct { const char* name; Wave pose; } waves[] = {
+        {"none-found", Wave::NoneFound}, {"off", Wave::Off}, {"waiting", Wave::Waiting}, {"live", Wave::Live},
+        {"missing", Wave::Missing}, {"no-driver", Wave::NoDriver}, {"denied", Wave::Denied}, {"busy", Wave::Busy},
+        {"older-core", Wave::OlderCore}};
+    for (const auto& s : waves) {
+        const QString name = QStringLiteral("dialog-wavenode--") + QLatin1String(s.name);
+        scenes.append({name, QStringLiteral("2v"), true, [name, pose = s.pose](SceneContext& ctx) {
+            prepareForDialog(ctx);
+            const WaveNodeInput::Device meter{WaveNodeInput::kUsbId, QStringLiteral("WN200123"), 1};
+            RadioModel model(pose == Wave::OlderCore ? RadioModel::Role::Remote : RadioModel::Role::Local);
+            // The window's own reader stands aside for the bench's.
+            qDeleteAll(model.findChildren<WaveNodeUsb*>());
+            const Fault fault = pose == Wave::NoDriver ? Fault::NoDriver : pose == Wave::Denied ? Fault::Denied
+                : pose == Wave::Busy ? Fault::Busy : Fault::None;
+            const bool found = pose != Wave::NoneFound && pose != Wave::Missing;
+            auto* usb = new WaveNodeUsb(&model, pose == Wave::OlderCore ? nullptr
+                : std::make_unique<PreviewWaveNode>(found ? QList<WaveNodeInput::Device>{meter}
+                                                          : QList<WaveNodeInput::Device>{}, fault, pose == Wave::Live));
+            if (pose != Wave::NoneFound && pose != Wave::Off && pose != Wave::OlderCore) {
+                usb->select(false, meter.serial);
+            }
+            QWidget owner(ctx.window);
+            QMenu menu;
+            registerAudioTools(&menu, &model, &owner);
+            QDialog* dialog = openFromMenu(menu, QStringLiteral("WaveNode"), owner);
+            pump(1500);
+            captureDialog(ctx, dialog, name);
+            if (pose == Wave::Live && ctx.failure.isEmpty()) {
+                ContainerContentRegistry registry;
+                registerWaveNode(registry, &model);
+                QWidget* panel = registry.createWidget(
+                    registry.makeEntry(QStringLiteral("meter.waveNodePanel")), &owner);
+                if (panel == nullptr) {
+                    ctx.failure = QStringLiteral("no WaveNode container panel");
+                    return;
+                }
+                panel->setParent(ctx.window, Qt::Tool);
+                panel->resize(kReleasePanelPx, 180);
+                panel->show();
+                pump(1000);
+                captureDialog(ctx, panel, QStringLiteral("dialog-wavenode--live--container"));
+                delete panel;
+            }
+            AppSettings::instance().remove(QStringLiteral("WaveNodeUsb/Device"));
+        }});
+    }
+
+    enum class Auto { Idle, PortBusy, OlderCore, On, Unconfirmed, Transmitting, ReadOnly };
+    const struct { const char* name; Auto pose; } autos[] = {
+        {"idle", Auto::Idle}, {"port-busy", Auto::PortBusy}, {"older-core", Auto::OlderCore}, {"on", Auto::On},
+        {"unconfirmed", Auto::Unconfirmed}, {"transmitting", Auto::Transmitting}, {"read-only", Auto::ReadOnly}};
+    for (const auto& s : autos) {
+        const QString name = QStringLiteral("dialog-hf-auto--") + QLatin1String(s.name);
+        scenes.append({name, QStringLiteral("2v"), true, [name, pose = s.pose](SceneContext& ctx) {
+            prepareForDialog(ctx);
+            // The Core's side of the link, played here.
+            QJsonObject tuner{{"allowed", pose != Auto::ReadOnly}, {"following", pose == Auto::Unconfirmed},
+                              {"refusal", ""}, {"frequencyRefusal", ""}, {"status", ""}};
+            if (pose == Auto::Unconfirmed) { tuner["status"] = QStringLiteral("The tuner did not confirm."); }
+            if (pose == Auto::Transmitting || pose == Auto::ReadOnly) {
+                tuner["refusal"] = tuner["frequencyRefusal"] = pose == Auto::ReadOnly
+                    ? QStringLiteral("Turn on Allow control first.")
+                    : QStringLiteral("Wait until the radio stops transmitting.");
+            }
+            HfAutoMonitor input;
+            quint32 id = 0;
+            QObject::connect(&input, &HfAutoMonitor::readCore, &input, [&] {
+                if (input.beginRequest(++id)) {
+                    input.acceptReply(id, QStringLiteral("20 77013764000400802a007ec1"));
+                }
+            });
+            QObject::connect(input.control(), &HfAutoControl::requestCore, &input, [&] {
+                if (input.control()->beginRequest(++id)) {
+                    input.control()->acceptReply(id, QString::fromUtf8(QJsonDocument(tuner).toJson()));
+                }
+            });
+            if (pose != Auto::Idle && pose != Auto::PortBusy) {
+                input.offerCore(true);
+                input.chooseCore();
+                input.control()->offerCore(pose != Auto::OlderCore);
+            }
+            QWidget owner(ctx.window);
+            QMenu menu;
+            registerHfAutoTools(&menu, &input, &owner);
+            QDialog* dialog = openFromMenu(menu, QString(), owner);
+            pump(900);
+            if (dialog != nullptr && pose == Auto::PortBusy) {
+                // The words a busy port gives, without opening a real port.
+                // The panel writes its note again on a timer: stopped.
+                for (QTimer* timer : dialog->findChildren<QTimer*>()) { timer->stop(); }
+                if (auto* note = dialog->findChild<QLabel*>(QStringLiteral("hfAutoNote"))) {
+                    note->setText(QStringLiteral("Could not open /dev/cu.usbserial-AB0123CD. If another tuner "
+                                                 "program is running, close it. Only one program can use the "
+                                                 "tuner's cable at a time."));
+                }
+            }
+            captureDialog(ctx, dialog, name);
+        }});
+    }
+    // The front panel's own page, with the searchable action lists.
+    scenes.append({QStringLiteral("dialog-front-panel-settings"), QStringLiteral("2v"), true, [](SceneContext& ctx) {
+        prepareForDialog(ctx);
+        AndromedaPanel panel(ctx.window);
+        const std::unique_ptr<QWidget> page(panel.createSettings(nullptr));
+        page->setParent(ctx.window, Qt::Tool);
+        page->resize(kSetupMinimumSize);
+        page->show();
+        captureDialog(ctx, page.get(), QStringLiteral("dialog-front-panel-settings"));
+    }});
+    // PureSignal's readings with peaks too low to calibrate on.
+    scenes.append({QStringLiteral("dialog-puresignal-low-peaks"), QStringLiteral("2v"), true, [](SceneContext& ctx) {
+        PureSignalInstruments readings(QStringLiteral("preview"), true);
+        Ps3StatusSnapshot status;
+        status.feedbackLevel = 142;
+        status.solutionStatusBits = 0x04;
+        status.successfulCalibrations = 12;
+        status.attemptedCalibrations = 15;
+        status.correctionsApplied = true;
+        status.engineState = 4;
+        readings.setStatus(status, true);
+        capturePanel(ctx, QStringLiteral("dialog-puresignal-low-peaks"), &readings, kReleasePanelPx);
+    }});
+    // Tools > Audio Chain, and the AM Mod Monitor with and without its readings.
+    scenes.append({QStringLiteral("dialog-audio-chain"), QStringLiteral("2v"), true, [](SceneContext& ctx) {
+        prepareForDialog(ctx);
+        QWidget owner(ctx.window);
+        QMenu menu;
+        registerAudioTools(&menu, ctx.model, &owner);
+        captureDialog(ctx, openFromMenu(menu, QStringLiteral("Audio Chain"), owner),
+                      QStringLiteral("dialog-audio-chain"));
+    }});
+    for (const bool remote : {false, true}) {
+        const QString name = remote ? QStringLiteral("dialog-am-mod-monitor--older-core")
+                                    : QStringLiteral("dialog-am-mod-monitor");
+        scenes.append({name, QStringLiteral("2v"), true, [name, remote](SceneContext& ctx) {
+            OlderCore core;
+            const auto radio = releaseRadio(HPSDRModel::ANVELINAPRO3);
+            ModMonitorApplet applet(remote ? &core.model : radio.get());
+            capturePanel(ctx, name, &applet, kReleasePanelPx);
+        }});
+    }
+    scenes.append({QStringLiteral("dialog-display-panel"), QStringLiteral("2v"), true, [](SceneContext& ctx) {
+        DisplayApplet applet(ctx.model);
+        capturePanel(ctx, QStringLiteral("dialog-display-panel"), &applet, kReleasePanelPx);
+        // Every slider at its end, for the longest value of each row.
+        for (auto* slider : applet.findChildren<QSlider*>()) {
+            const QSignalBlocker quiet(ctx.model);
+            slider->setValue(slider->objectName().contains(QLatin1String("Ref")) ? slider->minimum()
+                                                                                 : slider->maximum());
+        }
+        capturePanel(ctx, QStringLiteral("dialog-display-panel--longest"), &applet, kReleasePanelPx);
+    }});
+}
+
+void appendReleaseWindowScenes(QVector<Scene>& scenes)
+{
+    // The flag's DSP tab in CW: the peak filter's type, width and gain.
+    scenes.append({QStringLiteral("flag-tab--dsp-cw-look"), QStringLiteral("2v"), false, [](SceneContext& ctx) {
+        runWindowScene(ctx, cwDigitalPoses(), 0, {}, [](SceneContext& c) {
+            if (VfoWidget* flag = flagA(c)) { flag->showTab(VfoWidget::Tab::Dsp); }
+            pump(kFinalSettleMs);
+        });
+        if (ctx.failure.isEmpty()) { captureWindow(ctx, QStringLiteral("flag-tab--dsp-cw-look")); }
+    }, true});
+    // And with the peak filter on, which shows those three rows.
+    scenes.append({QStringLiteral("flag-tab--dsp-cw-apf-look"), QStringLiteral("2v"), false, [](SceneContext& ctx) {
+        runWindowScene(ctx, cwDigitalPoses(), 0, {}, [](SceneContext& c) {
+            SliceModel* slice = sliceOnPan(c.window, panIdAt(0));
+            VfoWidget* flag = flagA(c);
+            if (slice == nullptr || flag == nullptr) {
+                c.failure = QStringLiteral("no slice or flag");
+                return;
+            }
+            slice->setApfEnabled(true);
+            flag->showTab(VfoWidget::Tab::Dsp);
+            pump(kFinalSettleMs);
+            auto* gain = flag->findChild<QSlider*>(QStringLiteral("apfFlagGainSlider"));
+            if (gain == nullptr || !gain->isVisible()) {
+                c.failure = QStringLiteral("the peak filter's rows are not shown");
+            }
+        });
+        if (ctx.failure.isEmpty()) { captureWindow(ctx, QStringLiteral("flag-tab--dsp-cw-apf-look")); }
+    }, true});
+    // The wheel tunes the digit under the pointer: 1 kHz lit.
+    scenes.append({QStringLiteral("flag-digit-wheel-look"), QStringLiteral("1"), false, [](SceneContext& ctx) {
+        VfoWidget::setWheelTunesDigits(true);
+        runWindowScene(ctx, defaultPoses(), 0, {}, [](SceneContext& c) {
+            VfoWidget* flag = flagA(c);
+            if (flag == nullptr) {
+                c.failure = QStringLiteral("no flag");
+                return;
+            }
+            const QPoint at = flag->digitBoxForTest(3).center();
+            QWidget* target = flag->childAt(at);
+            if (target == nullptr) { target = flag; }
+            QMouseEvent move(QEvent::MouseMove, QPointF(target->mapFrom(flag, at)), QPointF(flag->mapToGlobal(at)),
+                             Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+            QApplication::sendEvent(target, &move);
+            if (flag->litDigitPlaceForTest() != 3) { c.failure = QStringLiteral("the 1 kHz digit is not lit"); }
+        });
+        if (ctx.failure.isEmpty()) { captureWindow(ctx, QStringLiteral("flag-digit-wheel-look")); }
+        VfoWidget::setWheelTunesDigits(false);
+    }, true});
+    // Messages with a button, in the order the window raises them: shown,
+    // then the button. The startup wait, the longest and the shortest.
+    const struct { const char* name; const char* words; const char* button; } buttoned[] = {
+        {"toast-startup-wait", "Waiting for Shack radio to answer. It connects when the radio is ready.",
+         "Stop waiting"},
+        {"toast-take-transmit", "A program asked to transmit, but nothing is going out because this window does "
+         "not have transmit. Shack PC has transmit.", "Take transmit"},
+        {"toast-undo", "Removed 1 expired entry", "Undo"}};
+    for (const auto& t : buttoned) {
+        const QString name = QString::fromLatin1(t.name);
+        scenes.append({name, QStringLiteral("2v"), false,
+                       [name, words = QString::fromLatin1(t.words),
+                        button = QString::fromLatin1(t.button)](SceneContext& ctx) {
+            runPopupScene(ctx, [&](SceneContext& c) {
+                auto* segment = c.window->findChild<ConnectionSegment*>();
+                if (segment == nullptr) {
+                    c.failure = QStringLiteral("no connection segment");
+                    return;
+                }
+                const bool startup = name == QStringLiteral("toast-startup-wait");
+                if (startup) { segment->setStartupWaitText(QStringLiteral("Waiting for radio")); }
+                shootToast<StatusToast>(c, name,
+                    QStringLiteral("the window's words and button, raised in its order; no radio is looked for"),
+                    [&] {
+                        auto* toast = new StatusToast(words, ToastSeverity::Info, StatusToast::kUntilClosed, c.window);
+                        toast->show();
+                        toast->setAction(button, [] {});
+                        toast->move(c.window->mapToGlobal(c.window->rect().bottomRight())
+                                    - QPoint(toast->width() + 16, toast->height() + 60));
+                    });
+                if (startup) { segment->setStartupWaitText({}); }
+            });
+        }});
+    }
+    // Text, Text box and Filter display in containers, then the editor on each.
+    scenes.append({QStringLiteral("container-text-items"), QStringLiteral("2v"), false, [](SceneContext& ctx) {
+        const QString name = QStringLiteral("container-text-items");
+        ParityBuilt built;
+        const QVector<ParityBox> boxes = {
+            {QStringLiteral("Words"), DockEdge::Left,
+             {{QString::fromLatin1(ContainerContentRegistry::kPlainTextCreationId), QStringLiteral("Text")},
+              {QString::fromLatin1(ContainerContentRegistry::kTextBoxCreationId), QStringLiteral("Text box")},
+              {QStringLiteral("TEXT"), QStringLiteral("Text readout")}}},
+            {QStringLiteral("Filter display"), DockEdge::Left, {{QStringLiteral("FILTERDISPLAY")}}}};
+        if (!runParityWindow(ctx, boxes, {{DockEdge::Left, kParitySideStripPx}}, built)) { return; }
+        // The window's own feed needs a receiver and blanks the display
+        // without one, so a frame is given here until the pictures are taken.
+        const auto filters = parityItems<FilterDisplayItem>(ctx, built.containers.at(1));
+        if (filters.isEmpty()) {
+            ctx.failure = QStringLiteral("no filter display in its container");
+            return;
+        }
+        const auto feed = [&filters] {
+            constexpr double kDialHz = 7185000.0;
+            constexpr double kSpanHz = 6000.0;
+            FilterDisplayItem::SliceFilterState state;
+            state.sliceIndex = 0;
+            state.mode = DSPMode::LSB;
+            state.vfoHz = kDialHz;
+            state.rxLowHz = -2850;
+            state.rxHighHz = -150;
+            state.filterName = QStringLiteral("2.7K");
+            QVector<float> trace(FilterDisplayItem::kSpectrumPixels);
+            for (int i = 0; i < trace.size(); ++i) {
+                const float hill = std::exp(-std::pow((i - 430) / 60.0F, 2.0F));
+                trace[i] = -118.0F + 5.0F * std::sin(i * 1.7F) + 45.0F * hill;
+            }
+            for (const auto& [meter, item] : filters) {
+                item->presentFrame(trace, trace, kDialHz, kSpanHz, false, true);
+                item->setSliceFilterState(state);
+                meter->invalidatePresentation(item);
+            }
+        };
+        QTimer feeder;
+        QObject::connect(&feeder, &QTimer::timeout, &feeder, feed);
+        feed();
+        feeder.start(20);
+        captureParityWindow(ctx, name);
+        captureParityContainer(ctx, name + QStringLiteral("--words"), built.containers.at(0));
+        captureParityContainer(ctx, name + QStringLiteral("--filter"), built.containers.at(1));
+        feeder.stop();
+        // The right-click menu of the text item, with Edit text.
+        const auto texts = parityItems<TextOverlayItem>(ctx, built.containers.at(0));
+        if (texts.isEmpty()) {
+            ctx.failure = QStringLiteral("no text item in the Words container");
+            return;
+        }
+        MeterWidget* const words = texts.first().first;
+        shootPopup(ctx, name + QStringLiteral("--menu"), [words] { sendContextMenu(words, middleOf(words)); },
+                   {.anchor = globalAt(words, middleOf(words))});
+        const QStringList keys = {QStringLiteral("text"), QStringLiteral("text-box"), QStringLiteral("text-readout")};
+        for (int i = 0; i < keys.size() && ctx.failure.isEmpty(); ++i) {
+            ContainerSettingsDialog* dialog = openParityDialog(ctx, built.containers.at(0));
+            ContentPropertyEditor* editor =
+                dialog != nullptr ? selectParityEntry(ctx, dialog, built.entries.at(0).value(i)) : nullptr;
+            if (editor != nullptr) {
+                const QString stem = name + QStringLiteral("--editor-") + keys.at(i);
+                captureDialog(ctx, dialog, stem);
+                // Every property, which the dialog shows a few rows of.
+                captureParityEditor(ctx, editor, stem + QStringLiteral("-properties"), keys.at(i));
+            }
+            closeParityDialog(dialog);
+            pump(kFinalSettleMs);
+        }
+    }, true});
+    // Three panels in the bottom strip, the first told to keep its width.
+    for (const bool kept : {false, true}) {
+        const QString name = kept ? QStringLiteral("strip-keep-width--on") : QStringLiteral("strip-keep-width--off");
+        scenes.append({name, QStringLiteral("2v"), false, [name, kept](SceneContext& ctx) {
+            sceneProposedEdges(ctx, name, [kept](SceneContext& c) {
+                const QStringList ids = {addMetersContainer(c, DockEdge::Bottom), addBandContainer(c, DockEdge::Bottom),
+                                         addLevelsContainer(c, DockEdge::Bottom)};
+                auto* manager = c.window->findChild<ContainerManager*>();
+                ContainerWidget* first = manager != nullptr ? manager->container(ids.first()) : nullptr;
+                if (kept && first != nullptr) { emit first->keepWidthRequested(first->width()); }
+            });
+            auto* manager = ctx.window->findChild<ContainerManager*>();
+            ContainerWidget* panel = manager != nullptr ? manager->container(QStringLiteral("preview-meters")) : nullptr;
+            if (!ctx.failure.isEmpty() || panel == nullptr) { return; }
+            const auto shootMenu = [&ctx](ContainerWidget* of, const QString& stem) {
+                QMenu menu(ctx.window);
+                of->populateWorkspaceMenu(menu);
+                menu.popup(ctx.window->mapToGlobal(QPoint(40, 40)));
+                captureDialog(ctx, &menu, stem);
+                menu.close();
+            };
+            shootMenu(panel, name + QStringLiteral("--menu"));
+            // A side strip has no width of its own to keep: gray, with the reason.
+            if (ContainerWidget* side = mainPanel(ctx); side != nullptr && !kept) {
+                shootMenu(side, name + QStringLiteral("--menu-side"));
+            }
+        }, true});
+    }
+}
+
+// ---- receive plugins (FX), RADE2, the PA readings: 2026.12.3's new screens ----
+
+using FxStatus = SliceModel::RxPluginStatus;
+
+constexpr const char* kFxId = "vst3:0011223344556677";
+constexpr const char* kFxName = "Quiet Harbor";
+constexpr const char* kFxVendor = "Example Audio";
+constexpr const char* kFxLongName = "Grandmaster Adaptive Broadband Noise Suppressor Professional Edition";
+constexpr const char* kFxLongVendor = "Northern Example Audio Research and Development Laboratories";
+
+// A made-up plugin's controls: sliders, one with steps, a switch.
+QVector<PluginControl> madeUpControls(int count)
+{
+    QVector<PluginControl> out;
+    const auto add = [&out](const QString& name, const QString& unit, float value, const QString& text, int steps = 0) {
+        PluginControl c;
+        c.parameter.id = quint32(out.size() + 1);
+        c.parameter.name = name;
+        c.parameter.unit = unit;
+        c.parameter.defaultValue = 0.5F;
+        c.parameter.stepCount = steps;
+        c.parameter.isSwitch = steps == 1;
+        c.value = value;
+        c.text = text;
+        out.append(c);
+    };
+    add(QStringLiteral("Strength"), QStringLiteral("%"), 0.62F, QStringLiteral("62"));
+    add(QStringLiteral("Release"), QStringLiteral("ms"), 0.3F, QStringLiteral("180"));
+    add(QStringLiteral("Voice"), {}, 0.5F, QStringLiteral("Bright"), 2);
+    add(QStringLiteral("Hear what is removed"), {}, 0.0F, QStringLiteral("Off"), 1);
+    while (out.size() < count) {
+        add(QStringLiteral("Band %1 threshold").arg(out.size() - 3), QStringLiteral("dB"), 0.4F, QStringLiteral("-24.0"));
+    }
+    out.resize(count);
+    return out;
+}
+
+class MadeUpPlugin final : public AudioPlugin {
+public:
+    explicit MadeUpPlugin(int controls) : m_controls(madeUpControls(controls)) {}
+    PluginDescriptor descriptor() const override
+    {
+        return {QString::fromLatin1(kFxId), QString::fromLatin1(kFxName), QString::fromLatin1(kFxVendor),
+                QStringLiteral("VST3"), {}};
+    }
+    bool prepare(double, int) override { return true; }
+    void processMono(float*, int) noexcept override {}
+    void reset() noexcept override {}
+    QVector<PluginParameter> parameters() const override
+    {
+        QVector<PluginParameter> out;
+        for (const PluginControl& c : m_controls) { out.append(c.parameter); }
+        return out;
+    }
+    float parameterValue(quint32 id) const override { return m_controls.at(int(id) - 1).value; }
+    void setParameterValue(quint32 id, float value) override { m_controls[int(id) - 1].value = value; }
+    QString parameterText(quint32 id, float) const override { return m_controls.at(int(id) - 1).text; }
+    bool hasEditor() const override { return true; }
+    int latencyFrames() const override { return 480; }
+
+private:
+    QVector<PluginControl> m_controls;
+};
+
+// A Core another window controls, and what it said about its plugins.
+struct FxCore {
+    Test::FakeStationLink link;
+    RadioModel model{RadioModel::Role::Remote};
+
+    FxCore()
+    {
+        model.setHpsdrModelForTest(HPSDRModel::ANVELINAPRO3);
+        link.pluginsOffered = true;
+        model.attachStation(&link);
+        model.setConnectionStateForTest(ConnectionState::Connected);
+        model.addSliceWithStationId(0);
+        say("catalog", {{"available", true}, {"scanning", false}, {"plugins", QJsonArray{}}, {"failures", QJsonArray{}}});
+    }
+    ~FxCore() { model.detachStation(); }
+    void say(const char* what, const QJsonObject& document)
+    {
+        model.rxPluginsFacade()->applyStationValue(
+            what, QString::fromUtf8(QJsonDocument(document).toJson(QJsonDocument::Compact)));
+        model.rxPluginsFacade()->noteAvailabilityChanged();
+    }
+    // One plugin on slice A. `count` is how many controls it has.
+    void slice(const QString& status, int count, const QString& name, const QString& vendor)
+    {
+        QJsonArray controls;
+        for (const PluginControl& c : madeUpControls(std::min(count, kMaxPluginControls))) {
+            controls.append(QJsonObject{{"id", qint64(c.parameter.id)}, {"name", c.parameter.name}, {"unit", c.parameter.unit},
+                                        {"value", c.value}, {"default", c.parameter.defaultValue},
+                                        {"steps", c.parameter.stepCount}, {"text", c.text}});
+        }
+        say("slices", {{"slices", QJsonArray{QJsonObject{{"slice", 0}, {"id", QString::fromLatin1(kFxId)}, {"name", name},
+                                                         {"vendor", vendor}, {"on", true}, {"status", status},
+                                                         {"delayMs", 10.0}, {"controlCount", count}, {"controls", controls}}}}});
+    }
+};
+
+// The window's own flag with FX in view. `pose` says how it stands; with a
+// Core the flag is that of a remote window on it.
+void fxScene(SceneContext& ctx, const std::function<void(SceneContext&, VfoWidget*, QPushButton*)>& pose, FxCore* core = nullptr)
+{
+    runWindowScene(ctx, defaultPoses(), 0, {}, [&](SceneContext& c) {
+        VfoWidget* const flag = flagA(c);
+        QPushButton* const fx = flag != nullptr ? flag->fxButtonForTest() : nullptr;
+        if (fx == nullptr) {
+            c.failure = QStringLiteral("no FX button on slice A's flag");
+            return;
+        }
+        SliceModel* const slice = flag->sliceForTest();
+        const auto putBack = qScopeGuard([&] {
+            if (core != nullptr) { flag->setRadioModel(c.model); }
+            slice->setRxPluginId({});
+            slice->setRxPluginOn(false);
+            slice->setRxPluginStatus(FxStatus::None, {}, {}, {});
+        });
+        if (core != nullptr) {
+            const SliceModel* const said = core->model.sliceById(0);
+            slice->setRxPluginId(said->rxPluginId());
+            slice->setRxPluginOn(said->rxPluginOn());
+            slice->setRxPluginStatus(said->rxPluginStatus(), said->rxPluginStatusText(), said->rxPluginName(), said->rxPluginVendor());
+            flag->setRadioModel(&core->model);
+            // As the main window says while this window may transmit.
+            flag->setTransmitPermitted(true);
+            flag->setRxBypassPermitted(true, QString());
+        }
+        if (!openFlagTabFor(c, flag, fx)) {
+            if (c.failure.isEmpty()) { c.failure = QStringLiteral("FX is not shown on the DSP tab"); }
+            return;
+        }
+        pose(c, flag, fx);
+    });
+}
+
+void poseFx(VfoWidget* flag, FxStatus status, const QString& text = {}, const QString& name = QString::fromLatin1(kFxName),
+            const QString& vendor = QString::fromLatin1(kFxVendor))
+{
+    SliceModel* const slice = flag->sliceForTest();
+    if (status != FxStatus::None) { slice->setRxPluginId(QString::fromLatin1(kFxId)); }
+    slice->setRxPluginOn(status != FxStatus::None && status != FxStatus::Off);
+    slice->setRxPluginStatus(status, text, status == FxStatus::None ? QString() : name, status == FxStatus::None ? QString() : vendor);
+    pump(kFinalSettleMs);
+}
+
+void shootFxTip(SceneContext& c, QPushButton* fx, const QString& name)
+{
+    const QPoint local = middleOf(fx);
+    const QPoint global = globalAt(fx, local);
+    shootToolTip(c, name, global, [fx, local, global] {
+        QHelpEvent help(QEvent::ToolTip, local, global);
+        QCoreApplication::sendEvent(fx, &help);
+    });
+}
+
+void shootFxWindow(SceneContext& c, QPushButton* fx, const QString& name)
+{
+    shootPopup(c, name, [fx] { emit fx->customContextMenuRequested(middleOf(fx)); },
+               {.anchor = globalAt(fx, middleOf(fx))});
+}
+
+class MadeUpPluginList final : public PluginListSource {
+public:
+    MadeUpPluginList(int count, bool here, QVector<Failure> failures = {}, bool looking = false)
+        : m_failures(std::move(failures)), m_looking(looking)
+    {
+        setScannedForChooser(true);
+        const char* const words[][2] = {{kFxName, kFxVendor}, {"Clean Signal", "Example Audio"}, {kFxLongName, kFxLongVendor},
+                                        {"Even Keel", ""}, {"Notch Garden", "Sample Sound"}};
+        for (int i = 0; i < count; ++i) {
+            const auto& [name, vendor] = words[i % 5];
+            PluginDescriptor d;
+            d.identifier = QStringLiteral("vst3:%1").arg(i);
+            d.name = QString::fromLatin1(name) + (i < 5 ? QString() : QStringLiteral(" %1").arg(i / 5 + 1));
+            d.vendor = QString::fromLatin1(vendor);
+            if (here) { d.path = QStringLiteral("C:/Program Files/Common Files/VST3/%1.vst3").arg(d.name); }
+            m_plugins.append(d);
+        }
+        std::sort(m_plugins.begin(), m_plugins.end(), [](const auto& a, const auto& b) { return a.name < b.name; });
+    }
+    bool isScanning() const override { return m_looking; }
+    void startScan(bool) override {}
+    QVector<PluginDescriptor> plugins() const override { return m_plugins; }
+    QVector<Failure> failures() const override { return m_failures; }
+
+private:
+    QVector<PluginDescriptor> m_plugins;
+    QVector<Failure> m_failures;
+    bool m_looking;
+};
+
+#if defined(HAVE_PLUGIN_HOST) && defined(NEREUS_PLUGIN_SCAN_HELPER)
+// Looks for plugins with the real helper, in the test's folder only.
+void useTestPluginFolder(const QString& folder)
+{
+    PluginCatalog& catalog = PluginCatalog::instance();
+    catalog.setHelperPathForTest(QStringLiteral(NEREUS_PLUGIN_SCAN_HELPER));
+    catalog.setIncludeStandardFolders(false);
+    catalog.setExtraFolder(folder);
+    catalog.forgetForTest();
+}
+
+// This computer's own plugin, running: a real receiver holds it, and what it
+// says of itself is made up.
+bool runMadeUpPlugin(SceneContext& c, SliceModel* slice, int controls)
+{
+    WdspEngine* const engine = c.model->wdspEngine();
+    if (!engine->isInitialized()) {
+        engine->setSynchronousInitForTest(true);
+        engine->initialize(QDir::tempPath() + QLatin1Char('/'));
+    }
+    RxChannel* const channel = engine->rxChannel(slice->sliceIndex()) != nullptr ? engine->rxChannel(slice->sliceIndex())
+                                                                                  : engine->createRxChannel(slice->sliceIndex());
+    useTestPluginFolder(QStringLiteral(NEREUS_TEST_VST3_DIR));
+    PluginCatalog& catalog = PluginCatalog::instance();
+    catalog.scanBlocking(true);
+    const QVector<PluginDescriptor> found = catalog.plugins();
+    if (channel == nullptr || found.isEmpty()) {
+        c.failure = QStringLiteral("no receiver or no plugin to run in it");
+        return false;
+    }
+    c.model->rxPlugins()->choose(slice, found.first());
+    QElapsedTimer t;
+    t.start();
+    while (c.model->rxPlugins()->plugin(slice) == nullptr && t.elapsed() < 15000) { pump(20); }
+    if (c.model->rxPlugins()->plugin(slice) == nullptr) {
+        c.failure = QStringLiteral("the plugin did not start");
+        return false;
+    }
+    channel->pluginSlot().publish(std::make_unique<MadeUpPlugin>(controls));
+    return true;
+}
+
+void stopMadeUpPlugin(SceneContext& c, SliceModel* slice)
+{
+    c.model->rxPlugins()->clear(slice);
+    c.model->wdspEngine()->destroyRxChannel(slice->sliceIndex());
+    useTestPluginFolder(QString());
+}
+#endif
+
+// The filter buttons of the mode before, gone as the program's own event loop
+// has them go. pump() leaves them.
+void dropOldButtons()
+{
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    pump(kFinalSettleMs);
+}
+
+void appendFxScenes(QVector<Scene>& scenes)
+{
+    const auto add = [&scenes](const QString& name, const std::function<void(SceneContext&, const QString&)>& run) {
+        scenes.append({name, QStringLiteral("1"), false, [name, run](SceneContext& ctx) { run(ctx, name); }, true});
+    };
+    // The button on the flag, each with its tooltip.
+    const struct { const char* name; FxStatus status; const char* text; } buttons[] = {
+        {"fx-button--none", FxStatus::None, ""},
+        {"fx-button--off", FxStatus::Off, ""},
+        {"fx-button--on", FxStatus::On, ""},
+        {"fx-button--loading", FxStatus::Loading, ""},
+        {"fx-button--bypassed", FxStatus::Bypassed, "Bypassed: the plugin was too slow. Turn FX off and on to try again."},
+        {"fx-button--not-installed", FxStatus::NotInstalled, "This plugin is not installed on this computer."}};
+    for (const auto& b : buttons) {
+        add(QString::fromLatin1(b.name), [b](SceneContext& ctx, const QString& name) {
+            fxScene(ctx, [&](SceneContext& c, VfoWidget* flag, QPushButton* fx) {
+                poseFx(flag, b.status, QString::fromLatin1(b.text));
+                shootFxTip(c, fx, name);
+            });
+        });
+    }
+    // In a remote window: on, a Core that cannot, and no Core.
+    for (const char* const state : {"on", "older-core", "no-core"}) {
+        add(QStringLiteral("fx-button-remote--%1").arg(QLatin1String(state)), [state = QString::fromLatin1(state)](SceneContext& ctx, const QString& name) {
+            FxCore core;
+            if (state == u"on") { core.slice(QStringLiteral("on"), 4, QString::fromLatin1(kFxName), QString::fromLatin1(kFxVendor)); }
+            core.link.pluginsOffered = state != u"older-core";
+            core.link.ready = state != u"no-core";
+            fxScene(ctx, [&](SceneContext& c, VfoWidget*, QPushButton* fx) { shootFxTip(c, fx, name); }, &core);
+        });
+    }
+    // Its window: nothing chosen, and a plugin that did not start.
+    const struct { const char* name; FxStatus status; const char* text; bool longNames; } windows[] = {
+        {"fx-window--empty", FxStatus::None, "", false},
+        {"fx-window--not-installed", FxStatus::NotInstalled, "This plugin is not installed on this computer.", false},
+        {"fx-window--did-not-load", FxStatus::Unavailable, "This plugin does not run on receive audio.", false},
+        {"fx-window--did-not-load-long", FxStatus::Skipped,
+         "Skipped: NereusSDR stopped while this plugin was starting. Choose it again to try it once more.", true}};
+    for (const auto& w : windows) {
+        add(QString::fromLatin1(w.name), [w](SceneContext& ctx, const QString& name) {
+            fxScene(ctx, [&](SceneContext& c, VfoWidget* flag, QPushButton* fx) {
+                poseFx(flag, w.status, QString::fromLatin1(w.text), QString::fromLatin1(w.longNames ? kFxLongName : kFxName),
+                       QString::fromLatin1(w.longNames ? kFxLongVendor : kFxVendor));
+                shootFxWindow(c, fx, name);
+            });
+        });
+    }
+    // And with one running: a few controls, more than are shown, long names.
+    const struct { const char* name; int controls; bool longNames; } running[] = {
+        {"one", 4, false}, {"many-controls", 31, false}, {"long-names", 4, true}};
+    for (const auto& r : running) {
+#if defined(HAVE_PLUGIN_HOST) && defined(NEREUS_PLUGIN_SCAN_HELPER)
+        add(QStringLiteral("fx-window--%1").arg(QLatin1String(r.name)), [r](SceneContext& ctx, const QString& name) {
+            fxScene(ctx, [&](SceneContext& c, VfoWidget* flag, QPushButton* fx) {
+                SliceModel* const slice = flag->sliceForTest();
+                if (runMadeUpPlugin(c, slice, r.controls)) {
+                    slice->setRxPluginStatus(FxStatus::On, {}, QString::fromLatin1(r.longNames ? kFxLongName : kFxName),
+                                             QString::fromLatin1(r.longNames ? kFxLongVendor : kFxVendor));
+                    shootFxWindow(c, fx, name);
+                }
+                stopMadeUpPlugin(c, slice);
+            });
+        });
+#endif
+        add(QStringLiteral("fx-window-remote--%1").arg(QLatin1String(r.name)), [r](SceneContext& ctx, const QString& name) {
+            FxCore core;
+            core.slice(QStringLiteral("on"), r.controls, QString::fromLatin1(r.longNames ? kFxLongName : kFxName),
+                       QString::fromLatin1(r.longNames ? kFxLongVendor : kFxVendor));
+            fxScene(ctx, [&](SceneContext& c, VfoWidget*, QPushButton* fx) { shootFxWindow(c, fx, name); }, &core);
+        });
+    }
+    for (const char* const state : {"bypassed", "notInstalled", "loading"}) {
+        add(QStringLiteral("fx-window-remote--%1").arg(QString::fromLatin1(state).toLower()),
+            [state = QString::fromLatin1(state)](SceneContext& ctx, const QString& name) {
+            FxCore core;
+            core.slice(state, state == u"bypassed" ? 4 : 0, QString::fromLatin1(kFxName), QString::fromLatin1(kFxVendor));
+            fxScene(ctx, [&](SceneContext& c, VfoWidget*, QPushButton* fx) { shootFxWindow(c, fx, name); }, &core);
+        });
+    }
+    // Choosing one. A Core's plugins have no place on this computer.
+    using List = std::function<std::unique_ptr<MadeUpPluginList>()>;
+    const QVector<PluginListSource::Failure> two = {{QStringLiteral("C:/Plugins/Torn Sail.vst3"), QStringLiteral("This plugin stopped while it was being read.")},
+                                                    {QStringLiteral("C:/Plugins/Old Rope.vst3"), QStringLiteral("not a plugin")}};
+    const std::pair<const char*, List> choosers[] = {
+        {"none", [] { return std::make_unique<MadeUpPluginList>(0, true); }},
+        {"looking", [] { return std::make_unique<MadeUpPluginList>(0, true, QVector<PluginListSource::Failure>{}, true); }},
+        {"few", [] { return std::make_unique<MadeUpPluginList>(3, true); }},
+        {"many", [two] { return std::make_unique<MadeUpPluginList>(60, true, two); }},
+        {"remote-older-app", [] { auto out = std::make_unique<MadeUpPluginList>(4, false); out->setOlderAppConnected(true); return out; }}};
+    for (const auto& [state, make] : choosers) {
+        const QString named = QStringLiteral("fx-chooser--%1").arg(QLatin1String(state));
+        scenes.append({named, QStringLiteral("2v"), true, [make, name = named](SceneContext& ctx) {
+            prepareForDialog(ctx);
+            const auto list = make();
+            PluginChooserDialog dialog(QStringLiteral("Slice A"), list.get(), ctx.window);
+            dialog.show();
+            pump(kDialogSettleMs);
+            if (dialog.listForTest()->count() > 0) {
+                // The longest name, or the first.
+                const int row = std::min(1, dialog.listForTest()->count() - 1);
+                dialog.listForTest()->setCurrentRow(row);
+                pump(kFinalSettleMs);
+            }
+            captureDialog(ctx, &dialog, name);
+        }, true});
+    }
+    add(QStringLiteral("fx-loading-overlay"), [](SceneContext& ctx, const QString& name) {
+        fxScene(ctx, [&](SceneContext& c, VfoWidget* flag, QPushButton*) {
+            poseFx(flag, FxStatus::Loading);
+            auto* const cover = c.window->findChild<PluginLoadingOverlay*>();
+            if (cover == nullptr) {
+                c.failure = QStringLiteral("the window has no loading cover");
+                return;
+            }
+            cover->showLoading();
+            captureWindow(c, name);
+            cover->hideLoading();
+        });
+    });
+    // Setup > DSP > NR/ANF > Plugins.
+    const auto addSetup = [&scenes](const QString& name, const std::function<void(SceneContext&, const QString&)>& run) {
+        scenes.append({name, QStringLiteral("2v"), true, [name, run](SceneContext& ctx) { run(ctx, name); }, true});
+    };
+#if defined(HAVE_PLUGIN_HOST) && defined(NEREUS_PLUGIN_SCAN_HELPER)
+    for (const char* const state : {"no-folder", "folder", "missing-folder"}) {
+        addSetup(QStringLiteral("dialog-setup-nr-anf--plugins--%1").arg(QLatin1String(state)),
+                 [state = QString::fromLatin1(state)](SceneContext& ctx, const QString& name) {
+            const auto radio = releaseRadio(HPSDRModel::ANVELINAPRO3);
+            PluginCatalog& catalog = PluginCatalog::instance();
+            const auto putBack = qScopeGuard([&catalog] {
+                AppSettings::instance().remove(QString::fromLatin1(PluginCatalog::kCacheKey));
+                useTestPluginFolder({});
+                catalog.forgetForTest();
+            });
+            if (state == u"folder") {
+                // As a scan leaves it in the settings: made-up plugins.
+                QJsonArray modules;
+                for (const PluginDescriptor& d : MadeUpPluginList(5, true).plugins()) {
+                    modules.append(QJsonObject{{"module", d.path}, {"stamp", 1},
+                                               {"plugins", QJsonArray{QJsonObject{{"identifier", d.identifier}, {"name", d.name}, {"vendor", d.vendor}}}}});
+                }
+                AppSettings::instance().setValue(QString::fromLatin1(PluginCatalog::kCacheKey),
+                                                 QString::fromUtf8(QJsonDocument(modules).toJson(QJsonDocument::Compact)));
+                useTestPluginFolder(QStringLiteral("D:/Audio/Receive plugins"));
+            } else {
+                AppSettings::instance().remove(QString::fromLatin1(PluginCatalog::kCacheKey));
+                useTestPluginFolder(state == u"no-folder" ? QString() : QStringLiteral("D:/Audio/A folder that is not there any more"));
+                catalog.scanBlocking(true);
+            }
+            const auto dialog = releaseSetup(ctx, radio.get(), QStringLiteral("NR/ANF"), {QStringLiteral("Plugins")});
+            if (dialog) { captureDialog(ctx, dialog.get(), name); }
+        });
+    }
+#endif
+    for (const char* const state : {"list", "empty", "older-core"}) {
+        addSetup(QStringLiteral("dialog-remote-setup-nr-anf--plugins--%1").arg(QLatin1String(state)),
+                 [state = QString::fromLatin1(state)](SceneContext& ctx, const QString& name) {
+            FxCore core;
+            core.link.pluginsOffered = state != u"older-core";
+            if (state == u"list") {
+                QJsonArray plugins;
+                for (const PluginDescriptor& d : MadeUpPluginList(5, false).plugins()) {
+                    plugins.append(QJsonObject{{"id", d.identifier}, {"name", d.name}, {"vendor", d.vendor}});
+                }
+                core.say("catalog", {{"available", true}, {"scanning", false}, {"plugins", plugins}, {"failures", QJsonArray{"Torn Sail.vst3"}}});
+            }
+            const auto dialog = releaseSetup(ctx, &core.model, QStringLiteral("NR/ANF"), {QStringLiteral("Plugins")});
+            if (dialog) { captureDialog(ctx, dialog.get(), name); }
+        });
+    }
+    // RADE on the flag, with FX and the note that NR is off.
+    add(QStringLiteral("fx-rade"), [](SceneContext& ctx, const QString& name) {
+        fxScene(ctx, [&](SceneContext& c, VfoWidget* flag, QPushButton*) {
+            SliceModel* const slice = flag->sliceForTest();
+            const DSPMode before = slice->dspMode();
+            slice->setDspMode(DSPMode::RADE_U);
+            // As RxPluginController says it.
+            poseFx(flag, FxStatus::Bypassed,
+                   QStringLiteral("Bypassed during RADE to protect the modem signal. Your settings are saved."));
+            dropOldButtons();
+            captureWindow(c, name);
+            slice->setDspMode(before);
+        });
+    });
+    // RADE2's filter, on the flag's Mode tab and in the RX panel.
+    add(QStringLiteral("rade2-filter"), [](SceneContext& ctx, const QString& name) {
+        QVector<PanPose> poses = defaultPoses();
+        poses[0].mode = DSPMode::RADE2_U;
+        std::tie(poses[0].filterLo, poses[0].filterHi) = radeSlicePassband(DSPMode::RADE2_U);
+        runWindowScene(ctx, poses, 0, {}, [&](SceneContext& c) {
+            if (VfoWidget* const flag = flagA(c)) { flag->showTab(VfoWidget::Tab::Mode); }
+            dropOldButtons();
+        });
+        if (ctx.failure.isEmpty()) { captureWindow(ctx, name); }
+    });
+    // The PA readings over the CPU's: receive, on the air, a radio without them.
+    const struct { const char* state; double volts; double amps; } readings[] = {
+        {"receive", 50.1, 0.38}, {"on-the-air", 47.6, 12.94}, {"no-sensors", 0.0, 0.0}};
+    for (const auto& r : readings) {
+        add(QStringLiteral("pa-readings--%1").arg(QLatin1String(r.state)), [r](SceneContext& ctx, const QString& name) {
+            ctx.extraCrops = [](SceneContext& c, QVector<CropRect>& crops, double dpr) {
+                addCrop(crops, QStringLiteral("pa-tile"), c.window, c.window->findChild<SystemTile*>(), dpr);
+            };
+            runWindowScene(ctx, defaultPoses(), 0, {}, [&](SceneContext& c) {
+                auto* const tile = c.window->findChild<SystemTile*>();
+                if (tile == nullptr) {
+                    c.failure = QStringLiteral("no PA and CPU tile");
+                    return;
+                }
+                if (r.volts > 0) {
+                    tile->setPaVolts(r.volts);
+                    tile->setPaCurrent(r.amps);
+                }
+                pump(kFinalSettleMs);
+            });
+            if (ctx.failure.isEmpty()) { captureWindow(ctx, name); }
+            if (auto* const tile = ctx.window->findChild<SystemTile*>()) {
+                tile->clearPaVolts();
+                tile->clearPaCurrent();
+            }
+        });
+    }
+}
+
+// ---- The two rows of the 2026.12.3 screen list that had no picture -------------
+
+// The Core's rename box on Setup > Your Cores, over a saved Core of its own.
+void sceneCoreRename(SceneContext& ctx, const QString& name, const QString& state, bool smallest)
+{
+    QTemporaryDir dir;
+    AppSettings settings(dir.filePath(QStringLiteral("cores.xml")));
+    CoreTargetStore store(settings);
+    constexpr int kIdentityBytes = 32;
+    const QByteArray identity(kIdentityBytes, 'a');
+    // The callsign part and the last part are 32 characters each at most.
+    const QString coreName = state == u"longest"
+        ? QStringLiteral("K1QSK/PORTABLE/HILLTOP/STATION/2/Hilltop-station-with-a-tall-mast")
+        : QStringLiteral("K1QSK/Hilltop");
+    SavedCoreTarget core;
+    core.id = QStringLiteral("hilltop");
+    core.label = QStringLiteral("K1QSK Hilltop Core");
+    core.connection.url = QStringLiteral("wss://192.168.1.40:4433");
+    core.lastRadioName = QStringLiteral("ANAN-7000DLE");
+    if (state != u"not-paired") {
+        core.connection.identityFingerprint = identity;
+        core.lastKnownCoreName = AuthenticatedCoreName{coreName, identity, 0};
+    }
+    if (!dir.isValid() || !store.load() || !store.upsert(core) || !store.select(core.id)) {
+        ctx.failure = QStringLiteral("%1: the saved Core was not stored").arg(name);
+        return;
+    }
+    const auto radio = releaseRadio(HPSDRModel::ANVELINAPRO3);
+    const auto dialog = releaseSetup(ctx, radio.get(), QStringLiteral("Your Cores"));
+    if (!dialog) { return; }
+    if (smallest) { dialog->resize(kSetupMinimumSize); }
+    CoreSettingsContext context;
+    if (state != u"not-connected" && state != u"not-paired") {
+        context.renameTargetId = core.id;
+        context.renamePairedIdentity = identity;
+        context.renameIncarnation = store.targetIncarnation(core.id);
+        context.renameEpoch = 1;
+        context.renameAvailable = state != u"older-core";
+        if (state == u"older-core") {
+            context.renameReason = IStationLink::deviceAdminUnavailableReason();
+        }
+    }
+    dialog->setCoreSettingsContext(context);
+    dialog->setCoreTargets(&store);
+    pump(kDialogSettleMs);
+    dropOldButtons();   // the page made before it had the saved Cores
+    auto* const page = dialog->findChild<CoresSetupPage*>();
+    auto* const rename = namedChild<QPushButton>(page, QStringLiteral("renameCore"));
+    auto* const input = namedChild<QLineEdit>(page, QStringLiteral("coreNameInput"));
+    auto* const save = namedChild<QPushButton>(page, QStringLiteral("saveCoreName"));
+    if (rename == nullptr || input == nullptr || save == nullptr) {
+        ctx.failure = QStringLiteral("%1: no rename box on the page").arg(name);
+        return;
+    }
+    const bool opens = state == u"open" || state == u"longest" || state == u"canceled";
+    if (rename->isEnabled() != (opens || state == u"ready")) {
+        ctx.failure = QStringLiteral("%1: Rename is %2").arg(name, rename->isEnabled() ? QStringLiteral("on") : QStringLiteral("gray"));
+        return;
+    }
+    if (opens) { rename->click(); }
+    if (state == u"canceled") {
+        // As the window says it when the rename ends before the Core answers.
+        // The request goes nowhere: nothing here is connected to a Core.
+        std::optional<CoreRenameRequest> request;
+        QObject::connect(page, &CoresSetupPage::renameRequested, page,
+                         [&request](const CoreRenameRequest& asked) { request = asked; });
+        input->setText(QStringLiteral("K1QSK/Lakeside"));
+        save->click();
+        if (!request) {
+            ctx.failure = QStringLiteral("%1: Save asked for nothing").arg(name);
+            return;
+        }
+        page->finishRename(*request, false,
+                           QStringLiteral("Rename canceled. A command already sent may still have happened on the Core."));
+    }
+    pump(kTabSettleMs);
+    clearScrollBarHover(dialog.get());
+    captureDialog(ctx, dialog.get(), name);
+}
+
+// `combo` with its list open, over `window`. The list is moved as the signal
+// text's Units list is (sceneParitySignalText), for the same reason.
+void shootComboList(SceneContext& ctx, const QString& name, QWidget* window, QComboBox* combo)
+{
+    const QSet<QWidget*> before = visiblePopups();
+    combo->showPopup();
+    pump(kFinalSettleMs);
+    QWidget* const popup = newPopup(before);
+    if (popup == nullptr) {
+        ctx.failure = QStringLiteral("%1: the list did not open").arg(name);
+        return;
+    }
+    popup->move(popup->pos() + globalOf(combo) - combo->mapToGlobal(QPoint(0, 0)));
+    pump(kFinalSettleMs);
+    appendPopupImages(ctx, name, window, {popup}, popup);
+    combo->hidePopup();
+    pump(kFinalSettleMs);
+}
+
+// The container items whose words changed: the rotor, the Nereus band
+// buttons and the web image, with their settings.
+void sceneContainerWords(SceneContext& ctx, const QString& name)
+{
+    ParityBuilt built;
+    const QVector<ParityBox> boxes = {
+        {QStringLiteral("Rotor"), DockEdge::Left, {{QStringLiteral("ROTATOR")}}},
+        {QStringLiteral("Band buttons"), DockEdge::Left, {{QStringLiteral("NEREUSBAND")}}},
+        {QStringLiteral("Web image"), DockEdge::Left, {{QStringLiteral("WEBIMAGE")}}},
+    };
+    if (!runParityWindow(ctx, boxes, {{DockEdge::Left, kParitySideStripPx}}, built)) { return; }
+    captureParityWindow(ctx, name);
+    const struct { const char* key; QStringList tips; } editors[] = {
+        {"rotor", {QStringLiteral("rotatorFullBackground"), QStringLiteral("rotatorAllowControl")}},
+        {"band", {QStringLiteral("nereusBandButtonTextColor")}},
+        {"web", {}}};
+    for (int i = 0; i < int(std::size(editors)) && ctx.failure.isEmpty(); ++i) {
+        ContainerSettingsDialog* const dialog = openParityDialog(ctx, built.containers.at(i));
+        ContentPropertyEditor* const editor = dialog != nullptr
+            ? selectParityEntry(ctx, dialog, built.entries.at(i).value(0)) : nullptr;
+        if (editor != nullptr) {
+            const QString image = name + QStringLiteral("--editor-") + QLatin1String(editors[i].key);
+            captureParityEditor(ctx, editor, image, boxes.at(i).name);
+            captureParityEditorTips(ctx, editor, image, boxes.at(i).name, editors[i].tips);
+            // The web image's ready-made addresses, in the list that names them.
+            for (QComboBox* combo : editor->findChildren<QComboBox*>()) {
+                if (combo->findText(QStringLiteral("Grayline 1")) < 0) { continue; }
+                scrollParityEditorTo(editor, combo);
+                shootComboList(ctx, image + QStringLiteral("-list"), dialog, combo);
+            }
+        }
+        closeParityDialog(dialog);
+        pump(kFinalSettleMs);
+    }
+}
+
+// The flag's Mode tab in and after RADE2, with every filter button inside it.
+void sceneFlagModeTab(SceneContext& ctx, const QString& name, DSPMode first, DSPMode then, bool olderCore)
+{
+    RadioModel older{RadioModel::Role::Remote};
+    VfoWidget* flag = nullptr;
+    QVector<PanPose> poses = defaultPoses();
+    poses[0].mode = first;
+    if (isRadeDspMode(first)) {
+        std::tie(poses[0].filterLo, poses[0].filterHi) = radeSlicePassband(first);
+    }
+    ctx.extraCrops = [&flag](SceneContext& c, QVector<CropRect>& crops, double dpr) {
+        addCrop(crops, QStringLiteral("flag"), c.window, flag, dpr);
+    };
+    const auto putBack = qScopeGuard([&] {
+        if (olderCore && flag != nullptr) { flag->setRadioModel(ctx.model); }
+        ctx.extraCrops = {};
+    });
+    runWindowScene(ctx, poses, 0, {}, [&](SceneContext& c) {
+        flag = flagA(c);
+        if (flag == nullptr) {
+            c.failure = QStringLiteral("no flag on slice A");
+            return;
+        }
+        if (olderCore) { flag->setRadioModel(&older); }
+        flag->showTab(VfoWidget::Tab::Mode);
+        dropOldButtons();
+        if (then != first) {
+            flag->sliceForTest()->setDspMode(then);
+            dropOldButtons();
+        }
+    });
+    if (!ctx.failure.isEmpty()) { return; }
+    int buttons = 0;
+    for (const QPushButton* button : flag->findChildren<QPushButton*>()) {
+        if (!button->property("filterLow").isValid()) { continue; }
+        ++buttons;
+        if (!flag->rect().contains(QRect(button->mapTo(flag, QPoint(0, 0)), button->size()))) {
+            ctx.failure = QStringLiteral("%1: the filter button \"%2\" is cut off").arg(name, button->text());
+            return;
+        }
+    }
+    ctx.notes.append(QStringLiteral("%1: %2 filter buttons, all inside the flag (%3x%4)")
+                         .arg(name).arg(buttons).arg(flag->width()).arg(flag->height()));
+    captureWindow(ctx, name);
+    // The list of modes this Core offers.
+    for (QComboBox* combo : flag->findChildren<QComboBox*>()) {
+        if (combo->findText(QStringLiteral("DIGU")) >= 0) {
+            shootComboList(ctx, name + QStringLiteral("-list"), ctx.window, combo);
+        }
+    }
+}
+
+void appendScreenListScenes(QVector<Scene>& scenes)
+{
+    for (const char* const state : {"ready", "not-connected", "not-paired", "older-core", "open", "longest", "canceled"}) {
+        for (const bool smallest : {false, true}) {
+            const QString name = QStringLiteral("dialog-setup-your-cores--rename-%1%2")
+                .arg(QLatin1String(state), smallest ? QStringLiteral("--min") : QString());
+            scenes.append({name, QStringLiteral("2v"), true,
+                           [name, state = QString::fromLatin1(state), smallest](SceneContext& ctx) {
+                sceneCoreRename(ctx, name, state, smallest);
+            }, true});
+        }
+    }
+    scenes.append({QStringLiteral("container-item-words"), QStringLiteral("2v"), false, [](SceneContext& ctx) {
+        sceneContainerWords(ctx, QStringLiteral("container-item-words"));
+    }, true});
+    const struct { const char* name; DSPMode first; DSPMode then; bool olderCore; } flags[] = {
+        {"flag-mode--rade2-u", DSPMode::RADE2_U, DSPMode::RADE2_U, false},
+        {"flag-mode--rade2-l", DSPMode::RADE2_L, DSPMode::RADE2_L, false},
+        {"flag-mode--rade2-u-to-usb", DSPMode::RADE2_U, DSPMode::USB, false},
+        {"flag-mode--rade2-l-to-lsb", DSPMode::RADE2_L, DSPMode::LSB, false},
+        {"flag-mode--older-core", DSPMode::RADE_U, DSPMode::RADE_U, true}};
+    for (const auto& f : flags) {
+        scenes.append({QString::fromLatin1(f.name), QStringLiteral("1"), false, [f](SceneContext& ctx) {
+            sceneFlagModeTab(ctx, QString::fromLatin1(f.name), f.first, f.then, f.olderCore);
+        }, true});
+    }
+}
+
+} // namespace
+
+void appendReleaseScenes(QVector<Scene>& scenes, bool setupPages)
+{
+    QVector<Scene> added;
+    appendReleaseSetupScenes(added);
+    appendReleaseTransmitScenes(added);
+    appendReleaseAccessoryScenes(added);
+    appendReleaseWindowScenes(added);
+    appendFxScenes(added);
+    appendScreenListScenes(added);
+    for (const Scene& scene : std::as_const(added)) {
+        if (scene.name.startsWith(QLatin1String("dialog-setup-")) == setupPages) { scenes.append(scene); }
+    }
 }
 
 } // namespace NereusSDR::Preview

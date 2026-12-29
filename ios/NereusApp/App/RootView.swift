@@ -17,13 +17,23 @@
 // 2026-11-17: PR 808 design calls, the iPad arrangement told to the pages
 //   (the Recordings panel's switch). J.J. Boyd (KG4VCF), AI-assisted via
 //   Claude Code.
+// 2026-12-22: Station logbook plan Task 31, the logbook's questions as a dot on the tab bar.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-22: Station logbook plan Task 34, the radio screen stays put under the keyboard while the
+//   iPad's Log panel or card is typed in, and the panel's ways into the Logbook.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-27: Driving Mode plan Task 3, the Driving tab only with its switch on.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-27: Driving Mode plan Task 7, the Driving page's lock on the tab bar, and its own TX pill.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import NereusBand
 import SwiftUI
 
 /// The app's root: the connecting screens until a Core is connected (spec
 /// section 5.3), then the screen of the chosen tab over NereusSDR's own tab
-/// bar (Panadapter, Modes, Tools, Radio, Setup; spec section 5.2). Each
+/// bar (Panadapter, Modes, Tools, Radio, Setup, and Driving after Panadapter
+/// with Driving Mode on; spec section 5.2). Each
 /// tab's screen stays alive while another is shown, so it comes back as it
 /// was left. Each screen task draws its tab's content here. The Core's open
 /// question about other devices is asked over all of them, from here.
@@ -43,6 +53,13 @@ struct RootView: View {
     @GestureState private var tabBarDragging = false
     /// The Tools tab sliding in from a swipe's side.
     @State private var toolsSlide = CGSize.zero
+    /// The iPad's Log panel or card has the typing: the radio screen stays
+    /// where it is, PTT with it, and the keyboard lies over it.
+    @State private var staysUnderKeyboard = false
+    /// Driving Mode as the tabs are drawn with it; off, no Driving page is made.
+    @State private var drivingMode = false
+    /// The Driving page's lock, as the page last said.
+    @State private var drivingLocked = false
 
     /// `selection` is the tab shown first, Panadapter unless a test asks
     /// otherwise; `setupRouter` stands in for the Setup tab's stack (the tests').
@@ -97,6 +114,10 @@ struct RootView: View {
             toolsRouter.openRecordings()
             selectTools()
         }
+        navigation.openLogbook = { page in
+            toolsRouter.openLogbook(page)
+            selectTools()
+        }
         return navigation
     }
 
@@ -138,11 +159,19 @@ struct RootView: View {
         let startOnPanadapter = false
         #endif
         if !startOnPanadapter, let tab = settings.navTab {
-            selection = tab
+            selection = AppTab.restored(tab, drivingMode: settings.drivingMode)
         }
         setupRouter.restore(SavedPlaces.setupPath(settings.navSetup))
         toolsRouter.restore(SavedPlaces.toolsRoute(settings.navTools))
         radioRouter.restore(SavedPlaces.radioRoute(settings.navRadio))
+    }
+
+    /// Draws the tabs Driving Mode asks for now. Turned off with the Driving
+    /// tab showing, the Panadapter takes its place.
+    private func followDrivingMode() {
+        let on = model.phoneSettings.drivingMode
+        drivingMode = on
+        selection = AppTab.restored(selection, drivingMode: on)
     }
 
     var body: some View {
@@ -187,6 +216,8 @@ struct RootView: View {
         // Every switch in the app draws in the desktop's workspace look (W7),
         // under the workspace accent (W6); each presentation repeats it.
         .workspacePresentationRoot()
+        // The Logbook's sheets cover PTT: they have the TX pill with Stop.
+        .environment(\.sheetTransmit, model.main.transmit)
     }
 
     private var tabs: some View {
@@ -198,13 +229,14 @@ struct RootView: View {
             let iPad = arrangement.isIPad
             VStack(spacing: 0) {
                 ZStack {
-                    ForEach(AppTab.allCases) { tab in
+                    ForEach(AppTab.shown(drivingMode: drivingMode)) { tab in
                         let shown = tab == selection
                         content(for: tab)
                             .overlay(alignment: .topTrailing) {
                                 // While this phone transmits, every other tab's title
-                                // bar carries the TX pill; the Panadapter's PTT shows it.
-                                if tab != .panadapter {
+                                // bar carries the TX pill; the Panadapter's PTT shows it,
+                                // and the Driving page has its own.
+                                if tab != .panadapter && tab != .driving {
                                     TxPill(transmit: model.main.transmit)
                                         .padding(.top, 7)
                                         .padding(.trailing, 12)
@@ -215,7 +247,9 @@ struct RootView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                TabBar(selection: $selection, sideways: sideways, iPad: iPad)
+                TabBar(selection: $selection, sideways: sideways, iPad: iPad, drivingMode: drivingMode,
+                       logbook: model.logbook, locked: drivingLocked && selection == .driving,
+                       poke: { model.driving?.poked() })
                     // The Core's open question, over whichever tab is showing (D85).
                     .background(ConfirmationWindowAnchor(app: model))
                     // Up from the tab bar, on the Panadapter tab (spec 11.3, S1); on an iPad
@@ -232,8 +266,10 @@ struct RootView: View {
                     }
             }
             .environment(\.uprightBandWidth, proxy.uprightBandWidth)
-            .environment(\.keyboardRoom, keyboardRoom)
+            .environment(\.keyboardRoom, staysUnderKeyboard ? 0 : keyboardRoom)
+            .environment(\.keyboardTop, staysUnderKeyboard ? proxy.frame(in: .global).maxY : .infinity)
             .environment(\.iPadLayout, arrangement)
+            .ignoresSafeArea(staysUnderKeyboard ? .keyboard : [], edges: .bottom)
             .onReceive(model.swipes.$opened) { opened in
                 if let opened, opened.target.opensTools {
                     openTools(opened, size: proxy.size)
@@ -241,19 +277,39 @@ struct RootView: View {
             }
         }
         .background(ChromeColours.bar.ignoresSafeArea())
+        .task(id: model.logEntry.isTyping) {
+            if model.logEntry.isTyping {
+                staysUnderKeyboard = true
+            } else if staysUnderKeyboard {
+                // Until the keyboard has gone down, so nothing jumps on its way.
+                try? await Task.sleep(for: .milliseconds(500))
+                if !Task.isCancelled {
+                    staysUnderKeyboard = false
+                }
+            }
+        }
         .onAppear {
             txSettingsRouter.selectModes = { selection = .modes }
             txSettingsRouter.selectPanadapter = { selection = .panadapter }
+            followDrivingMode()
             restorePlaces()
+        }
+        .onReceive(model.phoneSettings.objectWillChange) { _ in
+            // Sent before the change: look once it has landed.
+            Task { @MainActor in
+                if model.phoneSettings.drivingMode != drivingMode {
+                    followDrivingMode()
+                }
+            }
         }
         .onChange(of: selection) { _, tab in
             if flow.screen == .band {
                 model.phoneSettings.navTab = tab
             }
         }
-        // Keep the screen on counts only while the band itself is showing.
+        // Keep the screen on counts while the band or the Driving tab is showing.
         .onChange(of: selection, initial: true) { _, tab in
-            model.longSession.bandShown(tab == .panadapter)
+            model.longSession.bandShown(tab.showsBand)
             // Back on Setup's Display pages, their rows edit the pans the
             // strip shows again, whatever a pill chose meanwhile.
             if tab == .setup, SetupRouter.inDisplay(setupRouter.path),
@@ -383,6 +439,18 @@ struct RootView: View {
                 }
             }
             #endif
+        case .driving:
+            if let driving = model.drivingModel() {
+                DrivingTab(app: model, main: model.main, flow: flow, driving: driving)
+                    .onReceive(driving.$locked) { drivingLocked = $0 }
+                    #if DEBUG
+                    .overlay(alignment: .topLeading) {
+                        if let log = UITestBand.drivingKeyLog {
+                            UITestKeyLog.Label(log: log)
+                        }
+                    }
+                    #endif
+            }
         case .setup:
             SetupTab(app: model, flow: flow, router: setupRouter)
                 // Setup's buttons that open another page (V15), as the root installs them.

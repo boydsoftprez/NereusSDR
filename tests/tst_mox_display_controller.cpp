@@ -39,6 +39,9 @@
 //                 edges reach every pan first, with its band and its hold
 //                 length. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
+//   2026-12-27 : The rate and DDC center are no longer saved and restored;
+//                 an older Core's pan follows the slice. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest>
@@ -92,6 +95,7 @@
 #include "gui/PanStatusText.h"
 #include "gui/PanadapterApplet.h"
 #include "gui/PanadapterStack.h"
+#include "SessionWait.h"
 #include "gui/RemoteMediaController.h"
 #include "gui/TxDisplaySource.h"
 #include "models/RadioModel.h"
@@ -172,10 +176,11 @@ constexpr char kMissingDisplay[] =
 // after the view move) set the same two values again and is folded in.
 // Display pill plan Task 13 took two of its calls out: Clarity is no longer
 // taken off the pan and the waterfall AGC is no longer re-primed, because
-// every pan keeps its level through a key.
+// every pan keeps its level through a key. The save of the sample rate and
+// DDC center, and the fall's restore of it, are out too: they put back the
+// band a slice had left while keyed (tst_band_change_while_keyed).
 const QStringList kOldLambdaRise{
     QStringLiteral("setMoxOverlay(true)"),
-    QStringLiteral("save sampleRate and ddcCenterFrequency"),
     QStringLiteral("setTxCenterFrequency"),
     QStringLiteral("setTxSampleRate"),
     QStringLiteral("connect txViewWindowChanged"),
@@ -254,7 +259,6 @@ const QStringList kOldLambdaFall{
     QStringLiteral("setTxExternalWaterfall(false)"),
     QStringLiteral("disconnect updateSpectrumFromTxPixels"),
     QStringLiteral("disconnect pushTxWaterfallRow"),
-    QStringLiteral("restore sampleRate and ddcCenterFrequency"),
     QStringLiteral("disconnect txViewWindowChanged"),
     QStringLiteral("setTxCenterFrequency(0)"),
     QStringLiteral("clearAvengers"),
@@ -489,7 +493,7 @@ struct RemoteWindow {
         stationLink->linkTo(clientLink);
         client->startSession(clientLink, server->token());
         server->acceptTransport(stationLink);
-        if (!QTest::qWaitFor([this] { return sourceMedia && sinkMedia; }, 5000)) {
+        if (!QTest::qWaitFor([this] { return sourceMedia && sinkMedia; }, Test::kNereusTryDefaultMs)) {
             return false;
         }
         sourceMedia->other = sinkMedia;
@@ -500,7 +504,7 @@ struct RemoteWindow {
             SliceModel* tx = remote.sliceById(txSliceId);
             return daemon->activeEndpointCount() == 2 && tx != nullptr
                 && tx->panKey() == station.sliceById(txSliceId)->panKey();
-        }, 5000);
+        }, Test::kNereusTryDefaultMs);
     }
 
     void feed()
@@ -948,7 +952,6 @@ private slots:
         // handed directly).
         const QStringList expectedRise{
             QStringLiteral("setMoxOverlay(true)"),
-            QStringLiteral("save sampleRate and ddcCenterFrequency"),
             QStringLiteral("setDisplayWindowPreservingHistory(carrier)"),
             QStringLiteral("setTxExternalWaterfall(true)"),
             QStringLiteral("clearAvengers"),
@@ -966,7 +969,6 @@ private slots:
         QCOMPARE(sortedRise, sortedOld);
         const QStringList controllerOwned{
             QStringLiteral("setMoxOverlay(true)"),
-            QStringLiteral("save sampleRate and ddcCenterFrequency"),
             QStringLiteral("setDisplayWindowPreservingHistory(carrier)"),
             QStringLiteral("setTxExternalWaterfall(true)"),
             QStringLiteral("clearAvengers"),
@@ -1007,6 +1009,35 @@ private slots:
         QCOMPARE(two->m_refLevel, rxRef);
         QVERIFY(window.controller->transmitPanId().isEmpty());
         QCOMPARE(feed->viewerCount(), 0);
+    }
+
+    // With nothing being sent (CW with the key up) no transmit frame comes to
+    // replace the receive trace, so the key itself takes it off, and a receive
+    // frame still being reduced does not bring it back.
+    void localRiseWithNothingSentDrawsNoReceiveTrace()
+    {
+        LocalWindow window;
+        SpectrumWidget* two = window.pan(QStringLiteral("two"));
+        const QVector<float> bins(4096, 1.0e-9f);
+        two->updateSpectrumLinear(0, bins, 1.0, 0.0);
+        two->m_visibleBinCount = 100;  // the GPU path's receive trace
+        QVERIFY(!two->m_renderedPixels.isEmpty());
+        QVERIFY(two->drawsSpectrumTrace());
+
+        two->submitSpectrumLinear(0, bins, 1.0, 0.0);
+        QVERIFY(two->m_localReductionInFlight);
+        window.controller->setKeyed(true, window.txSliceId);
+        QVERIFY(two->m_renderedPixels.isEmpty());
+        QVERIFY(!two->drawsSpectrumTrace());
+        QTRY_VERIFY(!two->m_localReductionInFlight);
+        QVERIFY(two->m_renderedPixels.isEmpty());
+
+        // The transmit signal draws, and receive draws again after the key.
+        two->updateSpectrumFromTxPixels(0, QVector<float>(1024, -40.0f));
+        QVERIFY(two->drawsSpectrumTrace());
+        window.controller->setKeyed(false, -1);
+        two->updateSpectrumLinear(0, bins, 1.0, 0.0);
+        QVERIFY(two->drawsSpectrumTrace());
     }
 
     // The rise follows MoxController with the TX-bound slice, and the feed

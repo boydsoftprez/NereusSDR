@@ -9,6 +9,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: J.J. Boyd (KG4VCF), the automatic notch's controls as
+//                `noiseReduction.anf`; AI-assisted via Anthropic Claude Code.
+//   2026-12-22 — J.J. Boyd (KG4VCF), the `logbook` tool; AI-assisted via
+//                Anthropic Claude Code.
 //   2026-11-14 — J.J. Boyd (KG4VCF), the receive leveler's Custom ranges in
 //                `agc`; AI-assisted via Anthropic Claude Code.
 //   2026-10-12 — J.J. Boyd (KG4VCF), gate experimental RADE V2 opt-in;
@@ -77,6 +81,9 @@
 //               Recordings, offered with the recordings service, which
 //               owns the voice keyer. J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
+//   2026-12-25: board.outputPins and board.wattMeterStartingValues, for an
+//               app's AMP button and watt meter correction. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "core/session/StationCatalog.h"
@@ -84,6 +91,7 @@
 #include "core/AudioEngine.h"
 #include "core/ControlRanges.h"
 #include "core/HardwareProfile.h"
+#include "core/PaBandCorrection.h"
 #include "core/SampleRateCatalog.h"
 #include "core/SkuUiProfile.h"
 #include "core/UnbuiltFeatureList.h"
@@ -558,6 +566,12 @@ QJsonObject noiseReductionObject()
         }
         sections.insert(QString::fromLatin1(slot.key), controls);
     }
+    // The automatic notch, beside the noise reductions (not a slot).
+    QJsonArray anf;
+    for (const ControlRanges::NrControl& control : ControlRanges::kAnfControls) {
+        anf.append(noiseReductionControl(control));
+    }
+    sections.insert(QStringLiteral("anf"), anf);
     return sections;
 }
 
@@ -772,6 +786,15 @@ QJsonObject boardObject(const StationCatalog::Inputs& inputs)
         sampleRates.append(rate);
     }
 
+    // The watt meter correction each band starts with on this radio, by the
+    // names of its settings keys (wattMeterCorrectionVersion 1).
+    QJsonObject wattMeterStartingValues;
+    for (int i = 0; i < PaBandCorrection::kBandCount; ++i) {
+        const auto band = static_cast<Band>(i);
+        wattMeterStartingValues.insert(bandKeyName(band),
+                                       PaBandCorrection::startingValue(inputs.model, band));
+    }
+
     return QJsonObject{
         {QStringLiteral("model"), static_cast<int>(inputs.model)},
         {QStringLiteral("productLabel"), QString::fromLatin1(displayName(inputs.model))},
@@ -786,8 +809,13 @@ QJsonObject boardObject(const StationCatalog::Inputs& inputs)
         {QStringLiteral("paRatingW"), paMaxWattsFor(inputs.model)},
         {QStringLiteral("micJack"), caps.hasMicJack},
         {QStringLiteral("transmit"), transmitObject(inputs)},
-        // The RX applet's RX1 preamp toggle: dual-ADC boards alone.
+        // The RX applet's RX1 preamp check box: where it is shown, and why
+        // it is disabled there.
         {QStringLiteral("rx1Preamp"), caps.p2PreampPerAdc},
+        {QStringLiteral("rx1PreampReason"),
+         caps.p2PreampPerAdc && !caps.rx1PreampSwitchable
+             ? QJsonValue(caps.rx1PreampUnavailableReason())
+             : QJsonValue(QJsonValue::Null)},
         {QStringLiteral("relays"), relaysObject(inputs, sku)},
         // Level Cal 2 (rx2AttenuatorVersion 1): RX2's own input control.
         {QStringLiteral("rx2Attenuator"), rx2Attenuator},
@@ -799,6 +827,9 @@ QJsonObject boardObject(const StationCatalog::Inputs& inputs)
         {QStringLiteral("radioMic"), caps.radioMicSelectable()},
         {QStringLiteral("radioMicNote"), caps.radioMicNeedsAddOn
              ? QJsonValue(RadioModel::radioMicAddOnNote()) : QJsonValue(QJsonValue::Null)},
+        // The AMP button's rule (TxApplet::syncAmpButtons).
+        {QStringLiteral("outputPins"), caps.ocOutputCount > 0 || caps.hasIoBoardHl2},
+        {QStringLiteral("wattMeterStartingValues"), wattMeterStartingValues},
     };
 }
 
@@ -916,6 +947,9 @@ struct ToolEntry {
     Offer offer;
 };
 constexpr ToolEntry kTools[] = {
+    // Station logbook plan Task 31: an app keeps its own copy of the log, so
+    // the logbook opens whatever the Core offers.
+    {"logbook", "Logbook", "both", Offer::Always},
     {"spotHub", "Spot Hub", "both", Offer::Always},
     {"freedvReporter", "FreeDV Reporter", "station", Offer::Always},
     {"txEqualizer", "TX Equalizer", "station", Offer::Always},

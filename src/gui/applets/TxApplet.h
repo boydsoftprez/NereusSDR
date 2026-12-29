@@ -14,6 +14,15 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-28 - takeTransmitSliceBand: the unkey carries the band. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - AMP, beside TUNE: the output pins ticked for an amplifier
+//                 (RadioModel::requestOutputAmp). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - The audio stage lights row and its panel menu switch
+//                (setStageLightsAvailable, audioChainRequested), off by
+//                default. Idea by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-11-16 - VOICE in each keying row (recording plan Task 12): a
 //                VoiceButton per row, gated as TUNE and MOX are, and
@@ -261,6 +270,7 @@
 #include "core/WdspTypes.h"
 
 class QHBoxLayout;
+class QMenu;
 class QPushButton;
 class QSlider;
 class QComboBox;
@@ -271,6 +281,7 @@ class QTimer;
 namespace NereusSDR {
 
 class HGauge;
+class TransmitState;
 class BarInstrument;
 class MicProfileManager;
 class PureSignal;
@@ -280,6 +291,7 @@ class TxCfcDialog;
 class DexpPeakMeter;
 class SliceModel;
 class TxChainSection;
+class TxStageLights;
 class TxFilterSection;
 class TxKeyingSection;
 class VoiceButton;
@@ -337,6 +349,15 @@ public:
     QString appletId() const override { return QStringLiteral("TX"); }
     QString appletTitle() const override { return QStringLiteral("TX"); }
     void setCompactDock(bool compact);
+
+    // "Show audio stage lights" in this panel's menu (2026-12-25): five small
+    // lights under LEV, EQ and CFC. This window's setting, off by default. An
+    // older Core sends no readings: the switch is disabled with the reason.
+    static constexpr const char* kStageLightsKey = "StageLightsShown";
+    void setStageLightsAvailable(bool available, const QString& reason = QString());
+    static QString stageLightsNeedNewerCoreText();
+    QAction* stageLightsAction() const { return m_stageLightsAction; }
+    TxStageLights* stageLights() const { return m_stageLights; }
     void syncFromModel() override;
 
     // Called by MainWindow when band changes so the Tune Power slider
@@ -404,6 +425,8 @@ public slots:
     // not alter TransmitModel, station settings, or the displayed state of an
     // already-authoritative control.
     void setTransmitPermitted(bool permitted, const QString& unavailableReason = QString());
+    // AMP in the applet's own keying row.
+    QPushButton* ampButton() const;
     // Fix wave 2 (M8): VOX listens to this computer's microphone line to
     // the Core. While the window has none, the VOX button is shown disabled
     // with `reason` (on top of setTransmitPermitted); the Core's refusal
@@ -473,6 +496,9 @@ public slots:
     void setStationCfcBarChart(std::function<void(bool)> setWanted);
     void applyStationCfcCompression(const QList<double>& binsDb);
     void setStationCfcBarChartUnavailable(const QString& reason);
+    /// A remote window's "SWR Prot" lights follow the Core's protection, as
+    /// its HIGH SWR banner does. A Core that does not send it changes nothing.
+    void followStationSwr(TransmitState* state);
     // Parity Task 33: the RF Pwr and SWR bars, for a test.
     BarInstrument* fwdPowerGauge() const;
     BarInstrument* swrGauge() const;
@@ -513,6 +539,8 @@ public:
     SliceModel* transmitSlice() const;
     /// The band the TX applet's per-band controls read and write now.
     Band currentBand() const { return m_currentBand; }
+    /// Fills a power slider's right-click menu: the transmit band's limit.
+    void fillPowerLimitMenu(QMenu& menu, bool tune);
     /// Slice control plan Task 11 (U8): one letter button per slice this
     /// window controls (`controlled`); the checked one transmits. A press
     /// calls `choose` with the slice id (a move while keyed unkeys first,
@@ -575,13 +603,21 @@ public:
     void updatePowerSliderLabels();
 
 signals:
+    /// The Core's high-SWR protection tripped or cleared (followStationSwr).
+    void stationHighSwrChanged(bool high);
     /// Task 78: the Take transmit button was clicked.
     void takeTransmitRequested();
+    /// A stage light was clicked: open the Audio Chain window.
+    void audioChainRequested();
     /// Recording plan Task 12: VOICE asked for the voice keyer panel, with
     /// the message to record (0 for none).
     void voiceKeyerPanelRequested(int n);
     /// Recording plan Task 12: the Core refused what VOICE asked.
     void voiceRefused(const QString& reason);
+    /// AMP was not switched, and why.
+    void ampRefused(const QString& reason);
+    /// Right-click on AMP: Setup's OC Outputs, where its pins are ticked.
+    void outputPinsSetupRequested();
     // ── Phase 3M-1c J.1: right-click on TX Profile combo ────────────────────
     // Mirrors Thetis comboTXProfile_MouseDown (console.cs:44519-44522
     // [v2.10.3.13]):
@@ -630,6 +666,7 @@ private:
     void wireControls();  // called after buildUI() — attaches signals/slots
     void syncPsaFromFacade();
     void syncRemoteIndicators();
+    QString tuneButtonText(bool tuning) const;
     // Fix wave GUI-I7: put back PS-A's tooltip under the facade's reason.
     void removePsaFacadeReason();
     // K.2: slot called when SliceModel::dspModeChanged fires (via RadioModel).
@@ -664,6 +701,8 @@ private:
     // and its frequency for the TX band; the connections are the current
     // slice's.
     void followTransmitSlice();
+    // The band the followed slice is on now, with its limits and tune power.
+    void takeTransmitSliceBand();
     void refreshTxFilterStatus();
     // Connects each slice's txSliceChanged once (Qt::UniqueConnection).
     void watchTransmitFlags();
@@ -736,6 +775,9 @@ private:
     //      TxChainSection. The applet keeps the model wiring and the dialogs
     //      the right-click opens; the section owns the widgets.
     TxChainSection* m_chainSection = nullptr;
+    void addStageLights();
+    TxStageLights* m_stageLights = nullptr;
+    QAction* m_stageLightsAction = nullptr;
     // 4g. The 2-Tone, PS-A and DUP buttons and the SWR protection LED —
     //      now in TxProcessingSection. The applet keeps the model wiring and
     //      the signals the buttons raise; the section owns the widgets.
@@ -785,6 +827,8 @@ private:
     void reapplyGates();
     void syncPsaFromFacadeIn(TxProcessingSection* s);
     void refreshTransmitSliceChoicesIn(TxKeyingSection* s);
+    // AMP in every keying row: the Core's state, or why it is closed.
+    void syncAmpButtons();
     void removePsaFacadeReasonIn(TxProcessingSection* s);
     QList<QWidget*> transmitSettingsGatedControls() const;
     QList<QWidget*> chainSettingsGatedControls() const;
@@ -828,8 +872,10 @@ private:
     // requestOpenCfcDialog(). Owned by the retained applet across container
     // moves; explicit dialog destruction clears the cache for the next open.
     QPointer<TxCfcDialog> m_cfcDialog;
+    QString m_liveSpectrumReason;   // why the CFC window's spectrum is off; empty when it works
     // Parity Task 33: a remote window's CFC chart source and its note.
     std::function<void(bool)> m_stationCfcBarChart;
+    bool m_stationHighSwr{false};
     QString m_stationCfcBarChartReason;
     // 5. MOX
     // 6. TUNE
@@ -925,6 +971,13 @@ private:
     // Core (setTunePowerForTxBand) and shows the Core's tunePowerForTxBand.
     bool remoteTunePower() const;
     int  shownTunePower(Band band) const;
+    // Power limits: the marks, numbers and tooltips of every power row.
+    void refreshPowerLimits();
+    // A PA gain calibration sets the tune power, past the band's limit.
+    bool m_calibrationSetsTunePower{false};
+    QString powerLimitText(bool tune, int limit) const;
+    QString powerLimitTooltip(bool tune) const;
+    void showPowerLimitMenu(bool tune, const QPoint& globalPos);
     void requestRemoteTunePower(int watts);
     // The words the transmit-permission gate shows while it holds; the
     // receive-only lock names them beside its own (Task 16 fix wave, M6).

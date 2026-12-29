@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-28: A remote window knows its own CW from the Core's report, and
+//               another device's from it. J.J. Boyd (KG4VCF), AI-assisted
+//               via Anthropic Claude Code.
 //   2026-10-30: Park the controlled worker before peer-close delivery to
 //               prove direct main-thread release for J.J. Boyd (KG4VCF),
 //               AI-assisted via OpenAI Codex.
@@ -34,6 +37,11 @@
 #include "core/safety/RemoteTxWatchdog.h"
 #include "core/safety/RemoteCwSafetyState.h"
 #include "core/MoxController.h"
+#include "core/security/ClientDeviceIdentity.h"
+#include "core/session/RemoteTransmitClient.h"
+#include "core/session/StationClient.h"
+#include "core/session/TransmitStateFacade.h"
+#include "core/settings/SettingsProxy.h"
 
 #include <QEvent>
 #include <QPointer>
@@ -248,6 +256,40 @@ QStringList capabilityNames(const LoopbackTransport* app)
     }
     return names;
 }
+
+// A remote window signed in with its own device key.
+struct RemoteWindow {
+    QTemporaryDir keyDir;
+    std::shared_ptr<const ClientDeviceIdentity> key = std::make_shared<const ClientDeviceIdentity>(
+        ClientDeviceIdentity::loadOrCreate(keyDir.path()));
+    RadioModel remote{RadioModel::Role::Remote};
+    SettingsProxy proxy;
+    StationClient client{&remote, &proxy};
+
+    bool connectTo(Core& core)
+    {
+        PairedDevice device;
+        device.id = key->fingerprint();
+        device.publicKeySpki = key->publicKeySpki();
+        device.name = QStringLiteral("Shack MacBook");
+        device.kind = QStringLiteral("computer");
+        client.setDeviceIdentity(key, device.name, QStringLiteral("MacBook"));
+        if (!core.server->deviceStore()->add(device)) {
+            return false;
+        }
+        auto* coreEnd = new LoopbackTransport(QStringLiteral("station"));
+        auto* peer = new LoopbackTransport(QStringLiteral("window"));
+        coreEnd->setPeerAddress(QStringLiteral("192.0.2.30"));
+        peer->setPeerCertificateSha256(core.certSha256());
+        coreEnd->linkTo(peer);
+        client.startSession(peer, QString(), QString(),
+                            core.server->stationIdentity().fingerprint());
+        core.server->acceptTransport(coreEnd);
+        return QTest::qWaitFor([this]() {
+            return client.stationLinkReady() && client.remoteTransmit()->cwAvailable();
+        }, 5000);
+    }
+};
 
 } // namespace
 
@@ -699,6 +741,75 @@ private slots:
         QVERIFY(!rig.cwx()->isSending());
         QCOMPARE(rig.ups.load(), 1);
         QCOMPARE(rig.upAt.load(), qint64(0));
+    }
+
+    // The Core names the sender in hexadecimal; the window's own id is base64url.
+    void aRemoteWindowKnowsItsOwnCw()
+    {
+        CwCore rig;
+        RemoteWindow window;
+        QVERIFY(window.connectTo(rig.core));
+        RemoteTransmitClient* const remote = window.client.remoteTransmit();
+        const TransmitState* const state = window.client.transmitState();
+        QVERIFY(remote != nullptr && state != nullptr);
+        QVERIFY(window.client.requestTakeTransmit(false, 0, false) != 0);
+        QTRY_VERIFY(window.client.holdsTransmitHere());
+
+        QVERIFY(remote->sendCwText(QStringLiteral("CQ CQ")) != 0);
+        QTRY_VERIFY(state->remoteCwActive());
+        QCOMPARE(state->remoteCwDeviceId(), QString::fromLatin1(window.key->fingerprint().toHex()));
+        const quint32 first = rig.core.model->remoteCwActivity().epoch;
+        QCOMPARE(remote->remoteCwEpoch(), first);
+        QVERIFY(remote->keepaliveRunning());
+
+        // The Core ends it: only its report says so to the window.
+        rig.core.model->stopCwxFor(window.key->fingerprint());
+        QTRY_VERIFY(!state->remoteCwActive());
+        QTRY_COMPARE(remote->remoteCwEpoch(), 0u);
+        QTRY_VERIFY(!remote->keepaliveRunning());
+
+        // Stop, and another text at once, before the reports of the first are in.
+        QVERIFY(remote->sendCwText(QStringLiteral("CQ CQ")) != 0);
+        QVERIFY(remote->stopCw() != 0);
+        QVERIFY(remote->sendCwText(QStringLiteral("TEST TEST")) != 0);
+        QTRY_VERIFY(state->remoteCwActive());
+        QTest::qWait(200); // four of the Core's report intervals
+        const quint32 last = rig.core.model->remoteCwActivity().epoch;
+        QVERIFY(last > first);
+        QCOMPARE(remote->remoteCwEpoch(), last);
+        QVERIFY(remote->keepaliveRunning());
+        QVERIFY(remote->stopCw() != 0);
+        QTRY_VERIFY(!state->remoteCwActive());
+        QCOMPARE(remote->remoteCwEpoch(), 0u);
+        QVERIFY(!remote->keepaliveRunning());
+    }
+
+    void anotherDevicesCwIsNotTheRemoteWindows()
+    {
+        CwCore rig;
+        Device phone(QStringLiteral("iPhone"), QStringLiteral("phone"));
+        rig.core.pair(phone);
+        LoopbackTransport* app = rig.core.signIn(phone, kCwPeer);
+        QVERIFY(admitted(app));
+        RemoteWindow window;
+        QVERIFY(window.connectTo(rig.core));
+        RemoteTransmitClient* const remote = window.client.remoteTransmit();
+        const TransmitState* const state = window.client.transmitState();
+        QVERIFY(remote != nullptr && state != nullptr);
+        QVERIFY(rig.core.invoke(app, "tx.take").value(QStringLiteral("accepted")).toBool());
+        QVERIFY(rig.core.invoke(app, "cw.send", {utf8("text", QStringLiteral("CQ CQ"))})
+                    .value(QStringLiteral("accepted")).toBool());
+        QTRY_VERIFY(state->remoteCwActive());
+        QCOMPARE(state->remoteCwDeviceId(), QString::fromLatin1(phone.key.fingerprint().toHex()));
+        QCoreApplication::processEvents();
+        QCOMPARE(remote->remoteCwEpoch(), 0u);
+        QVERIFY(!remote->keepaliveRunning());
+        // Its Stop leaves the phone's CW alone.
+        QVERIFY(remote->stopCw() != 0);
+        QTest::qWait(100);
+        QVERIFY(rig.core.model->remoteCwActivityMatches(phone.key.fingerprint(),
+                                                        rig.core.model->remoteCwActivity().epoch));
+        QVERIFY(state->remoteCwActive());
     }
 
     // Another device taking transmit ends the holder's CW at once.

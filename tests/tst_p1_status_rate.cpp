@@ -32,6 +32,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - aReadingSaysWhetherBothPowersAreNew. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-10-14 - Original implementation for NereusSDR by J.J. Boyd
 //                (KG4VCF), with AI-assisted implementation via Anthropic
 //                Claude Code.
@@ -133,6 +135,30 @@ class TestP1StatusRate : public QObject {
     Q_OBJECT
 
 private slots:
+
+    // ── 0. Which readings bring both powers new ───────────────────────────
+    // Protocol 1 sends the forward power (C0 0x08) and the reflected power
+    // (0x10) in turn; a reading is a new pair when the reflected power has
+    // come after a new forward power.
+    void aReadingSaysWhetherBothPowersAreNew()
+    {
+        P1RadioConnection conn;
+        conn.init();
+        QList<bool> pairs;
+        connect(&conn, &RadioConnection::paTelemetryUpdated, &conn,
+                [&] { pairs.append(conn.paPowersAreNewPair()); });
+        const auto frame = [](quint8 first, quint8 second) {
+            const quint8 a[5] = {first, 1, 2, 3, 4};
+            const quint8 b[5] = {second, 1, 2, 3, 4};
+            return makeEp6Frame(a, b);
+        };
+        const QList<QByteArray> frames = {frame(0x08, 0x10), frame(0x10, 0x18),
+                                          frame(0x18, 0x08), frame(0x10, 0x00)};
+        for (int i = 0; i < frames.size(); ++i) {
+            feed(conn, frames[i], kT0 + i * 200 * kMs);
+        }
+        QCOMPARE(pairs, (QList<bool>{true, false, false, true}));
+    }
 
     // ── 1. No PTT edge is lost or delayed ─────────────────────────────────
     // Press, release 50 ms later, a second press 1 ms after that and its

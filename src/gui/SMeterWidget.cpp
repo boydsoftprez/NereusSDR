@@ -145,6 +145,9 @@
 //                 when set).  NereusSDR-native; no upstream equivalent.
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - Forward Power numbers that would lie over each other are
+//                 left out, on both faces.  J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-10-12 - Apply the approved workspace-only 11 px text minimum.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-26 - TX modes Alc, AlcGroup, Volts and Amps (setAlcMeters,
@@ -1391,14 +1394,31 @@ void SMeterWidget::paintClassic(QPainter& p)
         } else {                    // Barefoot: ticks every 10W, labels every 40W
             tickStep = 10; labelStep = 40;
         }
+        const auto labelOf = [](int pw) {
+            return (pw >= 1000) ? QString("%1k").arg(pw / 1000.0f, 0, 'f', (pw % 1000) ? 1 : 0)
+                                : QString::number(pw);
+        };
+        // NereusSDR: numbers that would lie over each other at this size are
+        // left out; every tick stays.
+        QVector<int> labelled;
+        QVector<QRectF> boxes;
+        for (int pw = 0; pw <= maxW; pw += tickStep) {
+            if ((pw % labelStep) != 0 && pw != maxW && pw != redW) { continue; }
+            const float angle = fractionToAngle(static_cast<float>(pw) / m_powerScaleMax);
+            const auto [ux, uy] = needleDir(angle);
+            const double wide = tfm.horizontalAdvance(labelOf(pw));
+            labelled.append(pw);
+            boxes.append(QRectF(cx + innerArcR * std::cos(angle) - 26 * ux - wide / 2.0,
+                                cy - innerArcR * std::sin(angle) - 26 * uy - tfm.capHeight() / 2.0,
+                                wide, tfm.capHeight()));
+        }
+        const QVector<bool> kept = VintageMeterFace::numeralsThatFit(boxes);
         for (int pw = 0; pw <= maxW; pw += tickStep) {
             const float frac = static_cast<float>(pw) / m_powerScaleMax;
             const QColor& tc = (pw >= redW) ? redColor : powerColor;
             const QColor& lc = (pw >= redW) ? redColor : whiteColor;
-            bool isLabeled = (pw % labelStep == 0) || pw == maxW || pw == redW;
-            QString label = (pw >= 1000) ? QString("%1k").arg(pw / 1000.0f, 0, 'f', (pw % 1000) ? 1 : 0)
-                                         : QString::number(pw);
-            drawInsideTick(frac, label, tc, lc, isLabeled);
+            const bool isLabeled = kept.value(labelled.indexOf(pw), false);
+            drawInsideTick(frac, labelOf(pw), tc, lc, isLabeled);
         }
         break;
     }
@@ -1693,6 +1713,7 @@ void SMeterWidget::paintVintage(QPainter& p)
             switch (m_txMode) {
             case TxMode::Power: {
                 title  = QStringLiteral("FORWARD POWER");
+                scale.thinNumerals = true;
                 legend = QStringLiteral("WATTS");
                 const int maxW = static_cast<int>(m_powerScaleMax);
                 int tickStep, labelStep;

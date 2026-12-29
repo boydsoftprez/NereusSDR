@@ -115,6 +115,10 @@ struct DescribedPage: View {
                                 DisplayPhoneGroupRows(group: phone, main: main)
                             }
                         }
+                        if let main, category == "transmit", pageId == PulsedTuneRows.pageId,
+                           section.title == PulsedTuneRows.section {
+                            PulsedTuneRows(transmit: main.transmit)
+                        }
                         if let note = section.note {
                             Text(note).font(.footnote).foregroundStyle(WorkspacePalette.textSecondary)
                         }
@@ -124,11 +128,22 @@ struct DescribedPage: View {
                                             tag: section.owner.map { $0 == .station ? .core : .thisPhone })
                         }
                     }
+                    if let main, category == "transmit", pageId == PowerLimitsSection.pageId,
+                       section.title == PowerLimitsSection.after {
+                        PowerLimitsSection(transmit: main.transmit)
+                    }
                     if let main {
                         ForEach(phoneGroups(.after(section.title)), id: \.title) { phone in
                             DisplayPhoneGroupSection(group: phone, main: main)
                         }
                     }
+                }
+                // The two PA groups the Core does not describe, below its rows.
+                if category == "pa", pageId == PaGainCalibrationSection.pageId {
+                    PaGainCalibrationSection()
+                }
+                if category == "pa", pageId == WattMeterCorrectionModel.pageId, let model = specialized.wattMeter {
+                    WattMeterCorrectionSection(model: model)
                 }
                 if let main {
                     ForEach(phoneGroups(.end), id: \.title) { phone in
@@ -484,7 +499,7 @@ struct DisplayV29Presentation: ViewModifier {
 
 /// Receive and transmit retain independent stop arrays. The editor uses the
 /// existing native stop controls, including locked end positions and 2–8 stops.
-private struct DisplayGradientEditor: View {
+struct DisplayGradientEditor: View {
     let main: MainScreenModel
     @ObservedObject var band: BandModel
     let editor: DisplaySheetModel.GradientEditor
@@ -538,6 +553,8 @@ private struct DisplayGradientEditor: View {
                     }.buttonStyle(.borderless).tint(WorkspacePalette.accentText)
                 } footer: { Text("Custom gradient, kept on this device.") }
             }
+            // The sheet covers its tab's TX pill, and PTT on the band.
+            .stopUnderTitleBar()
             .navigationTitle(editor == .receive ? "Receive gradient" : "Transmit gradient")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }

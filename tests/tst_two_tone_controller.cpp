@@ -9,6 +9,9 @@
 //   2026-10-26 — CW transmit: the refused band-plan check is FM's, since
 //                 CWL and CWU now key (R-CW-05). J.J. Boyd (KG4VCF),
 //                 AI-assisted via Claude Code.
+//   2026-12-26 - Stop All TX while a start still waits turns the 2-Tone
+//                 button off. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //
 // Verifies:
 //   I.1.A — setActive(true) when not powered → no MOX engaged, no TXPostGen
@@ -48,6 +51,7 @@
 
 #include "core/TwoToneController.h"
 #include "core/MoxController.h"
+#include "core/RadioConnection.h"
 #include "core/TxChannel.h"
 #include "core/TxInterlockPolicy.h"
 #include "core/TxSliceArbiter.h"
@@ -141,6 +145,40 @@ public:
         }
         return {};
     }
+};
+
+// Records every key that would reach the radio.
+class KeyRecordingConnection : public RadioConnection {
+    Q_OBJECT
+public:
+    KeyRecordingConnection() { setState(ConnectionState::Connected); }
+
+    void init() override {}
+    void connectToRadio(const NereusSDR::RadioInfo&) override {}
+    void disconnect() override {}
+    void setReceiverFrequency(int, quint64) override {}
+    void setTxFrequency(quint64) override {}
+    void setActiveReceiverCount(int) override {}
+    void setSampleRate(int) override {}
+    void setAttenuator(int) override {}
+    void setPreamp(bool) override {}
+    void setTxDrive(int) override {}
+    void sendTxIq(const float*, int) override {}
+    void setWatchdogEnabled(bool) override {}
+    void setAntennaRouting(AntennaRouting) override {}
+    void setMox(bool on) override { mox.append(on); }
+    void setTrxRelay(bool) override {}
+    void setMicBoost(bool) override {}
+    void setLineIn(bool) override {}
+    void setMicTipRing(bool) override {}
+    void setMicBias(bool) override {}
+    void setLineInGain(int) override {}
+    void setUserDigOut(quint8) override {}
+    void setPuresignalRun(bool) override {}
+    void setMicPTTDisabled(bool) override {}
+    void setMicXlr(bool) override {}
+
+    QList<bool> mox;
 };
 
 // ---------------------------------------------------------------------------
@@ -1437,6 +1475,76 @@ private slots:
         }
         QVERIFY(!ctrl.isActive());
         QCOMPARE(tx.power(), 75);
+    }
+
+    // Stop All TX while a 2-Tone still waits after turning TUNE or MOX off:
+    // it never keys, the operator's power stands and the button it lit goes
+    // back to off, once. The next press is an ordinary one.
+    void stopAllTxDuringTheStartWaitTurnsTheButtonOff_data()
+    {
+        QTest::addColumn<bool>("tune");
+        QTest::newRow("after TUNE") << true;
+        QTest::newRow("after MOX") << false;
+    }
+    void stopAllTxDuringTheStartWaitTurnsTheButtonOff()
+    {
+        QFETCH(bool, tune);
+        KeyRecordingConnection connection;
+        RecordingTxChannel channel(kTxChannelId);
+        RadioModel model;
+        model.injectConnectionForTest(&connection);
+        model.injectTxChannelForTest(&channel);
+        TwoToneController* const tones = model.twoToneController();
+        const auto unwire = qScopeGuard([&] {
+            tones->setTxChannel(nullptr);
+            model.injectTxChannelForTest(nullptr);
+            model.injectConnectionForTest(nullptr);
+        });
+        tones->setTxChannel(&channel);
+        tones->setPowerOn(true);
+        MoxController* const mox = model.moxController();
+        mox->setMoxCheck({});
+        mox->setTimerIntervals(0, 0, 0, 0, 0, 0);
+        model.setTuneOffSettleMsForTest(0);
+        model.addSlice();
+        model.activeSlice()->setFrequency(14200000.0);
+        model.activeSlice()->setDspMode(DSPMode::USB);
+        TransmitModel& tx = model.transmitModel();
+        tx.setTwoToneDrivePowerSource(DrivePowerSource::Fixed);
+        tx.setTwoTonePower(40);
+        tx.setPower(75);
+
+        if (tune) {
+            model.setTune(true);
+        } else {
+            mox->setMox(true);
+        }
+        QTRY_VERIFY(mox->state() == MoxState::Tx);
+        QSignalSpy lit(tones, &TwoToneController::twoToneActiveChanged);
+        model.setTwoTone(true);
+        QTRY_VERIFY_WITH_TIMEOUT(!model.isTune() && mox->state() == MoxState::Rx, 150);
+        QVERIFY(tones->isActivationInFlight());
+        QCOMPARE(lit.count(), 0);
+
+        connection.mox.clear();
+        model.stopAllTx(QStringLiteral("Stop All TX"));
+        // Past the 200 ms and 300 ms waits.
+        QTest::qWait(700);
+        QVERIFY(!connection.mox.contains(true));
+        QVERIFY(!mox->isMox());
+        QVERIFY(!mox->isManualKey());
+        QVERIFY(!tones->isActive() && !tones->isActivationInFlight());
+        QCOMPARE(tx.power(), 75);
+        QCOMPARE(lit.count(), 1);
+        QCOMPARE(lit.first().at(0).toBool(), false);
+
+        model.setTwoTone(true);
+        QTRY_VERIFY(tones->isActive());
+        QTRY_VERIFY(connection.mox.contains(true));
+        model.setTwoTone(false);
+        QTRY_VERIFY(!tones->isActive());
+        QCOMPARE(tx.power(), 75);
+        QCOMPARE(lit.count(), 3);
     }
 };
 

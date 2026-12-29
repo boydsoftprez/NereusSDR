@@ -10,6 +10,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - American spelling in the words shown. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-10-26 - PR 677 review fix wave (I4): the next 4-char ID keeps only
 //                 A-Z, a-z and 0-9, so a '|' typed there cannot split the
 //                 record. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
@@ -635,8 +637,8 @@ QList<WebImagePresetGroup> WebImageItem::presetGroups()
             {QStringLiteral("Layout 16 - sun"), QStringLiteral("https://www.hamqsl.com/solarsun.php")},
             {QStringLiteral("Layout 17 - graphs"), QStringLiteral("https://www.hamqsl.com/solargraph.php")},
             {QStringLiteral("Layout 18 - graphs"), QStringLiteral("https://www.hamqsl.com/marston.php")},
-            {QStringLiteral("Greyline 1"), QStringLiteral("https://www.hamqsl.com/solarmuf.php")},
-            {QStringLiteral("Greyline 2"), QStringLiteral("https://www.hamqsl.com/solarmap.php")},
+            {QStringLiteral("Grayline 1"), QStringLiteral("https://www.hamqsl.com/solarmuf.php")},
+            {QStringLiteral("Grayline 2"), QStringLiteral("https://www.hamqsl.com/solarmap.php")},
             {QStringLiteral("Earth 1"), QStringLiteral("https://www.hamqsl.com/solarglobe.php")},
             {QStringLiteral("Earth 2"), QStringLiteral("https://www.hamqsl.com/moonglobe.php")},
             {QStringLiteral("Planets"), QStringLiteral("https://www.hamqsl.com/solarsystem.php")},

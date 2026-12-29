@@ -29,6 +29,10 @@
 //               disabled with its reason, not hidden, where the radio has
 //               no sidetone generator (R-CW-40). J.J. Boyd (KG4VCF),
 //               AI-assisted via Claude Code.
+//   2026-12-19 - NR/ANF page: the Plugins sub-tab (extra plugin folder,
+//                 Rescan, plugins found) and selectPluginsTab (receive
+//                 plugins plan Task 9). Brian Sutton (W4KZO), AI-assisted
+//                 via Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -220,6 +224,9 @@ public:
     // Programmatically select a sub-tab by NrSlot. Used by MainWindow to
     // route "More Settings…" popup clicks to the correct filter's sub-tab.
     void selectSubtab(NereusSDR::NrSlot slot, int openerSliceId = -1);
+    // Receive plugins plan Task 9: the Plugins sub-tab (the FX panel's
+    // More Settings).
+    void selectPluginsTab();
 
 private:
     void rebuildForActiveSlice();

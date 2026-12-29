@@ -883,6 +883,14 @@ MeterPoller::MmioReading MeterPoller::mmioReading(const QUuid& guid, const QStri
     else
 #endif
     { endpoint = ExternalVariableEngine::instance().endpoint(guid); }
+    if (!endpoint && sensor) {
+        // A WaveNode read over USB has no MMIO endpoint of its own.
+        auto* tools = m_paReadingsModel ? m_paReadingsModel->findChild<AudioTools*>() : nullptr;
+        const auto source = tools ? tools->waveNode(sensor, false).value(guid.toString()).toObject() : QJsonObject{};
+        if (!source.isEmpty()) {
+            return bridgeReading(source.value("name").toString(), source.value(variable.chopped(1)).toDouble(-1));
+        }
+    }
     if (!endpoint) { return {kNoMeterReadingDbm, tr("External meter source is unavailable."),MeterItem::BindingSupport::Unknown}; }
     if (sensor) {
         return bridgeReading(endpoint->name(), AudioTools::waveNodeValue(*endpoint, variable));

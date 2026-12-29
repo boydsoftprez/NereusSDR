@@ -26,6 +26,8 @@
 //   2026-10-26: CW transmit, followCwPitch recenters each overridden CW slot
 //                 on the new pitch keeping its width (R-CW-28, D8). J.J.
 //                 Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-26 - closestPreset(), the one preset a filter is on. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #pragma once
@@ -82,6 +84,12 @@ public:
     /// Defaults come from SliceModel::presetsForMode (InitFilterPresets,
     /// console.cs:5180-5575 [v2.10.3.13]).  Slot is 0-based (0..9).
     static FilterPreset defaultPreset(DSPMode mode, int slot);
+
+    /// The preset the filter `low`..`high` is on: the closest one whose edges
+    /// are both within kPresetMatchHz, the first of two as close, -1 when
+    /// none is. Every row of filter buttons lights this one and no other.
+    static int closestPreset(const QList<FilterPreset>& presets, int low, int high);
+    static constexpr int kPresetMatchHz = 50;
 
     // ── Write ─────────────────────────────────────────────────────────────
 

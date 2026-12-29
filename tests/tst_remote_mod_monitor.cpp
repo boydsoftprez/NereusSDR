@@ -41,7 +41,9 @@
 #include <QtTest>
 
 #include <QLabel>
+#include <QLineEdit>
 #include <QSignalSpy>
+#include <QSpinBox>
 #include <QTemporaryDir>
 
 #include "OperatorWording.h"
@@ -61,6 +63,7 @@
 #include "gui/applets/AppletFloatingWindow.h"
 #include "gui/applets/AppletPanelWidget.h"
 #include "gui/applets/ModMonitorApplet.h"
+#include "gui/styles/WorkspacePreview.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 
@@ -169,6 +172,24 @@ bool keyCore(RadioModel& core)
     return (walked.count() > 0 || walked.wait(2000)) && core.isTransmitting();
 }
 
+// Paints of a widget and everything in it.
+class PaintCounter final : public QObject {
+public:
+    explicit PaintCounter(QWidget* root)
+    {
+        root->installEventFilter(this);
+        for (QWidget* child : root->findChildren<QWidget*>()) { child->installEventFilter(this); }
+    }
+    int count = 0;
+
+protected:
+    bool eventFilter(QObject*, QEvent* event) override
+    {
+        if (event->type() == QEvent::Paint) { ++count; }
+        return false;
+    }
+};
+
 void unkeyCore(RadioModel& core)
 {
     if (MoxController* mox = core.moxController()) {
@@ -192,6 +213,33 @@ private slots:
     void init() { QVERIFY(RemoteWindowHarness::clearIsolatedProfile()); }
 
     void cleanupTestCase() { QVERIFY(RemoteWindowHarness::removeIsolatedProfile()); }
+
+    // "125%" beside +PEAK was cut off in the workspace look's font.
+    void thePeakLampBoxesHoldTheirLongestNumber()
+    {
+        for (const bool look : {false, true}) {
+            WorkspacePreview::setEnabledForTest(look);
+            RadioModel model;
+            ModMonitorApplet applet(&model);
+            applet.resize(260, 400);
+            applet.show();
+            QCoreApplication::processEvents();
+            int boxes = 0;
+            for (QSpinBox* box : applet.findChildren<QSpinBox*>()) {
+                if (box->suffix() != QStringLiteral("%")) { continue; }
+                ++boxes;
+                box->setValue(box->maximum());
+                auto* edit = box->findChild<QLineEdit*>();
+                const int text = edit->fontMetrics().horizontalAdvance(edit->text());
+                QVERIFY2(edit->width() >= text, qPrintable(
+                    QStringLiteral("look %1: %2 needs %3 px, has %4")
+                        .arg(look).arg(edit->text()).arg(text).arg(edit->width())));
+                QVERIFY(applet.rect().contains(QRect(box->mapTo(&applet, QPoint()), box->size())));
+            }
+            QCOMPARE(boxes, 2);
+        }
+        WorkspacePreview::setEnabledForTest(false);
+    }
 
     void theRecordRoundTrips()
     {
@@ -362,6 +410,174 @@ private slots:
         QVERIFY(!core->amModFeedbackWanted());
         QVERIFY(!core->amModTxTapEnabled());
         unkeyCore(*core);
+    }
+
+    // The Core transmits in USB, where it sends no readings: the applet says
+    // so instead of NO CARRIER. Not keyed, or in AM, it reads as before.
+    void transmittingInAnotherModeSaysWhyThereAreNoReadings()
+    {
+        std::unique_ptr<RadioModel> core = makeCore();
+        txSlice(*core)->setDspMode(DSPMode::USB);
+        Session s(core.get(), m_securityDir.path(), this);
+        QVERIFY(s.connect());
+        ModMonitorApplet remote(&s.window);
+        remote.show();
+        QVERIFY(remote.monitorAvailableForTest());
+        remote.tickForTest();
+        QCOMPARE(remote.carrierLampTextForTest(), QStringLiteral("NO CARRIER"));
+        QVERIFY(remote.scopeMessageForTest().isEmpty());
+
+        QVERIFY(keyCore(*core));
+        QTRY_VERIFY(s.window.isTransmitting());
+        remote.tickForTest();
+        QCOMPARE(remote.carrierLampTextForTest(), QStringLiteral("--"));
+        QCOMPARE(remote.scopeMessageForTest(), QStringLiteral(
+            "The Core sends these readings only in AM, SAM and DSB."));
+        QVERIFY(OperatorWording::isPlain(remote.scopeMessageForTest()));
+
+        txSlice(*core)->setDspMode(DSPMode::AM);
+        QTRY_VERIFY(s.window.stationModMonitorSnapshot(0).has_value());
+        remote.tickForTest();
+        QCOMPARE(remote.carrierLampTextForTest(), QStringLiteral("NO CARRIER"));
+        QVERIFY(remote.scopeMessageForTest().isEmpty());
+
+        unkeyCore(*core);
+        QTRY_VERIFY(!s.window.isTransmitting());
+        remote.tickForTest();
+        QCOMPARE(remote.carrierLampTextForTest(), QStringLiteral("NO CARRIER"));
+    }
+
+    // After the first transmission the panel goes back to how it looked
+    // before it, in both windows, with the last second's audio still held.
+    void afterUnkeyingThePanelIsAsBeforeTheFirstTransmission()
+    {
+        std::unique_ptr<RadioModel> core = makeCore();
+        txSlice(*core)->setDspMode(DSPMode::AM);
+        Session s(core.get(), m_securityDir.path(), this);
+        QVERIFY(s.connect());
+        ModMonitorApplet remote(&s.window);
+        remote.show();
+        ModMonitorApplet local(core.get());
+        local.tickForTest();
+        remote.tickForTest();
+        const ModMonitorApplet::DisplayForTest idle = local.displayForTest();
+        QCOMPARE(idle.lampText, QStringLiteral("NO CARRIER"));
+        QVERIFY(remote.displayForTest() == idle);
+        QTRY_COMPARE(s.stream(0)->subscriberCount(), 1);
+
+        QVERIFY(keyCore(*core));
+        QTRY_VERIFY(s.publisher()->sourceOpen(0));
+        // Weak and fully modulated: CARRIER LOW and a red -PEAK.
+        feed(*core->amModulationAnalyzer(0), makeAm(0.6, 1.0, 0.1));
+        local.tickForTest();
+        QVERIFY(local.displayForTest().negLit);
+        QVERIFY(local.scopePointsForTest() > 0);
+        // Reading the Core's analyzer starts its next peak: more of the same.
+        QTRY_VERIFY([&]() {
+            feed(*core->amModulationAnalyzer(0), makeAm(0.1, 1.0, 0.1));
+            remote.tickForTest();
+            return remote.displayForTest().negLit;
+        }());
+
+        unkeyCore(*core);
+        QTRY_VERIFY(!core->isTransmitting());
+        QTRY_VERIFY(!s.window.isTransmitting());
+        // The analyzer still holds the end of it.
+        QVERIFY(core->amModulationAnalyzer(0)->snapshot().carrierPresent);
+        for (ModMonitorApplet* applet : {&local, &remote}) {
+            applet->tickForTest();
+            QVERIFY(applet->displayForTest() == idle);
+            QCOMPARE(applet->scopePointsForTest(), std::size_t(0));
+            QVERIFY(applet->scopeMessageForTest().isEmpty());
+        }
+
+        // Keyed again, it reads again.
+        QVERIFY(keyCore(*core));
+        feed(*core->amModulationAnalyzer(0), makeAm(0.6, 0.5));
+        local.tickForTest();
+        QVERIFY(local.displayForTest().lampText != QStringLiteral("NO CARRIER"));
+        unkeyCore(*core);
+    }
+
+    // No new reading, nothing redrawn: not the trace, a lamp or a number.
+    void nothingIsRedrawnWithoutANewReading()
+    {
+        for (const bool keyed : {true, false}) {
+            std::unique_ptr<RadioModel> core = makeCore();
+            txSlice(*core)->setDspMode(DSPMode::AM);
+            ModMonitorApplet applet(core.get());
+            applet.resize(260, 400);
+            applet.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&applet));
+            QVERIFY(keyCore(*core));
+            feed(*core->amModulationAnalyzer(0), makeAm(0.6, 0.5));
+            if (!keyed) { unkeyCore(*core); QTRY_VERIFY(!core->isTransmitting()); }
+            applet.stopTimerForTest();
+            AmModulationAnalyzer::Snapshot reading;
+            if (keyed) { reading = core->amModulationAnalyzer(0)->snapshot(); }
+            const auto again = [&] {
+                if (keyed) { applet.applySnapshotForTest(reading); } else { applet.tickForTest(); }
+                QCoreApplication::processEvents();
+            };
+            again();
+            again();
+            PaintCounter paints(&applet);
+            for (int i = 0; i < 20; ++i) { again(); }
+            QCOMPARE(paints.count, 0);
+            // The counter counts: a new reading does redraw.
+            reading.carrierPresent = true;
+            reading.scope.assign(400, 25.0f);
+            applet.applySnapshotForTest(reading);
+            QCoreApplication::processEvents();
+            QVERIFY(paints.count > 0);
+        }
+    }
+
+    // A noisy trace takes work for the panel's width, however long it is,
+    // and a one-point peak is still drawn.
+    void aNoisyTraceCostsNoMoreThanThePanelIsWide()
+    {
+        for (const bool vintage : {false, true}) {
+            ModScopeWidget scope;
+            scope.setVintage(vintage);
+            scope.resize(240, 130);
+            const auto noise = [](std::size_t points) {
+                std::vector<float> trace(points);
+                unsigned seed = 1;
+                for (float& v : trace) {
+                    seed = seed * 1103515245u + 12345u;
+                    v = float(int((seed >> 16) % 160u) - 80);
+                }
+                return trace;
+            };
+            int pieces[2] = {};
+            int at = 0;
+            for (const std::size_t points : {std::size_t(4000), std::size_t(64000)}) {
+                scope.setTrace(noise(points));
+                QImage drawn(scope.size(), QImage::Format_ARGB32_Premultiplied);
+                scope.render(&drawn);
+                pieces[at++] = scope.piecesDrawnForTest();
+            }
+            QVERIFY(pieces[0] > 0);
+            // Line, bar and fill for each column, in the mirrored look twice.
+            QVERIFY2(pieces[1] <= 8 * scope.width(), qPrintable(QString::number(pieces[1])));
+            QVERIFY2(pieces[1] <= pieces[0] * 2, qPrintable(QString::number(pieces[1])));
+
+            std::vector<float> flat(4000, 0.0f);
+            scope.setTrace(flat);
+            QImage without(scope.size(), QImage::Format_ARGB32_Premultiplied);
+            scope.render(&without);
+            flat[1777] = 90.0f;
+            scope.setTrace(flat);
+            QImage with(scope.size(), QImage::Format_ARGB32_Premultiplied);
+            scope.render(&with);
+            const int column = int(1777.0 / 3999.0 * scope.width());
+            bool shown = false;
+            for (int x = column - 2; x <= column + 2; ++x) {
+                for (int y = 0; y < scope.height() / 3; ++y) { shown |= with.pixel(x, y) != without.pixel(x, y); }
+            }
+            QVERIFY(shown);
+        }
     }
 
     void resetClearsTheCoresAnalyzer()

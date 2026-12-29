@@ -25,6 +25,9 @@
 //                 VAX TX → mic-source wiring, with AI-assisted
 //                 implementation via Anthropic Claude Code
 //                 (eager-borg-d64bed).
+//   2026-12-25 - The VAX transmit gain scales the pulled audio. J.J. Boyd
+//                 (KG4VCF), with AI-assisted implementation via Anthropic
+//                 Claude Code.
 // =================================================================
 
 // no-port-check: NereusSDR-original test file.
@@ -35,11 +38,14 @@
 #include "core/audio/VaxTxMicSource.h"
 #include "core/IAudioBus.h"
 
+#include "ThreadEndFaults.h"
 #include "fakes/FakeAudioBus.h"
 
 #include <array>
 #include <cstring>
 #include <memory>
+#include <thread>
+#include <vector>
 
 using namespace NereusSDR;
 
@@ -192,6 +198,75 @@ private slots:
         const int got = router->pullSamples(dst.data(), 4);
         QCOMPARE(got, 1);
         QCOMPARE(dst[0], 0.5f);  // average of 0.4 + 0.6
+    }
+
+    // ── 8. The VAX transmit gain scales what the transmitter gets ─────────
+    // Unity is bit for bit the plain downmix, half is exactly half, on both
+    // ways of pulling.
+
+    void txGain_scalesPulledSamples()
+    {
+        const QByteArray frames = makeFloat32StereoBytes({
+            {0.3f, 0.7f}, {-0.123f, 0.456f}, {0.9f, 0.9f},
+        });
+        const std::array<float, 3> plain{
+            0.5f * (0.3f + 0.7f), 0.5f * (-0.123f + 0.456f), 0.5f * (0.9f + 0.9f)};
+
+        for (const float gain : {1.0f, 0.5f, 0.0f}) {
+            for (const bool keepBacklog : {false, true}) {
+                Harness h = makeHarness();
+                h.engine->setVaxTxGain(gain);
+                h.bus->setPullData(frames);
+                std::array<float, 3> dst{9.0f, 9.0f, 9.0f};
+                const int got = keepBacklog
+                    ? h.engine->pullVaxTxMicKeepingBacklog(dst.data(), 3, 480)
+                    : h.engine->pullVaxTxMic(dst.data(), 3);
+                QCOMPARE(got, 3);
+                for (std::size_t i = 0; i < plain.size(); ++i) {
+                    QVERIFY(dst[i] == plain[i] * gain);
+                }
+            }
+        }
+    }
+
+    // ── 9. A plain thread may pull and end ────────────────────────────────
+    // As tst_audio_engine_pull_tx_mic's: the remote window reads the VAX TX
+    // device on a std::thread too.
+
+    void aPlainThreadPullsAndEnds()
+    {
+        const Test::ThreadEndFaults faults;
+        Harness h = makeHarness();
+        for (int i = 0; i < 8; ++i) {
+            h.bus->setPullData(makeFloat32StereoBytes({{0.25f, 0.75f}}));
+            std::array<float, 480> dst{};
+            int got = 0;
+            std::thread([&] {
+                got = h.engine->pullVaxTxMicKeepingBacklog(dst.data(), 480, 480);
+            }).join();
+            QCOMPARE(got, 1);
+            QCOMPARE(dst[0], 0.5f);
+        }
+        QCOMPARE(faults.count(), 0);
+    }
+
+    // ── 10. A pull larger than the engine's buffer comes whole ────────────
+
+    void aLargePullComesWholeAndInOrder()
+    {
+        constexpr int kFrames = 20000;
+        Harness h = makeHarness();
+        QByteArray bytes;
+        for (int i = 0; i < kFrames; ++i) {
+            const float frame[2] = {float(i), float(i)};
+            bytes.append(reinterpret_cast<const char*>(frame), sizeof(frame));
+        }
+        h.bus->setPullData(bytes);
+        std::vector<float> dst(kFrames, -1.0f);
+        QCOMPARE(h.engine->pullVaxTxMic(dst.data(), kFrames), kFrames);
+        for (int i = 0; i < kFrames; ++i) {
+            QCOMPARE(dst[size_t(i)], float(i));
+        }
     }
 };
 

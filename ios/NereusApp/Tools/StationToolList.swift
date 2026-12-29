@@ -13,6 +13,9 @@
 // 2026-11-16: Recording plan Task 18, Voice Keyer before Recordings, greyed
 //             with V9's reason from a Core that lists its tools without it.
 //             J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-22: Station logbook plan Task 31, Logbook first: this phone keeps its own copy
+//   of the log, so the row is there and opens whatever the Core is or lists.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import NereusModels
 
@@ -38,6 +41,7 @@ import NereusModels
 enum StationToolList {
     /// The page a row opens.
     enum Page: Equatable, Sendable {
+        case logbook
         case spotHub
         case freedvReporter
         case txEqualizer
@@ -103,6 +107,9 @@ enum StationToolList {
     static let unbuiltTools: Set<String> = [cwxId]
     static let cwxId = "cwx"
 
+    /// The station logbook, which this phone has a copy of.
+    static let logbookId = "logbook"
+
     /// Why a tool this app has a page for cannot open when the Core does
     /// not offer it, or nil when it is left out instead.
     static func reasonWhenNotOffered(_ id: String) -> String? {
@@ -133,6 +140,7 @@ enum StationToolList {
     /// The tools this app has pages for, in the desktop's order, as a Core
     /// lists them (`where` station for Core, both for Both).
     private static let known: [Known] = [
+        Known(id: logbookId, title: "Logbook", detail: "Your contacts, and any callsign on QRZ", tag: .both, page: .logbook),
         Known(id: "spotHub", title: "Spot Hub", detail: "DX cluster, RBN, WSJT-X, POTA and PSK Reporter spots",
               tag: .both, page: .spotHub),
         Known(id: "freedvReporter", title: "FreeDV Reporter", detail: "Stations on the air, as the Core hears them",
@@ -189,13 +197,18 @@ enum StationToolList {
                 continue
             }
             // This phone measures its connection itself, so that page opens whatever the Core says.
-            if tool.offered || tool.id == performanceId {
+            if tool.offered || tool.id == performanceId || tool.id == logbookId {
                 let reason = tag == .core && !connected ? notConnectedReason
                     : tool.id == catControlId && !stationCat ? noStationCatReason : nil
                 entries.append(entry(page, tag: tag, reason: reason))
             } else if let reason = reasonWhenNotOffered(tool.id) {
                 entries.append(entry(page, tag: tag, reason: !connected ? notConnectedReason : reason))
             }
+        }
+        // The log is read from this phone's copy, so its row stays, first as
+        // the Core lists it, also from a Core older than the logbook.
+        if !entries.contains(where: { $0.id == logbookId }), let logbook = known.first(where: { $0.id == logbookId }) {
+            entries.insert(entry(logbook, tag: logbook.tag, reason: nil), at: 0)
         }
         // This phone measures its connection itself, so its page stays
         // listed even from a Core that leaves it out.

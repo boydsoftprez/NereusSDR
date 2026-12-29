@@ -384,7 +384,7 @@ private slots:
 
     // ---- VOICE.
 
-    void voiceIsTheThirdButtonInTheRow()
+    void voiceIsTheLastButtonInTheRow()
     {
         Row r;
         QPushButton* voice = r.section->voiceButton();
@@ -393,7 +393,9 @@ private slots:
         QCOMPARE(voice->text(), QStringLiteral("VOICE"));
         QVERIFY(voice->x() > r.section->moxButton()->x());
         QCOMPARE(voice->y(), r.section->moxButton()->y());
-        QVERIFY(std::abs(voice->width() - r.section->moxButton()->width()) <= 1);
+        // TUNE and VOICE, the longer words, share one width (TxKeyingSection).
+        QVERIFY(std::abs(voice->width() - r.section->tuneButton()->width()) <= 1);
+        QVERIFY(voice->width() > r.section->moxButton()->width());
     }
 
     void clickOpensTheBoxAndAMessageSendsAndCloses()

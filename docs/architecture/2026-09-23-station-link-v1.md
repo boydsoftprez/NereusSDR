@@ -971,6 +971,14 @@ the peer's own playback comes back as `recordings.playback` (section 9); a
 peer that does not sees none of them. The desktop's remote window declares
 it.
 
+**`rxPlugins` 1** (receive plugins design,
+2026-12-19-rx-vst3-plugins-design.md, section 4.6): the client shows and
+controls the Core's receive plugins (FX). A peer that declares it at minor
+11 is sent `rxPluginsVersion` (section 6.3) and the read-only `rxPlugins`
+object, and the Core takes its `rxPlugins.*` verbs (section 9); a peer that
+does not sees none of them. The desktop's remote window and the phone
+declare it.
+
 **`txInhibitReason` 1** (HL2 I/O board fault): the client shows why the
 Core holds transmit off. A peer that declares it at minor 11 is sent
 `txInhibitReasonVersion` (section 6.3) and `radio`'s `txInhibitReason`
@@ -1073,6 +1081,17 @@ when the peer declares the feature and the connected radio explicitly
 selected the reported model. Absence means no confirmed override. Changing
 the saved model for the next connection does not change this flag.
 
+**`logbook` 2** (design 2026-12-22-station-logbook-design.md): the client
+keeps a copy of the Core's station log and changes the log with
+`logbook.exchange.v2`. A peer that declares it at agreed minor 11 and signs
+in with a paired device's own key (section 3.5), on a Core that runs its own
+radio, is sent `logbookVersion` 2 (section 6.3) and the read-only `logbook`
+object (section 7.1), and the Core takes the verb. Any other peer sees
+exactly the wire it was built for, with none of them; a paired device that
+declares nothing still has `logbook.exchange.v1`, which only adds contacts.
+There was no 1 to declare. The station does not declare it; the desktop's
+remote window and the iPhone and iPad app do.
+
 **`firmwareBeta` 1** (the radio's second firmware number): the client words
 the firmware release of the Core's radio in full, as a window running that
 radio does. A release is two numbers (22 and 14 read "22.14"), and
@@ -1119,6 +1138,78 @@ is sent `rxMeterStampsVersion` (section 6.3) and each slice's
 sees exactly the wire it was built for, with no `meterReadingNs`, and a
 change to it alone sends that peer no slice delta. The station does not
 declare it; the desktop's remote window does. The phone app does not.
+
+**`anfTuning` 1** (the automatic notch's settings): the client shows and sets
+each slice's automatic notch (ANF) Taps, Delay, Gain, Leak and Position. A
+peer at agreed minor 11 that declares it is sent `anfTuningVersion` (section
+6.3) and each slice's `anfTaps`, `anfDelay`, `anfGain`, `anfLeakage` and
+`anfPosition` (section 7). A peer that does not sees exactly the wire it was
+built for, and a write of any of the five from it is refused with "Update
+this app to change the ANF settings on this Core.". The station does not
+declare it; the desktop's remote window does.
+
+**`apfShape` 1** (the CW peak filter's shape): the client shows and sets each
+slice's CW peak filter type, bandwidth and gain. A peer at agreed minor 11
+that declares it is sent `apfShapeVersion` (section 6.3) and each slice's
+`apfType`, `apfBandwidthHz` and `apfGain` (section 7). A peer that does not
+sees exactly the wire it was built for, and a write of any of the three from
+it is refused with "Update this app to change the CW peak filter settings on
+this Core.". `apfEnabled` and `apfTuneHz` need no declaration; the Core holds
+the tune to -250 to 250 Hz. The station does not declare the feature; the
+desktop's remote window does.
+
+**`wattMeterCorrection` 1** (the watt meter correction for each band): the
+client shows and sets the correction the Core applies to its forward and
+reflected watts on each band. A peer at agreed minor 11 that declares it is
+sent `wattMeterCorrectionVersion` (section 6.3). The values are settings
+(section 8), so nothing else on the wire changes for a peer that does not.
+The station does not declare it; the desktop's remote window does.
+
+**`paGainCalibration` 1** (PA gain calibration from a window): the client
+starts the Core's PA gain calibration, answers its prompts and shows its
+progress. A peer at agreed minor 11 that declares it is sent
+`paGainCalibrationVersion` (section 6.3) and `radio`'s `paGainCalibration`
+(section 7). A peer that does not sees exactly the wire it was built for.
+The station does not declare it; the desktop's remote window does.
+
+**`powerLimits` 1** (a power limit for each band): the client shows and
+sets the most the Core's RF Power and Tune sliders can send on each band. A
+peer at agreed minor 11 that declares it is sent `powerLimitsVersion`
+(section 6.3) and `transmit`'s `limitPowerByBandJson` and
+`limitTunePowerByBandJson` (section 7.1). A peer that does not sees exactly
+the wire it was built for. The station does not declare it; the desktop's
+remote window does.
+
+**`waveNodeUsb` 1** (the WaveNode meter): the client shows and picks the
+WaveNode power meter plugged into the Core's USB port. A paired peer at
+agreed minor 11 that declares it, on a Core that can read USB meters, is sent
+`waveNodeUsbVersion` (section 6.3) and may send `waveNode.meter` (section 9).
+The readings need no declaration of their own: they are one more source in
+`audioTools.read` on channel -2. The station does not declare it; the
+desktop's remote window does.
+
+**`hfAutoControl` 1** (the HF-Auto's buttons): the client works the Palstar
+HF-Auto on the Core's serial port. A paired peer at agreed minor 11 that
+declares it with `hfAuto`, on a Core with that port open, is sent
+`hfAutoControlVersion` (section 6.3) and may send `hfAuto.control`
+(section 9). The station does not declare it; the desktop's remote window
+does.
+
+**`pulsedTune` 1** (pulsed TUNE): the client shows and sets the Core's
+pulsed TUNE option, and shows when TUNE is pulsing. A peer at agreed minor 11
+that declares it is sent `pulsedTuneVersion` (section 6.3) and `transmit`'s
+`pulsedTune`, `pulsedTuneRate`, `pulsedTuneOnPercent`, `pulsedTuneRampMs`,
+`tunePulsing` and `pulsedTuneMinOnMs` (section 7.1). A peer that does not sees
+exactly the wire it was built for; its TUNE still pulses when the Core's option is on. The
+station does not declare it; the desktop's remote window does.
+
+**`outputPins` 1** (the open-collector output pins): the client sets the
+Core's Anvelina PRO III outputs DX OUT 7 to 10 by band and shows which are
+on, and works its AMP button. A peer at agreed minor 11 that declares it is
+sent `outputPinsVersion` (section 6.3) and `radio`'s `dxOutputsByte`,
+`outputAmpInUse` and `outputAmpOn` (section 7.1), and may send
+`setOutputAmp` (section 9). The station does not declare it; the desktop's
+remote window does.
 
 **`roundtable` 1** (Roundtable plan Task 11): the client shows the Core's
 Roundtable. A peer at agreed minor 11 that declares it, on a Core that runs
@@ -1333,12 +1424,23 @@ table.
 | `stationRoundtableVersion` | 2 |
 | `nnrLoadWarningVersion` | 1 |
 | `bandStackVersion` | 1 |
-| `recordingsVersion` | 4 |
+| `recordingsVersion` | 5 |
 | `txSsbModMonitorVersion` | 1 |
 | `zeroBeatVersion` | 1 |
 | `hfAutoVersion` | 1 |
 | `audioToolsVersion` | 1 |
 | `usbBcdVersion` | 1 |
+| `anfTuningVersion` | 1 |
+| `apfShapeVersion` | 1 |
+| `wattMeterCorrectionVersion` | 1 |
+| `paGainCalibrationVersion` | 1 |
+| `powerLimitsVersion` | 1 |
+| `waveNodeUsbVersion` | 1 |
+| `hfAutoControlVersion` | 1 |
+| `pulsedTuneVersion` | 1 |
+| `outputPinsVersion` | 1 |
+| `rxPluginsVersion` | 1 |
+| `logbookVersion` | 2 |
 
 <!-- /surface -->
 
@@ -1684,7 +1786,10 @@ When a feature is off, its version is 0:
   document, and `recordings.saveSoundOnly` and `recordings.openStretch`; a
   peer that declared
   `recordings` 1 is sent 4, and a client below 4 leaves its recorder
-  controls visible and greyed with the words below. The session protocol
+  controls visible and greyed with the words below. At 5 the document's
+  `settings` add `receiveLevelDb` and `myVoiceLevelDb`, how loud each side
+  goes into a recording, which `recordings.setSettings` takes; a client
+  below 5 greys its two level controls the same way. The session protocol
   minor did not change. A client on a Core that sends no entry shows
   its recording controls greyed with "This Core needs an update for
   recordings." and sends nothing.
@@ -2338,6 +2443,24 @@ When a feature is off, its version is 0:
   window on a Core that sends no entry refuses its own zero beat with "This
   Core cannot zero beat for this app. Updating the Core may help.".
 
+- `rxPluginsVersion`: optional, sent at 1 only at agreed minor 11 to a peer
+  whose hello declared `rxPlugins` 1, on a Core that runs its own radio,
+  after every earlier entry, whose positions stay, and before
+  `logbookVersion` and `coreBuildInfo`. At 1 the Core sends the `rxPlugins` object (section 7.1)
+  and takes the `rxPlugins.*` verbs (section 9). A Core built without
+  plugins sends it too, with the object's `available` false. A window on a
+  Core that sends no entry shows FX disabled with "This Core cannot run
+  plugins for this app. Updating the Core may help.".
+- `logbookVersion`: optional, sent at 2 only at agreed minor 11 to a paired
+  device, signed in with its own key, whose hello declared `logbook` 2, on a
+  Core that runs its own radio. It follows `rxPluginsVersion` (or the last
+  entry before it when that is absent) and comes immediately before
+  `coreBuildInfo`. At 2 the Core has one station log for
+  every device: it sends `logbook` (read-only, section 7.1) and takes
+  `logbook.exchange.v2` (section 9.1). The session protocol minor did not
+  change. With no entry a device shares contacts through
+  `logbook.exchange.v1`, which adds contacts and never changes one.
+
 - `mediaTunnelVersion` (Task 29 step 2b): 1 when media is on, after every
   previously emitted minor-11 entry (including conditional transmit
   readings). This unpublished field was ordered here at trunk integration
@@ -2576,6 +2699,93 @@ last entry before it when that is absent) and before `coreBuildInfo`. At 1
 each `slice:<id>` object carries `meterReadingNs` (section 7). A peer that
 did not declare the feature is sent no entry and no `meterReadingNs`.
 
+**The automatic notch's settings.** A client at agreed minor 11 that declared
+`anfTuning` 1 is sent `anfTuningVersion`, an `i64`, 1, after
+`manualRadioModel` (or after the last entry before it when that is absent)
+and before `coreBuildInfo`. At 1 each `slice:<id>` object carries `anfTaps`,
+`anfDelay`, `anfGain`, `anfLeakage` and `anfPosition`, and the Core takes
+writes of them from that client. With no entry a window shows the five
+controls disabled with "This Core does not have these ANF settings. Update
+the Core to use them.", sends no write of them, and holds the values an older
+Core runs: the defaults in section 7.4.
+
+**The CW peak filter's shape.** A client at agreed minor 11 that declared
+`apfShape` 1 is sent `apfShapeVersion`, an `i64`, 1, after `anfTuningVersion`
+(or after the last entry before it when that is absent) and before
+`coreBuildInfo`. At 1 each `slice:<id>` object carries `apfType`,
+`apfBandwidthHz` and `apfGain`, and the Core takes writes of them from that
+client. With no entry a window shows the three controls disabled with "This
+Core does not have these CW peak filter settings. Update the Core to use
+them." and sends no write of them.
+
+**The watt meter correction for each band.** A client at agreed minor 11 that
+declared `wattMeterCorrection` 1 is sent `wattMeterCorrectionVersion`, an
+`i64`, 1, after `apfShapeVersion` (or after the last entry before it when
+that is absent) and before `coreBuildInfo`. At 1 the Core multiplies its
+forward and reflected watts by the transmit band's number before the
+calibration points, so `forwardPowerWatts`, `reflectedPowerWatts` and
+`forwardRawPowerWatts` carry it, and takes the settings
+`hardware/<mac>/paCalibration/bandCorrection/...` (section 8). The raw ADC
+counts and volts do not carry it. With no entry a window shows the boxes
+disabled at 1.00 with "This Core does not have a watt meter correction for
+each band. Update the Core to use it.".
+
+**PA gain calibration from a window.** A client at agreed minor 11 that
+declared `paGainCalibration` 1 is sent `paGainCalibrationVersion`, an `i64`,
+1, after `wattMeterCorrectionVersion` (or after the last entry before it when
+that is absent) and before `coreBuildInfo`. At 1 the Core takes
+`startPaGainCalibration` and `paGainCalibration` (section 9) from that
+client. With no entry a window shows the panel disabled with "This Core
+cannot calibrate PA gain for this app. Update the Core to use it.".
+
+**Power limits.** A client at agreed minor 11 that declared `powerLimits` 1
+is sent `powerLimitsVersion`, an `i64`, 1, after `paGainCalibrationVersion`
+(or after the last entry before it when that is absent) and before
+`coreBuildInfo`. At 1 the Core takes `setPowerLimit` (section 9) from that
+client. With no entry a window shows the limits disabled with "This Core
+cannot set power limits for this app. Update the Core to use them.".
+
+**The WaveNode meter.** A paired client at agreed minor 11 that declared
+`waveNodeUsb` 1 is sent `waveNodeUsbVersion`, an `i64`, 1, after
+`powerLimitsVersion` (or after the last entry before it when that is
+absent) and before `coreBuildInfo`. At 1 the Core takes `waveNode.meter`
+(section 9) from that client. With no entry a window shows the Core's meter
+controls disabled with "Update the Core to read a WaveNode plugged into
+it.".
+
+**The HF-Auto buttons.** A paired client at agreed minor 11 that declared
+`hfAutoControl` 1 and `hfAuto` 1 is sent `hfAutoControlVersion`, an `i64`, 1,
+whenever it is sent `hfAutoVersion`. It comes after `waveNodeUsbVersion` (or
+after the last entry before it when that is absent) and before
+`coreBuildInfo`. At 1 the Core takes `hfAuto.control` (section 9) from that
+client. With no entry a window shows the buttons disabled with "Update the
+Core to control its tuner.".
+
+**Pulsed TUNE.** A client at agreed minor 11 that declared `pulsedTune` 1 is
+sent `pulsedTuneVersion`, an `i64`, 1, after `hfAutoControlVersion` (or after
+the last entry before it when that is absent) and before `coreBuildInfo`. At
+1 the Core pulses TUNE when `transmit`'s `pulsedTune` is on and takes that
+client's writes of the four settings. With no entry a window shows them
+disabled with "This Core cannot pulse TUNE for this app. Update the Core to
+use it.".
+
+**The output pins.** A client at agreed minor 11 that declared `outputPins` 1
+is sent `outputPinsVersion`, an `i64`, 1, after `pulsedTuneVersion` (or
+after the last entry before it when that is absent) and before
+`coreBuildInfo`. At 1 the Core's OC table takes the Anvelina PRO III's DX OUT
+7 to 10: `hardware/<mac>/oc/dx/followBand`, their ticks
+`hardware/<mac>/oc/dx/{rx,tx}/<band>/out<n>` and their transmit actions
+`hardware/<mac>/oc/dx/actions/out<n>/action`. The transmit ticks and
+`followBand` wait while the radio is on the air, as `oc/tx` does. It also
+takes the amp ticks, `hardware/<mac>/oc/amp/{rx,tx}/<group>/pin<n>` (`out<n>`
+for DX OUT 7 to 10; the group is `hf`, `vhf` or `swl`), the transmit ones
+off the air only, and `setOutputAmp` (section 9). `hardware/<mac>/oc/amp/on`
+is the Core's own: a write from a peer is refused with "Switch the amplifier
+pins with the AMP button.". With no entry a window shows the choice disabled
+with "This Core cannot switch these outputs by band for this app. Update the
+Core to use it." and the amp ticks and AMP with "This Core cannot switch
+amplifier pins for this app. Update the Core to use it.".
+
 **The display codec.** A client at agreed minor 11 that declared
 `displayCodec` 2 is sent `displayCodecVersion`, an `i64`, 2, while media is
 available and the Core's `RemoteDisplayCodecV2` setting is on, after
@@ -2646,10 +2856,24 @@ for a peer that declared `spectrumPicture` while media is available;
 `waveformVersion` only for a peer that declared `waveform` while media is
 available on a Core that is not itself a remote client;
 `rxMeterStampsVersion` only for a peer that declared `rxMeterStamps`;
+`anfTuningVersion` only for a peer that declared `anfTuning`;
+`apfShapeVersion` only for a peer that declared `apfShape`;
+`wattMeterCorrectionVersion` only for a peer that declared
+`wattMeterCorrection`;
+`paGainCalibrationVersion` only for a peer that declared
+`paGainCalibration`;
+`powerLimitsVersion` only for a peer that declared `powerLimits`;
+`waveNodeUsbVersion` only for a paired peer that declared `waveNodeUsb`, on a
+Core that can read USB meters;
+`hfAutoControlVersion` only beside `hfAutoVersion`, for a paired peer that
+declared `hfAutoControl`;
+`pulsedTuneVersion` only for a peer that declared `pulsedTune`;
+`outputPinsVersion` only for a peer that declared `outputPins`;
 `displayCodecVersion` only for a peer that declared `displayCodec` 2 while
 media is available and the Core's `RemoteDisplayCodecV2` setting is on;
 `stationRoundtableVersion` only for a peer that declared `roundtable` on a
-Core that runs Roundtable. A
+Core that runs Roundtable; `logbookVersion` only for a paired device that
+declared `logbook` 2. A
 client ignores a capability it does not know
 (`StationCapabilities::fromUpdates`).
 
@@ -2865,7 +3089,18 @@ older window sees only the values it was built for.
 | 125 | `audioToolsVersion` | `i64` |
 | 126 | `usbBcdVersion` | `i64` |
 | 127 | `manualRadioModel` | `bool` |
-| 128 | `coreBuildInfo` | `utf8` |
+| 128 | `anfTuningVersion` | `i64` |
+| 129 | `apfShapeVersion` | `i64` |
+| 130 | `wattMeterCorrectionVersion` | `i64` |
+| 131 | `paGainCalibrationVersion` | `i64` |
+| 132 | `powerLimitsVersion` | `i64` |
+| 133 | `waveNodeUsbVersion` | `i64` |
+| 134 | `hfAutoControlVersion` | `i64` |
+| 135 | `pulsedTuneVersion` | `i64` |
+| 136 | `outputPinsVersion` | `i64` |
+| 137 | `rxPluginsVersion` | `i64` |
+| 138 | `logbookVersion` | `i64` |
+| 139 | `coreBuildInfo` | `utf8` |
 
 <!-- /surface -->
 
@@ -3070,6 +3305,13 @@ resume below 250 ms remains independent of warning presentation.
 | 2 | `registers` | `utf8` | outbound |  |
 | 3 | `outputs` | `i64` | outbound |  |
 
+**LogbookFacade** (2 properties)
+
+| Ordinal | Property | Wire kind | Direction | Enum values |
+| --- | --- | --- | --- | --- |
+| 0 | `json` | `utf8` | outbound |  |
+| 1 | `revision` | `i64` | outbound |  |
+
 **NotchModel** (4 properties)
 
 | Ordinal | Property | Wire kind | Direction | Enum values |
@@ -3121,7 +3363,7 @@ resume below 250 ms remains independent of warning presentation.
 | 8 | `hardwarePeakOverride` | `f64` | bidirectional |  |
 | 9 | `lastLoadError` | `utf8` | outbound |  |
 
-**RadioModel** (49 properties)
+**RadioModel** (53 properties)
 
 | Ordinal | Property | Wire kind | Direction | Enum values |
 | --- | --- | --- | --- | --- |
@@ -3174,6 +3416,10 @@ resume below 250 ms remains independent of warning presentation.
 | 46 | `coreSpeakerDevices` | `utf8` | outbound |  |
 | 47 | `coreSpeakerState` | `utf8` | outbound |  |
 | 48 | `coreSpeakerDetails` | `utf8` | bidirectional |  |
+| 49 | `paGainCalibration` | `utf8` | outbound |  |
+| 50 | `dxOutputsByte` | `i64` | outbound |  |
+| 51 | `outputAmpInUse` | `bool` | outbound |  |
+| 52 | `outputAmpOn` | `bool` | outbound |  |
 
 **RecordingsFacade** (2 properties)
 
@@ -3259,6 +3505,14 @@ resume below 250 ms remains independent of warning presentation.
 | 4 | `mentionCounts` | `utf8` | outbound |  |
 | 5 | `sliceRooms` | `utf8` | outbound |  |
 
+**RxPluginsFacade** (3 properties)
+
+| Ordinal | Property | Wire kind | Direction | Enum values |
+| --- | --- | --- | --- | --- |
+| 0 | `catalog` | `utf8` | outbound |  |
+| 1 | `slices` | `utf8` | outbound |  |
+| 2 | `revision` | `i64` | outbound |  |
+
 **SetupDescription** (12 properties)
 
 | Ordinal | Property | Wire kind | Direction | Enum values |
@@ -3309,7 +3563,7 @@ resume below 250 ms remains independent of warning presentation.
 | 12 | `streamIndex` | `i64` | outbound |  |
 | 13 | `psPaused` | `bool` | outbound |  |
 
-**SliceModel** (168 properties)
+**SliceModel** (176 properties)
 
 | Ordinal | Property | Wire kind | Direction | Enum values |
 | --- | --- | --- | --- | --- |
@@ -3481,6 +3735,14 @@ resume below 250 ms remains independent of warning presentation.
 | 165 | `radeDetectedMode` | `utf8` | outbound |  |
 | 166 | `nnrModel2Available` | `bool` | outbound |  |
 | 167 | `nnrModel3Available` | `bool` | outbound |  |
+| 168 | `anfTaps` | `i64` | bidirectional |  |
+| 169 | `anfDelay` | `i64` | bidirectional |  |
+| 170 | `anfGain` | `f64` | bidirectional |  |
+| 171 | `anfLeakage` | `f64` | bidirectional |  |
+| 172 | `anfPosition` | `enum` | bidirectional | 0, 1 |
+| 173 | `apfType` | `i64` | bidirectional |  |
+| 174 | `apfBandwidthHz` | `i64` | bidirectional |  |
+| 175 | `apfGain` | `i64` | bidirectional |  |
 
 **SpotSourceHost** (13 properties)
 
@@ -3612,7 +3874,7 @@ resume below 250 ms remains independent of warning presentation.
 | 23 | `rx2AutoAttUndoDelayMs` | `i64` | bidirectional |  |
 | 24 | `rx2PreampMode` | `i64` | bidirectional |  |
 
-**TransmitModel** (120 properties)
+**TransmitModel** (128 properties)
 
 | Ordinal | Property | Wire kind | Direction | Enum values |
 | --- | --- | --- | --- | --- |
@@ -3736,6 +3998,14 @@ resume below 250 ms remains independent of warning presentation.
 | 117 | `cwxMemory7` | `utf8` | bidirectional |  |
 | 118 | `cwxMemory8` | `utf8` | bidirectional |  |
 | 119 | `cwQskUnavailableReason` | `utf8` | outbound |  |
+| 120 | `limitPowerByBandJson` | `utf8` | outbound |  |
+| 121 | `limitTunePowerByBandJson` | `utf8` | outbound |  |
+| 122 | `pulsedTune` | `bool` | bidirectional |  |
+| 123 | `pulsedTuneRate` | `i64` | bidirectional |  |
+| 124 | `pulsedTuneOnPercent` | `i64` | bidirectional |  |
+| 125 | `pulsedTuneRampMs` | `i64` | bidirectional |  |
+| 126 | `tunePulsing` | `bool` | outbound |  |
+| 127 | `pulsedTuneMinOnMs` | `i64` | outbound |  |
 
 **TransmitState** (57 properties)
 
@@ -3860,7 +4130,9 @@ destroyed during the session.
 | `catalog` | `StationCatalog` |
 | `paProfiles` | `PaProfilesFacade` |
 | `bandStack` | `BandStackFacade` |
+| `logbook` | `LogbookFacade` |
 | `recordings` | `RecordingsFacade` |
+| `rxPlugins` | `RxPluginsFacade` |
 | `setup` | `SetupDescription` |
 | `spotSources` | `SpotSourceHost` |
 | `pan:<i>` | `PanadapterModel` |
@@ -3872,10 +4144,45 @@ destroyed during the session.
 
 Notes on the keys:
 
-- **`recordings`** (`RecordingsFacade`, `recordingsVersion` 4). The Core's
+- **`rxPlugins`** (`RxPluginsFacade`, `rxPluginsVersion` 1). The Core's
+  receive plugins, read-only (a write is refused; the `rxPlugins.*` verbs
+  change them), sent only to a peer at agreed minor 11 that declared
+  `rxPlugins` 1. Two JSON documents, apart so that moving a control does not
+  send the plugin list again, and `revision`, which moves by one each time
+  either changes.
+  - `catalog`: `available` (false on a Core built without plugins),
+    `scanning`, `olderAppConnected` (an app that did not declare `rxPlugins`
+    is connected, and may give the link up while a plugin starts), `plugins`
+    (`id`, `name`, `vendor`; the `id` is what
+    `rxPlugins.choose` takes) and `failures` (the file names the last scan
+    could not read; an empty one means the search itself did not finish).
+    No folder is sent.
+  - `slices`: `slices`, one entry for each of the Core's slices: `slice`,
+    `id` (empty when none is chosen), `name`, `vendor`, `on`, `status`
+    (`none`, `off`, `on`, `bypassed` for a plugin that is on but not run now,
+    `notInstalled`, `unavailable` for one that does not run on receive audio,
+    `loading`, `skipped` for one whose last start the Core did not survive,
+    not tried again until it is chosen), `reason` (the Core's words for
+    `bypassed`: too slow, unusable audio, or RADE; else empty), `delayMs`, `controlCount`, and `controls`, the first 24
+    (`id`, `name`, `unit`, `value` and `default` from 0 to 1, `steps`: 0
+    continuous, 1 a switch, more for that many steps, and `text`, the
+    plugin's own words for `value`). A client words each other status itself and
+    shows one it does not know as unavailable. A control the plugin moves by
+    itself, or that is moved in the plugin's own window, is sent within a
+    second.
+  - **`loading` and the heartbeat.** A plugin starts on the thread that also
+    answers this link, and may hold it for half a minute. The Core sends
+    `loading` 250 ms before it starts one. From then until the document
+    says otherwise a client does not count unanswered pings, for at most 90
+    seconds, and starts no transmission: a key would wait and reach the
+    radio when the load ends. Releases and stops still go. The Core refuses
+    every key itself from `loading` until half a second after the load ("A
+    plugin is starting. Transmit again when it has finished.", code
+    `notReady`).
+- **`recordings`** (`RecordingsFacade`, `recordingsVersion` 5). The Core's
   recordings, read-only (a write is refused; the `recordings.*` verbs change
   them), sent only to a peer at agreed minor 11 that declared `recordings` 1.
-  `json` is the document: `version` 4, `slices` (one per open slice: `slice`,
+  `json` is the document: `version` 5, `slices` (one per open slice: `slice`,
   `state` `idle`, `armed` or `recording`, `startUtc`, `startedBy` with "" for
   the Core's own window, `elapsedMs`, `myVoice`), `kept` (the last recording
   kept: `seq`, moving by one for each and 0 for none yet, `slice`, `id`,
@@ -3892,7 +4199,10 @@ Notes on the keys:
   `onAirUseCfc`, `onAirUsePhaseRotator`, each false by default: while a
   recording goes on the air the TX EQ, compressor, leveler, CFC and phase
   rotator are off unless their switch is on, and return to the transmit
-  settings when it stops going out), and from version 3 `voiceKeyer`
+  settings when it stops going out), and from version 5 `receiveLevelDb` and
+  `myVoiceLevelDb`, how loud what is heard and the operator's own voice go
+  into a recording, -20 to 10 dB, each -3 by default (an older Core leaves
+  them out and records both at 0)), and from version 3 `voiceKeyer`
   (`slots`, eight of `n` 1 to 8, `name`, `lengthMs`, `empty`; `repeat`;
   `repeatDelaySec` 1 to 60, 5 by default; `sending`, null unless a message
   goes out or waits to repeat: `n`, `positionMs`, `lengthMs`, `waitingMs`,
@@ -3945,6 +4255,25 @@ Notes on the keys:
   own view when `seq` moves. `json` is empty until the Core knows a radio.
   `revision` moves by one each time `json` changes and at no other time.
   A window keeps no copy when the session ends.
+- **`logbook`** (`LogbookFacade`, `logbookVersion` 2). The state of the Core's
+  station log, read-only (a write is refused; `logbook.exchange.v2` changes
+  the log), sent only to a paired device at agreed minor 11 that declared
+  `logbook` 2. `json` is the document: `version` 2, `book` (the log's
+  identity, a UUID), `head` (the number of the last change), `contacts` (how
+  many, without those in Deleted), `questions` (how many wait for an answer),
+  `services` (`wavelog` first, and `qrz` once the Core knows how it is), each
+  `id`, `state` (`ok`, `off`, `waiting` or
+  `broken`, which only the operator can put right), `problem` (words for the
+  operator, or empty), `waiting` (contacts still to be sent) and `lastOk`,
+  and `backup` (`last` and `problem`). Times are ISO 8601 or empty. `logProblem`
+  is there only while the Core's own log is missing, damaged or older than it
+  can use, in words for the operator.
+  A device never asks on a timer: it asks for changes when `head` is not the
+  last number it holds. `book` is empty while the Core's log cannot be
+  shared. The document holds no contact, address, name of an account or key.
+  `json` is empty until the Core has read its log. `revision` moves by one
+  each time `json` changes and at no other time. A window keeps no copy of it
+  when the session ends.
 - **`roundtable`** (`RoundtableState`, `stationRoundtableVersion` 1). The
   Core's Roundtable connection, read-only (a write is refused; the
   `roundtable.*` verbs change it), sent only to a peer at agreed minor 11
@@ -4060,6 +4389,19 @@ Notes on the keys:
   WRITE, declared last in `SliceModel`; `rxMeterStampsVersion` 1) is when
   the Core measured the slice's RX meter readings, below ("The RX meter
   stamps"). Sent only to a peer that declared `rxMeterStamps` 1.
+- **`slice:<id>` automatic notch settings.** `anfTaps` (i64), `anfDelay`
+  (i64), `anfGain` (f64), `anfLeakage` (f64) and `anfPosition` (enum
+  `NrPosition`: 0 Pre-AGC, 1 Post-AGC), bidirectional, declared last in
+  `SliceModel`; `anfTuningVersion` 1. `anfGain` and `anfLeakage` are the
+  values WDSP takes: the control's number x 1e-6 and x 1e-3 (section 7.4,
+  `noiseReduction.anf`). `anfPosition` moves the automatic notch alone; each
+  noise reduction keeps its own position. Sent only to a peer that declared
+  `anfTuning` 1.
+- **`slice:<id>` CW peak filter shape.** `apfType` (i64: 0 Double Pole,
+  1 Matched, 2 Gaussian, 3 Bi-Quad), `apfBandwidthHz` (i64, 10 to 150) and
+  `apfGain` (i64, 0 to 100, tenths of a dB), bidirectional;
+  `apfShapeVersion` 1. The Core holds a value outside its range to the
+  nearest end. Sent only to a peer that declared `apfShape` 1.
 - **Max Bin is measured by the client, not sent.** The S-meter's Max Bin
   mode (and a container meter bound to Max Bin) reads the strongest point
   of the slice's passband on the slice's own panadapter, from the trace as
@@ -4577,6 +4919,39 @@ Notes on the keys:
   Core falls back to Semi, and an app that sees this property become non-empty
   with QSK selected says so once. Sent only with the other CW settings, to a
   peer that declared `cwSettings` 1.
+- **Power limits** (`limitPowerByBandJson`, `limitTunePowerByBandJson`,
+  `utf8`, outbound, after `cwQskUnavailableReason`). Each band's limit on the
+  RF Power slider and on the Tune slider, as compact JSON with the bands of
+  `powerByBandJson`: 0 to 100, and 100, where every band starts, is no limit.
+  The power sent is the slider or the limit for the transmit band, whichever
+  is lower; the slider itself may stand above it. An app marks the limit on
+  the slider and shows the lower of the two as the number. On a Hermes Lite 2,
+  whose sliders stop at 90 and 99, a limit at or above the slider's top is no
+  limit. Sent only to a peer that declared `powerLimits` 1; it sets them with
+  `setPowerLimit` (section 9).
+- **Pulsed TUNE** (`pulsedTune` `bool`, `pulsedTuneRate`,
+  `pulsedTuneOnPercent` and `pulsedTuneRampMs` `i64`, bidirectional;
+  `tunePulsing` `bool` and `pulsedTuneMinOnMs` `i64`, outbound; after
+  `limitTunePowerByBandJson`). With
+  `pulsedTune` on, TUNE sends pulses instead of a steady carrier, at the same
+  tune power and by the same key and stop: `pulsedTuneRate` pulses per second
+  (1 to 50, default 10), each `pulsedTuneOnPercent` percent of its period at
+  full power (1 to 99, default 25), with a ramp of `pulsedTuneRampMs` before
+  and after it (1 to 100 ms, default 9). When 1000 / rate is less than
+  1000 / rate x percent / 100 + 2 x ramp the pulse does not fit and TUNE sends
+  a steady carrier; an app shows which it is. The same when the time at full
+  power, 1000 / rate x percent / 100, is under `pulsedTuneMinOnMs`: the ms the
+  Core's radio needs in each pulse to read its SWR, 8 on Protocol 1, 4 on
+  Protocol 2 and 0 with no radio known. The Core reads the four when
+  TUNE goes on, so a change waits for the next TUNE. A PA gain calibration is
+  always steady. A value outside its range is refused, as other transmit
+  settings are. `tunePulsing` is true while the TUNE on now is pulsing. It goes
+  false during a TUNE when the radio's power readings do not show the pulses
+  and SWR protection could act on this TUNE (it is on, does not ignore this
+  tune power, and the power is above the least it trips at): the carrier is
+  then steady, so that SWR protection reads it. Sent
+  only to a peer that declared `pulsedTune` 1; a write from another is
+  answered "Update this app to change pulsed TUNE on this Core.".
 - **Whose each slice is** (iPhone app plan Task 73; the several-devices
   design, rulings 5.1 to 5.6). With several devices on one Core every
   slice has an owner: the device that made it, the device that adopted it
@@ -4662,6 +5037,15 @@ Notes on the keys:
   capability value gates them: an older client ignores the unknown
   properties (section 7.1's schema carries them), and a newer client
   reads the absence itself.
+- **The Anvelina's DX outputs (`radio`).** `dxOutputsByte` (int, outbound
+  only) is the byte the Core's connection last sent to an Anvelina PRO III's
+  DX outputs: bit 1 is DX OUT 7 to bit 4 DX OUT 10. -1 with no such radio
+  running. Only for a peer that declared `outputPins` 1.
+- **The AMP button (`radio`).** `outputAmpOn` (bool, outbound only) says
+  whether the output pins ticked for an amplifier may switch, and
+  `outputAmpInUse` (bool, outbound only) whether any pin is ticked, without
+  which the button is disabled. `setOutputAmp` (section 9) changes the first.
+  Only for a peer that declared `outputPins` 1.
 - **The Alex-1 low-pass in use (`radio`).** `alexLpfBits` (int, outbound
   only, read-only) is the Alex-1 low-pass the Core's radio connection
   last selected, as Thetis's SetAlexLPFBits names them: 0x01 20m (30/20m
@@ -5168,12 +5552,14 @@ that did not negotiate results, or wrote without a `writeId`, also gets its
 requested properties back in that `delta`. Both go to the writer alone.
 
 **Echo per writer** (iPhone app plan Task 72; the several-devices design,
-ruling 5.7). What a write changes, the property written and any side effect
-on another object (two slices on one receiver share its noise blanker, so
-a change to one's blanker changes the other's), never comes back to the
-writer as a `delta`: the writer has its `property.result` and the readback
-above. Every other device's session receives each change as an ordinary
-`delta`. With one device on the Core nothing on its wire changes. The
+ruling 5.7). What a write changes on the object it names never comes back
+to the writer as an echo: the writer has its `property.result` and the
+readback above. What it changes on another object is no echo, and reaches
+the writer as an ordinary `delta` with the Core's next batch, as it does
+every other device (two slices on one receiver share its noise blanker, so
+a change to one's blanker changes the other's; a tune to another band
+changes the band in the writer's own `connectedDevices` entry, and the
+receive filter `radio` reports). Tuning within a band changes neither. The
 station's tests `tst_station_multi_session` and `tst_mirror_view` hold it
 to this; the several-client fixtures of later tasks (`two-devices` and
 after) carry it on the wire.
@@ -5938,7 +6324,8 @@ The object has exactly these seventeen keys (a Core from before
 `radeV2Enabled` sends sixteen, one from before `noiseReduction` fifteen, and
 one from before `display` fourteen; an
 app detects each by its presence, as it does `board`'s `transmit`,
-`rx1Preamp` and `relays`):
+`rx1Preamp`, `rx1PreampReason`, `relays`, `outputPins` and
+`wattMeterStartingValues`):
 
 | Key | Holds |
 | --- | --- |
@@ -5985,13 +6372,16 @@ app detects each by its presence, as it does `board`'s `transmit`,
 | `paRatingW` | Its PA rating in watts |
 | `micJack` | Whether it has a microphone input of its own |
 | `transmit` | `{power, tunePowerForTxBand, tunePower, micGainDb}`: the transmit controls' ranges on this radio (below) |
-| `rx1Preamp` | Whether it has the RX applet's RX1 preamp toggle (the dual-ADC boards; `rx1Preamp` true is refused elsewhere) |
+| `rx1Preamp` | Whether it shows the RX applet's RX1 preamp toggle (the dual-ADC boards) |
+| `rx1PreampReason` | Why that toggle is disabled, in operator words, when `rx1Preamp` is true and the radio has no RX1 preamp it can switch (every radio today; `stepAtt`'s `rx1Preamp` true is refused with the same words); `null` otherwise. A Core from before it sends no key, and an app then leaves the toggle disabled |
 | `relays` | `{rxOutOnTx, ext1OutOnTx, ext2OutOnTx, rxOutOverride}`: the antenna relays it has (below) |
 | `rx2Attenuator` | `{min, max, step}` in dB for RX2's own input attenuator, 0 to 31 in 1 dB steps on the radios with a second ADC (ANAN-100D, 200D, OrionMKII, 7000D, 8000D, Anvelina Pro3, G2, G2 1K), or `null`. An app draws a slider and writes `stepAtt`'s `rx2AttenuationDb` with `rx2StepAttEnabled` true (`adcAttenuatorVersion` 1) |
 | `rx2PreampItems` | `[{id, label}]`: RX2's preamp choices where RX2's input has two states instead (the HPSDR's second Mercury: `0dB`, `-20dB`), `id` the `stepAtt` object's `rx2PreampMode`; empty elsewhere |
 | `rx2AttenuatorReason` | Why RX2 has no input control of its own, in operator words, when `rx2Attenuator` is `null` and `rx2PreampItems` is empty (RX2 shares RX1's input, or the radio's second input is not known); `null` otherwise |
 | `radioMic` | Whether the operator can choose the radio's own mic input (Radio Mic) on this radio. True on every board with a mic jack, and on the Hermes Lite 2, which takes mic audio through its audio add-on board; false on the receive-only kits |
 | `radioMicNote` | What the radio's mic input needs, in operator words, when it depends on hardware the radio cannot report: on the Hermes Lite 2, "Needs the Hermes Lite 2 audio add-on board. A stock Hermes Lite 2 sends no mic audio."; `null` otherwise |
+| `outputPins` | Whether it has output pins that can key an amplifier, the desktop's rule for showing AMP. Without the key an app cannot tell |
+| `wattMeterStartingValues` | `{<band>: number}`, `160m` to `6m`: the watt meter correction each band starts with on this radio, in use while the band has no number of its own and `StartingValues` is not `False` (section 8). Without the key an app names no number |
 
 `board.transmit`: each key is `{min, max, step}` in the property's own
 units, as the desktop's control ranges it (the TX applet's RF Power and Tune
@@ -6036,7 +6426,7 @@ Tx`), `null` where the radio has none; `rxOutOverride` is whether it has
 the RX out override. An ANAN-G2 has Ext 1 and Ext 2 on TX only; a Hermes
 Lite 2 has none of them.
 
-`noiseReduction`: `{nr1, nr2, nr3, nr4, dfnr, mnr, nnr}`, each a list of
+`noiseReduction`: `{anf, nr1, nr2, nr3, nr4, dfnr, mnr, nnr}`, each a list of
 the slot's quick controls in the VFO flag's order, from the one table the
 popups, NNR's controls and a new slice's values read (`ControlRanges.h`),
 so they cannot differ. It is the same on every radio. Each entry names the
@@ -6052,11 +6442,16 @@ the control's `label`, and by `kind`:
 - `choice`: `options: [{id, label}]`, `id` the property's value; `default`
   the default `id`; `reset` the `id` Reset restores, or `null`.
 
-The Core refuses none of the NR1 to NR4, DFNR and MNR values; NNR's values
+`anf` is the automatic notch, not a noise reduction slot: the desktop has its
+controls on Setup > DSP > NR/ANF, not in a VFO flag popup, and its properties
+need `anfTuningVersion` 1 (section 6.3). A Core before that has no `anf` key.
+
+The Core refuses none of the ANF, NR1 to NR4, DFNR and MNR values; NNR's values
 outside their range are refused.
 
 | Slot | Controls |
 | --- | --- |
+| `anf` | Taps 1 to 1024 (64), Delay 1 to 1023 (16), Gain 1 to 1000 x 1e-6 (100), Leak 1 to 1000 x 1e-3 (100): Thetis's ANF spinboxes and conversion; Position Pre-AGC or Post-AGC (Pre-AGC) |
 | `nr1` | Taps 1 to 1024 (64), Delay 1 to 1023 (16), Gain 1 to 1000 x 1e-6 (100), Leak 1 to 1000 x 1e-3 (100): Thetis's NR spinboxes and conversion; Position Pre-AGC or Post-AGC (Post-AGC) |
 | `nr2` | Gain Method Linear, Log, Gamma, Trained (Gamma); NPE Method OSMS, MMSE, NSTAT (OSMS); AE Filter (on); Noise post proc (off); Factor 0 to 100 in 0.1 steps (15); Rate 0 to 100 in 0.1 steps (5) |
 | `nr3` | Position (Post-AGC); Use fixed gain for input samples (on) |
@@ -6198,7 +6593,7 @@ the Core keeps:
 
 | Stream | Capacity | Record |
 | --- | --- | --- |
-| `spots` | 500 | One spot the Core holds (its SpotModel: the station sources' spots, and FreeDV Reporter's once the Core runs it), `id` its index: `timeUtc` (string, ISO 8601 UTC), `frequencyHz` (number, whole Hz), `call`, `mode`, `source` (the source's label: `Cluster`, `RBN`, `POTA`, `PSK`, `FreeDV`), `spotter`, `comment` (strings), `band` (number, the Band as the catalogue's `bands` numbers it: 11 for GEN, 27 for 2 m; a peer without `band2mVersion` 1 reads 11 for 2 m, section 6.1), `dxccColour` (string, `#rrggbb`, empty when the Core does not colour it) and `dxccPriority` (number: 4 a new DXCC entity, 3 a new band, 2 a new mode, 1 worked before, 0 not known or colouring off); `bearingDeg` (number, the short-path great-circle bearing in degrees from the Core's grid square to the spot's cty.dat position, 0 to under 360 to one decimal, -1 when not known: no grid square, one that cannot be read, or a call cty.dat cannot place; never 0 for not known; sent by a Core of this build whatever the window advertises, and read by a window only when the Core advertises `remoteRotorControlVersion` 1, docs/architecture/2026-10-07-remote-rotor-control-v1.md); with `recordStreamVersion` 2, `resolvedMode` (number, the slice's `dspMode` value 0 to 13 a click on the spot selects, as the desktop resolves it: `CWU` 4 or `CWL` 3 for CW by the 10 MHz rule, `USB` 1, `LSB` 0, `DIGU` 7, `DIGL` 9, `AM` 6, `SAM` 10, `FM` 5 (NFM too), `RADE_U` 12 or `RADE_L` 13 for a FreeDV spot; absent when the resolver has none: the spot or its comment names a mode it does not map, or names none and the spot is below 1.8 MHz or in a band's digital segment, whose inferred `DIGU` the resolver's table does not map) |
+| `spots` | 500 | One spot the Core holds (its SpotModel: the station sources' spots, and FreeDV Reporter's once the Core runs it), `id` its index: `timeUtc` (string, ISO 8601 UTC), `frequencyHz` (number, whole Hz), `call`, `mode`, `source` (the source's label: `Cluster`, `RBN`, `POTA`, `PSK`, `FreeDV`), `spotter`, `comment` (strings), `band` (number, the Band as the catalogue's `bands` numbers it: 11 for GEN, 27 for 2 m; a peer without `band2mVersion` 1 reads 11 for 2 m, section 6.1), `dxccColour` (string, `#rrggbb`, empty when the Core does not colour it) and `dxccPriority` (number: 4 a new DXCC entity, 3 a new band, 2 a new mode, 1 worked before, 0 not known or colouring off); `bearingDeg` (number, the short-path great-circle bearing in degrees from the Core's grid square to the spot's cty.dat position, 0 to under 360 to one decimal, -1 when not known: no grid square, one that cannot be read, or a call cty.dat cannot place; never 0 for not known; sent by a Core of this build whatever the window advertises, and read by a window only when the Core advertises `remoteRotorControlVersion` 1, docs/architecture/2026-10-07-remote-rotor-control-v1.md); `park` (string, the POTA parks a comment on the station names, `US-0001` or several with commas) and `summit` (string, a SOTA summit, `W1/AM-001`), each absent when no comment names one; with `recordStreamVersion` 2, `resolvedMode` (number, the slice's `dspMode` value 0 to 13 a click on the spot selects, as the desktop resolves it: `CWU` 4 or `CWL` 3 for CW by the 10 MHz rule, `USB` 1, `LSB` 0, `DIGU` 7, `DIGL` 9, `AM` 6, `SAM` 10, `FM` 5 (NFM too), `RADE_U` 12 or `RADE_L` 13 for a FreeDV spot; absent when the resolver has none: the spot or its comment names a mode it does not map, or names none and the spot is below 1.8 MHz or in a band's digital segment, whose inferred `DIGU` the resolver's table does not map) |
 | `spotConsole:<source>` | 200 | One console line of a station source (`dxCluster`, `rbn`, `pota`, `pskReporter`, and with `stationFreedvVersion` 1 `freedvReporter`), `id` a rising number: `line` (string). A command typed from any device shows as `> <command>` |
 | `freedvQsy` | 0 | With `stationFreedvVersion` 3, each live upsert has id `invitation` and fields `callsign`, `frequencyHz`, `message` and `sideband`. No retained rows or replay. The recipient chooses whether to tune. |
 | `freedvStations` | 1000 | With `stationFreedvVersion` 1: one station FreeDV Reporter lists, as the Core hears it, `id` its FreeDV Reporter session id: the FreeDV Reporter dialog's 14 columns, `callsign`, `gridSquare` (strings), `distanceKm` and `headingDeg` (numbers, from the Core's own grid square; 0 with `headingCardinal` empty while either grid square is not known), `headingCardinal` (string, `N` to `NNW`), `version` (string), `frequencyHz` (number, whole Hz, 0 not known), `txMode` (string), `status` (string: `Active`, `TX` or `RX Only`), `userMessage` (string), `lastTxUtc` (string, ISO 8601 UTC, empty when never), `lastRxCallsign`, `lastRxMode` (strings), `snrDb` (number, -99 not known) and `lastUpdateUtc` (string, ISO 8601 UTC, empty when not known); then `transmitting` (boolean), `receivingFrom` (string: whom its latest receive report heard, the last callsign it named, while that report stands; empty once a frequency change clears it), `messageChangedAtMs` (number, the Core's clock in ms since the epoch when `userMessage` last changed, 0 never) and `lastRxUtc` (string, ISO 8601 UTC, when its latest receive report came, empty when none stands); with `stationFreedvVersion` 2, `band` (number, the Band as the `spots` record numbers it: 0 160 m, 1 80 m, 2 60 m, 3 40 m, 4 30 m, 5 20 m, 6 17 m, 7 15 m, 8 12 m, 9 10 m, 10 6 m, 11 GEN for a frequency outside those bands, 12 WWV within 5 kHz of 2.5, 5, 10, 15, 20 or 25 MHz, 27 2 m (144 to 148 MHz; a peer without `band2mVersion` 1 reads 11, section 6.1); each band's edges belong to it; absent while `frequencyHz` is 0). The list starts again (a reset) each time the Core's connection to FreeDV Reporter connects or ends |
@@ -6323,12 +6718,14 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
 | 1. exact key (exception) | `FreeDvReporter/DistanceMiles` | operatorLocal |
 | 1. exact key (exception) | `FreeDvReporter/DirectionAsCardinal` | operatorLocal |
 | 1. exact key (exception) | `FreeDvReporter/FrequencyAsKhz` | operatorLocal |
+| 1. exact key (exception) | `FreeDvSpotsOnPanadapter` | operatorLocal |
 | 1. exact key (exception) | `Roundtable/EarlierTurnsShown` | operatorLocal |
 | 1. exact key (exception) | `Roundtable/PanelOpensOn` | operatorLocal |
 | 1. exact key (exception) | `Roundtable/SignalFormat` | operatorLocal |
 | 1. exact key (exception) | `Roundtable/FirstRunSeen` | operatorLocal |
 | 1. exact key (exception) | `Roundtable/WindowGeometry` | operatorLocal |
 | 1. exact key (exception) | `Roundtable/InspectorScale` | operatorLocal |
+| 1. exact key (exception) | `Roundtable/InspectorHeight` | operatorLocal |
 | 1. exact key (exception) | `Roundtable/ChatWindowGeometry` | operatorLocal |
 | 1. exact key (exception) | `Roundtable/MessagesAlertColor` | operatorLocal |
 | 1. exact key (exception) | `Roundtable/ChatWindowTextScale` | operatorLocal |
@@ -6358,11 +6755,13 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
 | 2. prefix | `DisplayGridMax_` | station |
 | 2. prefix | `DisplayGridMin_` | station |
 | 2. prefix | `Tci` | operatorLocal |
+| 2. prefix | `RxPluginState/` | operatorLocal |
 | 2. prefix | `radios/` | operatorLocal |
 | 2. prefix | `ConnectionTargets/` | operatorLocal |
 | 2. prefix | `RemoteVax/` | operatorLocal |
 | 2. prefix | `RemoteRigctld/` | operatorLocal |
 | 2. prefix | `Roundtable/InspectorScale/` | operatorLocal |
+| 2. prefix | `Roundtable/InspectorHeight/` | operatorLocal |
 | 2. prefix | `SpotCollector` | operatorLocal |
 | 2. prefix | `Wsjtx` | operatorLocal |
 | 3. whole key | `DisplayFftSize` | station |
@@ -6544,7 +6943,11 @@ keys, `hardware/<mac>/pa/...` (the PA profiles: the profile list
 `pa/profile/_names`, each profile `pa/profile/<name>`, and the active
 profile `pa/profile/active`) and `hardware/<mac>/paCalibration/...` (the
 PA forward-power table, `boardClass` and `calPoint1` to `calPoint10`),
-from a peer at agreed minor 11. A taken key, or its removal, applies to
+from a peer at agreed minor 11. The watt meter corrections beside that table,
+`hardware/<mac>/paCalibration/bandCorrection/<band>` (`160m` to `6m`, 0.50 to
+2.00) and `bandCorrection/StartingValues` (`True`: a band with no value has
+the radio's starting one; `False`: 1.00), change only the meter, so one the
+Core takes applies at once, on the air too. A taken key, or its removal, applies to
 the Core's PA profiles or calibration at once, and a window reloads its
 copies of both when those keys change. At `transmitSettingsVersion` 8 the
 same off-air rule holds for Hardware Config's OC transmit pins,
@@ -6759,7 +7162,7 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
 | `recordings.rename` | `id` utf8, `name` utf8 | `recordingsVersion` | 1 | 11 |
 | `recordings.delete` | `ids` utf8 | `recordingsVersion` | 1 | 11 |
 | `recordings.export` | `id` utf8, `offset` i64 | `recordingsVersion` | 1 | 11 |
-| `recordings.setSettings` | `keepMyVoice` bool (optional), `sidesApart` bool (optional), `autoStart` bool (optional), `autoStop` bool (optional), `quietMinutes` i64 (optional), `format` utf8 (optional), `disk` utf8 (optional), `onAirUseTxEq` bool (optional), `onAirUseCompressor` bool (optional), `onAirUseLeveler` bool (optional), `onAirUseCfc` bool (optional), `onAirUsePhaseRotator` bool (optional), `dsrEnabled` bool (optional), `dsrDisk` utf8 (optional), `dsrSizeLimitGb` i64 (optional) | `recordingsVersion` | 1 | 11 |
+| `recordings.setSettings` | `keepMyVoice` bool (optional), `sidesApart` bool (optional), `autoStart` bool (optional), `autoStop` bool (optional), `quietMinutes` i64 (optional), `format` utf8 (optional), `disk` utf8 (optional), `onAirUseTxEq` bool (optional), `onAirUseCompressor` bool (optional), `onAirUseLeveler` bool (optional), `onAirUseCfc` bool (optional), `onAirUsePhaseRotator` bool (optional), `dsrEnabled` bool (optional), `dsrDisk` utf8 (optional), `dsrSizeLimitGb` i64 (optional), `receiveLevelDb` i64 (optional), `myVoiceLevelDb` i64 (optional) | `recordingsVersion` | 1 | 11 |
 | `voiceKeyer.send` | `n` i64 | `recordingsVersion` | 3 | 11 |
 | `voiceKeyer.stop` | none | `recordingsVersion` | 3 | 11 |
 | `voiceKeyer.beginImport` | `n` i64, `name` utf8, `size` i64, `imported` bool (optional) | `recordingsVersion` | 3 | 11 |
@@ -6862,7 +7265,16 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
 | `resetLevelCalibration` | none | `radioHardwareVersion` | 12 | 11 |
 | `startLevelCalibration` | `levelDbm` f64, `frequencyHz` f64, `sliceId` i64 | `radioHardwareVersion` | 12 | 11 |
 | `cancelLevelCalibration` | none | `radioHardwareVersion` | 12 | 11 |
+| `startPaGainCalibration` | `bands` utf8 | `paGainCalibrationVersion` | 1 | 11 |
+| `paGainCalibration` | `action` utf8 | `paGainCalibrationVersion` | 1 | 11 |
+| `setPowerLimit` | `slider` utf8, `band` utf8, `watts` i64 | `powerLimitsVersion` | 1 | 11 |
+| `setOutputAmp` | `on` bool | `outputPinsVersion` | 1 | 11 |
 | `zeroBeat` | `sliceId` i64 | `zeroBeatVersion` | 1 | 11 |
+| `rxPlugins.choose` | `sliceId` i64, `identifier` utf8 | `rxPluginsVersion` | 1 | 11 |
+| `rxPlugins.clear` | `sliceId` i64 | `rxPluginsVersion` | 1 | 11 |
+| `rxPlugins.setOn` | `sliceId` i64, `on` bool | `rxPluginsVersion` | 1 | 11 |
+| `rxPlugins.setParameter` | `sliceId` i64, `parameterId` i64, `value` f64 | `rxPluginsVersion` | 1 | 11 |
+| `rxPlugins.scan` | `force` bool | `rxPluginsVersion` | 1 | 11 |
 | `dsp.filterResponse` | `sliceId` i64, `highResolution` bool | `dspInfoVersion` | 1 | 11 |
 | `records.subscribe` | `stream` utf8, `backlog` i64 | `recordStreamVersion` | 1 | 11 |
 | `records.unsubscribe` | `stream` utf8 | `recordStreamVersion` | 1 | 11 |
@@ -6934,6 +7346,11 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
 | `audioTools.read` | `channel` i64, `flags` i64 | `audioToolsVersion` | 1 | 11 |
 | `audioTools.resetGuards` | `token` utf8 | `audioToolsVersion` | 1 | 11 |
 | `usbBcd.adapter` | `request` utf8 | `usbBcdVersion` | 1 | 11 |
+| `waveNode.meter` | `request` utf8 | `waveNodeUsbVersion` | 1 | 11 |
+| `hfAuto.control` | `request` utf8 | `hfAutoControlVersion` | 1 | 11 |
+| `logbook.exchange.v1` | `batch` utf8 | none | 0 | 0 |
+| `wavelog.configure.v1` | `batch` utf8 | none | 0 | 0 |
+| `logbook.exchange.v2` | `batch` utf8 | `logbookVersion` | 2 | 11 |
 
 <!-- /surface -->
 
@@ -7232,7 +7649,8 @@ These command groups need a sentence beyond the table:
   `recordings.setSettings` takes any of the document's settings names, and
   from version 4 the recorder's `dsrEnabled`, `dsrDisk` (a disk's `root`
   from `disks`, "" for the Core's own; an SD card is taken, and the recorder
-  then stays off with its reason) and `dsrSizeLimitGb`.
+  then stays off with its reason) and `dsrSizeLimitGb`, and from version 5
+  `receiveLevelDb` and `myVoiceLevelDb`, whole numbers from -20 to 10.
   Refusals: "Update this app to use recordings on this Core." without the
   feature, "The request for recordings was not understood." for a missing or
   wrong argument, "That slice is not open.", "That recording is no longer
@@ -7498,6 +7916,73 @@ These command groups need a sentence beyond the table:
   and puts the receiver back; it is taken from any window and is accepted
   when nothing runs. "The Core could not read this request." answers
   arguments either verb does not take.
+- **PA gain calibration** (`paGainCalibrationVersion` 1).
+  `startPaGainCalibration` (`bands` utf8, the bands in order, such as
+  "160m,80m") starts the Core's calibration as the device that sent it;
+  `paGainCalibration` (`action` utf8: `go`, `skip`, `stop`, `keep` or
+  `revert`) answers its prompts. The Core keys TUNE itself, on a `go` only,
+  and every key is that device's: it needs the device's transmit permission,
+  follows the transmit holder's rules, and a refusal is the one a `tx.tune`
+  would get. The start is refused on a radio the calibration does not cover,
+  while the radio is on the air, and while a run is going on. Answers are
+  taken only from the session that started the run ("Another device is
+  running the PA gain calibration."), and the Core's own window may stop any
+  run. For the whole run, at a prompt too, the client sends `tx.keepalive` as
+  it does while keyed. When none arrives for 3 seconds, or the link closes,
+  the Core unkeys, puts the radio back, returns to the profile that was
+  active before and ends the run; the new profile stays in the list. The run
+  also ends when the device's transmit permission goes, when another device
+  takes transmit, on Stop All TX, and on any key press, which keys nothing.
+  `radio`'s `paGainCalibration` (utf8, outbound only, only for a peer that
+  declared the feature) is the run's state as compact JSON, empty before the
+  first run. "The Core could not read this request." answers arguments
+  either verb does not take.
+- **Power limits** (`powerLimitsVersion` 1). `setPowerLimit` (`slider`
+  utf8, `rfPower` or `tune`; `band` utf8, the band's key as in
+  `powerByBandJson`; `watts` i64, 0 to 100, 100 for no limit) sets one band's
+  limit on the Core, which saves it and holds its drive to it at once when
+  that is the transmit band. It follows the rules of `setTunePowerForTxBand`:
+  both need transmit permission, since a higher limit or tune power lets the
+  radio send more, and without it they are refused with the reason a key
+  press would get. A receive-only Core, which cannot transmit, takes them
+  from a peer it offers its transmit settings. While another device holds
+  transmit both are refused, and on the air they are taken from a peer that
+  may change transmit settings. Neither keys anything.
+  "Choose a power limit from 0 to 100." answers another value. A `tune` limit
+  is refused while the PA gain calibration runs ("PA gain calibration is
+  running. Set the Tune limit when it has finished."), because the
+  calibration puts the limits it lifted back when it ends. "The Core could
+  not read this request." answers arguments the verb does not take.
+- **The AMP button** (`outputPinsVersion` 1). `setOutputAmp` (`on` bool)
+  lets the output pins ticked for an amplifier switch, or not; the Core saves
+  it for its radio. It needs transmit permission, as keying does, and is
+  refused while another device holds transmit, on the air ("The radio is on
+  the air. Try again when it stops.") and with no pin ticked. It keys nothing
+  and changes no drive, and nothing but this and the Core's own button turns
+  it on.
+- **WaveNode meter** (`waveNodeUsbVersion` 1). `waveNode.meter` (`request`
+  utf8, compact JSON) picks or looks at the WaveNode on the Core's USB port:
+  `{"action":"read"}`, `{"action":"scan"}` (look again for meters) or
+  `{"action":"select","device":"<serial number>"}` (empty: off). The Core
+  keeps the choice. The result's `meter` (utf8) is
+  `{"device":...,"devices":[...],"status":"..."}`, the status in words for
+  the operator. Only a paired device may send it, at any time: the meter is
+  only ever read, never written to, so nothing here waits for transmit. A
+  refusal says "The WaveNode meter is unavailable on this Core.".
+- **HF-Auto buttons** (`hfAutoControlVersion` 1). `hfAuto.control`
+  (`request` utf8, compact JSON) works the tuner on the Core's serial port:
+  `{"action":"read"}`, `{"action":"allow","on":true}` (the operator's Allow
+  control, kept by the Core for that port), `{"action":"follow","on":true}`
+  (Follow my transmit frequency, kept by the Core) or
+  `{"action":"send","command":"auto"}`, where `command` is `auto`, `bypass`,
+  `antenna1`, `antenna2`, `antenna3` or `frequency`. The result's `tuner`
+  (utf8) is `{"allowed":...,"following":...,"refusal":"...",
+  "frequencyRefusal":"...","status":"..."}`: why the buttons cannot be used
+  now (empty when they can), the same for the frequency button, and what the
+  last command is waiting for. Only a paired device may send it. The Core
+  sends nothing to the tuner while its radio is on the air, whatever is asked,
+  and what the tuner then did is read with `hfAuto.read`. A refusal says "The
+  Core's tuner cannot be controlled now.".
 - **Zero beat** (`zeroBeatVersion` 1). `zeroBeat` (`sliceId` i64, the slice,
   -1 for the Core's active slice) runs Thetis's `btnZeroBeat_Click`
   (console.cs:36095-36182 [v2.10.3.15]) on the Core: it takes one spectrum
@@ -7518,6 +8003,456 @@ These command groups need a sentence beyond the table:
   that did not declare `zeroBeat` is answered "Update this app to zero beat
   on this Core.". "The Core could not read this request." answers
   arguments the verb does not take.
+- **Receive plugins** (`rxPluginsVersion` 1). They change the plugin (FX)
+  on one slice of the Core; the outcome arrives as the `rxPlugins` object.
+  All but `rxPlugins.scan` name a slice, and a device names only a slice it
+  may change (ruling 5.9).
+  - `rxPlugins.choose` (`sliceId`, `identifier`) puts a plugin on the slice
+    and turns it on. Only an `id` in the object's `plugins` is taken: "This
+    plugin is not installed on the computer running the Core.". Refused
+    while the radio transmits: "The radio is transmitting. Choose the plugin
+    when it stops.". `accepted` comes before the plugin starts.
+  - `rxPlugins.clear` (`sliceId`) removes it.
+  - `rxPlugins.setOn` (`sliceId`, `on`): "Choose a plugin for this slice
+    first." when there is none.
+  - `rxPlugins.setParameter` (`sliceId`, `parameterId`, `value` from 0 to 1)
+    moves a control in the object's `controls`; any other is answered "The
+    plugin does not have this control now.". A client sends a moving
+    control at most every 50 ms.
+  - `rxPlugins.scan` (`force`: read unchanged files again) looks for
+    plugins; while a scan runs it is accepted and does nothing more.
+
+  "The slice for this plugin is not open." answers a slice the Core does not
+  have, "The Core could not read this request." arguments a verb does not
+  take, "Plugins are not part of this Core." every verb on a Core built
+  without them, and "Update this app to use plugins on this Core." a peer
+  that did not declare `rxPlugins`.
+- **The station log** (`logbookVersion` 2). `logbook.exchange.v2` (`batch`
+  utf8) carries one JSON message, and an accepted result carries the answer
+  in its own `batch`. The Core takes it only from a paired device signed in
+  with its own key, in a complete session, that declared `logbook` 2, on a
+  Core that runs its own radio. Anyone else is answered "Core logbook
+  unavailable." and learns nothing. The answer comes when the log has been
+  read or changed; a command id sent again before that is not run twice, and
+  a session that ends first gets no answer, though its changes are kept.
+
+  Every message has `v` 2 and a `type`. `{"v":2,"error":"..."}`, in words
+  for the operator, answers a message that cannot be read, is too large, is
+  of a type this Core does not know, comes while the Core is busy, or finds a
+  log that cannot be shared. It says nothing about single changes, so a device
+  keeps them and may send them again. One paired device may have 4 requests
+  waiting, over all its sessions. A command id that is still waiting and is
+  sent again with another verb or message is answered with an error as well.
+  What a device still waits for when it is removed from the Core is not done.
+
+  `exchange` sends a device's changes and asks for everyone else's:
+  `book` and `after`, the last change it holds, and `changes`, each with
+  `op` (a UUID made once, so a change sent again is applied once), `group`
+  (what Undo takes back as one, or empty), `undoes` (the group it takes
+  back, or empty; it then names no contacts), `title` (cut at 200
+  characters), `at` (when it was made, or empty), `source` (`operator`, which
+  is meant when it is left out, or `import`, whose contacts are never sent to
+  a service; nothing else is taken), `offline` (true when it was made while the
+  device had no connection to the Core; left out otherwise) and `contacts`:
+  `uid`, `action` (`add`,
+  `edit`, `delete` or `restore`), `base` (the revision it was made on, or 0)
+  and `fields`, by ADIF name, only what changed, with an empty value for a
+  field taken away. A `group` belongs to the device and source that began it.
+  A change that names another's is refused.
+
+  The answer has `head`, `results` in the same order (`op`, `status` and
+  `reason`) and `changes` after `after`, in order. `status` is one of:
+
+  - `applied`, or `already` when it was sent before.
+  - `kept`: saved, but a contact it deletes was not deleted, because another
+    device had changed that contact first; `reason` says so. The device puts
+    the contact back. A change sent again is told the same again.
+  - `refused`: it will not be saved. The device gives it up and shows
+    `reason`.
+  - `failed`: it was not saved, and neither were those after it. The device
+    sends them again later.
+
+  Each of the answer's `changes` has `seq`, `uid`, `rev`, `action`, `fields`
+  (each `[before, after]`), `at` (when it was made), `received` (when the Core
+  saved it), `device`, `source`, `group`, `op`, `undoes` and `title`. `at` is
+  only for showing, and is `received` when the device gave no time or one
+  still to come. `seq` alone is the order. `more` is true when others remain.
+  The next `after` is then the `seq` of the last change in this answer, not
+  `head`. The Core names the device in the history by its pairing. Nothing in
+  the message does. Two devices of one name are still two devices to the Core.
+
+  When `more` is false the answer also has `questions`, those that are open,
+  oldest first and up to 100: `id`, `kind`, `contacts` (the `uid` of each),
+  `details` and `at`. They replace the ones a device held. A `same-contact`
+  question asks whether two contacts are one: the same callsign, band and mode
+  group within 10 minutes, logged on two devices of which at least one was
+  `offline`. The first of its `contacts` is the one that raised it, and
+  `details` has the `call`.
+
+  `both-changed` is about one contact with the same detail changed here and in
+  Wavelog. Its `details` have `call`, `at` (the time of the contact in UTC),
+  `lines`, each with `field` (the ADIF name), `ours` and `theirs` (at most 200
+  letters of each), and `state`, which stands for what the lines say.
+  `gone-from-wavelog` is about contacts that Wavelog has no more. Its
+  `details` have `count` and, for one contact, `call` and `at`. When 20 or
+  more went missing at once they are one question, whose `details` have
+  `checkFirst` true, `words` for the operator that say to check Wavelog first,
+  and `calls`, up to 20 of the callsigns. `contacts` has at most 20 of them.
+  One of these with `refilled` true in its `details` is another question: 20
+  or more contacts have another callsign or start time in Wavelog at once, so
+  Wavelog may have been replaced or filled again. It has `checkFirst`, `words`,
+  `count` and `calls` like the others, so a device that does not know
+  `refilled` shows it with its text and can answer it. Until it is answered,
+  or a whole reading finds Wavelog as it was, nothing is changed here because
+  of Wavelog and nothing is sent there.
+  `account` in the `details` of both stands for the Wavelog account, and never
+  is its address.
+
+  An `edit` with no `fields` is a note: nothing about the contact changed, its
+  `rev` is the one it had, and `title` says why, as when a delete was kept. A
+  device shows it in the contact's history.
+
+  `snapshot` copies the log: `after` 0, then each answer's `next` until that
+  is 0. `rows` have `n`, `uid`, `rev`, `deleted` (when, or empty) and `adif`.
+  Contacts may change meanwhile. A device then asks for the changes after the
+  first page's `head`, does not apply one whose `rev` it already has to the
+  contact, but keeps every one, notes too, in its history, and holds the
+  Core's exact log.
+
+  A `book` that is not this log's, or an `after` past its `head`, is
+  answered with an error and `"resync": true`, and no change is applied: the
+  device copies the log again.
+
+  A device should also send `last`, the `op` of the change with the number
+  `after`, when it has that change and its `op` is not empty. A Core that has
+  another change under that number, or whose `head` is below `after`, has an
+  older file than the device copied from. It gives its log another `book` and
+  answers the same way. So does a Core when it opens its log and cannot tell
+  that it is the one it had before. A device that is given another `book`
+  keeps its contacts that the new copy lacks until the operator has said
+  whether they are to be added. It adds them as an ordinary change, each with
+  the `uid` it had, and only those with neither that `uid` nor the same
+  callsign, time, band and mode in the new copy, where Deleted counts too.
+
+  `history` has the `uid` of a contact, and answers `ok` and its `changes`,
+  each as above but newest first. `more` is true when older ones were left
+  out. A device whose copy is new has no history of its own.
+
+  `send` has `uids`, up to 64 contacts that the operator chose to send to the
+  Core's logging services, as after an import. The answer has `ok`, the
+  `services` they go to, and how many of them are now `waiting`, were `there`
+  already, or are `missing`: not in the Core's log yet, as when the device's
+  changes are still on their way. One in Deleted is left out. With no service
+  set up `ok` is false. Asked again, it adds nothing twice. The `services` are
+  all that are turned on, a contact counts once however many it goes to, and
+  `to` names those that get at least one. With `names` true instead of `uids`
+  nothing is sent and only `services` is answered, which may be empty. An older
+  Core refuses that.
+
+  `contest` is about the contest the station is in, which every device
+  shares. `do` is `state`, `start`, `change`, `end`, `resume` or `number`. The
+  answer has `ok` and always the newest `contest`: its `id`, `rev`, `contest`
+  (as ADIF's CONTEST_ID), `started`, `ended` (empty while it runs), `call`,
+  `sent` (what is sent, without the report), `power` and `bonus` (both for
+  ARRL Field Day). `start` and `change` have such a `contest`. The device makes
+  its `id`, so that asking again starts nothing twice; the Core sets the
+  start, and refuses while another one runs. The rest have its `id`. `number`
+  answers a `number` for one contact, which the Core gives to nobody else,
+  also after a restart; one that is not used is a gap. The contacts of a
+  contest are those with its CONTEST_ID since `started`. The mirrored document
+  has the newest as `contest`, and none before the first.
+
+  `lookup`, `answer`, `service`, `confirmations`, `backup`, `locations` and `spot` ask the Core for
+  something else; their answers have the same `type`, `ok`, and `reason` when
+  that is false. `answer` has `question`, its `id`, and `choice`. For
+  `same-contact` that is `keepOne`, which fills only what is blank in the
+  first contact from the second and moves the second to Deleted, or
+  `keepBoth`. Either is a group of its own, and undoing it opens the question
+  again. The same answer sent again is accepted, and another one is not.
+  For `both-changed` it is `merge`, with `fields`, an object that has `ours` or
+  `theirs` for the `field` of every line, and may have the `state` that was
+  shown. For `gone-from-wavelog` it is `putBack`, which adds the contacts to
+  Wavelog again, or `deleteHere`, which moves them to Deleted as one group.
+  When its `details` have `refilled`, it is `firstLook`: every contact stays,
+  nothing is sent, and the logs count as never matched, so the next step is a
+  new `firstLook` and `match`. `putBack`, which an older device sends, does the
+  same there, and `deleteHere` is refused. For 20 or more contacts, `putBack`
+  and `deleteHere` make a backup first and do nothing without one. `merge`,
+  `putBack` and `deleteHere` ask Wavelog first, and are refused with the `reason` when it
+  cannot be reached, when its key lacks a permission, or when the contact was
+  changed meanwhile, in which case the question has the new values. Contacts
+  that Wavelog has again are left as they are, and a `note` says so. A right
+  answer has `headSeq`.
+  `backup` has `action` `list`, `make`, `preview` or `restore`,
+  the last two with the backup's `id`. A `restore` may carry `opId`, a UUID
+  made once. Sent again with it after a lost answer, it restores nothing more
+  and is answered as it was the first time, with `headSeq` and `groupId`, the
+  group that Undo takes back. A `preview` has `sampleWords`, one text for each
+  of its `samples`. When the Core's log is missing or damaged, `list` has
+  `replace`, and `missing` when there is none. `useInstead`, with an `id`, then
+  puts that backup in its place, and `startNew` starts an empty log where one is
+  missing. Both are refused while the log works. `contacts`, with an `id` and
+  `after`, reads a backup for a file and changes nothing: `records` has the next
+  contacts outside Deleted as ADIF, within the limits of a `snapshot`,
+  `unreadable` counts those that are no contact any more, and `next` is the
+  `after` of the next request, or 0 when there are no more. A damaged backup is
+  refused with the `reason`. An older Core does not know `contacts` and says so.
+
+  `locations` has `action` `list`, `save` with a `location`, or `remove` with
+  its `id`. Each answers `locations`, all of them, with how many `contacts` were
+  logged from each. One that has contacts is not removed. The one in use is
+  each device's own choice and is not sent.
+
+  `service` has `service`, the id of one (`wavelog`, `qrz`, `qrzLogbook`,
+  `eqsl`, `lotw`, `wsjtx`, `cluster`, `pota` or `sota`), and `do`. One this
+  Core does not run answers `state` with `off` and refuses the rest. For
+  `wavelog`, `state` answers `state` as the mirrored document has it,
+  `problem`, `waiting`, `refused` (contacts Wavelog will not take: `uid`,
+  `call`, `attempts` and `reason`), `waitingElsewhere` (how many
+  wait for another address or station), `lastOk`, `nextTry`, `signedIn`,
+  `canSignIn`, `address` (the name of the computer only), `station` and
+  `enabled`. With an older key, which can only add contacts, a `note` says so.
+  `test` tries `server` and `key`, or without them the ones in use,
+  and answers `stations` (`id` and `name`). With a key of version 2 the answer
+  has the key's `permissions` too, by Wavelog's own names, also when it is
+  refused for one that is missing. A refusal of `test` or `signIn` with `busy`
+  true, here and at the other services, only says that something else is being
+  done with that service, so the same can be asked again in a
+  moment. `signIn` also has `station` and
+  may have `enabled`. It tries the sign-in first, and until that works the
+  one before stays in use. `enabled` counts for the first sign-in only. After
+  that the operator's choice stays, and the answer has it as `enabled`. A key
+  that can do less than the one in use is not kept: `ok` is false, `weaker` is
+  true, `missing` has the names of what it lacks, and the same `signIn` with
+  `weaker` true keeps it. `set` changes `station`, `enabled` or both,
+  `retry` tries everything again now, or with a `note` once what is being done
+  is done, and `signOut` forgets the sign-in and ends the live radio updates.
+  After `signIn`, `waitingElsewhere` and a `note` say what still waits for an
+  earlier address or station.
+
+  With a key of Wavelog's version 2, `state` also has `check`: `compared`
+  (whether both logs were matched), `lastLook`, `lastReading`, `unsure` (how
+  many of Wavelog's contacts could be more than one of ours) and `problem`, why
+  the last reading did not count. These need such a key, but for the two about
+  locations, and are done one after
+  the other. `checkNow` reads and compares the whole log and answers how many
+  were `added`, `corrected` and `broughtBack`, how many `questions` there are
+  now for the first time, and `unsure`. When it would correct 20 or more
+  contacts here, it changes nothing and asks a `gone-from-wavelog` question whose `details`
+  have `refilled` and `corrected`. The answer `useWavelog`, which only that one
+  takes, reads Wavelog again and does it if the same would change. It is refused
+  otherwise. Contacts that the log would not take
+  are in `notTaken`, up to 20 with `call`, `at` and `reason`, with all of them
+  in `notTakenCount` and a `note` in words. When 20 or more contacts would
+  change and no backup can be made, nothing is changed and it is refused.
+  `firstLook` compares both logs and
+  changes neither. It answers `compared`, `here` and `wavelog` (contacts in
+  each log), `same`, `different`, `onlyHere`, `onlyWavelog`, `unsure` (`here`
+  and `wavelog`), `doNotSend`, `unmapped` (locations nobody has mapped: `id`,
+  `name` and `contacts`) and `samples`, up to 20 each of `different` (with
+  `lines` as in a question), `onlyHere` and `onlyWavelog`, and up to 100 each
+  of `unsureHere` and `unsureWavelog`. A contact in them has `call`, `at`,
+  `band`, `mode`, and `uid` or Wavelog's `number`. `match` does what was
+  shown: `bringIn` adds what only Wavelog has and fills blanks here, `send`
+  does the same there, and what differs becomes questions. It makes a backup
+  first and does nothing without one. When it is undone before it is finished
+  it stops and is refused. It needs a `firstLook` before it, and
+  when Wavelog's log is another by now it is refused, with the new one in
+  `look`. It answers `linked`, `broughtIn`, `queued`, `questions`, `unsure`
+  and, like `checkNow`, `notTaken`, and what is unsure is left alone. Undoing
+  it sends nothing to Wavelog: what it brought in is taken out here only and
+  stays out, until a new `firstLook` lists it under `onlyWavelog` and `match`
+  brings it in again. Nothing goes either way before
+  `match`. `locations` answers `locations` (`id`, `name`, `callsign`, `grid`,
+  `park`, `summit` and `wavelog`, the number of a station location there,
+  `doNotSend`, or 0 when nobody has said) and `stations`, Wavelog's own (`id`,
+  `name`, `callsign`, `grid`, `park` and `summit`). `mapLocations` has `map`,
+  which gives the `id` of a location of ours such a number, `doNotSend`, or
+  null for neither. A contact from a location that is not mapped waits in
+  `refused`.
+
+  With an older key, these two are answered as well. Its `stations` have only
+  `id` and `name`. `listed` is false when Wavelog did not list them for that
+  key, and then they are the ones known from before. While nobody has said
+  anything, each location has the chosen `station`, where its contacts go.
+
+  Nothing is kept or removed for a device that was
+  unpaired meanwhile. No
+  answer ever holds a key, a password or a whole address.
+
+  For `qrz`, `state` answers `state` (`off`, `ok`, `waiting` or `broken`),
+  `problem`, `signedIn` and `canSignIn`. `signIn` and `test` take `user` and
+  `password`; `retry` and `signOut` are as above. No answer has the user.
+
+  For `eqsl`, `state` answers `state` (`off` too while nothing is sent),
+  `problem`, `waiting`, `refused`, `lastOk`, `nextTry`, `signedIn`,
+  `canSignIn` and `enabled` as for `wavelog`, and `locations` (each
+  `location`, empty for contacts that name none, its `nickname` at eQSL,
+  `waiting`, and `unknown` when eQSL has no such nickname), `older` (contacts
+  from before today, UTC, that eQSL has not had), `inboxAt` (when the inbox was
+  last read), `confirmed` and `notInLog` (what came of that since the Core
+  started). `signIn` and `test` take `user` and `password`; `signOut` also
+  turns sending off. `set` takes `location` and `nickname`, an empty one to
+  send nothing from there, or `enabled`. To turn it on it also needs `older`,
+  true to send the contacts from before today too. Without that nothing
+  changes, `ok` is false, and the answer has `needsStart` and the count as
+  `older`. While sending is on, `state` also has `before`, how many contacts
+  stay here because they are from before `beforeDay`, the day it was turned on,
+  here and at `qrzLogbook` and `lotw`. `signIn` here and at `qrzLogbook` answers
+  `newAccount` true when it is another account than before. Sending is off then,
+  and what was sent is remembered for each account.
+  `retry` tries everything again, and `checkInbox` reads the inbox
+  now, with `all` true from the beginning. Both answer before that is done. No
+  answer has the user.
+
+  For `qrzLogbook`, the operator's own logbook at QRZ, `state` answers `state`
+  (`off` too while nothing is sent), `problem`, `waiting`, `refused`, `lastOk`,
+  `nextTry`, `signedIn`, `canSignIn`, `enabled`, `older`, `confirmed` and
+  `notInLog` as for `eqsl`, and `keyRefused`, `callsign` (whose logbook the key
+  is for, when QRZ says so), `otherCallsign` (true while that is not the
+  station's: nothing is sent or read then), `nightly`, `confirmationsAt` and
+  `changedSinceSent`, how many contacts were corrected or deleted after they
+  were sent, which QRZ is not told. `signIn` and `test` take the logbook's own
+  `key`, and answer `callsign`; `signIn` also `otherCallsign`. `signOut` turns
+  sending off too. `set` takes `enabled`, with `older` as for `eqsl`, or
+  `confirmations` (whether they come every night), or `acceptCallsign` true to
+  use a key of another callsign for this station. `retry` tries everything again,
+  and `checkConfirmations` asks for them now, with `all` true from the beginning.
+
+  `compare` begins to read the whole logbook at QRZ and answers its id as
+  `compare` before that is done. While there is one, `state` has `compare`:
+  `id`, `phase` (`reading`, `comparing`, `done` or `failed`), `read` (contacts so
+  far), `problem`, and when it is done `at`, `onlyThere`, `onlyHere`,
+  `different`, `confirmations` (new ones), `confirmedCalls` (some of those),
+  `same`, `deletedHere` and `unreadable`, all counts but the first and the
+  calls. It changes nothing. `compared` has that id as `compare`, a `list` and
+  `after`, and answers `total`, up to 64 `rows` and `next`, where to go on, when
+  there are more. In `onlyThere` a row has `row`, `call`, `at`, `band`, `mhz`,
+  `mode`, `country` and `confirmed`; in `onlyHere` `row`, `uid`, `call`, `at`,
+  `band` and `mode`; in `different` `row`, `uid`, `call`, `at` and `fields`,
+  each with the ADIF `name` and what `here` and `there` say. The lists `added`
+  (each `uid` of the last bringing in) and `changed` (those of
+  `changedSinceSent`, with `deleted`) need no `compare`. `stop` forgets the
+  comparison.
+
+  `bringIn` has `compare`, `contacts` (`all` true with the rows of `onlyThere`
+  that are left out as `except`, or `all` false with those wanted as `only`),
+  `confirmations`, whether to take the new ones, and `use`, each a `row` of
+  `different` and the `fields` for which QRZ is right. It answers before it is
+  done, and the comparison is over. `state` then has `bringIn`: `phase`
+  (`running`, `done` or `failed`), `asked`, `added`, `confirmed`, `changed`,
+  `left` (that the log had already, or that changed meanwhile), `problem` and
+  `group`, which Undo takes back as one. From 20 contacts on the log is backed
+  up first, and nothing is changed when it cannot be. Contacts that come this way
+  never go back to QRZ, and to another service only with `send`. No answer ever
+  holds the key.
+
+  `confirmations` has an `action`. `list` answers `total` and `confirmations`,
+  up to 200 of those that fit no contact in the log, or more than one: `id`,
+  `service` (`lotw`, `eqsl` or `qrzLogbook`), `call`, `at` (or empty), `band`,
+  `mode`, `several` (true when it is more than one) and `withStation`, how many
+  contacts the log has with that callsign. `hide` takes an `id` off that list,
+  or puts it back with `hidden` false. Neither changes a contact.
+
+  For `lotw`, contacts are signed by the ARRL's TQSL on a computer that has the
+  operator's certificate, so the Core lends them to a NereusSDR there. `state`
+  answers `state`, `problem`, `waiting` (without those never to be sent),
+  `refused`, `lastOk`, `nextTry`, `signedIn`, `canSignIn` and `enabled` as for
+  `wavelog`, `older` (contacts from before today, UTC, that were not sent), and
+  `locations`: each `location`, empty for contacts that name none, `tqsl`, the
+  station location in TQSL, `chosen`, `send`, `waiting`, and once it was tried
+  `result`, `lastOk` and `nextTry`. It also has `since` (the last date LoTW
+  gave), `confirmationsAt` (when they were last read), `confirmed` and
+  `notInLog` (what came of that since the Core started). `set` takes `location`
+  and `tqsl`, or `send` false for "Do not send", or neither to choose later; or
+  `enabled`. To turn it on it also needs `older`, true to send the contacts
+  from before today too. Without that nothing changes, `ok` is false, and the
+  answer has `needsStart` and the count as `older`. Sending needs no sign-in.
+  With `tqsl`, `set` also takes the `callsign` and `grid` of that TQSL location,
+  so that one of the same name on another computer is not taken for it. `state`
+  has `leftOut`, how many contacts TQSL may have left out of what it sent, with
+  `leftOutWords` for the operator and the latest as `leftOutContacts` (`uid`,
+  `call` and `at`). `retry` with `leftOut` true sends those again.
+  Contacts of a location that is not chosen, or not to be sent, are never lent.
+
+  `take` has `locations`, the names of the station locations in that computer's
+  TQSL, and may have `stations`, each with `name`, `callsign` and `grid`, or `tqsl` false when it has no TQSL. Without either any location will
+  do. The answer has `lease`, `location`, `contacts` (up to 500, all of that
+  location), `adif`, `until` (15 minutes on) and `waitSec` 0, or an empty
+  `lease` and `waitSec`, when to ask again. No contact is lent twice at a time,
+  and what is there at 3 in the morning, the Core's time, goes that day.
+  `report` has the `lease` and `outcome`: `sent`, `all-duplicates` and
+  `some-duplicates` mean that LoTW has the contacts, and `cancelled`,
+  `rejected`, `unexpected-answer`, `program-error`, `library-error`,
+  `input-file`, `output-file`, `syntax`, `no-connection`,
+  `certificate-expired`, `program-missing`, `not-started`, `crashed`,
+  `too-long`, `no-final-line`, `disagrees` and `unknown-code` that they still
+  wait. A report after `until` counts while none of the contacts was lent again;
+  otherwise `counted` is false and nothing is marked. A contact that changed
+  meanwhile is sent again. The same report sent again changes nothing more.
+  `retry` lets everything go now, contacts that were refused too, and reads the
+  confirmations.
+
+  `signIn` and `test` take the `user` and `password` of LoTW's website, which
+  only the confirmations need, and `signOut` forgets them. `since` reads the
+  confirmations now, from `date` (`2026-12-22`) on when there is one, or all of
+  them when it is empty. It answers before that is done. No answer has the user
+  or an address of LoTW, because LoTW takes the password in the address.
+
+  `lookup` has a `call`, and asks QRZ with the Core's own sign-in. The answer
+  has `found`, `source` (`qrz` or `cache`), `problem`, `signedIn` and
+  `record`, whose fields are all text: `call`, `name`, `attn`, `street`,
+  `city`, `state`, `zip`, `county`, `country`, `grid`, `lat`, `lon`, `class`,
+  `previousCall`, `born`, `email`, `web`, `qslVia`, `lotw`, `eqsl` and
+  `mailQsl` (these three `yes`, `no` or empty), and `photoUrl`. A callsign that
+  QRZ does not have is `ok` with `found` false. `ok` is false when QRZ could
+  not be asked or gave no answer. With `photo` true the answer has `photo`
+  instead: a JPEG in base64 of at most 480 px a side and 96 KiB, or nothing. A
+  device never loads `photoUrl` itself.
+
+  `spot` sends a spot to the DX cluster that the Core runs: `call`, `hz` (a
+  whole number), `comment` and `to`, a list with `cluster`. The Core refuses it,
+  with `ok` false and the `reason`, when the callsign is not one, the frequency
+  is outside the amateur bands, or the comment has more than 30 characters, a
+  semicolon, a control character or anything but plain English letters, numbers
+  and signs. Otherwise `ok` is true and `results` has `to`, `ok` and `text` for
+  each place. `text` says why the spot was not sent there, or that this is not
+  known because the connection ended with it. A spot is public and carries the
+  station's callsign. The Core sends it once or not at all, and never later; a
+  device sends the request only when the operator presses Send, does not send it
+  again by itself, and says that the spot may have been sent when no answer
+  comes. A Core that does not know `spot` answers with the error for an unknown
+  request, and the device says that this Core does not offer sending spots.
+
+  For `pota` and `sota`, `do` `places` names parks and summits. With `country`,
+  a callsign prefix such as `K`, and `after`, a reference or nothing, the answer
+  has `places`, rows of reference, name, latitude and longitude for the whole
+  country in the order of the references, and `next`, the `after` of the next
+  page or empty on the last. A device asks for its operator's whole country and
+  so never says where it is. With `references`, a list of at most 100, the
+  answer has the rows that are known, with null for a place that is not.
+  `ok` is false while the Core has no list; `soon` is then true when it is
+  fetching one. `state` answers `on` or `off`, `problem` and `count`. The Core
+  fetches the list of parks itself, at most once in 30 days. The list of summits
+  is a file that the operator downloads. `sota` takes it with `do` `put`, in
+  parts: `id`, a UUID for all of them, `part` from 0, `parts`, and `data`, in
+  base64. Together they are a list with the columns `SummitCode`, `SummitName`,
+  `Latitude` and `Longitude`, compressed with zlib behind its own size as a
+  big-endian 32-bit number. The last part answers `count`. The list before it
+  stays in use until then, and when the new one is damaged.
+
+  A message is at most 256 KiB, its changes 64 contacts and 192 KiB together;
+  more is answered with an error and `"tooLarge": true`, and the device sends
+  fewer changes at a time. A single change is never held up that way: one
+  contact may take more than 192 KiB, and one change that is too large in any
+  other way is `refused` by itself. When a message with one change in it is
+  over 256 KiB, `tooLarge` means that this change is refused. An answer's
+  rows or changes stop at 64 and 192 KiB, but one is always sent.
+- **The station log for older devices.** `logbook.exchange.v1` (`batch`
+  utf8) adds a device's contacts and returns the Core's new ones, and never
+  carries an edit or a delete. The history names the paired device. `wavelog.configure.v1` (`batch` utf8) sets up
+  the Core's Wavelog uploads. Both are taken from any paired device signed in
+  with its own key, with no declaration, and refused to anyone else.
 - **The amp's and tuner's own settings.** `setPgxlName`,
   `setPgxlHardware`, `setPgxlNetwork`, `savePgxlSettings` and
   `readPgxlSettings`, and `setTgxlName`, `setTgxlNetwork`,
@@ -8232,7 +9167,7 @@ its minor and its capabilities, as before.
 | --- | --- |
 | `command.result`, `property.result`, `settings.reject` | the session that asked, only |
 | `confirm.request`, `notice` | the one device they are for, only with `sessionHolderVersion` 1; a notice for an away device waits for its return (section 7.5) |
-| `delta`, `object.create`, `object.destroy` | every session holding the object; a device's own write is not echoed to it (section 7.3). A `slice:<id>` only to the session of the device that owns it; a `marker:<id>` to every session with `sessionHolderVersion` 1 but that one (section 7.1) |
+| `delta`, `object.create`, `object.destroy` | every session holding the object; a device's own write is not echoed to it, but what the write changes on another object is sent to it too (section 7.3). A `slice:<id>` only to the session of the device that owns it; a `marker:<id>` to every session with `sessionHolderVersion` 1 but that one (section 7.1) |
 | `settings.value` | every session, with the writer's `origin` (section 8.1) |
 | a write's readback of its side effects on the written object | the writer, only (section 7.3) |
 | `capabilities` | each session its own, with its own share of the display budget (section 6.4) |
@@ -9008,7 +9943,7 @@ same on every machine.
 | `settings-write` | A station-scoped write echoed with its origin; an operator-local write rejected; a removal sent as `settings.value` with no entry; on the receive-only Core, a DSP > Options TX key and a PA forward-power table key (`paCalibration/calPoint1`, version 6) taken off the air, an OC transmit pin (`oc/tx/20m/pin3`), an OC pin action (`oc/actions/pin1/action`) and TX Display Cal (`cal/txDisplayOffset`) taken off the air (version 8), and a transmit hardware key refused |
 | `unknown-verb` | `command.result` refused, "The Core does not know this request. Updating the Core may help."; the connection stays up |
 | `unknown-kind` | `session.end` "The Core could not read a message from this app.", `retryable` false, `code` `protocolError` |
-| `verbs-*` | Each verb in `commands`, grouped by the capability that gates it, invoked with its own arguments (for `setPgxlHardware`, one of its three optional ones) and, where it takes any, with one argument renamed (and nothing else changed: the same values and kinds); the two get different answers, so each shows the station read the arguments (a PureSignal action with arguments it does not take is refused "The Core could not read this PureSignal request." before the transmit gate is asked); `verbs-ps3` (which requires `psAlgorithmVersion` 3) invokes the PureSignal verbs whose answers do not depend on arming (`ps3.off`, `ps3.twoTone` off and `ps3.saveCorrection`), and `verbs-ps3-arming` (which also requires `transmitSettingsVersion` 7) invokes `ps3.twoTone` with `enabled` true, a key (section 18.6) refused on that receive-only Core "This Core is set to receive only." (`refusalCode` `stationReceiveOnly`), and the arming verbs (`ps3.single`, `ps3.automatic`, `ps3.applyCurrent`, `ps3.restoreCorrection`), taken and then failing on the static station, which has no PureSignal running ("PureSignal is unavailable until the radio is ready."); `nnr.applyModelSelection` names the revision `dspAssets` gave in the snapshot; `verbs-tgxl-control` (which requires `remoteTgxlControlVersion` 2) invokes the antenna, operate and bypass switches, and `verbs-tgxl-relays` (which requires `remoteTgxlControlVersion` 4) matches `scanTgxlLan`'s `devicesJson` as any text, since a real Tuner Genius on the test computer's network may answer, and its accepted `setTgxlAddress` is followed by the `tuner` delta carrying the saved address, then a blank host, saved and shown as blank, and the address again; `verbs-pgxl-control` (which requires `remotePgxlControlVersion` 4) does the same for `scanPgxlLan` and `setPgxlAddress` (the `amplifier` delta, and the blank host), and its `setPgxlOperate` is refused on the static station, which has no amp connected ("The Core is not connected to the Power Genius."); `verbs-rfkit` (which requires `remoteRfKitControlVersion` 2) connects, disconnects and switches the RF-Kit, and `verbs-rfkit-control` (which requires `remoteRfKitControlVersion` 4) invokes `setRfKitOperate`, `setRfKitAntenna` and `setRfKitTciMode`, refused on the static station with no amp admitted ("The Core is not connected to the RF-Kit amplifier."), and its accepted `setRfKitAddress` is followed by the `rfkit` delta carrying the saved address, then the blank host and the address again; `verbs-tx-antenna` (which requires `radioHardwareVersion` 6) invokes `setAlexTxAntenna` with a band's current antenna (taken, no delta) and with `band` renamed; `verbs-io-board` (which requires `radioHardwareVersion` 7) invokes `requestIoBoardI2c` and `setIoBoardOutput`, each refused on the static station, which has no radio connection to reach the I2C bus through ("The radio is not connected, so its I2C bus cannot be reached."), and each with one argument renamed; `verbs-radio-sample-rate` (which requires `radioHardwareVersion` 9, run by the station only) invokes `setRadioSampleRate` as a paired device, refused on the static station, which has no radio connection ("The radio is not connected, so its sample rate cannot change."), and with its argument renamed; `verbs-level-calibration` (which requires `radioHardwareVersion` 12, run by the station only) invokes `resetLevelCalibration` (taken) and with an argument it does not take (refused "The Core could not read this request."); `verbs-dsp-info` (which requires `dspInfoVersion` 1) invokes `dsp.filterResponse` with `highResolution` false (taken, `stepHz` 0 and an empty `magnitudesDbJson`), with `highResolution` true (refused on the static station, which runs no receiver channel: "The Core's receiver for this slice is not running.") and with one argument renamed; `verbs-records` (which requires `recordStreamVersion` 1) subscribes to `spots` with a backlog (taken, then the `record.batch` reset, empty on the static station), to a stream the Core does not keep (refused "The Core does not keep that list."), and with one argument renamed, then unsubscribes right and wrong; `verbs-station-radios` (which requires `stationRadiosVersion` 1, on a station set up with `stationRadios`: its static radio and a second "Bench G2" in sight, signed in as a paired device, since the Core refuses these verbs to a pairing-token sign-in) subscribes to `stationRadios`, sets the second radio's model (taken, then the record's upsert), refuses forgetting the Core's radio, rescans, refuses a radio it cannot see and takes the second radio, each with one argument renamed where it takes any; `station-radio-confirm` chooses the second radio with another device listening, is asked (`confirm.request`, `change` "Radio"), proceeds, and the other device is told (`notice`); `verbs-spots` (which requires `recordStreamVersion` 1) invokes `spots.connect` for the DX cluster with no callsign saved (refused "Enter your callsign in Spot Hub first."), `spots.disconnect` for POTA (taken: it is not running), `spots.sendCommand` to a cluster that is not connected (refused "The DX cluster is not connected."), each with one argument renamed, and `spots.clearAll` (taken; no station source is ever dialled); `verbs-support` (which requires `supportBundleVersion` 1) invokes `support.collect` (taken, its `bundle` matched as any text) and with an argument it does not take (refused "The Core could not read this request."), `support.setLogCategories` with one category and then with none (each taken, then the `radio` delta carrying `logCategories`) and with its argument renamed, and subscribes to `coreLog` with a backlog of 0 (taken, then an empty reset) and unsubscribes. A version's new verbs go in a fixture of their own, so an app at the older version still runs the older file |
+| `verbs-*` | Each verb in `commands`, grouped by the capability that gates it, invoked with its own arguments (for `setPgxlHardware`, one of its three optional ones) and, where it takes any, with one argument renamed (and nothing else changed: the same values and kinds); the two get different answers, so each shows the station read the arguments (a PureSignal action with arguments it does not take is refused "The Core could not read this PureSignal request." before the transmit gate is asked); `verbs-ps3` (which requires `psAlgorithmVersion` 3) invokes the PureSignal verbs whose answers do not depend on arming (`ps3.off`, `ps3.twoTone` off and `ps3.saveCorrection`), and `verbs-ps3-arming` (which also requires `transmitSettingsVersion` 7) invokes `ps3.twoTone` with `enabled` true, a key (section 18.6) refused on that receive-only Core "This Core is set to receive only." (`refusalCode` `stationReceiveOnly`), and the arming verbs (`ps3.single`, `ps3.automatic`, `ps3.applyCurrent`, `ps3.restoreCorrection`), taken and then failing on the static station, which has no PureSignal running ("PureSignal is unavailable until the radio is ready."); `nnr.applyModelSelection` names the revision `dspAssets` gave in the snapshot; `verbs-tgxl-control` (which requires `remoteTgxlControlVersion` 2) invokes the antenna, operate and bypass switches, and `verbs-tgxl-relays` (which requires `remoteTgxlControlVersion` 4) matches `scanTgxlLan`'s `devicesJson` as any text, since a real Tuner Genius on the test computer's network may answer, and its accepted `setTgxlAddress` is followed by the `tuner` delta carrying the saved address, then a blank host, saved and shown as blank, and the address again; `verbs-pgxl-control` (which requires `remotePgxlControlVersion` 4) does the same for `scanPgxlLan` and `setPgxlAddress` (the `amplifier` delta, and the blank host), and its `setPgxlOperate` is refused on the static station, which has no amp connected ("The Core is not connected to the Power Genius."); `verbs-rfkit` (which requires `remoteRfKitControlVersion` 2) connects, disconnects and switches the RF-Kit, and `verbs-rfkit-control` (which requires `remoteRfKitControlVersion` 4) invokes `setRfKitOperate`, `setRfKitAntenna` and `setRfKitTciMode`, refused on the static station with no amp admitted ("The Core is not connected to the RF-Kit amplifier."), and its accepted `setRfKitAddress` is followed by the `rfkit` delta carrying the saved address, then the blank host and the address again; `verbs-tx-antenna` (which requires `radioHardwareVersion` 6) invokes `setAlexTxAntenna` with a band's current antenna (taken, no delta) and with `band` renamed; `verbs-io-board` (which requires `radioHardwareVersion` 7) invokes `requestIoBoardI2c` and `setIoBoardOutput`, each refused on the static station, which has no radio connection to reach the I2C bus through ("The radio is not connected, so its I2C bus cannot be reached."), and each with one argument renamed; `verbs-radio-sample-rate` (which requires `radioHardwareVersion` 9, run by the station only) invokes `setRadioSampleRate` as a paired device, refused on the static station, which has no radio connection ("The radio is not connected, so its sample rate cannot change."), and with its argument renamed; `verbs-level-calibration` (which requires `radioHardwareVersion` 12, run by the station only) invokes `resetLevelCalibration` (taken) and with an argument it does not take (refused "The Core could not read this request."); `verbs-dsp-info` (which requires `dspInfoVersion` 1) invokes `dsp.filterResponse` with `highResolution` false (taken, `stepHz` 0 and an empty `magnitudesDbJson`), with `highResolution` true (refused on the static station, which runs no receiver channel: "The Core's receiver for this slice is not running.") and with one argument renamed; `verbs-records` (which requires `recordStreamVersion` 1) subscribes to `spots` with a backlog (taken, then the `record.batch` reset, empty on the static station), to a stream the Core does not keep (refused "The Core does not keep that list."), and with one argument renamed, then unsubscribes right and wrong; `verbs-station-radios` (which requires `stationRadiosVersion` 1, on a station set up with `stationRadios`: its static radio and a second "Bench G2" in sight, signed in as a paired device, since the Core refuses these verbs to a pairing-token sign-in) subscribes to `stationRadios`, sets the second radio's model (taken, then the record's upsert), refuses forgetting the Core's radio, rescans, refuses a radio it cannot see and takes the second radio, each with one argument renamed where it takes any; `station-radio-confirm` chooses the second radio with another device listening, is asked (`confirm.request`, `change` "Radio"), proceeds, and the other device is told (`notice`); `verbs-spots` (which requires `recordStreamVersion` 1) invokes `spots.connect` for the DX cluster with no callsign saved (refused "Enter your callsign in Spot Hub first."), `spots.disconnect` for POTA (taken: it is not running), `spots.sendCommand` to a cluster that is not connected (refused "The DX cluster is not connected."), each with one argument renamed, and `spots.clearAll` (taken; no station source is ever dialled); `verbs-support` (which requires `supportBundleVersion` 1) invokes `support.collect` (taken, its `bundle` matched as any text) and with an argument it does not take (refused "The Core could not read this request."), `support.setLogCategories` with one category and then with none (each taken, then the `radio` delta carrying `logCategories`) and with its argument renamed, and subscribes to `coreLog` with a backlog of 0 (taken, then an empty reset) and unsubscribes. `verbs-rx-plugins` (which requires `rxPluginsVersion` 1, run by the station only) names a slice the Core does not have in each `rxPlugins.*` verb that takes one (refused), each again with its last argument renamed, and ends with `rxPlugins.scan` (taken, then the `rxPlugins` delta: the runner has no scan helper beside it, so nothing is looked at). A version's new verbs go in a fixture of their own, so an app at the older version still runs the older file |
 
 `tst_link_conformance_session` also checks that every verb in the
 `commands` table is invoked both ways by some fixture, and that the two

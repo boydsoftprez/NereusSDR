@@ -13,6 +13,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - AnfTuning: the automatic notch's Taps, Delay, Gain, Leak
+//                and Position (issue 785). J.J. Boyd (KG4VCF), AI-assisted
+//                via Anthropic Claude Code.
+//   2026-12-23 - apfBandwidthHz, apfGainLinear, apfSelection: what the APF
+//                 was last handed. Simo (IU3QEZ), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-12-12 - Display-only complex response of the RX passband, isolated
 //                from WDSP's shared impulse cache. J.J. Boyd (KG4VCF),
 //                AI-assisted via OpenAI Codex.
@@ -113,6 +119,11 @@
 //   2026-11-26 - laneKey() and a value form of runKeyed, for the meter
 //                 refresh. NereusSDR-original. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
+//   2026-12-19 - The receive plugin slot (FX): m_pluginSlot, run in
+//                 processIq after DFNR and MNR, before the TCI tap
+//                 (receive plugins plan Task 5). NereusSDR-original.
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic Claude
+//                 Code.
 // =================================================================
 
 //=================================================================
@@ -308,6 +319,10 @@ warren@wpratt.com
 
 #ifdef HAVE_MNR
 #include "MacNRFilter.h"
+#endif
+
+#ifdef HAVE_PLUGIN_HOST
+#include "core/plugins/RxPluginSlot.h"
 #endif
 
 #include <QList>
@@ -618,6 +633,18 @@ public:
         NrPosition position = static_cast<NrPosition>(ControlRanges::kNrPositionDefault);
     };
 
+    // ANF, the automatic notch (Thetis: WDSP anf.c, Warren Pratt NR0V).
+    // Raw WDSP-domain values like Nr1Tuning's, scaled by the UI layer
+    // (ControlRanges.h). The defaults are what WDSP creates the notch with
+    // (RXA.c create_anf: 64, 16, 0.0001, 0.1, pre-AGC).
+    struct AnfTuning {
+        int        taps     = static_cast<int>(ControlRanges::kAnfTaps.defaultValue);
+        int        delay    = static_cast<int>(ControlRanges::kAnfDelay.defaultValue);
+        double     gain     = ControlRanges::kAnfGain.defaultValue;
+        double     leakage  = ControlRanges::kAnfLeak.defaultValue;
+        NrPosition position = static_cast<NrPosition>(ControlRanges::kAnfPositionDefault);
+    };
+
     // NR2 — EMNR (Enhanced Multiband NR, Warren Pratt NR0V)
     // All post2 values are raw passthrough to WDSP (no scaling at setter boundary).
     // From Thetis radio.cs:2062-2213, setup.cs:34711-34748 [v2.10.3.13]
@@ -660,6 +687,8 @@ public:
 
     // Struct-level setters — push full tuning state through multiple WDSP calls.
     void setAnrTuning  (const Nr1Tuning& t);
+    void setAnfTuning  (const AnfTuning& t);
+    const AnfTuning& anfTuning() const { return m_anfTuning; }
     void setEmnrTuning (const Nr2Tuning& t);
     void setRnnrTuning (const Nr3Tuning& t);
     void setSbnrTuning (const Nr4Tuning& t);
@@ -717,6 +746,14 @@ public:
     void setAnrLeakage (double leakage);     // raw WDSP domain; SetRXAANRLeakage
     void setAnrPosition(NrPosition p);
 
+    // ANF per-knob setters, as the NR1 ones above: gain and leakage are raw
+    // WDSP-domain values. The position moves ANF alone (ControlRanges.h).
+    void setAnfTaps    (int taps);
+    void setAnfDelay   (int delay);
+    void setAnfGain    (double gain);
+    void setAnfLeakage (double leakage);
+    void setAnfPosition(NrPosition p);
+
     // EMNR per-knob setters not in the legacy API.
     // From Thetis setup.cs NR2 group [v2.10.3.13]
     void setEmnrTrainT1        (double t1);     // SetRXAEMNRtrainZetaThresh
@@ -768,6 +805,14 @@ public:
     // until the channel is destroyed.
     bool dfnrLoaded() const;
 
+#ifdef HAVE_PLUGIN_HOST
+    // Receive plugins plan Task 5: this channel's plugin slot (FX), run on
+    // the DSP thread after DFNR and MNR and before the TCI tap. Main thread
+    // only (publish, on/off, retire, bypass); see RxPluginSlot.h.
+    RxPluginSlot& pluginSlot() { return m_pluginSlot; }
+    const RxPluginSlot& pluginSlot() const { return m_pluginSlot; }
+#endif
+
     // MNR — Apple Accelerate MMSE-Wiener spectral NR (Sub-epic C-1, Task 11).
     // macOS only (HAVE_MNR is defined only on Apple platforms). On other
     // platforms the setters are declared for API consistency but
@@ -796,6 +841,10 @@ public:
     // (CW pitch + tune offset, R-CW-27) is assertable from the caller side,
     // as shiftOffsetHz() is for the shift.
     double apfFreqHz() const { return m_apfFreqHz; }
+    // The same for the other three (-1 for the selection before the first).
+    double apfBandwidthHz() const { return m_apfBandwidthHz; }
+    double apfGainLinear() const { return m_apfGainLinear; }
+    int apfSelection() const { return m_apfSelection; }
     void setApfBandwidth(double hz);
     void setApfGain(double gain);
     void setApfSelection(int selection);
@@ -1608,6 +1657,7 @@ private:
     // (struct setters copy by value; WDSP setters are the authoritative state
     // for the audio thread).
     Nr1Tuning m_nr1Tuning;
+    AnfTuning m_anfTuning;
     Nr2Tuning m_nr2Tuning;
     Nr3Tuning m_nr3Tuning;
     Nr4Tuning m_nr4Tuning;
@@ -1620,6 +1670,12 @@ private:
     std::atomic<bool> m_dfnrActive{false};
     std::atomic<bool> m_bnrActive{false};
     std::atomic<bool> m_mnrActive{false};
+
+#ifdef HAVE_PLUGIN_HOST
+    // Receive plugins plan Task 5: the plugin slot (lock-free; its own
+    // atomics carry on, published and bypass state).
+    RxPluginSlot m_pluginSlot;
+#endif
 
     // 2026-10-22: non-finite samples in fexchange2's output since the last
     // takeOutputNonFiniteSamples (written on the DSP thread, relaxed).
@@ -1687,6 +1743,9 @@ private:
     // Shift offset carry (mirrors what was last passed to setShiftFrequency)
     double m_shiftOffsetHz{0.0};
     double m_apfFreqHz{0.0};
+    double m_apfBandwidthHz{0.0};
+    double m_apfGainLinear{0.0};
+    int m_apfSelection{-1};
 
     // Notch tune-frequency carry (mirrors what was last passed to
     // RXANBPSetTuneFrequency). Plain member, not atomic: WDSP owns the

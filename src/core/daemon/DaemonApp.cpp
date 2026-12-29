@@ -193,6 +193,7 @@
 #include "core/AppSettings.h"
 #include "core/AudioEngine.h"
 #include "core/accessories/UsbBcdOutput.h"
+#include "core/accessories/WaveNodeUsb.h"
 #if defined(NEREUS_HAVE_ALSA_DIRECT)
 #include "core/audio/AlsaDirectSystem.h"
 #include "core/audio/AudioTestBarrier.h"
@@ -345,6 +346,10 @@ bool DaemonApp::start(const DaemonConfig& cfg)
         new UsbBcdOutput(m_radioModel.get());
     }
 #endif
+    // Off until the operator picks the Core's WaveNode in Tools > WaveNode.
+    if (qEnvironmentVariableIsEmpty("NEREUS_TEST_HOME")) {
+        new WaveNodeUsb(m_radioModel.get(), WaveNodeUsb::systemInput());
+    }
     // R-R3-36: nereusd never opens a microphone. Set before anything below
     // can connect the model, so no local-session capture demand is ever
     // taken and the capture helper is never started.

@@ -3,6 +3,7 @@
 #include "PureSignalSessionFacade.h"
 #include "core/AppSettings.h"
 #include "core/PureSignal.h"
+#include "core/MoxController.h"
 #include "core/TwoToneController.h"
 #include "core/dsp/DspAssetService.h"
 #include "core/dsp/DspAssetValidation.h"
@@ -569,7 +570,17 @@ Ps3ActionResult PureSignalSessionFacade::executeAction(Ps3Action action,
                     QStringLiteral("A newer two-tone request replaced this request."));
             }
         }
+        // A start that ended a PA gain calibration says so here too.
+        bool stoppedCalibration = false;
+        QMetaObject::Connection refusedHere;
+        if (m_radio && m_radio->moxController()) {
+            refusedHere = connect(m_radio->moxController(), &MoxController::moxRefused, this,
+                [&stoppedCalibration](const TxRefusal& refused) {
+                    stoppedCalibration = refused.text == MoxController::stoppedCalibrationText();
+                });
+        }
         m_coordinator->setTwoToneOn(pending.twoToneTarget);
+        disconnect(refusedHere);
         refreshStatus();
         if (m_twoToneOn == pending.twoToneTarget
             && (!controller || (!controller->isActivationInFlight()
@@ -577,6 +588,10 @@ Ps3ActionResult PureSignalSessionFacade::executeAction(Ps3Action action,
             return {operationId, Ps3ActionPhase::Completed, {}, {}};
         }
         if (pending.twoToneTarget && (!controller || !controller->isActivationInFlight())) {
+            // MoxController::stoppedCalibrationText()'s words.
+            if (stoppedCalibration) {
+                return fail(QStringLiteral("This press stopped the PA gain calibration. Press again to transmit."));
+            }
             return fail(QStringLiteral("The two-tone test did not change."));
         }
         // Start and stop can include the controller's MOX/TUNE settle wait.

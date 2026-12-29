@@ -12,7 +12,7 @@ it accurately, and test whether the result does what you intended.
 A clearer instruction, a reproducible bug report, a focused test or a
 small code improvement can all move the project forward. Experienced
 developers and people making their first pull request are welcome.
-Come [meet the community on Discord](https://discord.gg/m35ERjwRe)
+Come [meet the community on Discord](https://discord.gg/xGGQedbFjB)
 and browse the [open issues](https://github.com/boydsoftprez/NereusSDR/issues).
 
 ## Report an issue

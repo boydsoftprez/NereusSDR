@@ -644,7 +644,7 @@ struct FlagPanel: View {
                     AgcSection(model: modes, rx: rx)
                     FlagVaxSection(controls: controls, entry: entry)
                 case .dsp:
-                    NoiseSection(model: modes, rx: rx)
+                    NoiseSection(model: modes, rx: rx, fxSurface: .flag)
                 case .mode:
                     ModePicker(model: modes)
                     FilterSection(model: modes, rx: rx)
@@ -793,6 +793,13 @@ struct FlagDiversitySheet: ViewModifier {
                         Button("Done") { controls.diversityOpen = false }
                     }
                 }
+            }
+            // The sheet covers PTT: the TX pill's Stop is here, in the
+            // title bar as on every tab, across from Done.
+            .overlay(alignment: .topLeading) {
+                TxPill(transmit: app.main.transmit)
+                    .padding(.top, 13)
+                    .padding(.leading, 12)
             }
             .workspacePresentationRoot()
         }

@@ -1537,7 +1537,10 @@ void TstStationSession::remoteWindowSeesNoSchemaSkewFromTheCurrentCore()
     // receive low-pass is set for another slice; radioSpeaker: the
     // header's RADIO group and Setup's radio speaker; rxMeterStamps: the
     // time each RX meter reading was measured, diversityControl: the
-    // remote Diversity dialog) arrive.
+    // remote Diversity dialog, anfTuning: Setup's ANF rows, apfShape: the CW
+    // peak filter's type, bandwidth and gain; paGainCalibration: its run;
+    // powerLimits: each band's limits; outputPins: the Anvelina's outputs
+    // and AMP) arrive.
     const QSet<QByteArray> declaredGatedFeatures{QByteArrayLiteral("radeStatus"),
                                                  QByteArrayLiteral("txInhibitReason"),
                                                  QByteArrayLiteral("alexLpf"),
@@ -1547,7 +1550,13 @@ void TstStationSession::remoteWindowSeesNoSchemaSkewFromTheCurrentCore()
                                                  QByteArrayLiteral("radeReason"),
                                                  QByteArrayLiteral("radioSpeaker"),
                                                  QByteArrayLiteral("diversityControl"),
-                                                 QByteArrayLiteral("rxMeterStamps")};
+                                                 QByteArrayLiteral("rxMeterStamps"),
+                                                 QByteArrayLiteral("anfTuning"),
+                                                 QByteArrayLiteral("apfShape"),
+                                                 QByteArrayLiteral("paGainCalibration"),
+                                                 QByteArrayLiteral("powerLimits"),
+                                                 QByteArrayLiteral("outputPins"),
+                                                 QByteArrayLiteral("pulsedTune")};
     QSet<QByteArray> arrivedGatedFeatures;
     bool sawTransmitSchema = false;
     for (const QByteArray& wire : peer->received()) {
@@ -3449,6 +3458,37 @@ void TstStationSession::schemaSkewIsCaughtByNameComparison()
         QByteArrayLiteral("RadioModel.aPropertyFromTheFuture")));
     QVERIFY(client.schemaNamesOnlyLocal().contains(
         QByteArrayLiteral("RadioModel.") + local.properties().first().name));
+
+    // What a Core from before these features leaves out is not skew: each is
+    // disabled in the window with its reason.
+    QVERIFY(client.capabilities().powerLimitsVersion == 0
+            && client.capabilities().pulsedTuneVersion == 0
+            && client.capabilities().outputPinsVersion == 0
+            && client.capabilities().paGainCalibrationVersion == 0);
+    const auto withoutNew = [&](const QByteArray& className, const QMetaObject* mo,
+                                const QSet<QByteArray>& newer) {
+        QList<SessionSchemaField> older;
+        quint16 at = 0;
+        for (const MirrorProperty& prop : MirrorSchema::forMetaObject(mo).properties()) {
+            if (!newer.contains(prop.name)) {
+                older.append(SessionSchemaField{at, prop.name, prop.kind});
+            }
+            ++at;
+        }
+        QVERIFY(at - older.size() == newer.size());
+        fakeStationEnd->sendText(SessionMessages::encode(SessionMessages::schema(className, older)));
+        fakeStationEnd->sendText(SessionMessages::encode(SessionMessages::schema(className, older)));
+        NereusSDR::Test::settleSession();
+        for (const QByteArray& name : newer) {
+            QVERIFY2(!client.schemaNamesOnlyLocal().contains(className + '.' + name),
+                     name.constData());
+        }
+    };
+    withoutNew(QByteArrayLiteral("RadioModel"), &RadioModel::staticMetaObject,
+               {"paGainCalibration", "dxOutputsByte", "outputAmpInUse", "outputAmpOn"});
+    withoutNew(QByteArrayLiteral("TransmitModel"), &TransmitModel::staticMetaObject,
+               {"limitPowerByBandJson", "limitTunePowerByBandJson", "pulsedTune", "pulsedTuneRate",
+                "pulsedTuneOnPercent", "pulsedTuneRampMs", "tunePulsing"});
 
     // Skew of the AppSettings schema version is caught at handshake too,
     // by the same kind of name-keyed comparison (both ends read the value

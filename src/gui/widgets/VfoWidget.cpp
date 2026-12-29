@@ -14,6 +14,27 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - The "NR off" note in RADE has a line of its own under the
+//                 DSP buttons; FX covered it. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-26 - Checked by software instead of a press, the TX badge acts
+//                 as clicked and shows only the Core's mark. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - The wheel over a digit of the frequency tunes that digit,
+//                 which is lit (FlagFrequencyLabel, wheelTunesDigits), off by
+//                 default. Idea by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - A digit step past the lowest or highest frequency does
+//                nothing. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                Claude Code.
+//   2026-12-24 - The flag measures itself again once a new mode's filter
+//                buttons are shown, so none is cut off. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
+//   2026-12-25 - The APF rows say why they are disabled on an older Core.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-23 - APF type, bandwidth and gain under the tune slider, in CW
+//                 with the APF on. Simo (IU3QEZ), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-12-19 - Follow ANF restored after a flag is bound (#904).
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-17 - Show FreeDV's all-band USB recommendation for RADE.
@@ -271,6 +292,16 @@
 //                 they show on every flag, disabled with the reason until
 //                 FlagRecordPlay drives them. J.J. Boyd (KG4VCF), with
 //                 AI-assisted implementation via Anthropic Claude Code.
+//   2026-12-19 - The FX button (the slice's receive plugin slot): row 2,
+//                 column 3 of the DSP grid, its quick controls and the
+//                 chooser (receive plugins plan Task 8). Brian Sutton
+//                 (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-20 - FX reads "FX…" while its plugin loads, as the window
+//                 may then stop for seconds; it is drawn at once. Brian
+//                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-21 - Receive plugins phase 2: FX in a remote window works through its Core.
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 //=================================================================
@@ -541,6 +572,9 @@ warren@wpratt.com
 #include "gui/widgets/AntennaPickerMenu.h"
 #include "models/FilterPresetStore.h"
 #include "models/RadioModel.h"
+#include "models/RxPluginController.h"
+#include "gui/plugins/FxPanel.h"
+#include "gui/plugins/PluginChooserDialog.h"
 #include "models/recordings/RecordingsAccess.h"
 #include "core/RadeV2Feature.h"
 #include "core/dsp/DspAssetService.h"
@@ -576,6 +610,7 @@ warren@wpratt.com
 
 #include <cmath>
 #include <algorithm>
+#include <functional>
 #include <utility>
 
 namespace NereusSDR {
@@ -781,6 +816,10 @@ private:
     }
 };
 
+// How long after its last notch a wheel turn keeps the digit it started on
+// while the pointer has not moved.
+constexpr int kDigitTurnHoldMs = 1500;
+
 // The TX badge's own words while it is held or offers a take
 // (updateTransmitControlAvailability, setInUseByRadio).
 constexpr const char* kSavedTransmitTooltip = "VfoSavedTransmitTooltip";
@@ -873,6 +912,18 @@ public:
 // or hover behaviour (border-change vs bg-change). Do NOT collapse into
 // canonical without re-auditing those visual properties first.
 
+// The flag's combo boxes (the mode and the APF type).
+static inline QString vfoComboStyle()
+{
+    return QStringLiteral("QComboBox { background: #1a2a3a; color: #c8d8e8;"
+                          "border: 1px solid #304050; border-radius: 3px;"
+                          "padding: 1px 4px; font-size: 11px; }"
+                          "QComboBox::drop-down { border: none; }"
+                          "QComboBox::down-arrow { image: url(:/icons/spin-down.svg); width: 10px; height: 10px; }"
+                          "QComboBox QAbstractItemView { background: #1a2a3a; color: #c8d8e8;"
+                          "selection-background-color: #0070c0; }");
+}
+
 // Transparent/borderless antenna-row buttons (11px, 1px 4px padding).
 // Diverges from buttonBaseStyle(): transparent bg, no border, larger font.
 // Used with colour override suffix: e.g. vfoFlatBtnStyle() + "QPushButton { color: … }"
@@ -903,13 +954,16 @@ static void applyAudioTabIcon(QPushButton* tab, bool muted)
         kAudioTabIconPx);
 }
 
+// 2px at the sides: with the longest mode name (RADE2-U) the five labels
+// must still fit the flag's fixed width, or the mode tab is cut off. The
+// tabs share the row equally, so shorter names keep their spacing.
 static inline QString vfoTabBtnStyle()
 {
     return QStringLiteral(
         "QPushButton {"
         "  background: transparent; border: none;"
         "  color: #6888a0; font-size: 12px; font-weight: bold;"
-        "  padding: 2px 6px;"
+        "  padding: 2px 2px;"
         "}"
         "QPushButton:checked {"
         "  color: %1;"
@@ -1263,7 +1317,8 @@ void VfoWidget::buildHeaderRow()
     // Phase 3F Sub-Epic C Task 9: TX badge click requests handoff to this slice.
     // The QPushButton stays checkable so it visually echoes setTxSlice() updates
     // pushed back from TxSliceArbiter::txBoundSliceChanged.
-    connect(m_txBadge, &QPushButton::clicked, this, &VfoWidget::onTxBadgeClicked);
+    // toggled, not clicked: a screen reader toggles without a click.
+    connect(m_txBadge, &QPushButton::toggled, this, &VfoWidget::onTxBadgeClicked);
 
     // Split badge — hidden in Stage 1; wired in Stage 2 when split semantics land
     m_splitBadge = new QLabel(QStringLiteral("SPLIT"), this);
@@ -1314,13 +1369,125 @@ void VfoWidget::buildHeaderRow()
     static_cast<QVBoxLayout*>(layout())->addWidget(m_topLine);
 }
 
+// The flag's frequency. Drawn as a plain QLabel; with a place lit, that
+// digit's box fills first and the text goes over it, as the VFO Display panel
+// fills the digit under the mouse.
+class FlagFrequencyLabel final : public QLabel {
+public:
+    using QLabel::QLabel;
+
+    std::function<void(const QPointF& local, const QPointF& global)> onHover;
+    std::function<void()> onLeave;
+
+    int litPlace() const { return m_litPlace; }
+    void setLitPlace(int place)
+    {
+        if (place == m_litPlace) { return; }
+        m_litPlace = place;
+        update();
+    }
+
+    // The place (0 = 1 Hz) at x: the digit there, the nearer digit on a
+    // point, the last digit right of the text, -1 left of it.
+    int placeAt(qreal x) const
+    {
+        const QString shown = text();
+        const QFontMetricsF metrics(font());
+        const qreal left = textRect().right() - metrics.horizontalAdvance(shown);
+        if (shown.isEmpty() || x < left) { return -1; }
+        int place = placeCount(shown);
+        for (int i = 0; i < shown.size(); ++i) {
+            const qreal from = left + metrics.horizontalAdvance(shown.left(i));
+            const qreal to = left + metrics.horizontalAdvance(shown.left(i + 1));
+            const bool digit = shown.at(i).isDigit();
+            if (digit) { --place; }
+            if (x >= to) { continue; }
+            // A point: its left half is the digit before it, its right half
+            // the digit after.
+            return digit || x < (from + to) / 2.0 ? place : place - 1;
+        }
+        return 0;
+    }
+
+    // The box of a place, empty when the frequency has no such digit.
+    QRectF placeBox(int wanted) const
+    {
+        const QString shown = text();
+        const QFontMetricsF metrics(font());
+        const QRectF area = textRect();
+        const qreal left = area.right() - metrics.horizontalAdvance(shown);
+        int place = placeCount(shown);
+        for (int i = 0; i < shown.size(); ++i) {
+            if (!shown.at(i).isDigit() || --place != wanted) { continue; }
+            const qreal from = left + metrics.horizontalAdvance(shown.left(i));
+            const qreal to = left + metrics.horizontalAdvance(shown.left(i + 1));
+            return QRectF(from, area.top(), to - from, area.height());
+        }
+        return {};
+    }
+
+protected:
+    void paintEvent(QPaintEvent* event) override
+    {
+        const QRectF box = m_litPlace >= 0 ? placeBox(m_litPlace) : QRectF();
+        if (!box.isEmpty()) {
+            QPainter p(this);
+            // The VFO Display panel's own digit highlight color and role.
+            p.fillRect(box, WorkspacePreview::roleColour(QColor(128, 128, 128), "button-hover"));
+        }
+        QLabel::paintEvent(event);
+    }
+    void mouseMoveEvent(QMouseEvent* event) override
+    {
+        if (event->buttons() == Qt::NoButton && onHover) {
+            onHover(event->position(), event->globalPosition());
+        }
+        QLabel::mouseMoveEvent(event);   // ignored, so the flag still sees it
+    }
+    void leaveEvent(QEvent* event) override
+    {
+        if (onLeave) { onLeave(); }
+        QLabel::leaveEvent(event);
+    }
+
+private:
+    static int placeCount(const QString& shown)
+    {
+        return int(std::count_if(shown.cbegin(), shown.cend(), [](QChar c) { return c.isDigit(); }));
+    }
+
+    // Where QLabel puts its text: the contents less the margin and, in a
+    // framed label with no indent set, half an x on the aligned side.
+    QRectF textRect() const
+    {
+        const int inset = margin();
+        QRect area = contentsRect().adjusted(inset, inset, -inset, -inset);
+        int side = indent();
+        if (side < 0 && frameWidth() > 0) {
+            side = fontMetrics().horizontalAdvance(QLatin1Char('x')) / 2 - inset;
+        }
+        if (side > 0) { area.setRight(area.right() - side); }
+        return QRectF(area);
+    }
+
+    int m_litPlace{-1};
+};
+
 void VfoWidget::buildFrequencyRow()
 {
     m_freqStack = new QStackedWidget(this);
     m_freqStack->setFixedHeight(30);
 
     // Display label
-    m_freqLabel = new QLabel(this);
+    m_digitLabel = new FlagFrequencyLabel(this);
+    m_freqLabel = m_digitLabel;
+    m_digitLabel->setMouseTracking(true);
+    m_digitLabel->onHover = [this](const QPointF& local, const QPointF& global) { hoverDigit(local, global); };
+    m_digitLabel->onLeave = [this] { leaveDigit(); };
+    m_digitTurnTimer = new QTimer(this);
+    m_digitTurnTimer->setSingleShot(true);
+    m_digitTurnTimer->setInterval(kDigitTurnHoldMs);
+    connect(m_digitTurnTimer, &QTimer::timeout, this, &VfoWidget::endDigitTurn);
     m_freqLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     m_freqLabel->setStyleSheet(
         QStringLiteral("color: #00e5ff; font-size: 24px; font-weight: bold;"
@@ -1737,7 +1904,7 @@ void VfoWidget::updateModeTabAccent()
             "QPushButton {"
             "  background: transparent; border: none;"
             "  color: #a78bfa; font-size: 12px; font-weight: bold;"
-            "  padding: 2px 6px;"
+            "  padding: 2px 2px;"
             "}"
             "QPushButton:checked {"
             "  color: #a78bfa;"
@@ -2375,7 +2542,24 @@ void VfoWidget::buildDspTab()
     m_radeBypassLabel->setStyleSheet(QStringLiteral("color: %1; font-size: 11px;")
                                         .arg(QLatin1String(NereusSDR::Style::kAmberText)));
     m_radeBypassLabel->hide();
-    dspGrid->addWidget(m_radeBypassLabel, 2, 3);
+    // Under the buttons, on a line that takes no room while it is hidden.
+    dspGrid->addWidget(m_radeBypassLabel, 3, 0, 1, 4);
+
+    // Receive plugins plan Task 8 (design 4.8, V14-V16): FX, the slice's
+    // plugin slot, in the one free cell beside the NR buttons. Not in the
+    // NR group: the plugin runs after NR, so the two add up. Left-click
+    // turns it on and off (or opens the chooser when no plugin is chosen);
+    // right-click opens its quick controls, as DFNR's button does. Shown
+    // disabled with the reason when plugins cannot be chosen here.
+    m_fxBtn = makeToggle(QStringLiteral("FX"));
+    m_fxBtn->setObjectName(QStringLiteral("vfoFxButton"));
+    m_fxBtn->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_fxBtn, &QWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
+        showFxPopup(m_fxBtn->mapToGlobal(pos));
+    });
+    connect(m_fxBtn, &QPushButton::clicked, this, [this](bool checked) { onFxClicked(checked); });
+    dspGrid->addWidget(m_fxBtn, 2, 3);
+    refreshFxButton();   // its tooltip and disabled state before a slice is attached
 
     // Uniform size for all 9 grid buttons: 64×26 px.
     // User directive: natural button size (not cramped), zero gaps between
@@ -2385,7 +2569,7 @@ void VfoWidget::buildDspTab()
     // flag width.
     for (auto* btn : {m_nbButton, m_nr1Btn, m_nr2Btn, m_nr3Btn,
                       m_nr4Btn, m_dfnrBtn, m_mnrBtn, m_nnrBtn,
-                      m_anfToggle, m_snbToggle, m_rxlToggle}) {
+                      m_anfToggle, m_snbToggle, m_rxlToggle, m_fxBtn}) {
         if (btn) {
             btn->setFixedHeight(26);
             btn->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
@@ -2412,7 +2596,7 @@ void VfoWidget::buildDspTab()
         m_apfLabel = nullptr;  // No longer needed — toggle replaces label widget.
 
         m_apfTuneSlider = new QSlider(Qt::Horizontal, dspWidget);
-        m_apfTuneSlider->setRange(-500, 500);
+        m_apfTuneSlider->setRange(ControlRanges::kApfTuneMinHz, ControlRanges::kApfTuneMaxHz);
         m_apfTuneSlider->setSingleStep(1);
         m_apfTuneSlider->setValue(0);
         // From Thetis console.resx:303 — ptbCWAPFFreq.ToolTip
@@ -2426,6 +2610,56 @@ void VfoWidget::buildDspTab()
         apfRow->addWidget(m_apfTuneLabel);
 
         dspLayout->addLayout(apfRow);
+
+        // Type, bandwidth and gain under the tune row, as Thetis's console
+        // CW panel keeps bandwidth and gain beside the tune.
+        m_apfParams = new QWidget(dspWidget);
+        auto* params = new QGridLayout(m_apfParams);
+        params->setContentsMargins(0, 0, 0, 0);
+        params->setSpacing(2);
+        params->setColumnStretch(1, 1);
+        const QString nameStyle =
+            QStringLiteral("color: %1; font-size: 11px;").arg(NereusSDR::Style::kLabelMid);
+        const auto name = [&](int row, const QString& text) {
+            auto* label = new QLabel(text, m_apfParams);
+            label->setStyleSheet(nameStyle);
+            params->addWidget(label, row, 0);
+        };
+        const auto slider = [&](int row, int low, int high, const QString& tip, QLabel*& value) {
+            auto* s = new QSlider(Qt::Horizontal, m_apfParams);
+            s->setRange(low, high);
+            s->setToolTip(tip);
+            params->addWidget(s, row, 1);
+            value = new QLabel(m_apfParams);
+            value->setStyleSheet(nameStyle);
+            value->setFixedWidth(44);
+            value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+            params->addWidget(value, row, 2);
+            return s;
+        };
+        name(0, QStringLiteral("Type"));
+        m_apfTypeCmb = new QComboBox(m_apfParams);
+        m_apfTypeCmb->setObjectName(QStringLiteral("apfFlagTypeCombo"));
+        for (const char* type : ControlRanges::kApfTypeNames) {
+            m_apfTypeCmb->addItem(QString::fromLatin1(type));
+        }
+        m_apfTypeCmb->setCurrentIndex(ControlRanges::kApfTypeDefault);
+        m_apfTypeCmb->setStyleSheet(vfoComboStyle());
+        m_apfTypeCmb->setToolTip(QStringLiteral("Shape of the CW audio peak filter"));
+        params->addWidget(m_apfTypeCmb, 0, 1, 1, 2);
+        name(1, QStringLiteral("BW"));
+        m_apfBwSlider = slider(1, ControlRanges::kApfBandwidthMinHz, ControlRanges::kApfBandwidthMaxHz,
+                               QStringLiteral("Width of the CW audio peak filter"), m_apfBwLabel);
+        m_apfBwSlider->setObjectName(QStringLiteral("apfFlagBandwidthSlider"));
+        m_apfBwSlider->setValue(ControlRanges::kApfBandwidthDefaultHz);
+        m_apfBwLabel->setText(QStringLiteral("%1 Hz").arg(m_apfBwSlider->value()));
+        name(2, QStringLiteral("Gain"));
+        m_apfGainSlider = slider(2, ControlRanges::kApfGainMin, ControlRanges::kApfGainMax,
+                                 QStringLiteral("Gain of the CW audio peak filter"), m_apfGainLabel);
+        m_apfGainSlider->setObjectName(QStringLiteral("apfFlagGainSlider"));
+        m_apfGainSlider->setValue(ControlRanges::kApfGainDefault);
+        m_apfGainLabel->setText(QStringLiteral("%1 dB").arg(m_apfGainSlider->value() / 10.0, 0, 'f', 1));
+        dspLayout->addWidget(m_apfParams);
     }
 
     // Mode containers — embedded, hidden by default (S1.9 wires visibility)
@@ -2530,6 +2764,17 @@ void VfoWidget::buildDspTab()
         m_apfTuneLabel->setText(QString::number(hz) + QStringLiteral(" Hz"));
         if (!m_updatingFromModel) { emit apfTuneHzChanged(hz); }
     });
+    connect(m_apfTypeCmb, &QComboBox::currentIndexChanged, this, [this](int type) {
+        if (!m_updatingFromModel) { emit apfTypeChanged(type); }
+    });
+    connect(m_apfBwSlider, &QSlider::valueChanged, this, [this](int hz) {
+        m_apfBwLabel->setText(QStringLiteral("%1 Hz").arg(hz));
+        if (!m_updatingFromModel) { emit apfBandwidthHzChanged(hz); }
+    });
+    connect(m_apfGainSlider, &QSlider::valueChanged, this, [this](int gain) {
+        m_apfGainLabel->setText(QStringLiteral("%1 dB").arg(gain / 10.0, 0, 'f', 1));
+        if (!m_updatingFromModel) { emit apfGainChanged(gain); }
+    });
 
     // NYI badges — NB1, NB2, NR, ANF, NR2, SNB, APF, FM/DIG/RTTY containers are
     // all live-wired (no badge). Remaining controls with badges are below.
@@ -2570,13 +2815,7 @@ void VfoWidget::buildModeTab()
         });
         m_modeCmb->setCurrentText(QStringLiteral("USB"));
         refreshRadeV2Modes();
-        m_modeCmb->setStyleSheet(
-            QStringLiteral("QComboBox { background: #1a2a3a; color: #c8d8e8;"
-                            "border: 1px solid #304050; border-radius: 3px;"
-                            "padding: 1px 4px; font-size: 11px; }"
-                            "QComboBox::drop-down { border: none; }"
-                            "QComboBox QAbstractItemView { background: #1a2a3a; color: #c8d8e8;"
-                            "selection-background-color: #0070c0; }"));
+        m_modeCmb->setStyleSheet(vfoComboStyle());
         connect(m_modeCmb, &QComboBox::currentTextChanged,
                 this, [this](const QString&) {
             if (!m_updatingFromModel && m_modeCmb->currentIndex() >= 0) {
@@ -2657,7 +2896,7 @@ void VfoWidget::buildXRitTab()
         row->addWidget(m_ritBtn);
 
         m_ritLabel = new ScrollableLabel(ritWidget);
-        m_ritLabel->setRange(-10000, 10000);
+        m_ritLabel->setRange(-SliceModel::kRitXitLimitHz, SliceModel::kRitXitLimitHz);
         m_ritLabel->setStep(m_stepHz);
         m_ritLabel->setValue(0);
         m_ritLabel->setFormat([](int v) {
@@ -2695,7 +2934,7 @@ void VfoWidget::buildXRitTab()
 
         m_xitLabel = new ScrollableLabel(ritWidget);
         m_xitLabel->setObjectName(QStringLiteral("VfoXitOffset"));
-        m_xitLabel->setRange(-10000, 10000);
+        m_xitLabel->setRange(-SliceModel::kRitXitLimitHz, SliceModel::kRitXitLimitHz);
         m_xitLabel->setStep(m_stepHz);
         m_xitLabel->setValue(0);
         m_xitLabel->setFormat([](int v) {
@@ -3051,6 +3290,16 @@ void VfoWidget::rebuildFilterButtons(DSPMode mode)
     }
     QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
     adjustSize();
+    // Qt shows a button added to a visible flag in a queued call, and setMode()
+    // shows or hides the RADE row after this, so the height above can still be
+    // the last mode's. Measure again behind both.
+    QMetaObject::invokeMethod(this, [this] {
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+        adjustSize();
+        if (parentWidget()) {
+            parentWidget()->update();
+        }
+    }, Qt::QueuedConnection);
 }
 
 // ---- Stage C2: FilterPresetStore coupling ----
@@ -3208,15 +3457,12 @@ void VfoWidget::setStepHz(int hz)
 // Phase 3F Sub-Epic C Task 9: emit handoff request to MainWindow for forwarding.
 void VfoWidget::onTxBadgeClicked()
 {
+    // The badge's own toggle is undone: the TX mark follows the Core.
+    showTxMark(m_txMarked && !m_inUseByRadio);
     // Task 78: the radio's own transmission is not this window's to move.
-    if (m_inUseByRadio) {
-        m_txBadge->setChecked(false);
-        return;
-    }
-    // TX badge take (JJ, 2026-09-30): a click that starts a take. The
-    // badge's own toggle is undone: the TX mark follows the Core.
+    if (m_inUseByRadio) { return; }
+    // TX badge take (JJ, 2026-09-30): a click that starts a take.
     if (txBadgeTakeOffered()) {
-        m_txBadge->setChecked(m_txMarked);
         emit txTakeRequested(m_sliceIndex);
         return;
     }
@@ -3256,10 +3502,16 @@ void VfoWidget::setSliceIndex(int index)
     if (m_collapsed) { update(); }  // the folded flag paints the badges
 }
 
+void VfoWidget::showTxMark(bool lit)
+{
+    const QSignalBlocker blocker(m_txBadge);
+    m_txBadge->setChecked(lit);
+}
+
 void VfoWidget::setTxSlice(bool isTx)
 {
     m_txMarked = isTx;
-    m_txBadge->setChecked(isTx && !m_inUseByRadio);
+    showTxMark(isTx && !m_inUseByRadio);
     if (m_collapsed) { update(); }  // the folded flag paints the TX badge
 }
 
@@ -3287,7 +3539,7 @@ void VfoWidget::setInUseByRadio(bool inUse)
     m_inUseByRadio = inUse;
     m_txBadge->setProperty("inUseByRadio", inUse);
     if (inUse) {
-        m_txBadge->setChecked(false);
+        showTxMark(false);
         m_txBadge->setStyleSheet(
             QStringLiteral("QPushButton { background: #3a2a10; border: 1px solid #d09020;"
                            "border-radius: 3px; color: #ffc040; font-size: 10px; font-weight: bold; }"));
@@ -3680,6 +3932,48 @@ void VfoWidget::setApfTuneHz(int hz)
     }
 }
 
+// A Core without the peak filter's type, bandwidth and gain leaves them
+// disabled with the reason.
+void VfoWidget::updateApfShapeAvailability()
+{
+    if (!m_apfTypeCmb || !m_apfBwSlider || !m_apfGainSlider) { return; }
+    const QString reason = m_radioModel ? m_radioModel->apfShapeUnavailableReason() : QString();
+    const auto show = [&reason](QWidget* w, const QString& tip) {
+        w->setEnabled(reason.isEmpty());
+        w->setToolTip(reason.isEmpty() ? tip : reason);
+    };
+    show(m_apfTypeCmb, QStringLiteral("Shape of the CW audio peak filter"));
+    show(m_apfBwSlider, QStringLiteral("Width of the CW audio peak filter"));
+    show(m_apfGainSlider, QStringLiteral("Gain of the CW audio peak filter"));
+}
+
+void VfoWidget::setApfType(int type)
+{
+    if (m_apfTypeCmb && m_apfTypeCmb->currentIndex() != type) {
+        m_updatingFromModel = true;
+        m_apfTypeCmb->setCurrentIndex(type);
+        m_updatingFromModel = false;
+    }
+}
+
+void VfoWidget::setApfBandwidthHz(int hz)
+{
+    if (m_apfBwSlider && m_apfBwSlider->value() != hz) {
+        m_updatingFromModel = true;
+        m_apfBwSlider->setValue(hz);
+        m_updatingFromModel = false;
+    }
+}
+
+void VfoWidget::setApfGain(int gain)
+{
+    if (m_apfGainSlider && m_apfGainSlider->value() != gain) {
+        m_updatingFromModel = true;
+        m_apfGainSlider->setValue(gain);
+        m_updatingFromModel = false;
+    }
+}
+
 // ---- Mode container visibility (S1.9) ----
 
 void VfoWidget::applyModeVisibility(DSPMode mode)
@@ -3709,6 +4003,17 @@ void VfoWidget::applyModeVisibility(DSPMode mode)
     }
     if (m_apfTuneLabel) {
         m_apfTuneLabel->setVisible(apfVisible);
+    }
+    if (m_apfParams && m_apfParams->isVisibleTo(m_apfParams->parentWidget()) != apfVisible) {
+        m_apfParams->setVisible(apfVisible);
+        // The rows change the DSP tab's height, so the flag's too. The stack
+        // caches its page's size, so it is told as well (see
+        // rebuildFilterButtons).
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+        m_tabStack->updateGeometry();
+        layout()->invalidate();
+        layout()->activate();
+        adjustSize();
     }
 }
 
@@ -3938,6 +4243,22 @@ void VfoWidget::setSlice(SliceModel* slice)
                    this, &VfoWidget::setRxLevelerGainDb);
     }
     m_slice = QPointer<SliceModel>(slice);
+    // Receive plugins plan Task 8: FX follows this slice's plugin.
+    for (QMetaObject::Connection& conn : m_fxSliceConns) {
+        if (conn) {
+            disconnect(conn);
+            conn = {};
+        }
+    }
+    if (slice) {
+        m_fxSliceConns[0] = connect(slice, &SliceModel::rxPluginStatusChanged,
+                                    this, &VfoWidget::refreshFxButton);
+        m_fxSliceConns[1] = connect(slice, &SliceModel::rxPluginOnChanged,
+                                    this, &VfoWidget::refreshFxButton);
+        m_fxSliceConns[2] = connect(slice, &SliceModel::rxPluginIdChanged,
+                                    this, &VfoWidget::refreshFxButton);
+    }
+    refreshFxButton();
     if (m_fmContainer) {
         m_fmContainer->setSlice(slice);
     }
@@ -4877,6 +5198,89 @@ bool VfoWidget::tuneFromDrag(double hz)
     return true;
 }
 
+bool VfoWidget::wheelTunesDigits()
+{
+    return AppSettings::instance()
+               .value(QLatin1String(kWheelTunesDigitsKey), QStringLiteral("False"))
+               .toString()
+        == QLatin1String("True");
+}
+
+void VfoWidget::setWheelTunesDigits(bool on)
+{
+    AppSettings::instance().setValue(QLatin1String(kWheelTunesDigitsKey),
+                                     on ? QStringLiteral("True") : QStringLiteral("False"));
+    AppSettings::instance().save();
+    if (on) { return; }
+    // Every flag in the window goes back to the step at once.
+    const QWidgetList widgets = QApplication::allWidgets();
+    for (QWidget* widget : widgets) {
+        if (auto* flag = qobject_cast<VfoWidget*>(widget)) { flag->endDigitTurn(); }
+    }
+}
+
+bool VfoWidget::digitWheelActs() const
+{
+    return wheelTunesDigits() && !m_locked && !isListening() && !m_collapsed
+        && !frequencyEditOpen();
+}
+
+int VfoWidget::digitPlaceFor(const QWheelEvent& event) const
+{
+    if (!digitWheelActs()) { return -1; }
+    if (m_digitTurnTimer->isActive() && event.globalPosition() == m_digitPointer) {
+        return m_digitTurnPlace;
+    }
+    const QPointF local = m_digitLabel->mapFrom(this, event.position());
+    return QRectF(m_digitLabel->rect()).contains(local) ? m_digitLabel->placeAt(local.x()) : -1;
+}
+
+void VfoWidget::hoverDigit(const QPointF& labelPos, const QPointF& globalPos)
+{
+    m_digitPointerLeft = false;
+    if (m_digitTurnTimer->isActive() && globalPos == m_digitPointer) {
+        return;   // the flag moved, not the pointer
+    }
+    m_digitTurnTimer->stop();
+    m_digitPointer = globalPos;
+    m_digitLabel->setLitPlace(digitWheelActs() ? m_digitLabel->placeAt(labelPos.x()) : -1);
+}
+
+void VfoWidget::leaveDigit()
+{
+    m_digitPointerLeft = true;
+    if (!m_digitTurnTimer->isActive()) { m_digitLabel->setLitPlace(-1); }
+}
+
+void VfoWidget::endDigitTurn()
+{
+    m_digitTurnTimer->stop();
+    const QPointF local = m_digitLabel->mapFromGlobal(m_digitPointer);
+    const bool over = !m_digitPointerLeft && digitWheelActs()
+        && QRectF(m_digitLabel->rect()).contains(local);
+    m_digitLabel->setLitPlace(over ? m_digitLabel->placeAt(local.x()) : -1);
+}
+
+bool VfoWidget::continueDigitTurn(QWheelEvent* event)
+{
+    if (!m_digitTurnTimer->isActive() || event->globalPosition() != m_digitPointer || !digitWheelActs()) {
+        return false;
+    }
+    wheelEvent(event);
+    return true;
+}
+
+int VfoWidget::litDigitPlaceForTest() const
+{
+    return m_digitLabel->litPlace();
+}
+
+QRect VfoWidget::digitBoxForTest(int place) const
+{
+    const QRectF box = m_digitLabel->placeBox(place);
+    return box.isEmpty() ? QRect() : box.toAlignedRect().translated(m_digitLabel->mapTo(this, QPoint(0, 0)));
+}
+
 void VfoWidget::wheelEvent(QWheelEvent* event)
 {
     event->accept();
@@ -4889,8 +5293,25 @@ void VfoWidget::wheelEvent(QWheelEvent* event)
     if (steps == 0) {
         return;
     }
-    double newFreq = m_frequency + steps * m_stepHz;
-    newFreq = std::clamp(newFreq, 100000.0, 61440000.0);
+    // With the switch on, a digit under the pointer tunes by its place.
+    const int place = digitPlaceFor(*event);
+    double unitHz = m_stepHz;
+    if (place >= 0) {
+        unitHz = std::pow(10.0, place);
+        m_digitTurnPlace = place;
+        m_digitPointer = event->globalPosition();
+        m_digitLabel->setLitPlace(place);
+        m_digitTurnTimer->start();
+    } else {
+        m_digitTurnTimer->stop();
+        m_digitLabel->setLitPlace(-1);
+    }
+    double newFreq = m_frequency + steps * unitHz;
+    const double inRange = std::clamp(newFreq, 100000.0, 61440000.0);
+    if (place >= 0 && inRange != newFreq) {
+        return;   // a digit moves by its own place or not at all
+    }
+    newFreq = inRange;
 
     if (!qFuzzyCompare(newFreq, m_frequency)) {
         m_frequency = newFreq;
@@ -5321,6 +5742,12 @@ void VfoWidget::setRadioModel(RadioModel* model)
                                           this, &VfoWidget::refreshRadeV2Modes);
     }
     refreshRadeV2Modes();
+    if (m_apfShapeConn) { disconnect(m_apfShapeConn); }
+    if (model) {
+        m_apfShapeConn = connect(model, &RadioModel::apfShapeAvailabilityChanged,
+                                 this, &VfoWidget::updateApfShapeAvailability);
+    }
+    updateApfShapeAvailability();
     // R-R3-49, Sub-epic C-1: DFNR and MNR are enabled only while the Core
     // can run them.
     if (model && model->dspAssets()) {
@@ -5345,6 +5772,17 @@ void VfoWidget::setRadioModel(RadioModel* model)
         // setRemoteVaxChannelStore) and RemoteVaxRouter feeds the channel
         // from the Core's receiver stream.
     }
+    // Receive plugins plan Task 8: whether FX can be chosen here; in a remote
+    // window that follows its Core (phase 2).
+    if (m_fxAvailabilityConn) {
+        disconnect(m_fxAvailabilityConn);
+        m_fxAvailabilityConn = {};
+    }
+    if (model && model->rxPlugins()) {
+        m_fxAvailabilityConn = connect(model->rxPlugins(), &RxPluginController::availabilityChanged,
+                                       this, &VfoWidget::refreshFxButton);
+    }
+    refreshFxButton();
 }
 
 QString VfoWidget::nrCannotRunReason(NereusSDR::NrSlot slot) const
@@ -6065,6 +6503,159 @@ void VfoWidget::requestNrSetup(NrSlot slot)
 {
     emit openNrSetupRequested(slot);
     emit openNrSetupForSliceRequested(slot, m_slice ? m_slice->sliceIndex() : m_sliceIndex);
+}
+
+// ── Receive plugin slot (FX), receive plugins plan Task 8 ─────────────────
+// Design 4.8: the states, clicks and tooltips. Plain words only (4.9).
+
+void VfoWidget::refreshFxButton()
+{
+    if (!m_fxBtn) {
+        return;
+    }
+    using Status = SliceModel::RxPluginStatus;
+    const QString reason = (m_radioModel && m_radioModel->rxPlugins())
+        ? m_radioModel->rxPlugins()->cannotRunReason()
+        : tr("Plugins are not available in this window.");
+    const bool remote = m_radioModel && m_radioModel->rxPlugins()
+        && m_radioModel->rxPlugins()->isRemote();
+    bool checked = false;
+    bool warn = false;
+    bool loading = false;
+    QString tip;
+    if (!m_slice) {
+        tip = tr("FX: a plugin on this slice's receive audio.");
+    } else {
+        const QString name = m_slice->rxPluginName().isEmpty() ? tr("the plugin")
+                                                               : m_slice->rxPluginName();
+        switch (m_slice->rxPluginStatus()) {
+        case Status::None:
+            tip = tr("FX: a plugin on this slice's receive audio.\n"
+                     "Left-click chooses one; right-click shows its controls.");
+            break;
+        case Status::Off:
+            tip = tr("FX: %1 is off.\nLeft-click turns it on; right-click shows its controls.")
+                      .arg(name);
+            break;
+        case Status::On:
+            checked = true;
+            tip = tr("FX: %1 is on.\nLeft-click turns it off; right-click shows its controls.")
+                      .arg(name);
+            break;
+        case Status::Bypassed:
+            checked = true;
+            warn = true;
+            tip = tr("FX: %1. %2\nRight-click shows its controls.")
+                      .arg(name, m_slice->rxPluginStatusText());
+            break;
+        case Status::NotInstalled:
+            warn = true;
+            tip = (remote ? tr("FX: %1 is not installed on the computer running the Core.\n"
+                               "Left-click chooses another; right-click shows its controls.")
+                          : tr("FX: %1 is not installed on this computer.\n"
+                               "Left-click chooses another; right-click shows its controls."))
+                      .arg(name);
+            break;
+        case Status::Unavailable:
+        case Status::Skipped:
+            warn = true;
+            tip = tr("FX: %1\nLeft-click chooses another; right-click shows its controls.")
+                      .arg(m_slice->rxPluginStatusText());
+            break;
+        case Status::Loading:
+            // The load runs on this thread: the window may stop until the
+            // plugin has started, so FX says so on its face.
+            loading = true;
+            checked = m_slice->rxPluginOn();
+            tip = (remote ? tr("FX: Loading %1 on the Core. The Core may not answer until it "
+                               "has started.")
+                          : tr("FX: Loading %1. The window may not respond until it has started."))
+                      .arg(name);
+            break;
+        }
+    }
+    if (!reason.isEmpty()) {
+        tip = reason;
+    }
+    {
+        QSignalBlocker block(m_fxBtn);
+        m_fxBtn->setChecked(checked && reason.isEmpty());
+    }
+    m_fxBtn->setEnabled(reason.isEmpty() && m_slice);
+    m_fxBtn->setText(loading && reason.isEmpty() ? QStringLiteral("FX\u2026")
+                                                 : QStringLiteral("FX"));
+    m_fxBtn->setToolTip(tip);
+    QString style = vfoDspToggleStyle() + QStringLiteral(
+        "QPushButton:disabled {"
+        "  background: %1; color: %2; border: 1px solid %3;"
+        "}").arg(NereusSDR::Style::kDisabledBg, NereusSDR::Style::kDisabledText,
+                 NereusSDR::Style::kDisabledBorder);
+    if (warn && reason.isEmpty()) {
+        // The style guide's warning colours (StyleConstants kAmber*).
+        style += QStringLiteral("QPushButton { color: %1; border: 1px solid %2; }"
+                                "QPushButton:checked { background: %3; }")
+                     .arg(QLatin1String(NereusSDR::Style::kAmberText),
+                          QLatin1String(NereusSDR::Style::kAmberBorder),
+                          QLatin1String(NereusSDR::Style::kAmberBg));
+    }
+    m_fxBtn->setStyleSheet(style);
+    m_fxBtn->setProperty("fxWarning", warn && reason.isEmpty());
+    if (loading && reason.isEmpty() && m_fxBtn->isVisible()) {
+        // Drawn now, not at the next paint: the load that follows holds
+        // this thread, and a busy event loop could reach it first.
+        m_fxBtn->repaint();
+    }
+}
+
+void VfoWidget::onFxClicked(bool checked)
+{
+    using Status = SliceModel::RxPluginStatus;
+    if (!m_slice || !m_radioModel || !m_radioModel->rxPlugins()) {
+        refreshFxButton();
+        return;
+    }
+    const Status status = m_slice->rxPluginStatus();
+    if (status == Status::None || status == Status::NotInstalled || status == Status::Unavailable
+        || status == Status::Skipped) {
+        refreshFxButton();   // nothing to turn on: choose one
+        openFxChooser();
+        return;
+    }
+    m_radioModel->rxPlugins()->setOn(m_slice, checked);
+    refreshFxButton();   // a remote window follows once the Core has
+}
+
+void VfoWidget::openFxChooser()
+{
+    if (!m_slice || !m_radioModel || !m_radioModel->rxPlugins()
+        || !m_radioModel->rxPlugins()->cannotRunReason().isEmpty()) {
+        return;
+    }
+    const QString sliceName = tr("Slice %1").arg(QChar(QLatin1Char('A').unicode()
+                                                       + m_slice->sliceIndex()));
+    auto* dialog = new PluginChooserDialog(sliceName, m_radioModel->rxPlugins()->pluginList(), this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    QPointer<SliceModel> slice(m_slice);
+    QPointer<RadioModel> model(m_radioModel);
+    connect(dialog, &QDialog::accepted, this, [dialog, slice, model]() {
+        if (slice && model && model->rxPlugins() && dialog->chosen()) {
+            model->rxPlugins()->choose(slice.data(), *dialog->chosen());
+        }
+    });
+    dialog->open();
+}
+
+void VfoWidget::showFxPopup(const QPoint& globalPos)
+{
+    if (!m_slice || !m_radioModel || !m_radioModel->rxPlugins()
+        || !m_radioModel->rxPlugins()->cannotRunReason().isEmpty()) {
+        return;
+    }
+    auto* p = new DspParamPopup(this);
+    const int sliceId = m_slice->sliceIndex();
+    FxPanel::populate(p, m_radioModel, m_slice, [this]() { openFxChooser(); },
+                      [this, sliceId]() { emit openPluginSetupRequested(sliceId); });
+    p->showAt(globalPos);
 }
 
 } // namespace NereusSDR

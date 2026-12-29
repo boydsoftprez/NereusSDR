@@ -1,6 +1,6 @@
 # Amplifiers and tuners
 
-For a Palstar HF-Auto, open **Tools > HF-Auto…** on the desktop. This meter reads status from a local serial port or a paired Core. See [HF-Auto setup and recording](09-tools.md#try-the-hf-auto-meter-on-the-desktop) for the demo, input selection, capture, replay and reading limits. For external power and SWR reports, see [WaveNode](09-tools.md#compare-radio-and-wavenode-readings).
+For a Palstar HF-Auto, open **Tools > HF-Auto…** on the desktop. It reads status from a local serial port or a paired Core, and with **Allow control** on it can work the tuner's Auto, Bypass and antenna buttons and set its frequency. The buttons have not been tried on a real tuner. See [HF-Auto setup and recording](09-tools.md#try-the-hf-auto-meter-on-the-desktop) for the demo, input selection, control, capture, replay and reading limits. For external power and SWR reports, see [WaveNode](09-tools.md#compare-radio-and-wavenode-readings).
 
 The desktop and iPhone/iPad can show and control the following station accessories through the Core. The Core owns the device connections and telemetry. A remote desktop or phone sends a supported command to the Core, then follows the Core's reported state; a click by itself is not confirmation. Read the device state and any refusal beside the control before transmitting.
 

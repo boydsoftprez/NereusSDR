@@ -89,6 +89,7 @@ public:
 
     QList<int> attenuator;
     QList<bool> preamp;
+    QList<bool> rx2Preamp;
 
     void init() override {}
     void connectToRadio(const NereusSDR::RadioInfo&) override {}
@@ -99,6 +100,7 @@ public:
     void setSampleRate(int) override {}
     void setAttenuator(int dB) override { attenuator.append(dB); }
     void setPreamp(bool on) override { preamp.append(on); }
+    void setRx2Preamp(bool on) override { rx2Preamp.append(on); }
     void setTxDrive(int) override {}
     void sendTxIq(const float*, int) override {}
     void setWatchdogEnabled(bool) override {}
@@ -307,6 +309,28 @@ private slots:
         QVERIFY(!lastResultFor(results, "rx1Preamp").accepted);
         QVERIFY(OperatorWording::isPlain(lastResultFor(results, "rx1Preamp").reason));
         QVERIFY(!remote->rx1Preamp());
+    }
+
+    // The box is shown on this board, but the radio has no switchable RX1
+    // preamp: the Core refuses the write and the radio is sent nothing.
+    void orionMkIIRefusesTheRx1Preamp()
+    {
+        auto s = join(HPSDRHW::OrionMKII, QStringLiteral("02:00:00:00:46:09"));
+        QVERIFY(s != nullptr);
+        StepAttenuatorFacade* remote = s->remote();
+        QTRY_VERIFY(s->window->boardCapabilities().p2PreampPerAdc);
+        const qsizetype preampWrites = s->radio.preamp.size();
+        const qsizetype rx2PreampWrites = s->radio.rx2Preamp.size();
+        QSignalSpy results(s->client.get(), &StationClient::propertyWriteCompleted);
+        remote->setRx1Preamp(true);
+        QTRY_VERIFY(lastResultFor(results, "rx1Preamp").seen);
+        const WriteResult settled = lastResultFor(results, "rx1Preamp");
+        QVERIFY(!settled.accepted);
+        QCOMPARE(settled.reason, s->window->boardCapabilities().rx1PreampUnavailableReason());
+        QVERIFY(OperatorWording::isPlain(settled.reason));
+        QVERIFY(!remote->rx1Preamp());
+        QCOMPARE(s->radio.preamp.size(), preampWrites);
+        QCOMPARE(s->radio.rx2Preamp.size(), rx2PreampWrites);
     }
 
     void coreBandChangeRestoresTheBandAndTheWindowFollows()

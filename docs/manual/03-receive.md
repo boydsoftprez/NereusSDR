@@ -47,6 +47,16 @@ the displayed readback. Leaving the entry without submitting it returns to
 the frequency display. Use explicit units when moving between MHz and kHz to
 avoid an unintended interpretation.
 
+To tune by one digit, turn on **Wheel over a digit tunes that digit** in
+**File > Settings... > General > Options**. Then put the pointer over a digit
+of a flag's frequency and turn the wheel: the digit lights up and moves by
+one place, carrying into its neighbors. On a dot between digits the nearer
+digit moves. Elsewhere on the flag, and left of the first digit, the wheel
+still tunes by the step. A locked slice or one you only listen to does not
+change, and double-click still types a frequency. The setting is off until
+you turn it on, each window keeps its own, and the phone app does not have
+it.
+
 For an unknown signal, click its position in the spectrum or waterfall.
 By default a short click tunes the active slice to the nearest selected step.
 To tune directly to the clicked frequency, clear **View > Snap click-tune to step**. The wheel still uses your step.
@@ -335,7 +345,7 @@ The RX applet's input controls can affect the ADC feeding several slices,
 which makes them different from per-slice AF and AGC. The label may read
 **ATT**, **S-ATT** or **A-ATT**, depending on stepped and automatic attenuation
 state. The available range and preamp choices come from the connected radio.
-A slice using the other ADC can have that ADC's own settings. NereusSDR
+A slice using the other ADC can have that ADC's own settings. On the ANAN-7000DLE, ANAN-8000DLE and Anvelina PRO III the **RX1 preamp** checkbox is grayed out, because the radio has no switchable RX1 preamp; use the step attenuator for RX1. NereusSDR
 remembers the attenuator and preamp settings and sends them to the radio when
 it connects, so check them after connecting to a radio you last used at a
 different station. A desktop Core also keeps the changes that signed-in windows
@@ -370,7 +380,7 @@ SNB and noise reduction on that slice until you leave the mode.
 | **NR4** | Spectral baseline noise reduction. Right-click opens its parameter popup. |
 | **DFNR** | DeepFilter noise reduction when offered by the Core/build. |
 | **MNR** | macOS noise reduction when available. |
-| **NNR** | Neural noise reduction with its settings/model choices. An amber indicator reports measured processing trouble while your selected model keeps running. Open the controls to choose Standard or turn NNR off; an older Core's applied limit is shown separately. |
+| **NNR** | Neural noise reduction with a choice of [Voice or CW models](13-receiver-dsp.md#choose-voice-or-cw-noise-reduction) and its own settings. An amber indicator reports measured processing trouble while your selected model keeps running. Open the controls to choose Standard or turn NNR off; an older Core's applied limit is shown separately. |
 | **ANF** | Automatic notch filtering for suitable unwanted tones. |
 | **SNB** | Spectral noise blanker, independently switchable from NB/NB2. Right-click opens NB/SNB setup. |
 | **APF** | CW audio peak filter, with its frequency adjustment where applicable. |
@@ -396,7 +406,7 @@ status before changing unrelated network or device settings.
    Check the frequency shown in the popup before applying it.
 2. Confirm a notch marker appears. Enable **TNF** through the DSP menu or
    the status-bar TNF control if the master notch processing is off.
-3. Drag the notch centre to align it, or drag an edge to change width.
+3. Drag the notch center to align it, or drag an edge to change width.
    The wheel over a selected notch adjusts its width; Shift gives finer
    adjustment. Listen to the result rather than relying only on the marker.
 4. Right-click the marker to choose **Width**, **Bypass Notch** / **Activate

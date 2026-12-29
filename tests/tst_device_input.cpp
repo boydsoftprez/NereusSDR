@@ -224,6 +224,8 @@ public:
     QString unavailableReason(const QString&) const override { return {}; }
     bool transmitting() const override { return transmittingNow; }
     bool tuneOrTwoToneOn() const override { return false; }
+    bool calibrating{false};
+    bool endCalibration() override { return std::exchange(calibrating, false); }
     bool keyHold(bool down) override
     {
         if (down && refuseKey) {
@@ -1001,6 +1003,30 @@ private slots:
         host().onDeviceEvent(DeviceId::Rc28, down("tx"));
         host().onDeviceEvent(DeviceId::Rc28, up("tx"));
         deviceBindings().setRc28TxStaysOn(false);
+        host().onDeviceEvent(DeviceId::Rc28, down("tx"));
+        QCOMPARE(t().keyHolds, (QList<bool>{true, false}));
+    }
+
+    // Its press is a toggle: one made while the window was held up never keys,
+    // and may still let go.
+    void stayOnAnOldPressOnlyLetsGo()
+    {
+        bool old = true;
+        m_dispatcher->setOldPressCheck([&old] { return old; });
+        deviceBindings().setRc28TxStaysOn(true);
+        t().calibrating = true;
+        host().onDeviceEvent(DeviceId::Rc28, down("tx"));
+        host().onDeviceEvent(DeviceId::Rc28, up("tx"));
+        QVERIFY(!t().calibrating);      // a PA gain calibration ends with it
+        host().onDeviceEvent(DeviceId::Rc28, down("tx"));
+        host().onDeviceEvent(DeviceId::Rc28, up("tx"));
+        old = false;
+        m_dispatcher->onOldHoldTimer();
+        QCOMPARE(t().keyHolds.size(), 0);
+        host().onDeviceEvent(DeviceId::Rc28, down("tx"));
+        host().onDeviceEvent(DeviceId::Rc28, up("tx"));
+        QCOMPARE(t().keyHolds, QList<bool>{true});
+        old = true;
         host().onDeviceEvent(DeviceId::Rc28, down("tx"));
         QCOMPARE(t().keyHolds, (QList<bool>{true, false}));
     }

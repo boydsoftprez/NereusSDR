@@ -20,9 +20,12 @@
 #include <QtTest/QSignalSpy>
 
 #include "models/Band.h"
+#include "core/AppSettings.h"
 #include "core/HpsdrModel.h"
+#include "core/RadioDiscovery.h"
 #include "core/OcMatrix.h"
 #include "core/accessories/N2adrPreset.h"
+#include "gui/setup/HardwarePage.h"
 #include "gui/setup/hardware/Hl2IoBoardTab.h"
 #include "models/RadioModel.h"
 #include "OperatorWording.h"
@@ -178,10 +181,11 @@ private slots:
     }
 
     // ─────────────────────────────────────────────────────────────────────
-    // restoreSettings with explicit "False" wipes the matrix (matches the
-    // user's stored intent).
+    // restoreSettings with explicit "False": the pins are the operator's
+    // own, so opening Setup leaves them alone; turning the switch off still
+    // clears them (toggle_mutates_oc_matrix).
     // ─────────────────────────────────────────────────────────────────────
-    void restoreSettings_with_false_wipes_matrix()
+    void restoreSettings_with_false_keeps_the_operators_pins()
     {
         RadioModel model;
 #ifdef NEREUS_BUILD_TESTS
@@ -189,15 +193,58 @@ private slots:
 #endif
         Hl2IoBoardTab tab(&model);
 
-        applyN2adrPreset(model.ocMatrixMutable(), /*enabled=*/true);
-        QVERIFY(ocMatrixHasAnyPinSet(model.ocMatrix()));
+        model.ocMatrixMutable().setPin(Band::Band20m, 4, /*tx=*/true, true);
 
         QMap<QString, QVariant> settings;
         settings.insert(QStringLiteral("n2adrFilter"),
                         QVariant(QStringLiteral("False")));
         tab.restoreSettings(settings);
 
-        QVERIFY(!ocMatrixHasAnyPinSet(model.ocMatrix()));
+        QVERIFY(!tab.n2adrCheckboxStateForTest());
+        QCOMPARE(model.ocMatrix().maskFor(Band::Band20m, /*tx=*/true), quint8(0x10));
+    }
+
+    // An ANAN that has a saved N2ADR value (it was once stored as an HL2)
+    // keeps its pins when Setup's Hardware Config opens, whatever the value.
+    void anan_with_a_saved_n2adr_value_keeps_its_pins_when_setup_opens_data()
+    {
+        QTest::addColumn<QString>("saved");
+        QTest::newRow("off") << QStringLiteral("False");
+        QTest::newRow("on") << QStringLiteral("True");
+    }
+    void anan_with_a_saved_n2adr_value_keeps_its_pins_when_setup_opens()
+    {
+        QFETCH(QString, saved);
+        AppSettings::instance().clear();
+        const QString mac = QStringLiteral("aa:bb:cc:11:22:44");
+        RadioModel model;
+#ifdef NEREUS_BUILD_TESTS
+        model.setBoardForTest(HPSDRHW::Saturn);
+#endif
+        OcMatrix& oc = model.ocMatrixMutable();
+        oc.setMacAddress(mac);
+        oc.setPin(Band::Band20m, 4, /*tx=*/true, true);
+        oc.setPin(Band::Band40m, 1, /*tx=*/false, true);
+        oc.save();
+        AppSettings::instance().setHardwareValue(
+            mac, QStringLiteral("hl2IoBoard/n2adrFilter"), saved);
+
+        HardwarePage page(&model);
+        RadioInfo info;
+        info.boardType = HPSDRHW::Saturn;
+        info.protocol = ProtocolVersion::Protocol2;
+        info.macAddress = mac;
+        page.onCurrentRadioChanged(info);
+
+        OcMatrix reloaded;
+        reloaded.setMacAddress(mac);
+        reloaded.load();
+        for (const OcMatrix* m : {&model.ocMatrix(), static_cast<const OcMatrix*>(&reloaded)}) {
+            QCOMPARE(m->maskFor(Band::Band20m, /*tx=*/true), quint8(0x10));
+            QCOMPARE(m->maskFor(Band::Band40m, /*tx=*/false), quint8(0x02));
+            QCOMPARE(m->maskFor(Band::Band40m, /*tx=*/true), quint8(0x00));
+        }
+        AppSettings::instance().clear();
     }
 
     // ─────────────────────────────────────────────────────────────────────

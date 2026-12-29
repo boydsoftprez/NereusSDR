@@ -18,6 +18,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - SetTXAPostGenPulse* declarations (6 functions) for pulsed
+//                 TUNE. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -255,6 +257,9 @@
 //                 exported from third_party/wdsp/src/dsplock.c; no Thetis
 //                 counterpart. AI-assisted implementation via Anthropic
 //                 Claude Code.
+//   2026-12-19 - WDSP_NR_STAGE_FX, the receive plugin slot's stage (receive
+//                 plugins plan Task 2). Brian Sutton (W4KZO), AI-assisted
+//                 via Anthropic Claude Code.
 // =================================================================
 
 /*  wdsp.cs
@@ -522,7 +527,8 @@ long long TakeChannelDspIntervalMaxBlockUs(int channel);
 // NNR model bits are the model that ran at the call's start. When WDSP's
 // worker applied an NNR limit inside the call, WDSP_NR_NNR_LIMIT_APPLIED is
 // set with the model before (FROM) and after (TO); neither bit of a pair
-// means NNR off. DFNR and MNR are NereusSDR's stages after fexchange2.
+// means NNR off. DFNR, MNR and FX (the receive plugin slot) are NereusSDR's
+// stages after fexchange2.
 #ifndef NEREUS_WDSP_NR_STAGES_DEFINED
 #define NEREUS_WDSP_NR_STAGES_DEFINED
 enum {
@@ -537,6 +543,7 @@ enum {
     WDSP_NR_NNR_FROM_PREMIUM = 0x0100,
     WDSP_NR_NNR_TO_STANDARD = 0x0200,
     WDSP_NR_NNR_TO_PREMIUM = 0x0400,
+    WDSP_NR_STAGE_FX = 0x0800,             // the receive plugin slot
     WDSP_NR_STAGE_DFNR = 0x1000,
     WDSP_NR_STAGE_MNR = 0x2000,
     WDSP_NR_STAGE_NNR_MODEL2 = 0x4000,
@@ -821,6 +828,19 @@ void SetRXAANRPosition(int channel, int position);  // 0=pre-AGC, 1=post-AGC
 // =====================================================================
 
 void SetRXAANFRun(int channel, int setit);
+
+// Tuning, third_party/wdsp/src/anf.c.
+void SetRXAANFVals(int channel, int taps, int delay, double gain, double leakage);
+
+void SetRXAANFTaps(int channel, int taps);
+
+void SetRXAANFDelay(int channel, int delay);
+
+void SetRXAANFGain(int channel, double gain);
+
+void SetRXAANFLeakage(int channel, double leakage);
+
+void SetRXAANFPosition(int channel, int position);  // 0=pre-AGC, 1=post-AGC
 
 // =====================================================================
 // NR2 — EMNR (WDSP emnr.c, Warren Pratt NR0V).
@@ -1170,6 +1190,27 @@ void SetTXAPostGenToneMag(int channel, double mag);
 void SetTXAPostGenToneFreq(int channel, double freq);
 
 // ---------------------------------------------------------------------------
+// TX PostGen (gen1): pulsed tone, mode 6, for pulsed TUNE (gen.c)
+// Callsite: Thetis console.cs:30210-30235 [v2.10.3.15] SetupTunePulse.
+// ---------------------------------------------------------------------------
+
+// Amplitude (linear) while the pulse is on. third_party/wdsp/src/gen.c:930
+void SetTXAPostGenPulseMag(int channel, double mag);
+// Pulses per second. third_party/wdsp/src/gen.c:941
+void SetTXAPostGenPulseFreq(int channel, double freq);
+// Full-on part of each period (0..1), ramps not included. gen.c:953
+void SetTXAPostGenPulseDutyCycle(int channel, double dc);
+// Tone frequency (Hz, signed). third_party/wdsp/src/gen.c:965
+void SetTXAPostGenPulseToneFreq(int channel, double freq);
+// Ramp length (seconds), each of the two. third_party/wdsp/src/gen.c:976
+void SetTXAPostGenPulseTransition(int channel, double transtime);
+// 0 = I only, 1 = I and Q. third_party/wdsp/src/gen.c:988
+void SetTXAPostGenPulseIQout(int channel, int IQout);
+// The pulse that is on, or else the next one, stays on; phase and ramp kept.
+// A NereusSDR addition in third_party/wdsp/src/gen.c.
+void SetTXAPostGenPulseHold(int channel);
+
+// ---------------------------------------------------------------------------
 // TX PostGen (gen1) — Two-tone IMD test (gen.c)
 //
 // gen1 mode 1 = continuous two-tone, mode 7 = pulsed two-tone.
@@ -1280,6 +1321,9 @@ void SetTXAEQRun(int channel, int run);
 void NereusSetRxEqPosition(int channel, int late);
 unsigned int NereusRequestRxPeaks(int channel, double* peaks);
 unsigned int NereusAudioFrame(int channel, int tx, float* samples, int size, int* rate);
+// iobuffs.c: the monitor audio of the block fexchange0 just returned, at the
+// channel's dsp_rate. 1, or 0 with `out` untouched when there is none.
+int NereusTxMonitorBlock(int channel, float* out, int frames);
 void NereusRxEqProfile(int channel, int nfreqs, double* f, double* g, double* q);
 // third_party/wdsp/src/eq.c:656
 void SetRXAEQRun(int channel, int run);
@@ -1571,10 +1615,9 @@ void SendAntiVOXData(int id, int nsamples, double* data);
 // destroy_dexp() runs from WdspEngine::destroyTxChannel after
 // CloseChannel, matching destroy_xmtr at cmaster.c:265-267 [v2.10.3.15].
 // SetDEXPIOBuffers re-points the in/out
-// buffer pair while the DEXP is live; NereusSDR's parallel-only buffer
-// architecture (see WdspEngine.cpp comment at the create_dexp callsite)
-// does not call SetDEXPIOBuffers per block, but the declaration is here
-// for future use should the pipeline switch to chain-inserted DEXP.
+// buffer pair while the DEXP is live; NereusSDR gives DEXP one buffer of
+// its own for its lifetime (see WdspEngine.cpp at the create_dexp
+// callsite) and does not call it.
 //
 // pushvox parameter on create_dexp: NereusSDR passes nullptr at create
 // time; TxChannel::registerVoxCallback (3M-3a-iii Task 17) registers the

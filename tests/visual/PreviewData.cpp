@@ -15,19 +15,25 @@
 
 #include "PreviewData.h"
 
+#include "fakes/FakeLogbookAccess.h"
+
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QJsonObject>
 #include <QLabel>
 #include <QPair>
 #include <QRegularExpression>
 #include <QTimer>
+#include <QTimeZone>
 #include <QWidget>
 
 #include <algorithm>
 #include <cmath>
 
 #include "core/AudioEngine.h"
+#include "core/logbook/Contests.h"
+#include "core/logbook/LogFiles.h"
 #include "gui/MainWindow.h"
 #include "gui/SpectrumWidget.h"
 #include "gui/TitleBar.h"
@@ -820,6 +826,74 @@ LayoutQuiet waitForQuietLayout(const QList<QWidget*>& roots, int maxMs)
     }
     q.waitedMs = total.elapsed();
     return q;
+}
+
+bool openInventedLog(Test::FakeLogbookAccess& log, const QString& folder)
+{
+    log.openLog(folder + QStringLiteral("/invented.sqlite"));
+    bool asked = false;
+    bool filled = false;
+    log.worker->ask<bool>(&log, [](LogbookStore& store) {
+        LogbookStore::ImportResult result;
+        return store.importAdif(QStringLiteral(NEREUS_TEST_DATA_DIR "/logbook/invented.adi"), result);
+    }, [&](bool ok) {
+        asked = true;
+        filled = ok;
+    });
+    QElapsedTimer waited;
+    waited.start();
+    while (!asked && waited.elapsed() < kQuietLayoutMaxMs) { QCoreApplication::processEvents(QEventLoop::AllEvents, 20); }
+    log.answer = {{"ok", true}, {"state", "ok"}, {"problem", ""}};
+    log.setDocument({{"problem", ""}, {"waiting", 0},
+                     {"services", QJsonArray{QJsonObject{{"id", "wavelog"}, {"state", "ok"}, {"problem", ""}, {"waiting", 0}}}}});
+    return filled;
+}
+
+bool enterInventedContest(Test::FakeLogbookAccess& log, bool fieldDay, const QDateTime& now)
+{
+    ContestSession session;
+    session.id = QStringLiteral("11111111-2222-4333-8444-555555555555");
+    session.rev = 1;
+    session.contest = QString::fromLatin1(fieldDay ? Contests::kFieldDay : Contests::kCqWwSsb);
+    session.call = fieldDay ? QStringLiteral("W1QRA") : QStringLiteral("W4QRA");
+    session.sent = fieldDay ? QStringLiteral("3A CT") : QStringLiteral("05");
+    session.power = fieldDay ? 2 : 1;
+    session.bonus = fieldDay ? 300 : 0;
+    session.started = now.addSecs(-150 * 60);
+    QFile file(QStringLiteral(NEREUS_TEST_DATA_DIR "/logbook/") + (fieldDay ? "fieldday.adi" : "cqww.adi"));
+    if (!file.open(QIODevice::ReadOnly)) { return false; }
+    bool added = false;
+    bool done = false;
+    log.worker->ask<bool>(&log, [adif = file.readAll(), now](LogbookStore& store) {
+        ChangeSet set;
+        set.opId = QUuid::createUuid();
+        set.changes = LogFiles::plan(store, adif).toAdd;
+        const auto timeOf = [](const ContactChange& change) {
+            QDateTime at = QDateTime::fromString(change.fields.value("QSO_DATE") + change.fields.value("TIME_ON"), "yyyyMMddHHmmss");
+            at.setTimeZone(QTimeZone::utc());
+            return at;
+        };
+        if (set.changes.isEmpty()) { return false; }
+        const qint64 later = timeOf(set.changes.last()).secsTo(now.addSecs(-120));
+        for (ContactChange& change : set.changes) {
+            const QDateTime at = timeOf(change).addSecs(later);
+            change.fields.insert("QSO_DATE", at.toString("yyyyMMdd"));
+            change.fields.insert("TIME_ON", at.toString("HHmmss"));
+        }
+        return store.apply(set).status == ApplyResult::Status::Applied;
+    }, [&](bool ok) {
+        added = ok;
+        done = true;
+    });
+    QElapsedTimer waited;
+    waited.start();
+    while (!done && waited.elapsed() < kQuietLayoutMaxMs) { QCoreApplication::processEvents(QEventLoop::AllEvents, 20); }
+    if (!added) { return false; }
+    log.answer.insert("number", fieldDay ? 11 : 14);
+    QJsonObject document = log.document();
+    document.insert("contest", session.toJson());
+    log.setDocument(document);
+    return true;
 }
 
 } // namespace NereusSDR::Preview

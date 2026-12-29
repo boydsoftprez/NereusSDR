@@ -61,6 +61,7 @@
 #include "core/BoardCapabilities.h"
 #include "core/ControlRanges.h"
 #include "core/HpsdrModel.h"
+#include "core/PaBandCorrection.h"
 #include "core/SkuUiProfile.h"
 #include "core/StepAttenuatorController.h"
 #include "core/session/MirrorPolicy.h"
@@ -511,6 +512,25 @@ private slots:
             const QJsonObject board = boardOf(model);
             // RxApplet shows the RX1 preamp toggle on p2PreampPerAdc.
             QCOMPARE(board.value(QStringLiteral("rx1Preamp")).toBool(), caps.p2PreampPerAdc);
+            // Where it is shown and the radio cannot switch it, why not.
+            const QJsonValue preampReason = board.value(QStringLiteral("rx1PreampReason"));
+            QVERIFY(board.contains(QStringLiteral("rx1PreampReason")));
+            QCOMPARE(preampReason.isNull(), !caps.p2PreampPerAdc || caps.rx1PreampSwitchable);
+            if (!preampReason.isNull()) {
+                QCOMPARE(preampReason.toString(), caps.rx1PreampUnavailableReason());
+                QVERIFY(OperatorWording::isPlain(preampReason.toString()));
+            }
+            // The desktop shows its AMP button on the same rule.
+            QCOMPARE(board.value(QStringLiteral("outputPins")).toBool(),
+                     caps.ocOutputCount > 0 || caps.hasIoBoardHl2);
+            const QJsonObject starting =
+                board.value(QStringLiteral("wattMeterStartingValues")).toObject();
+            QCOMPARE(starting.size(), PaBandCorrection::kBandCount);
+            for (int b = 0; b < PaBandCorrection::kBandCount; ++b) {
+                const auto band = static_cast<Band>(b);
+                QCOMPARE(starting.value(bandKeyName(band)).toDouble(),
+                         PaBandCorrection::startingValue(model, band));
+            }
             const QJsonObject relays = board.value(QStringLiteral("relays")).toObject();
             // RX out on TX: the VFO flag's BYPS gate, the antenna popup's.
             QCOMPARE(relays.value(QStringLiteral("rxOutOnTx")).toBool(),
@@ -593,7 +613,7 @@ private slots:
         QCOMPARE(nr, catalogueFor(HPSDRModel::HERMESLITE)
                          .value(QStringLiteral("noiseReduction")).toObject());
         QCOMPARE(nr.keys(),
-                 (QStringList{QStringLiteral("dfnr"), QStringLiteral("mnr"),
+                 (QStringList{QStringLiteral("anf"), QStringLiteral("dfnr"), QStringLiteral("mnr"),
                               QStringLiteral("nnr"), QStringLiteral("nr1"), QStringLiteral("nr2"),
                               QStringLiteral("nr3"), QStringLiteral("nr4")}));
         const SliceModel fresh;
@@ -631,7 +651,7 @@ private slots:
                 }
             }
         }
-        QCOMPARE(count, 5 + 6 + 2 + 6 + 2 + 6 + 9);
+        QCOMPARE(count, 5 + 5 + 6 + 2 + 6 + 2 + 6 + 9);
 
         // The corrected values: NR1 is Thetis's NR spinboxes, MNR's Reset
         // restores MacNRFilter's DEF_*.

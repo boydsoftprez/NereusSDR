@@ -571,9 +571,21 @@ std::unique_ptr<CwSerialKeyInput::LineSource> CwSerialKeyInput::createPlatformLi
 #endif
 }
 
-CwSerialKeyInput::CwSerialKeyInput(std::unique_ptr<LineSource> source, QObject* parent)
+namespace {
+// Far more than a hand makes on a line in kOldPressLimit.
+constexpr std::size_t kPttLevelsHeld = 64;
+} // namespace
+
+CwSerialKeyInput::CwSerialKeyInput(std::unique_ptr<LineSource> source, QObject* parent,
+                                   LevelBacklog::Clock pttClock)
     : QObject(parent)
     , m_source(source ? std::move(source) : std::make_unique<NoLineSource>())
+    , m_pttLevels(makeLevelBacklog(this, kPttLevelsHeld, kOldPressLimit,
+                                   [this](bool down, bool, bool pressAlreadyOver) {
+                                       emit pttLineChanged(down);
+                                       if (pressAlreadyOver) { emit pttPressAlreadyOver(); }
+                                   },
+                                   Qt::QueuedConnection, pttClock))
 {}
 
 CwSerialKeyInput::~CwSerialKeyInput()
@@ -762,8 +774,7 @@ void CwSerialKeyInput::setPttLocked(Line line, bool down)
         return;
     }
     m_pttOn = down;
-    QMetaObject::invokeMethod(this, [this, down]() { emit pttLineChanged(down); },
-                              Qt::QueuedConnection);
+    m_pttLevels->push(down);
 }
 
 void CwSerialKeyInput::setStraightLocked(Line line, bool down)
@@ -864,8 +875,7 @@ void CwSerialKeyInput::releaseAllLocked()
     releaseKeyBitsLocked();
     if (m_pttOn) {
         m_pttOn = false;
-        QMetaObject::invokeMethod(this, [this]() { emit pttLineChanged(false); },
-                                  Qt::QueuedConnection);
+        m_pttLevels->push(false);
     }
     updateKeyingLocked();
 }

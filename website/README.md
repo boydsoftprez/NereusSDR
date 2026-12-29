@@ -33,7 +33,7 @@ python3 docs/manual/check_manual.py
 python3 docs/manual/test_build_preview.py
 ```
 
-The website build renders the manual index and all 21 chapters to
+The website build renders the manual index and all 22 chapters to
 `public/manual/`, and renders the SBC installation, TX EQ/CFC, upgrade,
 AI contribution and remote-access guides to `public/guides/`. It uses the same Markdown chapters,
 images and manual layout as the local manual preview. Its `manual/source-map.json`
@@ -117,7 +117,8 @@ page links a file the release does not have. Commit the result.
 ## Copy prepared ahead of a release
 
 Text for work that has not merged yet waits on the home page in hidden
-`<template data-pending="...">` blocks, keyed by PR number, so the page can be
+`<template data-pending="...">` blocks, keyed by PR number or by a short
+feature name (`on` and `off` take either), so the page can be
 reviewed early and still shows only what has shipped. `release-blocks.py`
 switches them:
 

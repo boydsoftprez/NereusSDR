@@ -147,6 +147,8 @@ struct SpotHubPage: View {
         let detail: String
         var dot: Color?
         var tag: SetupTag?
+        /// Something that waits, in amber beside the title.
+        var badge: String?
         var enabled = true
         let identifier: String
         let action: () -> Void
@@ -158,9 +160,14 @@ struct SpotHubPage: View {
                         Circle().fill(dot).frame(width: 10, height: 10)
                     }
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(title)
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(enabled ? ChromeColours.textBright : ChromeColours.textDim)
+                        HStack(spacing: 6) {
+                            Text(title)
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(enabled ? ChromeColours.textBright : ChromeColours.textDim)
+                            if let badge {
+                                LogbookChrome.Tag(text: badge, tone: .amber)
+                            }
+                        }
                         Text(detail)
                             .font(.system(size: 11))
                             .foregroundStyle(ChromeColours.textDim)

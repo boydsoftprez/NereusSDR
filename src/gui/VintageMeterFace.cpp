@@ -4,6 +4,9 @@
 // no-port-check: NereusSDR-original file.  See header.
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - Leave out numerals that would lie over each other
+//                 (VintageScale::thinNumerals). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-10-12 - Apply the approved workspace-only 11 px text minimum.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-26 - paintPointer() can leave the shadow out (a dial copy's
@@ -206,6 +209,37 @@ QFont VintageMeterFace::faceFont(double pixelSize, bool bold, double letterSpaci
 }
 
 // ---------------------------------------------------------------------------
+QVector<bool> VintageMeterFace::numeralsThatFit(const QVector<QRectF>& boxes)
+{
+    const qsizetype last = boxes.size() - 1;
+    // Every `step`th numeral with the first and last, when none touch. A last
+    // one out of step takes the place of the one before it.
+    const auto kept = [&](qsizetype step) {
+        QVector<bool> keep(boxes.size(), false);
+        qsizetype previous = 0;
+        keep[0] = true;
+        for (qsizetype i = step; i < last; i += step) {
+            if (boxes.at(i).intersects(boxes.at(previous))) { return QVector<bool>(); }
+            if (i + step >= last && boxes.at(i).intersects(boxes.at(last))) { break; }
+            keep[i] = true;
+            previous = i;
+        }
+        keep[last] = true;
+        return keep;
+    };
+    // Even steps first (0, 40, 80 ... 240), then the closest uneven one.
+    for (const bool even : {true, false}) {
+        for (qsizetype step = 1; step <= last / 2; ++step) {
+            if (even && last % step != 0) { continue; }
+            const QVector<bool> keep = kept(step);
+            if (!keep.isEmpty()) { return keep; }
+        }
+    }
+    QVector<bool> ends(boxes.size(), false);
+    if (last >= 0) { ends[0] = ends[last] = true; }
+    return ends;
+}
+
 void VintageMeterFace::paintStatic(QPainter& p, const QRectF& widgetRect, const QColor& surround,
                                    const VintageFaceTheme& t, const VintageScale& scale,
                                    const QString& title, const QString& legend)
@@ -312,14 +346,30 @@ void VintageMeterFace::paintStatic(QPainter& p, const QRectF& widgetRect, const 
     p.setFont(faceFont(labelPx, false));
     const QFontMetricsF lfm(p.font());
     const double labelR = g.radius - majorLen - kLabelPadU * u - lfm.capHeight() * 0.75;
-    for (const VintageScaleTick& tk : scale.ticks) {
+    QVector<bool> numeral(scale.ticks.size(), true);
+    if (scale.thinNumerals) {
+        QVector<qsizetype> labelled;
+        QVector<QRectF> boxes;
+        for (qsizetype i = 0; i < scale.ticks.size(); ++i) {
+            if (scale.ticks.at(i).label.isEmpty()) { continue; }
+            const QPointF at = pointAt(g, scale.ticks.at(i).frac, labelR);
+            const double wide = lfm.horizontalAdvance(scale.ticks.at(i).label);
+            labelled.append(i);
+            boxes.append(QRectF(at.x() - wide / 2.0, at.y() - lfm.capHeight() / 2.0,
+                                wide, lfm.capHeight()));
+        }
+        const QVector<bool> kept = numeralsThatFit(boxes);
+        for (qsizetype i = 0; i < labelled.size(); ++i) { numeral[labelled.at(i)] = kept.at(i); }
+    }
+    for (qsizetype i = 0; i < scale.ticks.size(); ++i) {
+        const VintageScaleTick& tk = scale.ticks.at(i);
         const QColor c = colorAt(tk.frac, rgb(tk.major ? t.ink : t.inkSoft));
         const double len = tk.major ? majorLen : minorLen;
         const double wid = tk.major ? std::max(1.3, kMajorWidthU * u)
                                     : std::max(0.9, kMinorWidthU * u);
         p.setPen(QPen(c, wid, Qt::SolidLine, Qt::FlatCap));
         p.drawLine(pointAt(g, tk.frac, g.radius), pointAt(g, tk.frac, g.radius - len));
-        if (!tk.label.isEmpty()) {
+        if (!tk.label.isEmpty() && numeral.at(i)) {
             p.setPen(colorAt(tk.frac, rgb(t.ink)));
             drawCentered(p, pointAt(g, tk.frac, labelR), tk.label);
         }

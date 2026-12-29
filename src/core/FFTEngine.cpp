@@ -7,6 +7,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - connectLinearFrames, connectDbmFrames, connectAutoAgcFrames:
+//                frames for a reader on another thread, at most about 2 s of
+//                them waiting. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                Claude Code.
 //   2026-12-14 - Reduce display FFT work and pace overlapping display frames.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - #864. Keep AUTO and leveler measurements on the raw
@@ -132,6 +136,7 @@
 // J.J. Boyd (KG4VCF), AI-assisted implementation via OpenAI Codex.
 
 #include "core/ControlRanges.h"
+#include "EventBacklog.h"
 #include "FFTEngine.h"
 #include "FftwPlanner.h"
 #include "LogCategories.h"
@@ -334,9 +339,66 @@ void FFTEngine::setSampleRate(double rateHz)
     m_sampleRate.store(rateHz);
 }
 
+QMetaObject::Connection FFTEngine::connectLinearFrames(QObject* context,
+    std::function<void(int, const QVector<float>&, double, double, quint64)> reader)
+{
+    struct Frame {
+        int receiverId{0};
+        QVector<float> bins;
+        double windowEnb{0.0};
+        double dbmOffset{0.0};
+        quint64 inputGeneration{0};
+    };
+    const auto frames = makeFrameBacklog<Frame>(context, kFrameWaitSeconds * kMaxOutputFps,
+                                                [reader = std::move(reader)](const Frame& f) {
+        reader(f.receiverId, f.bins, f.windowEnb, f.dbmOffset, f.inputGeneration);
+    });
+    return connect(this, &FFTEngine::fftReadyLinear, context,
+                   [this, frames](int receiverId, const QVector<float>& bins, double windowEnb,
+                                  double dbmOffset, quint64 inputGeneration) {
+        frames->push({receiverId, bins, windowEnb, dbmOffset, inputGeneration},
+                     std::size_t(framesHeld()));
+    }, Qt::DirectConnection);
+}
+
+QMetaObject::Connection FFTEngine::connectDbmFrames(QObject* context,
+    std::function<void(int, const QVector<float>&)> reader)
+{
+    struct Frame {
+        int receiverId{0};
+        QVector<float> bins;
+    };
+    const auto frames = makeFrameBacklog<Frame>(context, kFrameWaitSeconds * kMaxOutputFps,
+                                                [reader = std::move(reader)](const Frame& f) {
+        reader(f.receiverId, f.bins);
+    });
+    return connect(this, &FFTEngine::fftReady, context,
+                   [this, frames](int receiverId, const QVector<float>& bins) {
+        frames->push({receiverId, bins}, std::size_t(framesHeld()));
+    }, Qt::DirectConnection);
+}
+
+QMetaObject::Connection FFTEngine::connectAutoAgcFrames(QObject* context,
+    std::function<void(int, const QVector<float>&, quint64)> reader)
+{
+    struct Frame {
+        int receiverId{0};
+        QVector<float> bins;
+        quint64 epoch{0};
+    };
+    const auto frames = makeFrameBacklog<Frame>(context, kFrameWaitSeconds * kMaxOutputFps,
+                                                [reader = std::move(reader)](const Frame& f) {
+        reader(f.receiverId, f.bins, f.epoch);
+    });
+    return connect(this, &FFTEngine::autoAgcFrameReady, context,
+                   [this, frames](int receiverId, const QVector<float>& bins, quint64 epoch) {
+        frames->push({receiverId, bins, epoch}, std::size_t(framesHeld()));
+    }, Qt::DirectConnection);
+}
+
 void FFTEngine::setOutputFps(int fps)
 {
-    m_targetFps.store(qBound(1, fps, 60));
+    m_targetFps.store(qBound(1, fps, kMaxOutputFps));
 }
 
 void FFTEngine::setTransformsFollowFrameRate(bool on)

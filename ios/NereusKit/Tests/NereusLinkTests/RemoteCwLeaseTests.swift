@@ -21,6 +21,30 @@ import Testing
         #expect(lease.epoch == nil && activities.last?.epoch == nil)
     }
 
+    @Test func repeatedReportsLeaveTheKeepaliveAlone() {
+        let lease = RemoteCwLease()
+        var activities: [RemoteCwLease.Activity] = []
+        lease.onActivity = { activities.append($0) }
+        lease.complete(lease.begin(), acceptedEpoch: 8, active: true)
+        let count = activities.count
+        for _ in 0..<5 {
+            lease.observe(.init(deviceId: "aa", epoch: 8, active: true), thisDeviceId: "aa")
+        }
+        #expect(activities.count == count && activities.last?.authority.isRevoked == false)
+    }
+
+    @Test func aFinishedReportLeavesTheNextRequestWaiting() {
+        let lease = RemoteCwLease()
+        var activities: [RemoteCwLease.Activity] = []
+        lease.onActivity = { activities.append($0) }
+        lease.complete(lease.begin(), acceptedEpoch: 8, active: true)
+        let next = lease.begin()
+        lease.observe(.init(deviceId: "aa", epoch: 8, active: false), thisDeviceId: "aa")
+        #expect(lease.epoch == nil && lease.hasActivity && activities.last?.epoch == 0)
+        lease.complete(next, acceptedEpoch: 9, active: true)
+        #expect(lease.epoch == 9 && activities.last?.epoch == 9)
+    }
+
     @Test func stopRetiresDelayedResultAndUnknownOldTupleBeforeNewResult() {
         let lease = RemoteCwLease()
         lease.reset(session: 1)

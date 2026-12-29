@@ -1,12 +1,12 @@
-// NereusSDR for iOS: the licences screen, every bundled library with its notice
+// NereusSDR for iOS: the licences screen, every bundled library and data file with its notice
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 
 import SwiftUI
 
-/// About this app, Licences: each library the app bundles, its version
-/// and licence, and its notice in full.
+/// About this app, Licences: each library and data file the app bundles, its
+/// version and licence, and its notice in full.
 struct LicensesView: View {
-    private let notices: [LicenseNotice] = (try? LicenseNotice.load()) ?? []
+    private let notices: [LicenseNotice] = ((try? LicenseNotice.load()) ?? []) + ((try? LicenseNotice.loadData()) ?? [])
 
     var body: some View {
         SetupPageContainer {

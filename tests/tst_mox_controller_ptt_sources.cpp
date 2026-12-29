@@ -27,6 +27,9 @@
 // =================================================================
 
 // Modification history (NereusSDR):
+//   2026-12-25: A PTT pass does not use the controller after a subscriber
+//               deleted it. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//               Claude Code.
 //   2026-10-26: CW transmit, the serial PTT line through the source API
 //               keys only in Semi; QSK keys from no source (PollPTT,
 //               console.cs:25470, 25473 and 25519-25524 [v2.10.3.15]).
@@ -36,7 +39,13 @@
 // no-port-check: NereusSDR-original test file, no upstream Thetis port.
 
 #include <QtTest/QtTest>
+#include <QScopeGuard>
 #include <QSignalSpy>
+
+#include <array>
+#include <cstddef>
+#include <cstring>
+#include <memory>
 
 #include "core/CwTypes.h"
 #include "core/MoxController.h"
@@ -950,6 +959,183 @@ private slots:
         ctrl.onCwPtt(false);
         QVERIFY(!ctrl.anyPttSourceHeld());
         QVERIFY(released.count() >= 1);
+    }
+
+    // TX Audio Check: any key pressed during it is refused and says how to
+    // stop it, once per press, and the check stays on.
+    void audioCheck_saysWhyForEveryKey()
+    {
+        MoxController ctrl;
+        makeSync(ctrl);
+        ctrl.onModeChanged(DSPMode::USB);
+        ctrl.setCwBreakInMode(CwBreakInMode::Semi);
+        QVERIFY(ctrl.setAudioCheckBlocked(true));
+        QSignalSpy rejected(&ctrl, &MoxController::moxRejected);
+        const auto told = [&] {
+            drain();
+            const bool once = rejected.count() == 1
+                && rejected.first().first().toString().contains(QStringLiteral("turn it off in the TX Equalizer"));
+            rejected.clear();
+            return once && !ctrl.isMox() && ctrl.state() == MoxState::Rx;
+        };
+        micFrames(ctrl, true);
+        QVERIFY(told());
+        micFrames(ctrl, false);
+        QCOMPARE(rejected.count(), 0);
+        micFrames(ctrl, true);
+        QVERIFY(told());
+        micFrames(ctrl, false);
+        ctrl.onCatPtt(true);
+        QVERIFY(told());
+        ctrl.onCatPtt(false);
+        ctrl.onTciPtt(true);
+        QVERIFY(told());
+        ctrl.onTciPtt(false);
+        ctrl.setMox(true);
+        QVERIFY(told());
+        ctrl.onModeChanged(DSPMode::CWU);
+        ctrl.setCwModeActive(true);
+        ctrl.onCwPtt(true);
+        QVERIFY(told());
+        ctrl.onCwPtt(false);
+        QVERIFY(ctrl.setAudioCheckBlocked(false));
+
+        // The other blocks stay silent for the mic, as before.
+        ctrl.setCwModeActive(false);
+        ctrl.onModeChanged(DSPMode::USB);
+        ctrl.setTxInhibited(true);
+        micFrames(ctrl, true);
+        QCOMPARE(rejected.count(), 0);
+        QVERIFY(!ctrl.isMox());
+    }
+
+    // A key pressed during the check and still held when it is turned off
+    // keys on the radio's next PTT report (at most 200 ms on either
+    // protocol). The serial line reports only its changes, so the radio's
+    // report, mic PTT up, is what picks a held serial PTT up.
+    void audioCheck_heldKeyKeysOnceTheCheckIsOff_data()
+    {
+        QTest::addColumn<bool>("serial");
+        QTest::newRow("radio mic PTT") << false;
+        QTest::newRow("serial CW PTT") << true;
+    }
+
+    void audioCheck_heldKeyKeysOnceTheCheckIsOff()
+    {
+        QFETCH(bool, serial);
+        MoxController ctrl;
+        makeSync(ctrl);
+        ctrl.onModeChanged(serial ? DSPMode::CWU : DSPMode::USB);
+        ctrl.setCwModeActive(serial);
+        ctrl.setCwBreakInMode(CwBreakInMode::Semi);
+        QVERIFY(ctrl.setAudioCheckBlocked(true));
+        if (serial) { ctrl.onCwPtt(true); }
+        micFrames(ctrl, !serial);
+        QVERIFY(!ctrl.isMox());
+
+        QVERIFY(ctrl.setAudioCheckBlocked(false));
+        drain();
+        QVERIFY(!ctrl.isMox());   // ending the check keys nothing itself
+        micFrames(ctrl, !serial, 1);
+        QVERIFY(ctrl.isMox());
+        QCOMPARE(ctrl.pttMode(), serial ? PttMode::Cw : PttMode::Mic);
+
+        if (serial) { ctrl.onCwPtt(false); }
+        micFrames(ctrl, false);
+        QVERIFY(!ctrl.isMox());
+        QCOMPARE(ctrl.state(), MoxState::Rx);
+
+        // Let go before the check ends: nothing keys.
+        QVERIFY(ctrl.setAudioCheckBlocked(true));
+        if (serial) { ctrl.onCwPtt(true); ctrl.onCwPtt(false); }
+        else { micFrames(ctrl, true); }
+        micFrames(ctrl, false);
+        QVERIFY(ctrl.setAudioCheckBlocked(false));
+        micFrames(ctrl, false);
+        QVERIFY(!ctrl.isMox());
+    }
+
+    // ── A subscriber deletes the controller during the pass ─────────────────
+
+    void deletedDuringThePass_isNotUsedAgain_data()
+    {
+        QTest::addColumn<int>("source");
+        QTest::addColumn<int>("how");
+        const std::array<const char*, 8> sources{"tci", "cat", "cw", "mic",
+                                                 "vox", "mox button", "space", "x2"};
+        const std::array<const char*, 4> hows{"accepted", "refused", "released", "inhibited"};
+        for (int source = 0; source < int(sources.size()); ++source) {
+            for (int how = 0; how < int(hows.size()); ++how) {
+                QTest::addRow("%s %s", sources[source], hows[how]) << source << how;
+            }
+        }
+    }
+
+    void deletedDuringThePass_isNotUsedAgain()
+    {
+        // The controller lives in memory this test owns. Once it is
+        // destroyed the memory is filled, so a later read finds every PTT
+        // source held and a later write is seen.
+        QFETCH(int, source);
+        QFETCH(int, how);
+        constexpr int kRefused = 1;
+        constexpr int kReleased = 2;
+        constexpr int kInhibited = 3;
+        constexpr unsigned char kFill = 0x01;
+        alignas(MoxController) std::array<std::byte, sizeof(MoxController)> memory;
+        auto* ctrl = std::construct_at(reinterpret_cast<MoxController*>(memory.data()));
+        makeSync(*ctrl);
+        bool destroyed = false;
+        const auto destroy = [&] {
+            if (!destroyed) {
+                destroyed = true;
+                std::destroy_at(ctrl);
+                std::memset(memory.data(), kFill, memory.size());
+            }
+        };
+        const auto destroyAtEnd = qScopeGuard(destroy);
+        const auto press = [&](bool on) {
+            switch (source) {
+            case 0: ctrl->onTciPtt(on); break;
+            case 1: ctrl->onCatPtt(on); break;
+            case 2: ctrl->onCwPtt(on); break;
+            case 3: ctrl->onMicPttFromRadio(on); break;
+            case 4: ctrl->onVoxActive(on); break;
+            case 5: ctrl->onMoxButton(on); break;
+            case 6: ctrl->onSpacePtt(on); break;
+            default: ctrl->onX2Ptt(on); break;
+            }
+        };
+        ctrl->onModeChanged(source == 2 ? DSPMode::CWU : DSPMode::USB);
+        ctrl->setCwModeActive(source == 2);
+        ctrl->setCwBreakInMode(CwBreakInMode::Semi);
+
+        const bool keyDown = how != kReleased && how != kInhibited;
+        QObject receiver;
+        if (how == kRefused) {
+            ctrl->setMoxCheck([] {
+                return safety::BandPlanGuard::MoxCheckResult{false, QStringLiteral("refused")};
+            });
+            connect(ctrl, &MoxController::moxRejected, &receiver, destroy);
+        } else {
+            connect(ctrl, &MoxController::requestAccepted, &receiver,
+                    [&](const KeyerIdentity&, quint64, bool on) {
+                        if (on == keyDown) { destroy(); }
+                    });
+        }
+        press(true);
+        if (!keyDown) {
+            QVERIFY(ctrl->isMox());
+            if (how == kReleased) {
+                press(false);
+            } else {
+                ctrl->setTxInhibited(true);
+            }
+        }
+        QVERIFY(destroyed);
+        for (std::byte b : memory) {
+            QCOMPARE(int(b), int(kFill));
+        }
     }
 };
 

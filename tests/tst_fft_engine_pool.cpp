@@ -773,6 +773,63 @@ private slots:
 #endif
     }
 
+    // 2026-12-25: a held main thread keeps about 2 s of frames, the newest;
+    // until then every frame arrives, in order and not copied.
+    void framesOfAHeldReaderStopAtTwoSeconds()
+    {
+        FftEnginePool pool;
+        FFTEngine* engine = pool.engineForStream(0);
+        engine->setOutputFps(30);
+        QCOMPARE(engine->framesHeld(), 60);
+        QVector<int> linear, dbm, agc;
+        QVector<const float*> linearData;
+        connect(&pool, &FftEnginePool::fftFrameReady, this,
+                [&](int, const QVector<float>& bins, double, double, quint64) {
+            linear.append(int(bins.at(0)));
+            linearData.append(bins.constData());
+        });
+        engine->connectDbmFrames(this, [&](int, const QVector<float>& bins) {
+            dbm.append(int(bins.at(0)));
+        });
+        engine->connectAutoAgcFrames(this, [&](int, const QVector<float>& bins, quint64 epoch) {
+            QCOMPARE(quint64(bins.at(0)), epoch);
+            agc.append(int(bins.at(0)));
+        });
+        QVector<QVector<float>> sent;
+        const auto send = [&](int count) {
+            // The main thread waits here until all are out.
+            QMetaObject::invokeMethod(engine, [&]() {
+                for (int i = 0; i < count; ++i) {
+                    const QVector<float> bins{float(sent.size() + 1)};
+                    sent.append(bins);
+                    emit engine->fftReady(0, bins);
+                    emit engine->autoAgcFrameReady(0, bins, quint64(sent.size()));
+                    emit engine->fftReadyLinear(0, bins, 1.0, 0.0, engine->inputGeneration());
+                }
+            }, Qt::BlockingQueuedConnection);
+            QCoreApplication::processEvents();
+        };
+        QVector<int> expected;
+        for (int i = 1; i <= 20; ++i) { send(1); expected.append(i); }
+        send(60);
+        for (int i = 21; i <= 80; ++i) { expected.append(i); }
+        QCOMPARE(linear, expected);
+        QCOMPARE(dbm, expected);
+        QCOMPARE(agc, expected);
+        for (int i = 0; i < 80; ++i) { QVERIFY(linearData.at(i) == sent.at(i).constData()); }
+
+        send(2000);
+        for (int i = 2021; i <= 2080; ++i) { expected.append(i); }
+        QCOMPARE(linear, expected);
+        QCOMPARE(dbm, expected);
+        QCOMPARE(agc, expected);
+        send(1);
+        expected.append(2081);
+        QCOMPARE(linear, expected);
+        QCOMPARE(dbm, expected);
+        QCOMPARE(agc, expected);
+    }
+
     void diversitySwitchRetiresOnlyItsOwnQueuedFrames()
     {
         FftEnginePool pool;

@@ -72,6 +72,9 @@ int CloseChannel(int);
 #include "core/AppSettings.h"
 #include "gui/applets/TxCfcDialog.h"
 #include "gui/widgets/ParametricEqWidget.h"
+#include "gui/styles/AppTheme.h"
+#include "gui/styles/WorkspacePreview.h"
+#include "models/AudioTools.h"
 #include "models/RadioModel.h"
 #include "models/TransmitModel.h"
 
@@ -1591,6 +1594,140 @@ private slots:
         // 1-based → 0-based: 4 → 3.
         QCOMPARE(dlg.compWidget()->selectedIndex(),   3);
         QCOMPARE(dlg.postEqWidget()->selectedIndex(), 3);
+    }
+
+    // ── 17. Live transmit spectrum behind both curves (2026-12-25) ─────
+    // The TX equalizer's readings (AudioTools), off until asked for, kept
+    // on when the settings are closed, and never an edit.
+    void liveSpectrumShowsBehindBothCurves()
+    {
+        RadioModel rm;
+        TxCfcDialog dlg(&rm.transmitModel(), nullptr);
+        auto* show = dlg.findChild<QCheckBox*>("TxCfcShowSpectrum");
+        auto* floor = dlg.findChild<QSpinBox*>("TxCfcSpectrumFloor");
+        auto* undo = dlg.findChild<QPushButton*>("TxCfcUndo");
+        auto* tools = rm.findChild<AudioTools*>();
+        QVERIFY(show && floor && undo && tools);
+        QVERIFY(!show->isEnabled());   // no source yet
+        dlg.setLiveSpectrumSource(&rm);
+        QVERIFY(show->isEnabled() && !show->isChecked());
+        dlg.show();
+        const auto frame = [tools](int channel, float level) {
+            emit tools->audioFrame(channel, QVector<float>(512, level), 48000, {});
+        };
+        const auto peaks = [&dlg] {
+            return QList<double>{dlg.compWidget()->spectrumPeakDb(), dlg.postEqWidget()->spectrumPeakDb()};
+        };
+        const QList<double> none{-400.0, -400.0};
+        QSignalSpy edits(&rm.transmitModel(), &TransmitModel::cfcEditProfileChanged);
+        frame(-1, -20.0f);
+        QCOMPARE(peaks(), none);
+        show->setChecked(true);
+        frame(0, -10.0f);   // a receiver's
+        QCOMPARE(peaks(), none);
+        frame(-1, -20.0f);
+        QCOMPARE(peaks(), (QList<double>{-20.0, -20.0}));
+        floor->setValue(-60);
+        QCOMPARE(edits.count(), 0);
+        QVERIFY(!undo->isEnabled());
+
+        // The settings closed (on the air in a remote window): still live.
+        dlg.setSettingsPermitted(false, QStringLiteral("On the air"));
+        QVERIFY(show->isEnabledTo(&dlg) && show->isEnabled());
+        QVERIFY(!dlg.compSpin()->isEnabled());
+        frame(-1, -30.0f);
+        QCOMPARE(peaks(), (QList<double>{-30.0, -30.0}));
+        dlg.setSettingsPermitted(true, QString());
+
+        // Another device takes transmit: this operator's trace goes.
+        rm.setOtherDeviceHoldsRefusal([] { return QStringLiteral("Phone holds transmit"); });
+        rm.reportTransmitHolderChanged();
+        QCOMPARE(peaks(), none);
+        QVERIFY(show->isChecked());
+        rm.setOtherDeviceHoldsRefusal({});
+        rm.reportTransmitHolderChanged();
+
+        // Hidden: nothing kept, nothing taken.
+        frame(-1, -20.0f);
+        dlg.close();
+        QCOMPARE(peaks(), none);
+        frame(-1, -20.0f);
+        QCOMPARE(peaks(), none);
+        dlg.show();
+        frame(-1, -20.0f);
+        QCOMPARE(peaks(), (QList<double>{-20.0, -20.0}));
+
+        // An older Core.
+        dlg.setLiveSpectrumUnavailable(QStringLiteral("Update the Core"));
+        QVERIFY(!show->isEnabled() && !show->isChecked());
+        QCOMPARE(show->toolTip(), QStringLiteral("Update the Core"));
+        QCOMPARE(peaks(), none);
+    }
+
+    // Pictures for the eye, only when asked: NEREUS_CAPTURE_DIR.
+    void capture()
+    {
+        const QString dir = qEnvironmentVariable("NEREUS_CAPTURE_DIR");
+        if (dir.isEmpty()) { QSKIP("NEREUS_CAPTURE_DIR is not set"); }
+        WorkspacePreview::setEnabledForTest(true);
+        // The look main.cpp sets at start, scroll bars included.
+        qApp->setStyle(QStringLiteral("Fusion"));
+        applyDarkPalette(*qApp);
+        applyAppBaselineQss(*qApp);
+        applyWorkspacePalette(*qApp);
+        RadioModel rm;
+        auto* tools = rm.findChild<AudioTools*>();
+        CfcEditProfile profile = pairedProfile(10);
+        // Both gain arrows level with -40 dBFS, beside a number.
+        profile.compression.globalGainDb = 8.0;
+        profile.postEq.globalGainDb = 0.0;
+        rm.transmitModel().setCfcProfile(profile);
+        TxCfcDialog dlg(&rm.transmitModel(), nullptr);
+        dlg.setLiveSpectrumSource(&rm);
+        auto* show = dlg.findChild<QCheckBox*>("TxCfcShowSpectrum");
+        dlg.show();
+        const auto save = [&](const QString& name) {
+            QCoreApplication::processEvents();
+            QPixmap picture(dlg.size() * 2);
+            picture.setDevicePixelRatio(2.0);
+            picture.fill(QColor(0x09, 0x09, 0x0b));
+            dlg.render(&picture);
+            QVERIFY(picture.save(dir + QLatin1Char('/') + name + QStringLiteral(".png")));
+        };
+        // A made-up voice: a hump from 200 Hz to 2.9 kHz with formants.
+        const auto voice = [tools](float level) {
+            QVector<float> bins(512);
+            for (int i = 0; i < 512; ++i) {
+                const double f = i * 24000.0 / 512;
+                double db = -78.0 + 3.0 * std::sin(i * 1.7);
+                if (f > 150 && f < 3000) {
+                    db = -46.0 + 20.0 * std::exp(-std::pow((f - 500.0) / 260.0, 2))
+                        + 14.0 * std::exp(-std::pow((f - 1500.0) / 300.0, 2))
+                        + 11.0 * std::exp(-std::pow((f - 2400.0) / 260.0, 2)) + 3.0 * std::sin(i * 2.3);
+                }
+                bins[i] = float(db) + level;
+            }
+            emit tools->audioFrame(-1, bins, 48000, {});
+        };
+        const QSize usual = dlg.size();
+        save(QStringLiteral("cfc-spectrum-off"));
+        show->setChecked(true);
+        dlg.findChild<QCheckBox*>("TxCfcSpectrumHold")->setChecked(true);
+        voice(6.0f);
+        voice(-4.0f);
+        save(QStringLiteral("cfc-spectrum-live"));
+        dlg.resize(dlg.minimumSizeHint());
+        voice(-4.0f);
+        save(QStringLiteral("cfc-spectrum-live-narrowest"));
+        dlg.resize(usual);
+        dlg.setSettingsPermitted(false, QStringLiteral("On the air. Change this after you stop transmitting."));
+        voice(-4.0f);
+        save(QStringLiteral("cfc-spectrum-live-settings-closed"));
+        dlg.setSettingsPermitted(true, QString());
+        dlg.setLiveSpectrumUnavailable(
+            QStringLiteral("This Core does not send the transmit spectrum. Update the Core to use this."));
+        save(QStringLiteral("cfc-spectrum-older-core"));
+        WorkspacePreview::setEnabledForTest(false);
     }
 };
 

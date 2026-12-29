@@ -30,6 +30,14 @@
 //   the past (BandModel.viewHeld). J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-11-18: The Roundtable sheet's dragged height, kept until the app quits.
 //   J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-23: Station logbook plan Task 33, the Logbook's Activate, Awards and Map pages, and nearby parks and summits.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-22: Station logbook plan Task 32, the contact being typed, Logbook settings and this phone's grid.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-22: Station logbook plan Task 31, the station logbook, fed the session's events.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-27: Driving Mode plan Task 6, the Driving page's state, made and kept only with its switch on.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Combine
 import Foundation
@@ -109,6 +117,32 @@ final class AppModel: ObservableObject {
     /// 2026-11-15). Its voice messages keep this phone's PTT keepalives
     /// going while the Core sends this phone's message.
     let recordings: RecordingsClient
+    /// The station logbook on this phone, one for the app, showing the log of the Core it is on.
+    let logbook: LogbookModel
+    /// This phone's grid square, found only when the operator turned that on.
+    lazy var phonePlace = PhonePlace()
+    /// The contact being typed; kept here, so closing the sheet loses nothing.
+    lazy var logEntry: EntryModel = EntryModel(logbook: logbook, settings: phoneSettings, place: phonePlace, nearby: nearbyPlaces,
+                                   activations: logStudy.activations) { [weak self] in
+        guard let self, mirror.isSnapshotComplete, !mirror.isStale,
+              let sending = main.slices.entries.first(where: { $0.slice.txSlice }) ?? main.slices.active else {
+            return nil
+        }
+        return EntryModel.Radio(sending: sending, listening: main.slices.active ?? sending)
+    }
+    /// Logbook settings, in Setup and behind the Logbook's gear.
+    lazy var logbookSettings = LogbookSettingsModel(logbook: logbook, settings: phoneSettings, place: phonePlace,
+                                                    nearby: nearbyPlaces)
+    /// Parks and summits near this phone, worked out on it.
+    lazy var nearbyPlaces = NearbyPlaces(logbook: logbook, settings: phoneSettings, place: phonePlace) { [weak self] in
+        self?.freedv.callsign ?? ""
+    }
+    /// The Logbook's Activate, Awards and Map pages.
+    lazy var logStudy: LogStudyModel = LogStudyModel(
+        logbook: logbook, activations: ActivationModel(logbook: logbook, phoneGrid: { [weak self] in
+            self.flatMap { $0.phoneSettings.logFromHere ? $0.phonePlace.grid : nil } ?? ""
+        }) { [weak self] in self?.freedv.callsign ?? "" },
+        nearby: nearbyPlaces, spots: spots) { [weak self] in self?.logEntry.radio() }
     /// Each flag's Record and Play, the playing bar and the Kept notice.
     lazy var recordingFlag: RecordingFlagModel = {
         let model = RecordingFlagModel(client: recordings)
@@ -190,6 +224,8 @@ final class AppModel: ObservableObject {
     /// Setup > Hardware > Calibration's Level Cal run and the band's line
     /// while one goes (Level Cal 2).
     lazy var levelCal = LevelCalModel(store: mirror, commands: commands, slices: main.slices)
+    /// Setup > PA > Watt Meter's correction for each band.
+    lazy var wattMeter = WattMeterCorrectionModel(store: mirror, settings: settings, catalogFeed: main.catalogFeed)
     lazy var setupControls: SetupControlDispatcher = {
         let dispatcher = SetupControlDispatcher(
             store: mirror, feed: setupFeed, settings: settings, commands: commands,
@@ -212,6 +248,16 @@ final class AppModel: ObservableObject {
             }
             return range.map { SetupDescription.Range(minimum: $0.min, maximum: $0.max, step: $0.step) }
         }
+        // NR1's and ANF's Gain and Leak, in the desktop's units.
+        dispatcher.catalogueScale = { [weak catalogFeed = main.catalogFeed] property in
+            let slots = catalogFeed?.catalog?.noiseReduction?.slots ?? [:]
+            for controls in slots.values {
+                for control in controls where control.property == property {
+                    if case .slider(let slider) = control.kind { return slider.scale }
+                }
+            }
+            return nil
+        }
         // What Spectrum Defaults' Size and Hz/bin Target show while Sizing
         // has another control in charge (description 28).
         dispatcher.runningFftSize = { [weak core = main.coreDisplay] in core?.runningFftSize }
@@ -228,6 +274,9 @@ final class AppModel: ObservableObject {
         selectedSlice: { [weak slices = main.slices] in slices?.activeSliceId },
         selectionChanges: main.slices.$activeSliceId.eraseToAnyPublisher(),
         main: main, inner: phoneSetupKeys)
+    /// The Driving page's state, while Driving Mode is on (``drivingModel()``).
+    private(set) var driving: DrivingModel?
+    private var sceneActive = false
     /// The clock the mirror stamps the Core's telemetry with, for its age.
     let mirrorClock: any LinkClock
     /// This phone's settings behind the described controls' phone keys.
@@ -305,6 +354,8 @@ final class AppModel: ObservableObject {
     var mediaOwnerForTesting: UInt64? { mediaOwner }
     var eventLanesForTesting: SessionEventLanes? { eventLanes }
     var eventIntakeForTesting: SessionEventIntake? { eventIntake }
+    /// Counts each Driving page and each set of its models made: none with Driving Mode off.
+    var drivingPagesMadeForTesting = 0
     var commandRouteForTesting: SessionRoute { route }
     var winnerAvailabilityCheckedForTesting: (@MainActor () async -> Void)?
     var beforeMediaEventForTesting: (@MainActor (MediaControlEvent) async -> Void)?
@@ -351,7 +402,9 @@ final class AppModel: ObservableObject {
          meterSettings: SMeterSettingsStore = SMeterSettingsStore(),
          platform: TransmitModel.Platform = TransmitModel.Platform(),
          sessionSources: SessionController.Sources = .steady(),
-         mirrorClock: any LinkClock = SystemLinkClock()) {
+         mirrorClock: any LinkClock = SystemLinkClock(),
+         logbookFolder: URL? = nil,
+         logbookLongAnswer: Duration = LogbookClient.longAnswer) {
         let route = SessionRoute()
         self.route = route
         self.phoneSettings = phoneSettings
@@ -392,6 +445,11 @@ final class AppModel: ObservableObject {
                                         transmit: main.transmit, sources: sessionSources)
         records = RecordStreamClient(mirror: mirror, commands: commands)
         recordings = Self.recordingsClient(mirror: mirror, commands: commands, transmit: main.transmit)
+        // Only the app itself names the folder it keeps its logs in; a test's or a fixture's log is thrown away.
+        let logs = logbookFolder ?? FileManager.default.temporaryDirectory
+            .appendingPathComponent("logbook-\(UUID().uuidString)", isDirectory: true)
+        logbook = LogbookModel(client: LogbookClient(mirror: mirror, commands: commands, folder: logs,
+                                                     longTimeout: logbookLongAnswer), folder: logs)
         // The TX panel's AM Mod Monitor (D102), on the Core's record streams.
         main.modMonitor = ModMonitorModel(mirror: mirror, commands: commands, records: records, settings: settings,
                                           slices: main.slices, phone: phoneSettings)
@@ -404,11 +462,15 @@ final class AppModel: ObservableObject {
         freedv = FreeDVReporterModel(records: records, mirror: mirror, commands: commands, settings: settings,
                                      spots: spots, slices: main.slices, catalogFeed: main.catalogFeed,
                                      phone: phoneSettings)
+        logbook.stationGrid = { [weak freedv] in freedv?.gridSquare ?? "" }
         setupFeed = SetupDescriptionFeed(store: mirror)
         paValues = PaValuesModel(store: mirror, feed: setupFeed, now: { mirrorClock.nowMilliseconds })
         // The audio quality this phone asks for, and the microphone's (R-IOS-09).
         audioQuality = AudioQualityModel(settings: phoneSettings, mirror: mirror, catalogFeed: main.catalogFeed,
                                          media: media, cellular: longSession.$cellular.eraseToAnyPublisher())
+        logbook.whenReady = { [weak self] in
+            Task { await self?.nearbyPlaces.refresh() }
+        }
         // The band's display events, in order, for as long as the client lives.
         let events = media.events
         mediaPump = Task { [weak self] in
@@ -454,6 +516,15 @@ final class AppModel: ObservableObject {
                 self?.longSession.connectionChanged(state)
             }
             .store(in: &watches)
+        // FX: a Core starting a plugin answers nothing for a while. The link
+        // waits for it, and no key is sent that would wait there.
+        main.rx.fx.$coreLoading.removeDuplicates().dropFirst().sink { [weak self] loading in
+            guard let self else { return }
+            self.main.transmit.setCoreLoading(loading)
+            guard let session = self.session else { return }
+            Task { await session.setCoreBusy(loading) }
+        }
+        .store(in: &watches)
         audio?.$state
             .sink { [weak self] newState in
                 self?.connectionPerformance.playbackStateWillChange(newState)
@@ -463,8 +534,66 @@ final class AppModel: ObservableObject {
         main.displayPillSource = displayPill
         wireTransmitAudio()
         wireDialHaptics()
+        wireDrivingMode()
         // PTT stops this phone's voice message (recording design 6.6); the voice keyer is made on first use.
         main.transmit.voiceMessageStop = { [weak self] in self?.voiceKeyer.pttTapped() ?? false }
+    }
+
+    // MARK: Driving Mode
+
+    /// The Driving page's state: made as the page first is, and the same one
+    /// until Driving Mode is turned off. Nil while it is off.
+    func drivingModel() -> DrivingModel? {
+        guard phoneSettings.drivingMode else {
+            return nil
+        }
+        if let driving {
+            return driving
+        }
+        let made = DrivingModel(main: main, settings: phoneSettings, haptics: DialHaptics(feel: .driving))
+        made.sceneChanged(active: sceneActive)
+        driving = made
+        #if DEBUG
+        drivingPagesMadeForTesting += 1
+        #endif
+        return made
+    }
+
+    /// The app became active, or stopped being so.
+    func sceneChanged(active: Bool) {
+        sceneActive = active
+        driving?.sceneChanged(active: active)
+    }
+
+    private func wireDrivingMode() {
+        phoneSettings.objectWillChange
+            .sink { [weak self] _ in
+                // Sent before the change: look once it has landed.
+                Task { @MainActor [weak self] in
+                    self?.endDrivingIfOff()
+                }
+            }
+            .store(in: &watches)
+    }
+
+    /// Lets the Driving page's state go once Driving Mode is off. One that
+    /// still owes the band its view, which waits for this phone to stop
+    /// transmitting, goes when it has given it back.
+    private func endDrivingIfOff() {
+        guard !phoneSettings.drivingMode, let ending = driving else {
+            return
+        }
+        ending.turnedOff()
+        guard ending.band.owesView else {
+            driving = nil
+            return
+        }
+        ending.band.viewsReturned = { [weak self] in
+            guard let self, !self.phoneSettings.drivingMode else {
+                return
+            }
+            self.driving = nil
+        }
     }
 
     /// The dial's haptics follow Setup, Navigation's two switches, now and
@@ -552,12 +681,12 @@ final class AppModel: ObservableObject {
     /// everything else still works.
     static func live() -> AppModel {
         guard let playback = try? AudioPlaybackCore() else {
-            return AppModel(sessionSources: .system())
+            return AppModel(sessionSources: .system(), logbookFolder: LogbookModel.appFolder)
         }
         let audio = AudioSessionController(session: SystemAudioSession(),
                                            output: EnginePlaybackOutput(core: playback))
         return AppModel(playback: playback, audio: audio, microphone: { uplink in MicCapture(uplink: uplink) },
-                        sessionSources: .system())
+                        sessionSources: .system(), logbookFolder: LogbookModel.appFolder)
     }
 
     // MARK: Connecting
@@ -1269,13 +1398,16 @@ final class AppModel: ObservableObject {
     /// sender is this phone by the device id the transmit model knows,
     /// and while the Core sends this phone's voice message the PTT keeps
     /// its keepalives going, so the Core's watchdog does not cut the
-    /// message (the Task 15 kit's rule).
+    /// message (the Task 15 kit's rule). The TX pill asks it whether the
+    /// message is on the air.
     static func recordingsClient(mirror: MirrorStore, commands: CommandClient,
                                  transmit: TransmitModel) -> RecordingsClient {
         let ptt = transmit.controller
-        return RecordingsClient(mirror: mirror, commands: commands,
-                                thisDeviceId: { [weak transmit] in transmit?.thisDeviceId },
-                                voiceMessageSending: { sending in await ptt.setVoiceMessageSending(sending) })
+        let client = RecordingsClient(mirror: mirror, commands: commands,
+                                      thisDeviceId: { [weak transmit] in transmit?.thisDeviceId },
+                                      voiceMessageSending: { sending in await ptt.setVoiceMessageSending(sending) })
+        transmit.voiceMessageOnAir = { [weak client] in client?.voiceMessageOnAir ?? false }
+        return client
     }
 
     /// The voice keyer as the app wires it: its messages dim while this
@@ -1354,6 +1486,7 @@ final class AppModel: ObservableObject {
         records.handle(event)
         devices.handle(event)
         recordings.handle(event)
+        logbook.handle(event)
         // Media control already holds an unchanged value; it acts only on a change.
         let silence = expectedTransmitSilence()
         if silence != lanes.sentTransmitSilence {
@@ -1385,6 +1518,7 @@ final class AppModel: ObservableObject {
         records.handle(event)
         devices.handle(event)
         recordings.handle(event)
+        logbook.handle(event)
         let silence = expectedTransmitSilence()
         lanes.sentTransmitSilence = silence
         _ = await media.setExpectedAudioSilenceDuringTransmit(silence, owner: owner)

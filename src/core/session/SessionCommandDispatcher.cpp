@@ -6,6 +6,14 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: startPaGainCalibration and paGainCalibration.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25: setPowerLimit.
+//   2026-12-25: setOutputAmp.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-21: Receive plugins phase 2: the rxPlugins.* verbs
+//               (rxPluginsVersion 1); all but scan are slice verbs. Brian
+//               Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-12-07  Simo / IU3QEZ       Zero beat: the zeroBeat verb
 //                                    (zeroBeatVersion 1), a slice verb.
 //                                    AI-assisted via Anthropic Claude Code.
@@ -440,7 +448,7 @@
 #include "core/SliceOwnership.h"
 #include "core/session/SliceAccessPolicy.h"
 #include "models/bandstack/BandStackController.h"
-#include "core/recordings/RecordingDisks.h"
+#include "models/RxPluginController.h"
 #include "core/recordings/RecordingNames.h"
 #include "core/recordings/RecordingService.h"
 #include "core/recordings/RecordingStore.h"
@@ -456,6 +464,7 @@
 #include <optional>
 #include "core/SpotSourceHost.h"
 #include "core/LogCategories.h"
+#include "core/PaGainCalibrationStatus.h"
 #include "core/station/StationRadios.h"
 #include "core/AppSettings.h"
 #include "core/SettingsHygiene.h"
@@ -783,6 +792,10 @@ bool findBoolArgument(const QList<MirrorUpdate>& arguments, const QByteArray& na
 //                          requestCancelLevelCalibration)
 //   zeroBeat               zeroBeatVersion 1, to a peer whose hello declared
 //                          zeroBeat (requestZeroBeat)
+//   rxPlugins.choose, rxPlugins.clear, rxPlugins.setOn,
+//   rxPlugins.setParameter, rxPlugins.scan
+//                          rxPluginsVersion 1, to a peer whose hello declared
+//                          rxPlugins (sendRxPluginsCommand)
 //   dsp.filterResponse     dspInfoVersion 1 (requestFilterResponse)
 //   records.subscribe, records.unsubscribe, spots.connect, spots.disconnect,
 //   spots.sendCommand, spots.clearAll
@@ -1042,7 +1055,9 @@ const QList<CommandVerbSpec>& SessionCommandDispatcher::verbSpecs()
           // Recording plan Task 21 (recordingsVersion 4): the Digital
           // Spectrum Recorder's settings.
           optionalArg("dsrEnabled", kBool), optionalArg("dsrDisk", kUtf8),
-          optionalArg("dsrSizeLimitGb", kInt)},
+          optionalArg("dsrSizeLimitGb", kInt),
+          // recordingsVersion 5: how loud each side goes into a recording.
+          optionalArg("receiveLevelDb", kInt), optionalArg("myVoiceLevelDb", kInt)},
          "recordingsVersion", 1, kRadioIdentitySessionProtocolMinor},
         // Recording plan Task 11 (recordingsVersion 3): the voice keyer.
         // `n` is a message, 1 to 8. send keys the radio as the requester;
@@ -1324,8 +1339,32 @@ const QList<CommandVerbSpec>& SessionCommandDispatcher::verbSpecs()
          "radioHardwareVersion", 12, kRadioIdentitySessionProtocolMinor},
         {"cancelLevelCalibration", {}, "radioHardwareVersion", 12,
          kRadioIdentitySessionProtocolMinor},
+        // PA gain calibration: the Core's run over the named bands, and the
+        // answers of the device that started it.
+        {"startPaGainCalibration", {arg("bands", kUtf8)}, "paGainCalibrationVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        {"paGainCalibration", {arg("action", kUtf8)}, "paGainCalibrationVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        // Power limits: one band's RF Power or Tune limit.
+        {"setPowerLimit", {arg("slider", kUtf8), arg("band", kUtf8), arg("watts", kInt)},
+         "powerLimitsVersion", 1, kRadioIdentitySessionProtocolMinor},
+        // The AMP button: the output pins ticked for an amplifier.
+        {"setOutputAmp", {arg("on", kBool)}, "outputPinsVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
         // Zero beat: Thetis's zero beat on one slice, run by the Core.
         {"zeroBeat", {arg("sliceId", kInt)}, "zeroBeatVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        // Receive plugins phase 2: a slice's plugin (FX) on the Core.
+        {"rxPlugins.choose", {arg("sliceId", kInt), arg("identifier", kUtf8)},
+         "rxPluginsVersion", 1, kRadioIdentitySessionProtocolMinor},
+        {"rxPlugins.clear", {arg("sliceId", kInt)}, "rxPluginsVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        {"rxPlugins.setOn", {arg("sliceId", kInt), arg("on", kBool)},
+         "rxPluginsVersion", 1, kRadioIdentitySessionProtocolMinor},
+        {"rxPlugins.setParameter",
+         {arg("sliceId", kInt), arg("parameterId", kInt), arg("value", kDouble)},
+         "rxPluginsVersion", 1, kRadioIdentitySessionProtocolMinor},
+        {"rxPlugins.scan", {arg("force", kBool)}, "rxPluginsVersion", 1,
          kRadioIdentitySessionProtocolMinor},
         // The filter graph's curve (R-R3-49, parity Task 16).
         {"dsp.filterResponse", {arg("sliceId", kInt), arg("highResolution", kBool)},
@@ -2068,8 +2107,21 @@ void SessionCommandDispatcher::dispatch(const SessionMessage& invoke)
         handleStartLevelCalibration(invoke);
     } else if (invoke.commandVerb == "cancelLevelCalibration") {
         handleCancelLevelCalibration(invoke);
+    } else if (invoke.commandVerb == "startPaGainCalibration"
+               || invoke.commandVerb == "paGainCalibration") {
+        handlePaGainCalibration(invoke);
+    } else if (invoke.commandVerb == "setPowerLimit") {
+        handleSetPowerLimit(invoke);
+    } else if (invoke.commandVerb == "setOutputAmp") {
+        handleSetOutputAmp(invoke);
     } else if (invoke.commandVerb == "zeroBeat") {
         handleZeroBeat(invoke);
+    } else if (invoke.commandVerb == "rxPlugins.choose"
+               || invoke.commandVerb == "rxPlugins.clear"
+               || invoke.commandVerb == "rxPlugins.setOn"
+               || invoke.commandVerb == "rxPlugins.setParameter"
+               || invoke.commandVerb == "rxPlugins.scan") {
+        handleRxPlugins(invoke);
     } else if (invoke.commandVerb == "dsp.filterResponse") {
         handleFilterResponse(invoke);
     } else if (invoke.commandVerb == "records.subscribe"
@@ -2278,6 +2330,47 @@ void SessionCommandDispatcher::handleTxMicSource(const SessionMessage& invoke)
     const QString owner = m_sessionOwner;
     const auto result = m_transmitAccess.micSource(invoke, owner, m_requester, source);
     emitResultAs(owner, result);
+}
+
+// PA gain calibration (paGainCalibrationVersion 1): the Core keys TUNE on
+// each band as the device that started it, by that device's own transmit
+// rules (StationServer, RemoteKeying). This reads the arguments.
+void SessionCommandDispatcher::handlePaGainCalibration(const SessionMessage& invoke)
+{
+    QVector<Band> bands;
+    QByteArray action;
+    bool readable = false;
+    QString text;
+    if (invoke.commandVerb == "startPaGainCalibration") {
+        if (hasExactlyArguments(invoke.arguments, {"bands"})
+            && findUtf8Argument(invoke.arguments, "bands", &text)) {
+            if (const auto read = PaGainCalibrationStatus::bandsFromText(text)) {
+                bands = *read;
+                readable = true;
+            }
+        }
+    } else if (hasExactlyArguments(invoke.arguments, {"action"})
+               && findUtf8Argument(invoke.arguments, "action", &text)) {
+        action = text.toUtf8();
+        readable = action == "go" || action == "skip" || action == "stop" || action == "keep"
+            || action == "revert";
+    }
+    if (!readable) {
+        emitResult(invoke.commandVerb, invoke.commandId, false,
+                   QStringLiteral("The Core could not read this request."), {});
+        return;
+    }
+    if (!m_transmitAccess.paGainCalibration) {
+        emitRefusal(invoke.commandVerb, invoke.commandId, TxRefusals::stationReceiveOnly());
+        return;
+    }
+    const TxRefusal refusal =
+        m_transmitAccess.paGainCalibration(m_requester, m_sessionOwner, bands, action);
+    if (!refusal.code.isEmpty()) {
+        emitRefusal(invoke.commandVerb, invoke.commandId, refusal);
+        return;
+    }
+    emitResult(invoke.commandVerb, invoke.commandId, refusal.text.isEmpty(), refusal.text, {});
 }
 
 void SessionCommandDispatcher::handleTxKeying(const SessionMessage& invoke)
@@ -2598,6 +2691,9 @@ bool SessionCommandDispatcher::refusedForAnotherDevice(const SessionMessage& inv
         QByteArrayLiteral("requestStreamCtunPinned"), QByteArrayLiteral("slice.selectBand"),
         QByteArrayLiteral("notch.addAtSlice"), QByteArrayLiteral("startLevelCalibration"),
         QByteArrayLiteral("zeroBeat"),
+        // Receive plugins phase 2: a plugin changes its slice's audio.
+        QByteArrayLiteral("rxPlugins.choose"), QByteArrayLiteral("rxPlugins.clear"),
+        QByteArrayLiteral("rxPlugins.setOn"), QByteArrayLiteral("rxPlugins.setParameter"),
         // Band stack plan Task 4: a recall or a save acts on its own slice only.
         QByteArrayLiteral("bandStack.press"), QByteArrayLiteral("bandStack.step"),
         QByteArrayLiteral("bandStack.goTo"), QByteArrayLiteral("bandStack.add"),
@@ -3455,7 +3551,7 @@ void SessionCommandDispatcher::handleRequestStreamCentre(const SessionMessage& i
     const int stream = slice ? slice->streamIndex() : -1;
     if (!m_radioModel->requestStreamCentre(sliceId, centreHz)) {
         emitResult(invoke.commandVerb, invoke.commandId, false,
-                   QStringLiteral("C-Tune cannot centre there while other receivers share this spectrum."), {});
+                   QStringLiteral("C-Tune cannot center there while other receivers share this spectrum."), {});
         return;
     }
     QList<QByteArray> affected;
@@ -4803,7 +4899,8 @@ void SessionCommandDispatcher::handleSetPgxlAddress(const SessionMessage& invoke
 // Power slider. The Core sets its transmit band's tune power and the tune
 // drive source to the tune slider, as the local slider does; the window
 // sees both on the `transmit` object. Refused while the radio is on the air
-// and outside the tune power range; nothing changes then. Keys nothing.
+// and outside the tune power range; nothing changes then. StationServer has
+// asked for transmit permission. Keys nothing.
 void SessionCommandDispatcher::handleTunePowerForTxBand(const SessionMessage& invoke)
 {
     const QByteArray& verb = invoke.commandVerb;
@@ -4832,6 +4929,64 @@ void SessionCommandDispatcher::handleTunePowerForTxBand(const SessionMessage& in
     // saveSliceState), which nothing else asks for here.
     m_radioModel->requestSettingsSave();
     emitResult(verb, invoke.commandId, true, QString(), {});
+}
+
+// Power limits (powerLimitsVersion 1): one band's RF Power or Tune limit.
+// The Core saves it and holds its drive to it, by the same rules as the
+// tune power above. Raising a limit, or taking it away, lets the drive go
+// higher, so StationServer has asked for transmit permission. Keys nothing.
+void SessionCommandDispatcher::handleSetPowerLimit(const SessionMessage& invoke)
+{
+    const QByteArray& verb = invoke.commandVerb;
+    QString slider;
+    QString bandName;
+    int watts = 0;
+    const bool readable = hasExactlyArguments(invoke.arguments, { "slider", "band", "watts" })
+        && findUtf8Argument(invoke.arguments, "slider", &slider)
+        && findUtf8Argument(invoke.arguments, "band", &bandName)
+        && hasWireKind(invoke.arguments, "watts", MirrorWireKind::Int64)
+        && findIntArgument(invoke.arguments, "watts", &watts) == ArgumentStatus::Ok;
+    // Not auto*: MSVC's array iterators are not pointers.
+    const auto band = std::find_if(
+        kPerBandStateBands.cbegin(), kPerBandStateBands.cend(),
+        [&bandName](Band value) { return bandKeyName(value) == bandName; });
+    const bool tune = slider == QLatin1String("tune");
+    if (!readable || band == kPerBandStateBands.cend()
+        || (!tune && slider != QLatin1String("rfPower"))) {
+        emitResult(verb, invoke.commandId, false,
+                   QStringLiteral("The Core could not read this request."), {});
+        return;
+    }
+    if (refusedForTheHolder(verb, invoke.commandId)) {
+        return;
+    }
+    const QString reason = m_radioModel->setPowerLimitForStation(
+        tune, *band, watts, m_transmitSettingsOnAir);
+    if (reason.isEmpty()) {
+        m_radioModel->requestSettingsSave();
+    }
+    emitResult(verb, invoke.commandId, reason.isEmpty(), reason, {});
+}
+
+// The AMP button (outputPinsVersion 1): the output pins ticked for an
+// amplifier may switch, or not. Refused while the radio is on the air and
+// with no pin ticked; StationServer has asked for transmit permission. It
+// changes no drive and keys nothing.
+void SessionCommandDispatcher::handleSetOutputAmp(const SessionMessage& invoke)
+{
+    const QByteArray& verb = invoke.commandVerb;
+    QVariant on;
+    if (!hasExactlyArguments(invoke.arguments, { "on" })
+        || !findArgument(invoke.arguments, "on", &on) || on.typeId() != QMetaType::Bool) {
+        emitResult(verb, invoke.commandId, false,
+                   QStringLiteral("The Core could not read this request."), {});
+        return;
+    }
+    if (refusedForTheHolder(verb, invoke.commandId)) {
+        return;
+    }
+    const QString reason = m_radioModel->requestOutputAmp(on.toBool());
+    emitResult(verb, invoke.commandId, reason.isEmpty(), reason, {});
 }
 
 // R-R3-49 (parity Task 3, transmitSettingsVersion 3): the TX profile
@@ -5509,7 +5664,7 @@ void SessionCommandDispatcher::handleRecordings(const SessionMessage& invoke)
     } else if (verb == "recordings.setSettings") {
         RecordingSettings settings = service->settings();
         QString refusal;
-        if (!RecordingsFacade::applySettingsChange(arguments, RecordingDisks::volumes(), &settings,
+        if (!RecordingsFacade::applySettingsChange(arguments, service->recordingVolumes(), &settings,
                                                    &refusal)) {
             refuse(refusal);
             return;
@@ -6608,6 +6763,144 @@ void SessionCommandDispatcher::handleZeroBeat(const SessionMessage& invoke)
     }
     const QString refusal = m_radioModel->requestZeroBeat(sliceId);
     emitResult(invoke.commandVerb, invoke.commandId, refusal.isEmpty(), refusal, {});
+}
+
+// Receive plugins phase 2: a slice's plugin on the Core. A device chooses
+// only from what the Core found (its id), so no file name comes from the
+// link. The answer says the change was taken; the plugin, its controls and
+// a load's outcome arrive as the rxPlugins object.
+void SessionCommandDispatcher::handleRxPlugins(const SessionMessage& invoke)
+{
+    const QByteArray& verb = invoke.commandVerb;
+    const auto refuse = [&](const QString& reason) {
+        emitResult(verb, invoke.commandId, false, reason, {});
+    };
+    const auto accept = [&]() {
+        emitResult(verb, invoke.commandId, true, QString(), {QByteArrayLiteral("rxPlugins")});
+    };
+    const QString unread = QStringLiteral("The Core could not read this request.");
+    RxPluginController* const plugins = m_radioModel->rxPlugins();
+    PluginListSource* const list = plugins != nullptr ? plugins->pluginList() : nullptr;
+    if (list == nullptr || !plugins->cannotRunReason().isEmpty()) {
+        refuse(QStringLiteral("Plugins are not part of this Core."));
+        return;
+    }
+
+    if (verb == "rxPlugins.scan") {
+        bool force = false;
+        if (!hasExactlyArguments(invoke.arguments, {"force"})
+            || !findBoolArgument(invoke.arguments, "force", &force)) {
+            refuse(unread);
+            return;
+        }
+        list->startScan(force);
+        accept();
+        return;
+    }
+
+    int sliceId = -1;
+    if (findIntArgument(invoke.arguments, "sliceId", &sliceId) != ArgumentStatus::Ok) {
+        refuse(unread);
+        return;
+    }
+    SliceModel* const slice = m_radioModel->sliceById(sliceId);
+    const QString noSlice = QStringLiteral("The slice for this plugin is not open.");
+
+    if (verb == "rxPlugins.choose") {
+        QString identifier;
+        if (!hasExactlyArguments(invoke.arguments, {"sliceId", "identifier"})
+            || !findUtf8Argument(invoke.arguments, "identifier", &identifier)) {
+            refuse(unread);
+            return;
+        }
+        if (slice == nullptr) {
+            refuse(noSlice);
+            return;
+        }
+        if (m_radioModel->isTransmitting()) {
+            // Starting a plugin holds the Core for up to half a minute.
+            refuse(QStringLiteral("The radio is transmitting. Choose the plugin when it stops."));
+            return;
+        }
+        const QVector<PluginDescriptor> found = list->plugins();
+        const auto chosen = std::find_if(found.cbegin(), found.cend(),
+                                         [&identifier](const PluginDescriptor& d) {
+            return d.identifier == identifier;
+        });
+        if (chosen == found.cend()) {
+            refuse(QStringLiteral("This plugin is not installed on the computer running the Core."));
+            return;
+        }
+        accept();   // before the load, which starts later and holds the Core
+        plugins->choose(slice, *chosen);
+        return;
+    }
+    if (verb == "rxPlugins.clear") {
+        if (!hasExactlyArguments(invoke.arguments, {"sliceId"})) {
+            refuse(unread);
+            return;
+        }
+        if (slice == nullptr) {
+            refuse(noSlice);
+            return;
+        }
+        plugins->clear(slice);
+        accept();
+        return;
+    }
+    if (verb == "rxPlugins.setOn") {
+        bool on = false;
+        if (!hasExactlyArguments(invoke.arguments, {"sliceId", "on"})
+            || !findBoolArgument(invoke.arguments, "on", &on)) {
+            refuse(unread);
+            return;
+        }
+        if (slice == nullptr) {
+            refuse(noSlice);
+            return;
+        }
+        if (slice->rxPluginId().isEmpty()) {
+            refuse(QStringLiteral("Choose a plugin for this slice first."));
+            return;
+        }
+        plugins->setOn(slice, on);
+        accept();
+        return;
+    }
+
+    // rxPlugins.setParameter
+    qint64 parameterId = -1;
+    double value = 0.0;
+    QVariant rawId;
+    if (!hasExactlyArguments(invoke.arguments, {"sliceId", "parameterId", "value"})
+        || !hasWireKind(invoke.arguments, "parameterId", MirrorWireKind::Int64)
+        || !findArgument(invoke.arguments, "parameterId", &rawId)
+        || !findFiniteDoubleArgument(invoke.arguments, "value", &value)) {
+        refuse(unread);
+        return;
+    }
+    parameterId = rawId.toLongLong();
+    if (parameterId < 0 || parameterId > std::numeric_limits<quint32>::max()
+        || value < 0.0 || value > 1.0) {
+        refuse(unread);
+        return;
+    }
+    if (slice == nullptr) {
+        refuse(noSlice);
+        return;
+    }
+    // Only the controls the window was shown: never a hidden one.
+    const QVector<PluginControl> controls = plugins->controls(slice);
+    const bool offered = std::any_of(controls.cbegin(), controls.cend(),
+                                     [parameterId](const PluginControl& c) {
+        return static_cast<qint64>(c.parameter.id) == parameterId;
+    });
+    if (!offered) {
+        refuse(QStringLiteral("The plugin does not have this control now."));
+        return;
+    }
+    plugins->setParameter(slice, static_cast<quint32>(parameterId), static_cast<float>(value));
+    accept();
 }
 
 // Level Cal: Cancel, Thetis closing the progress window. It only stops a

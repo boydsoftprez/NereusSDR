@@ -67,6 +67,10 @@ warren@wpratt.com
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - setTunePulse: pulsed TUNE (Thetis console.cs SetupTunePulse).
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - holdTunePulse: a pulsed TUNE goes steady. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-10-04 — Acknowledge PS3 calibration reset before AutoAtt changes,
 //                 with causal TX status and cancellation drain. J.J. Boyd
 //                 (KG4VCF), with OpenAI Codex assistance.
@@ -371,6 +375,10 @@ warren@wpratt.com
 //                 and the AM monitor tap, all zeros; the gate, the run
 //                 sequence and rfGateOpened are untouched. NereusSDR-original.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - pumpDexpGated: the noise gate (DEXP) reaches the
+//                 transmitted audio. Bug found and first fixed by Joe Torrey
+//                 (WD5Y). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-11-04 - SSB Mod Monitor added. Brian Sutton (W4KZO),
 //                 AI-assisted via xAI Grok.
 //   2026-11-05 - Corrections for review findings. J.J. Boyd (KG4VCF),
@@ -484,6 +492,9 @@ class NEREUS_CORE_EXPORT TxChannel : public QObject {
     Q_OBJECT
 
 public:
+    /// The rate of sip1OutputReady's audio: the transmit DSP rate.
+    static constexpr int kTxMonitorSampleRateHz = 96000;
+
     // ── Stage identity ──────────────────────────────────────────────────────
     //
     // Ordinal values MUST match the signal-flow order from create_txa() in
@@ -819,6 +830,18 @@ public:
                      double freqHz   = 0.0,
                      double magnitude = kMaxToneMag);
 
+    // Pulsed TUNE: the gen1 pulse generator in place of the steady tone, with
+    // the same TXA mode and bandpass. `onFraction` is the full-on part of
+    // each period; the two ramps of `rampSeconds` come on top of it. End it
+    // with setTuneTone(false). setPostGenToneMag sets its magnitude too.
+    //
+    // From Thetis console.cs:30210-30235 [v2.10.3.15] SetupTunePulse.
+    void setTunePulse(double freqHz, double magnitude, int pulsesPerSecond,
+                      double onFraction, double rampSeconds);
+    // The pulse that is on, or else the next one, stays on: the same tone and
+    // level, by the pulse's own ramp.
+    void holdTunePulse();
+
     // ── TX I/Q production loop (3M-1a G.1) ──────────────────────────────────
     //
     // Attach or detach the RadioConnection that receives TX I/Q output from
@@ -919,6 +942,13 @@ public:
     /// From Thetis wdsp/dexp.c:304 [v2.10.3.13]:
     ///   "DEXP code runs continuously so it can be used to trigger VOX also."
     void setVoxListening(bool on);
+
+    /// TX Audio Check: while on, each block pumped off the air also goes out
+    /// on checkMonitorReady(). It opens no gate of its own: setVoxListening
+    /// still decides whether blocks are pumped, and a block that goes to the
+    /// radio never takes this path. Any thread. Never saved.
+    void setCheckMonitor(bool on) { m_checkMonitor.store(on, std::memory_order_release); }
+    bool checkMonitor() const { return m_checkMonitor.load(std::memory_order_acquire); }
 
     // ── Per-mode TXA configuration (3M-1b D.2) ──────────────────────────────
 
@@ -1529,6 +1559,13 @@ public:
     /// Porting from Thetis wdsp/dexp.c:647-654 [v2.10.3.13] —
     /// GetDEXPPeakSignal C impl: derefs pdexp[id], snapshots a->peak.
     double getDexpPeakSignal() const noexcept;
+
+    /// NereusSDR: the microphone's newest block is above the VOX threshold.
+    /// voxActiveChanged stays true through the hang time after the sound.
+    bool voxHearsSound() const noexcept
+    {
+        return getDexpPeakSignal() > m_voxAttackThresholdLast;
+    }
 
     /// Live TX mic-meter reading in RAW dB (typical range -200..0; never
     /// positive in normal operation).
@@ -2830,10 +2867,9 @@ public slots:
     /// if the HOLD timer expires after audio drops below threshold.
     ///
     /// Mirrors Thetis cmaster.c:388 [v2.10.3.13] xdexp(tx) call BEFORE
-    /// fexchange0 at cmaster.c:389.  NereusSDR uses a parallel-only buffer
-    /// architecture (see WdspEngine.cpp create_dexp comment) so the DEXP
-    /// output is discarded — only the VOX-keying side effect of xdexp()
-    /// is observable downstream.
+    /// fexchange0 at cmaster.c:389.  This call leaves `interleavedIn`
+    /// unchanged and drives only the detector and VOX-keying; pumpDexpGated
+    /// also applies the gate.
     ///
     /// Thread context: called from TxWorkerThread.  WDSP synchronizes
     /// internally via dexp.cs_update.
@@ -2846,6 +2882,16 @@ public slots:
     /// From Thetis wdsp/cmaster.c:388 [v2.10.3.13] — `xdexp (tx)`.
     /// From Thetis wdsp/dexp.c:266-396 [v2.10.3.13] — xdexp impl.
     void pumpDexp(const double* interleavedIn);
+
+    /// As pumpDexp, and with DEXP on in a voice mode (isDexpGateDspMode of
+    /// the mode last given to setTxMode) `interleaved` then holds the gated
+    /// block, which is what fexchange0 gets (Thetis cmaster.c:388-389
+    /// [v2.10.3.15], in place). That audio is late by DEXP's look-ahead (60
+    /// ms by default) plus its side-channel filter's delay. In every other
+    /// case the block is left bit for bit as it came. VOX is decided on the
+    /// audio before the delay. No allocation; no lock but WDSP's own
+    /// dexp.cs_update, which xdexp has always taken.
+    void pumpDexpGated(double* interleaved);
 
     /// R-IOS-13 (2026-09-27): whether DEXP's own timing is running now: the
     /// expander or VOX is on and DEXP is past its low state (attack, open,
@@ -2878,10 +2924,13 @@ signals:
 
     // ── MON siphon signal (3M-1b D.5) ────────────────────────────────────────
     //
-    /// Emitted on the audio thread inside driveOneTxBlock() after every
-    /// fexchange2 cycle (and after sendTxIq delivers the block to the radio).
-    /// Carries the post-SSB-modulator I-channel audio (m_outI) as a raw
-    /// pointer plus the frame count.
+    /// Emitted on the transmit thread inside driveOneTxBlock() after every
+    /// fexchange0 cycle (and after sendTxIq delivers the block to the radio).
+    /// Carries the operator's audio, mono, as a raw pointer plus the frame
+    /// count: after ALC and before the PureSignal correction, or, in AM and
+    /// FM, ahead of the modulator. It feeds MON, contact recordings and the
+    /// spectrum recorder's transmit audio; what goes on the air is m_out and
+    /// does not depend on it.
     ///
     /// **DirectConnection ONLY.** The pointer is only valid during the
     /// synchronous slot dispatch. Subscribers MUST connect with
@@ -2889,23 +2938,19 @@ signals:
     /// be reused on the next driveOneTxBlock() cycle before the queued
     /// slot runs, leading to silent data corruption.
     ///
-    /// Design note (3M-1b): the signal carries m_outI.data() directly —
-    /// the interleaved-I output of fexchange2, which IS the post-SSB-
-    /// modulator I-channel. This is the simplest correct tap for MON
-    /// playback. A dedicated Sip1-stage tap (wdsp/sip.c, TXA stage 25)
-    /// can be wired in 3M-3 if a different processing point is needed for
-    /// acoustic monitoring; for 3M-1b the m_outI path is sufficient.
+    /// Sample rate: kTxMonitorSampleRateHz on every radio (128 frames for
+    /// each 64-frame mic block), whatever rate the radio takes its I/Q at.
+    /// Subscribers resample to their own rate and are told this one beside
+    /// the connect (AudioEngine::setTxMonitorSampleRate).
     ///
-    /// Sample rate: the channel's OUTPUT rate, the one it was created
-    /// with (m_outputBufferSize frames per block), not the TXA dsp-rate:
-    ///   192 kHz on P2 (256 frames for each 64-frame mic block);
-    ///   48 kHz on P1 (Hermes / HL2 / Angelia).
-    /// Subscribers (AudioEngine::txMonitorBlockReady) are responsible for
-    /// downmix / resample to speaker output rate, and are told the rate
-    /// beside the connect (AudioEngine::setTxMonitorSampleRate).
-    ///
-    /// Plan: 3M-1b D.5 (this commit). Pre-code review §4.3.
+    /// Plan: 3M-1b D.5. Pre-code review §4.3.
     void sip1OutputReady(const float* samples, int frames);
+
+    /// TX Audio Check: the same signal as sip1OutputReady, but for a block
+    /// that did not go to the radio, and only while setCheckMonitor(true).
+    /// Apart from sip1OutputReady so nothing that follows a transmission
+    /// (the recorder) ever hears a check. **DirectConnection ONLY**, as above.
+    void checkMonitorReady(const float* samples, int frames);
 
     // ── Phase 3M-3a-iii Task 17 — DEXP pushvox bridge signal ─────────────────
     //
@@ -3150,10 +3195,11 @@ private:
     std::atomic<class AmModulationAnalyzer*> m_amModTap{nullptr};  // AM Mod Monitor tap
     std::atomic<class SsbModulationAnalyzer*> m_ssbModTap{nullptr}; // SSB Mod Monitor tap
 
-    // Float scratch for the post-fexchange0 MON siphon emit — the
-    // sip1OutputReady signal carries `const float*`, but m_out is double,
-    // so cache a downcast I-only view here.  Size: m_outputBufferSize floats.
-    std::vector<float> m_outIFloatScratch;
+    // The monitor audio of the block just processed, for sip1OutputReady and
+    // checkMonitorReady. readMonitorBlock fills it after fexchange0, with
+    // silence when WDSP has none. Transmit thread.
+    void readMonitorBlock();
+    std::vector<float> m_monitorBlock;
 
 #ifdef NEREUS_BUILD_TESTS
     // Mutable test caches — populated lazily by inIForTest/inQForTest so
@@ -3198,6 +3244,10 @@ private:
     // gates on m_running for power-saving when neither MOX nor VOX
     // is in play; this flag re-enables pumping for VOX detection.
     std::atomic<bool> m_voxListening{false};
+
+    // TX Audio Check: play the off-air blocks (setCheckMonitor). Read only
+    // on the pump's off-air branch.
+    std::atomic<bool> m_checkMonitor{false};
 
     // ── Phase 3J-1 bench fix (2026-05-10): TCI audio source gate ───────────
     // When a TCI client holds the TX audio mutex (trx:N,true,tci;) the
@@ -3343,6 +3393,11 @@ private:
     // samples) — matches the create_dexp `size` argument doubled.
     double*     m_dexpBuffer{nullptr};
     std::size_t m_dexpBufferSizeDoubles{0};
+    // Body of pumpDexp and pumpDexpGated; gatedOut null leaves the gate out.
+    void runDexpBlock(const double* interleavedIn, double* gatedOut);
+    // Whether the noise gate may change this mode's audio: written by
+    // setTxMode, read by the transmit pump. Starts as m_mode does (USB).
+    std::atomic<bool> m_dexpGateMode{isDexpGateDspMode(DSPMode::USB)};
 
     // ── VOX / anti-VOX last-set values (D.3) ─────────────────────────────────
     //

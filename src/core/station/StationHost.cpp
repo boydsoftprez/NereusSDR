@@ -2,13 +2,25 @@
 // borrowed model.
 //
 // Modification history (NereusSDR):
+//   2026-12-22: Owns the station logbook's service and gives it to the model.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-22: NSDC v2 negotiation: the Core's RemoteDisplayCodecV2
 //               setting is read once at start, before the server listens.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 #include "core/station/StationHost.h"
 
 #include "core/AppSettings.h"
+#include "core/wavelog/WavelogCredentials.h"
+#include "core/wavelog/WavelogSync.h"
+#include "core/wavelog/WavelogUploads.h"
 #include "core/LogCategories.h"
+#include "core/logbook/EqslService.h"
+#include "core/logbook/QrzLogbook.h"
+#include "core/logbook/LogbookService.h"
+#include "core/logbook/LotwService.h"
+#include "core/logbook/ParkNames.h"
+#include "core/logbook/SummitList.h"
+#include "core/qrz/QrzLookupService.h"
 #include "core/SliceOwnership.h"
 #include "core/station/StationSliceOwnershipPolicy.h"
 #include "core/daemon/DaemonTelemetryController.h"
@@ -32,6 +44,21 @@
 #include <algorithm>
 
 namespace NereusSDR {
+namespace {
+
+// The upload queue of a Core without a window is only seen in its log file.
+void sayUploads(WavelogSync* sync)
+{
+    WavelogUploads* const uploads = sync->uploads();
+    if (uploads->enabled()) { qCInfo(lcApp) << "Wavelog uploads enabled for station" << uploads->station(); }
+    if (uploads->enabled() || uploads->serviceManaged()) {
+        QObject::connect(uploads, &WavelogUploads::changed, uploads, [uploads] {
+            qCInfo(lcApp) << "Wavelog queue" << uploads->status();
+        });
+    }
+}
+
+} // namespace
 
 StationHost::StationHost(RadioModel* model, const StationHostOptions& options)
     : m_radioModel(model), m_options(options)
@@ -107,6 +134,19 @@ void StationHost::stop()
     m_hostSampler.reset();
     m_mediaHub.reset();
     m_stationServer.reset();
+    if (m_logbook) {
+        // What was asked of the log is finished first.
+        if (m_radioModel && m_radioModel->logbookService() == m_logbook.get()) {
+            m_radioModel->setLogbookService(nullptr);
+        }
+        m_summits.reset();
+        m_parks.reset();
+        m_qrz.reset();
+        m_eqsl.reset();
+        m_qrzLogbook.reset();
+        m_lotw.reset();
+        m_logbook.reset();
+    }
     // The window no longer hosts the Core: the model stages the paired
     // devices' layout one last time and stops keeping their letters.
     if (m_options.hostingDevice && m_radioModel) {
@@ -115,6 +155,43 @@ void StationHost::stop()
     m_started = false;
     m_stopPending = false;
     m_stopping = false;
+}
+
+LogbookService* StationHost::logbook() const
+{
+    return m_radioModel ? m_radioModel->logbookService() : nullptr;
+}
+
+void StationHost::startLogbook()
+{
+    // One log for every radio this Core runs. A window that hosts the Core has
+    // opened it already.
+    if (m_radioModel->logbookService()) { return; }
+    QString stateFolder;
+#ifdef Q_OS_LINUX
+    if (!m_options.hostingDevice) { stateFolder = qEnvironmentVariable("STATE_DIRECTORY"); }
+#endif
+    const LogbookPlaces places = LogbookPlaces::beside(m_options.settings->filePath(), stateFolder);
+    if (places.logPath.isEmpty()) { return; }
+    m_logbook = std::make_unique<LogbookService>(places, [] { return QDateTime::currentDateTime(); });
+    m_radioModel->setLogbookService(m_logbook.get());
+    if (m_options.hostingDevice || m_options.settings != &AppSettings::instance()) { return; }
+    // A Core that systemd gave a folder for credentials keeps sign-ins there or
+    // nowhere. Any other one uses the system's store, as a window does.
+    QString credentials;
+#ifdef Q_OS_LINUX
+    credentials = qEnvironmentVariable("CREDENTIALS_DIRECTORY");
+#endif
+    m_qrz = std::make_unique<QrzLookupService>(m_logbook.get(), credentials.isEmpty()
+        ? SignInStore::forDesktop() : SignInStore::forCore(stateFolder, credentials));
+    m_eqsl = std::make_unique<EqslService>(m_logbook.get(), credentials.isEmpty()
+        ? SignInStore::forDesktop() : SignInStore::forCore(stateFolder, credentials));
+    m_qrzLogbook = std::make_unique<QrzLogbook>(m_logbook.get(), credentials.isEmpty()
+        ? SignInStore::forDesktop() : SignInStore::forCore(stateFolder, credentials));
+    m_lotw = std::make_unique<LotwService>(m_logbook.get(), credentials.isEmpty()
+        ? SignInStore::forDesktop() : SignInStore::forCore(stateFolder, credentials));
+    m_parks = std::make_unique<ParkNames>(m_logbook.get(), [] { return QDateTime::currentDateTimeUtc(); });
+    m_summits = std::make_unique<SummitList>(m_logbook.get());
 }
 
 bool StationHost::start()
@@ -132,6 +209,49 @@ bool StationHost::start()
     cancelStationServerListenRetry();
     m_stationListenAttemptCount = 0;
     m_stationListenNextDelayMs = m_stationListenRetryInitialMs;
+    startLogbook();
+    // A desktop host already owns its configured uploader. A standalone
+    // Core resumes its own profile's queue without enabling radio reporting.
+    if (auto* const running = m_radioModel->findChild<WavelogSync*>()) {
+        // This Core was stopped and starts again, with its log opened anew.
+        if (m_logbook) { running->uploads()->setLogbook(m_logbook.get()); }
+    } else if (!cfg.hostingDevice && cfg.settings == &AppSettings::instance()) {
+        QString directory;
+#ifdef Q_OS_LINUX
+        directory = qEnvironmentVariable("CREDENTIALS_DIRECTORY");
+#endif
+        const bool saved = WavelogCredentials::remembered()
+            && cfg.settings->value("Wavelog/Uploads").toString() == "True";
+        if (!directory.isEmpty() || saved) {
+            auto sync = std::make_unique<WavelogSync>([] { return std::optional<WavelogRadio>(); });
+            sync->uploads()->setLogbook(m_radioModel->logbookService());
+            if (WavelogCredentials::restoreService(*sync, directory, qEnvironmentVariable("STATE_DIRECTORY"))) {
+                if (!sync->uploads()->enabled() && !sync->uploads()->serviceManaged()) {
+                    qCWarning(lcApp) << "Wavelog uploads off. Check the service credential.";
+                }
+            } else if (saved) {
+                sync->uploads()->setSignIns(SignInStore::forDesktop(), false);
+                // The system may ask the operator, or take its time. The radio
+                // does not wait for that.
+                WavelogSync* const later = sync.get();
+                later->setParent(m_radioModel);
+                sync.release();
+                WavelogCredentials::restoreSoon(*later, [later] {
+                    later->configure(later->server(), later->name(), later->key(), false);
+                    later->uploads()->restore();
+                    sayUploads(later);
+                    if (!later->uploads()->enabled()) { later->deleteLater(); }
+                });
+            }
+            if (sync) {
+                sayUploads(sync.get());
+                if (sync->uploads()->enabled() || sync->uploads()->serviceManaged()) {
+                    sync->setParent(m_radioModel);
+                    sync.release();
+                }
+            }
+        }
+    }
     if (cfg.remotePort == 0) {
         qCInfo(lcApp) << "DaemonApp: remote control disabled (remote_port = 0)";
         return true;

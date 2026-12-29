@@ -602,7 +602,7 @@
         {
             "kind": "i64",
             "name": "recordingsVersion",
-            "value": 4
+            "value": 5
         },
         {
             "kind": "i64",
@@ -633,6 +633,61 @@
             "kind": "bool",
             "name": "manualRadioModel",
             "value": true
+        },
+        {
+            "kind": "i64",
+            "name": "anfTuningVersion",
+            "value": 1
+        },
+        {
+            "kind": "i64",
+            "name": "apfShapeVersion",
+            "value": 1
+        },
+        {
+            "kind": "i64",
+            "name": "wattMeterCorrectionVersion",
+            "value": 1
+        },
+        {
+            "kind": "i64",
+            "name": "paGainCalibrationVersion",
+            "value": 1
+        },
+        {
+            "kind": "i64",
+            "name": "powerLimitsVersion",
+            "value": 1
+        },
+        {
+            "kind": "i64",
+            "name": "waveNodeUsbVersion",
+            "value": 1
+        },
+        {
+            "kind": "i64",
+            "name": "hfAutoControlVersion",
+            "value": 1
+        },
+        {
+            "kind": "i64",
+            "name": "pulsedTuneVersion",
+            "value": 1
+        },
+        {
+            "kind": "i64",
+            "name": "outputPinsVersion",
+            "value": 1
+        },
+        {
+            "kind": "i64",
+            "name": "rxPluginsVersion",
+            "value": 1
+        },
+        {
+            "kind": "i64",
+            "name": "logbookVersion",
+            "value": 2
         },
         {
             "kind": "utf8",
@@ -1839,6 +1894,16 @@
                 {
                     "kind": "i64",
                     "name": "dsrSizeLimitGb",
+                    "optional": true
+                },
+                {
+                    "kind": "i64",
+                    "name": "receiveLevelDb",
+                    "optional": true
+                },
+                {
+                    "kind": "i64",
+                    "name": "myVoiceLevelDb",
                     "optional": true
                 }
             ],
@@ -3551,6 +3616,68 @@
         {
             "arguments": [
                 {
+                    "kind": "utf8",
+                    "name": "bands",
+                    "optional": false
+                }
+            ],
+            "capability": "paGainCalibrationVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "startPaGainCalibration"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "action",
+                    "optional": false
+                }
+            ],
+            "capability": "paGainCalibrationVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "paGainCalibration"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "slider",
+                    "optional": false
+                },
+                {
+                    "kind": "utf8",
+                    "name": "band",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "watts",
+                    "optional": false
+                }
+            ],
+            "capability": "powerLimitsVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "setPowerLimit"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "bool",
+                    "name": "on",
+                    "optional": false
+                }
+            ],
+            "capability": "outputPinsVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "setOutputAmp"
+        },
+        {
+            "arguments": [
+                {
                     "kind": "i64",
                     "name": "sliceId",
                     "optional": false
@@ -3560,6 +3687,91 @@
             "capabilityVersion": 1,
             "minMinor": 11,
             "verb": "zeroBeat"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "sliceId",
+                    "optional": false
+                },
+                {
+                    "kind": "utf8",
+                    "name": "identifier",
+                    "optional": false
+                }
+            ],
+            "capability": "rxPluginsVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "rxPlugins.choose"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "sliceId",
+                    "optional": false
+                }
+            ],
+            "capability": "rxPluginsVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "rxPlugins.clear"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "sliceId",
+                    "optional": false
+                },
+                {
+                    "kind": "bool",
+                    "name": "on",
+                    "optional": false
+                }
+            ],
+            "capability": "rxPluginsVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "rxPlugins.setOn"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "sliceId",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "parameterId",
+                    "optional": false
+                },
+                {
+                    "kind": "f64",
+                    "name": "value",
+                    "optional": false
+                }
+            ],
+            "capability": "rxPluginsVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "rxPlugins.setParameter"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "bool",
+                    "name": "force",
+                    "optional": false
+                }
+            ],
+            "capability": "rxPluginsVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "rxPlugins.scan"
         },
         {
             "arguments": [
@@ -4618,6 +4830,71 @@
             "capabilityVersion": 1,
             "minMinor": 11,
             "verb": "usbBcd.adapter"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "request",
+                    "optional": false
+                }
+            ],
+            "capability": "waveNodeUsbVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "waveNode.meter"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "request",
+                    "optional": false
+                }
+            ],
+            "capability": "hfAutoControlVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "hfAuto.control"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "batch",
+                    "optional": false
+                }
+            ],
+            "capability": "",
+            "capabilityVersion": 0,
+            "minMinor": 0,
+            "verb": "logbook.exchange.v1"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "batch",
+                    "optional": false
+                }
+            ],
+            "capability": "",
+            "capabilityVersion": 0,
+            "minMinor": 0,
+            "verb": "wavelog.configure.v1"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "batch",
+                    "optional": false
+                }
+            ],
+            "capability": "logbookVersion",
+            "capabilityVersion": 2,
+            "minMinor": 11,
+            "verb": "logbook.exchange.v2"
         }
     ],
     "limits": {
@@ -6771,6 +7048,22 @@
                 }
             ]
         },
+        "LogbookFacade": {
+            "properties": [
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "json",
+                    "ordinal": 0
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "i64",
+                    "name": "revision",
+                    "ordinal": 1
+                }
+            ]
+        },
         "NotchModel": {
             "properties": [
                 {
@@ -7242,6 +7535,30 @@
                     "kind": "utf8",
                     "name": "coreSpeakerDetails",
                     "ordinal": 48
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "paGainCalibration",
+                    "ordinal": 49
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "i64",
+                    "name": "dxOutputsByte",
+                    "ordinal": 50
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "bool",
+                    "name": "outputAmpInUse",
+                    "ordinal": 51
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "bool",
+                    "name": "outputAmpOn",
+                    "ordinal": 52
                 }
             ]
         },
@@ -7704,6 +8021,28 @@
                     "kind": "utf8",
                     "name": "sliceRooms",
                     "ordinal": 5
+                }
+            ]
+        },
+        "RxPluginsFacade": {
+            "properties": [
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "catalog",
+                    "ordinal": 0
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "slices",
+                    "ordinal": 1
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "i64",
+                    "name": "revision",
+                    "ordinal": 2
                 }
             ]
         },
@@ -9104,6 +9443,58 @@
                     "kind": "bool",
                     "name": "nnrModel3Available",
                     "ordinal": 167
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "anfTaps",
+                    "ordinal": 168
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "anfDelay",
+                    "ordinal": 169
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "f64",
+                    "name": "anfGain",
+                    "ordinal": 170
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "f64",
+                    "name": "anfLeakage",
+                    "ordinal": 171
+                },
+                {
+                    "direction": "bidirectional",
+                    "enumValues": [
+                        0,
+                        1
+                    ],
+                    "kind": "enum",
+                    "name": "anfPosition",
+                    "ordinal": 172
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "apfType",
+                    "ordinal": 173
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "apfBandwidthHz",
+                    "ordinal": 174
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "apfGain",
+                    "ordinal": 175
                 }
             ]
         },
@@ -10436,6 +10827,54 @@
                     "kind": "utf8",
                     "name": "cwQskUnavailableReason",
                     "ordinal": 119
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "limitPowerByBandJson",
+                    "ordinal": 120
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "limitTunePowerByBandJson",
+                    "ordinal": 121
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "bool",
+                    "name": "pulsedTune",
+                    "ordinal": 122
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "pulsedTuneRate",
+                    "ordinal": 123
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "pulsedTuneOnPercent",
+                    "ordinal": 124
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "pulsedTuneRampMs",
+                    "ordinal": 125
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "bool",
+                    "name": "tunePulsing",
+                    "ordinal": 126
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "i64",
+                    "name": "pulsedTuneMinOnMs",
+                    "ordinal": 127
                 }
             ]
         },
@@ -11028,8 +11467,16 @@
             "key": "bandStack"
         },
         {
+            "class": "LogbookFacade",
+            "key": "logbook"
+        },
+        {
             "class": "RecordingsFacade",
             "key": "recordings"
+        },
+        {
+            "class": "RxPluginsFacade",
+            "key": "rxPlugins"
         },
         {
             "class": "SetupDescription",
@@ -11103,6 +11550,10 @@
                 "scope": "operatorLocal"
             },
             {
+                "key": "FreeDvSpotsOnPanadapter",
+                "scope": "operatorLocal"
+            },
+            {
                 "key": "Roundtable/EarlierTurnsShown",
                 "scope": "operatorLocal"
             },
@@ -11124,6 +11575,10 @@
             },
             {
                 "key": "Roundtable/InspectorScale",
+                "scope": "operatorLocal"
+            },
+            {
+                "key": "Roundtable/InspectorHeight",
                 "scope": "operatorLocal"
             },
             {
@@ -11150,11 +11605,13 @@
         ],
         "operatorLocalPrefixes": [
             "Tci",
+            "RxPluginState/",
             "radios/",
             "ConnectionTargets/",
             "RemoteVax/",
             "RemoteRigctld/",
             "Roundtable/InspectorScale/",
+            "Roundtable/InspectorHeight/",
             "SpotCollector",
             "Wsjtx"
         ],

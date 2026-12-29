@@ -60,6 +60,7 @@ struct NereusSDRApp: App {
         #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
         Self.logLaunch(arguments: arguments, environment: ProcessInfo.processInfo.environment)
+        UITestTouches.start(arguments)
         let diversityFixture = UITestDiversityFixture.isEnabled(arguments)
         // The keyed band fixture keys with no microphone, so nothing asks iOS for one.
         let model = diversityFixture ? UITestDiversityFixture.makeApp(arguments: arguments)
@@ -239,6 +240,7 @@ struct NereusSDRApp: App {
             model.longSession.sceneChanged(inForeground: phase != .background)
             // A held PTT lets go when the scene loses focus or leaves the screen.
             model.main.transmit.sceneChanged(active: phase == .active)
+            model.sceneChanged(active: phase == .active)
             // A link that died while away tries at once rather than on its timer.
             if phase == .active {
                 flow.sceneBecameActive()

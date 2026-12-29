@@ -15,6 +15,9 @@
 //                 Claude Code: clsMMIO 4-character ID, EnqueueOutbound /
 //                 DequeueOutbound, custom terminator parsing and the
 //                 outbound terminator.
+//   2026-12-25 - A name saved with an XML payload's outer tag still finds
+//                 its value. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 /*  MeterManager.cs
@@ -59,6 +62,7 @@ mw0lge@grange-lane.co.uk
 
 #include "MmioEndpoint.h"
 
+#include "FormatParser.h"
 #include "FourChar.h"
 #include "../LogCategories.h"
 
@@ -234,19 +238,27 @@ QVariant MmioEndpoint::value(const QString& key) const
     return m_values.value(key);
 }
 
+QString MmioEndpoint::storedKey(const QString& variableName) const
+{
+    const QString prefix = m_guid.toString(QUuid::WithoutBraces) + QLatin1Char('.');
+    const QString key = prefix + variableName;
+    if (m_values.contains(key)) {
+        return key;
+    }
+    const QString oldKey = prefix + FormatParser::kOldNameMark + variableName;
+    return m_values.contains(oldKey) ? oldKey : key;
+}
+
 QVariant MmioEndpoint::valueForName(const QString& variableName) const
 {
-    const QString key = m_guid.toString(QUuid::WithoutBraces)
-                       + QLatin1Char('.') + variableName;
-    return value(key);
+    QReadLocker locker(&m_lock);
+    return m_values.value(storedKey(variableName));
 }
 
 QDateTime MmioEndpoint::lastUpdate(const QString& variableName) const
 {
-    const QString key = m_guid.toString(QUuid::WithoutBraces)
-                       + QLatin1Char('.') + variableName;
     QReadLocker locker(&m_lock);
-    return m_lastUpdate.value(key);
+    return m_lastUpdate.value(storedKey(variableName));
 }
 
 QStringList MmioEndpoint::variableNames() const
@@ -255,7 +267,10 @@ QStringList MmioEndpoint::variableNames() const
     QStringList names;
     names.reserve(m_values.size());
     for (auto it = m_values.constBegin(); it != m_values.constEnd(); ++it) {
-        names.append(stripGuidPrefix(it.key()));
+        const QString name = stripGuidPrefix(it.key());
+        if (!name.startsWith(FormatParser::kOldNameMark)) {
+            names.append(name);
+        }
     }
     names.sort();
     return names;

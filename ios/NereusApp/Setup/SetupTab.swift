@@ -223,6 +223,10 @@ struct SetupTab: View {
             RecordingSettingsPage(model: app.recordingSettings,
                                   openRecordings: { app.phoneNavigation?.openRecordings() },
                                   phone: app.phoneSettings)
+        case .logbook:
+            LogbookSettingsPage(model: app.logbookSettings, settings: app.phoneSettings)
+                .setupPageTitle(LogbookSettingsPage.title, wraps: true)
+                .toolbarColorScheme(.dark, for: .navigationBar)
         case .about:
             AboutAppPage(buildTag: buildTag)
         }

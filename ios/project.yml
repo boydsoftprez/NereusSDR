@@ -21,7 +21,7 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
-    MARKETING_VERSION: "2026.12.2"
+    MARKETING_VERSION: "2026.12.3"
     # The build number for a build from Xcode's own window. The scripts'
     # builds (device-install.sh) set it to the commit count of HEAD plus 1000, from
     # scripts/build-number.sh, so it rises with every commit.
@@ -51,6 +51,19 @@ targets:
       # where a .metal file in the target would be compiled.
       - path: NereusApp/Resources/Shaders
         type: folder
+        buildPhase: resources
+      # The country file the desktop and the Core build in too
+      # (ios/THIRD-PARTY.md, Data).
+      - path: ../cty.dat
+        buildPhase: resources
+      # Which flag each of its countries has (ios/THIRD-PARTY.md, Data).
+      - path: ../resources/dxcc-flags.csv
+        buildPhase: resources
+      # The outlines of land and of the United States that the desktop's
+      # logbook map draws too (ios/THIRD-PARTY.md, Data).
+      - path: ../resources/maps/land.json
+        buildPhase: resources
+      - path: ../resources/maps/states.json
         buildPhase: resources
       - path: Shared
     dependencies:

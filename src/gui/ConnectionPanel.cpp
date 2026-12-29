@@ -8,6 +8,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - The list names the model and shows a typed-in
+//                 radio once (RadioRows); operatorActed() ends the startup
+//                 wait. Idea by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF), AI-
+//                 assisted via Anthropic Claude Code.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -38,6 +42,9 @@
 //               AI-assisted transformation via Claude Code.
 //   2026-10-22  J.J. Boyd (KG4VCF): the same for its dialogs. With
 //               AI-assisted transformation via Claude Code.
+//   2026-12-25  J.J. Boyd (KG4VCF): a radio saved without ever answering is
+//               asked what it is before it is connected to. Found by Joe
+//               Torrey (WD5Y). AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 /*  ucRadioList.cs
@@ -130,6 +137,8 @@ mw0lge@grange-lane.co.uk
 #include "core/LogCategories.h"
 #include "core/BoardCapabilities.h"
 #include "core/HpsdrModel.h"
+#include "core/RadioIdentityCheck.h"
+#include "core/RadioRows.h"
 
 #include <QCheckBox>
 #include <QVBoxLayout>
@@ -485,6 +494,7 @@ void ConnectionPanel::buildUI()
         "QComboBox { background: #1a2a3a; color: #c8d8e8; border: 1px solid #304050;"
         "  border-radius: 3px; padding: 4px 8px; }"
         "QComboBox::drop-down { border: none; }"
+        "QComboBox::down-arrow { image: url(:/icons/spin-down.svg); width: 10px; height: 10px; }"
         "QComboBox QAbstractItemView { background: #12202e; color: #c8d8e8;"
         "  selection-background-color: #005578; }"));
     connect(m_modelCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
@@ -897,7 +907,7 @@ void ConnectionPanel::applyRowColor(int row, const RadioInfo& info)
 // Populate a table row from a RadioInfo.
 // Column mapping per plan §5.2 and clsDiscoveredRadioPicker.cs (Phase 3Q Task 5):
 //   Col 0 ●  : state pill dot — "●" (U+25CF), colored by StatePill
-//   Col 1 Name: displayName() or BoardCapsTable fallback
+//   Col 1 Name: the operator's name, or the model (RadioRows::shownName)
 //             (clsDiscoveredRadioPicker.cs:112 "Hardware")
 //   Col 2 Board: HPSDRHW enum name
 //   Col 3 Protocol: "P1" / "P2"  (clsDiscoveredRadioPicker.cs:143 "Protocol")
@@ -911,17 +921,10 @@ void ConnectionPanel::populateRow(int row, const RadioInfo& info)
 {
     // Derive display strings — prefer the user-saved name when present
     // (matches what they typed in the Add Radio dialog or detail panel).
-    // Fall back to the board's canonical display name, then to displayName().
-    const QString& capDisplayName =
-        QString::fromUtf8(BoardCapsTable::forBoard(info.boardType).displayName);
-    QString name;
-    if (!info.name.isEmpty()) {
-        name = info.name;
-    } else if (!capDisplayName.isEmpty()) {
-        name = capDisplayName;
-    } else {
-        name = info.displayName();
-    }
+    // Fall back to the model it is, chosen or detected.
+    HPSDRModel chosen = AppSettings::instance().modelOverride(info.macAddress);
+    if (chosen == HPSDRModel::FIRST) { chosen = info.modelOverride; }
+    const QString name = RadioRows::shownName(info, chosen);
 
     // Board string — HPSDRHW enum to friendly name
     QString boardStr;
@@ -1052,20 +1055,18 @@ void ConnectionPanel::highlightMac(const QString& mac)
 
 void ConnectionPanel::onRadioDiscovered(const RadioInfo& info)
 {
-    // Don't add duplicates
-    if (rowForMac(info.macAddress) >= 0) {
-        onRadioUpdated(info);
-        return;
+    if (RadioRows::rememberReportedMac(info)) {
+        AppSettings::instance().saveInBackground();
     }
-
-    // Layer the user-saved name (if any) over the broadcast info — radios
+    // Layer the saved entry (if any) over the broadcast info — radios
     // don't carry a name in their discovery reply, so the saved entry's
-    // user-typed name is the authoritative label for the row.
-    RadioInfo merged = info;
-    if (auto saved = AppSettings::instance().savedRadio(info.macAddress)) {
-        if (!saved->info.name.isEmpty()) {
-            merged.name = saved->info.name;
-        }
+    // user-typed name is the authoritative label for the row. A radio typed
+    // in by address keeps its own row.
+    const RadioInfo merged = RadioRows::rowFor(AppSettings::instance().savedRadios(), info);
+    // Don't add duplicates
+    if (rowForMac(merged.macAddress) >= 0) {
+        showUpdatedRadio(merged);
+        return;
     }
 
     m_discoveredRadios.insert(merged.macAddress, merged);
@@ -1091,32 +1092,25 @@ void ConnectionPanel::onRadioDiscovered(const RadioInfo& info)
 
 void ConnectionPanel::onRadioUpdated(const RadioInfo& info)
 {
-    // Layer the user-saved name (if any) over broadcast info — same merge
-    // as onRadioDiscovered. Refresh-on-broadcast must not clobber the
-    // user-typed label.
-    RadioInfo merged = info;
-    if (auto saved = AppSettings::instance().savedRadio(info.macAddress)) {
-        if (!saved->info.name.isEmpty()) {
-            merged.name = saved->info.name;
-        }
-    }
+    // Same merge and same duplicate rule as a new one. Refresh-on-broadcast
+    // must not clobber the user-typed label.
+    onRadioDiscovered(info);
+}
 
+void ConnectionPanel::showUpdatedRadio(const RadioInfo& merged)
+{
     m_discoveredRadios.insert(merged.macAddress, merged);
     // Phase 3Q Task 5: refresh last-seen timestamp on update
     m_lastSeenMs.insert(merged.macAddress, QDateTime::currentMSecsSinceEpoch());
 
-    int row = rowForMac(merged.macAddress);
-    if (row < 0) {
-        onRadioDiscovered(merged);
-        return;
-    }
-
-    populateRow(row, merged);
+    populateRow(rowForMac(merged.macAddress), merged);
     updateButtonStates();
 }
 
-void ConnectionPanel::onRadioLost(const QString& macAddress)
+void ConnectionPanel::onRadioLost(const QString& reportedMac)
 {
+    const auto typedIn = RadioRows::typedInEntryFor(AppSettings::instance().savedRadios(), reportedMac);
+    const QString macAddress = typedIn ? typedIn->info.macAddress : reportedMac;
     m_discoveredRadios.remove(macAddress);
 
     int row = rowForMac(macAddress);
@@ -1186,13 +1180,44 @@ void ConnectionPanel::onConnectClicked()
     if (info.macAddress.isEmpty()) {
         return;
     }
+    emit operatorActed();
+
+    // Saved without ever answering, with no model chosen: the dropdown's
+    // entry is only a default, so ask the radio before connecting.
+    RadioInfo asSaved = info;
+    if (const HPSDRModel chosen = AppSettings::instance().modelOverride(info.macAddress);
+        chosen != HPSDRModel::FIRST) {
+        asSaved.modelOverride = chosen;
+    }
+    if (RadioIdentityCheck::needsAnswer(asSaved)) {
+        setStatusText(tr("Asking the radio at %1 what it is.").arg(info.address.toString()));
+        m_connectBtn->setEnabled(false);
+        auto* check = new RadioIdentityCheck(m_radioModel->discovery(), asSaved, this);
+        connect(check, &RadioIdentityCheck::answered, this, [this, check](const RadioInfo& answer) {
+            check->deleteLater();
+            if (m_radioModel->connectionState() != ConnectionState::Disconnected) { return; }
+            m_discoveredRadios.insert(answer.macAddress, answer);
+            connectTo(answer);
+        });
+        connect(check, &RadioIdentityCheck::failed, this, [this, check](const QString& reason) {
+            check->deleteLater();
+            setStatusText(reason);
+            updateButtonStates();
+        });
+        check->start();
+        return;
+    }
 
     // Apply model override from dropdown (Phase 3I-RP)
     if (m_modelCombo && m_modelCombo->currentIndex() >= 0) {
         int modelInt = m_modelCombo->itemData(m_modelCombo->currentIndex()).toInt();
         info.modelOverride = static_cast<HPSDRModel>(modelInt);
     }
+    connectTo(info);
+}
 
+void ConnectionPanel::connectTo(const RadioInfo& info)
+{
     if (info.inUse) {
         setStatusText(QStringLiteral("Warning: radio reports in use. Attempting connection anyway."));
     } else {
@@ -1213,11 +1238,12 @@ void ConnectionPanel::onConnectClicked()
     s.setLastConnected(macKey);
     s.save();
 
-    m_radioModel->connectToRadio(info);
+    m_radioModel->connectToRadioForOperator(info);
 }
 
 void ConnectionPanel::onDisconnectClicked()
 {
+    emit operatorActed();
     setStatusText(QStringLiteral("Disconnecting..."));
     m_radioModel->disconnectFromRadio();
 }
@@ -1227,6 +1253,7 @@ void ConnectionPanel::onDisconnectClicked()
 // On OK: saves to AppSettings, adds a row to the table immediately.
 void ConnectionPanel::onAddManuallyClicked()
 {
+    emit operatorActed();
     // Owned by ScopedChildWidget: freed once even if the parent dies in exec().
     ScopedChildWidget<AddCustomRadioDialog> dlgOwner(this);
     AddCustomRadioDialog& dlg = *dlgOwner.get();
@@ -1284,6 +1311,7 @@ void ConnectionPanel::onAddManuallyClicked()
 // existing entry is overwritten in place (no duplicate row).
 void ConnectionPanel::onEditClicked()
 {
+    emit operatorActed();
     const RadioInfo current = selectedRadio();
     if (current.macAddress.isEmpty()) {
         return;
@@ -1344,6 +1372,7 @@ void ConnectionPanel::onEditClicked()
 // Removes the radio from the persistent saved-radio list and from the table.
 void ConnectionPanel::onForgetClicked()
 {
+    emit operatorActed();
     int row = m_radioTable->currentRow();
     if (row < 0) {
         return;

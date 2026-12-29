@@ -1,4 +1,4 @@
-# Lets the person at this computer use USB tuning knobs and controllers in NereusSDR.
+# Lets the person at this computer use USB tuning knobs, controllers and meters in NereusSDR.
 # Copy to /etc/udev/rules.d/, then run: sudo udevadm control --reload-rules && sudo udevadm trigger
 #
 # Icom RC-28, and the RC-28 emulator's own id
@@ -20,3 +20,5 @@ SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1721", ATTRS{idProduct}=="0614", TAG+="ua
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0fd9", ATTRS{idProduct}=="0084", TAG+="uaccess"
 # Ulanzi Dial, which shows up as a keyboard
 SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Ulanzi Dial*", TAG+="uaccess"
+# WaveNode power meter, which NereusSDR only reads
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0403", ATTR{idProduct}=="b028", TAG+="uaccess"

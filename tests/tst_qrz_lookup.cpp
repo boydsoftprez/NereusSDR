@@ -1,6 +1,9 @@
 // no-port-check: NereusSDR-original.
 // QRZ XML lookup: session, encoded password, and the applet card.
 // Modification history (NereusSDR):
+//   2026-12-22 - Lookups through the Core, the way back to this computer's own
+//                 sign-in, and the offer to the Core. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-01 - An expired saved session found by the rotor's quiet lookup
 //                 does not hide the next panel lookup's failure. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Claude Code / Opus 5.5.
@@ -44,11 +47,13 @@
 #include <QUrlQuery>
 
 #include "gui/applets/QrzApplet.h"
-#include "gui/qrz/QrzClient.h"
+#include "core/qrz/QrzClient.h"
 #include "core/AppSettings.h"
 #include "core/GreatCircle.h"
 #include "core/QrzBeam.h"
 #include "models/RotorCommandSink.h"
+#include "models/logbook/ContactInProgress.h"
+#include "fakes/FakeLogbookAccess.h"
 
 #include <cmath>
 
@@ -210,6 +215,14 @@ private slots:
     void quiet_lookup_shares_the_cache_and_sends_no_signal();
     void card_shows_the_beam_and_turns_the_rotor();
     void card_greys_turn_beam_with_the_reason();
+    void lookups_go_through_a_core_that_is_signed_in();
+    void this_computer_looks_up_when_the_core_cannot();
+    void a_refused_core_password_brings_the_form_back();
+    void a_saved_sign_in_is_offered_to_the_core_once();
+    void beside_the_qso_log_it_is_only_the_card();
+    void beside_the_qso_log_it_is_smaller();
+    void beside_the_qso_log_the_core_sign_in_opens_setup();
+    void beside_the_qso_log_this_computer_signs_in_and_out();
 };
 
 void TstQrzLookup::init()
@@ -219,6 +232,7 @@ void TstQrzLookup::init()
     AppSettings::instance().remove(QStringLiteral("Qrz/RememberPassword"));
     AppSettings::instance().remove(QStringLiteral("Qrz/StayLoggedIn"));
     AppSettings::instance().remove(QStringLiteral("Qrz/SessionKey"));
+    AppSettings::instance().remove(QStringLiteral("Qrz/CoreOfferAnswered"));
 }
 
 namespace {
@@ -1181,6 +1195,441 @@ void TstQrzLookup::card_greys_turn_beam_with_the_reason()
     if (!userGrid.isEmpty()) {
         AppSettings::instance().setValue(QStringLiteral("User/GridSquare"), userGrid);
     }
+}
+
+namespace {
+
+const QJsonObject kCoreSignedIn{{"ok", true}, {"signedIn", true}, {"canSignIn", true}, {"state", "ok"}, {"problem", ""}};
+const QJsonObject kCoreWithout{{"ok", true}, {"signedIn", false}, {"canSignIn", true}, {"state", "off"}, {"problem", ""}};
+
+QByteArray redPicture()
+{
+    QImage image(8, 8, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    QByteArray png;
+    QBuffer buffer(&png);
+    buffer.open(QIODevice::WriteOnly);
+    image.save(&buffer, "PNG");
+    return png;
+}
+
+void saveSignIn()
+{
+    AppSettings::instance().setValue(QStringLiteral("Qrz/RememberPassword"), QStringLiteral("True"));
+    AppSettings::instance().setValue(QStringLiteral("Qrz/Username"), QStringLiteral("W4KZO"));
+    AppSettings::instance().setValue(QStringLiteral("Qrz/Password"), QStringLiteral("secret"));
+}
+
+} // namespace
+
+void TstQrzLookup::lookups_go_through_a_core_that_is_signed_in()
+{
+    Script script;
+    Test::FakeLogbookAccess core;
+    core.answer = kCoreSignedIn;
+    QrzApplet applet(nullptr);
+    applet.client()->setTransportForTest(scripted(&script));
+    applet.setLogbook(&core);
+    applet.show();
+    QVERIFY(applet.credentialsAvailable());
+    QVERIFY(!applet.findChild<QWidget*>(QStringLiteral("qrzAccountForm"))->isVisible());
+    QCOMPARE(applet.findChild<QLabel*>(QStringLiteral("qrzSignedIn"))->text(),
+             QStringLiteral("The Core is signed in to QRZ for every device."));
+    QVERIFY(!applet.findChild<QPushButton*>(QStringLiteral("qrzSignOut"))->isEnabled());
+
+    // The one answer has what both the record and the photo are read from.
+    core.answer = QJsonObject{{"ok", true}, {"signedIn", true}, {"found", true}, {"problem", ""}, {"source", "qrz"},
+                              {"photo", QString::fromLatin1(redPicture().toBase64())},
+                              {"record", QJsonObject{{"call", "K1ABCD"}, {"name", "Invented Person"}, {"class", "E"},
+                                                     {"grid", "FN31"}, {"lat", "41.5"}, {"lon", "-72.5"}, {"lotw", "yes"},
+                                                     {"photoUrl", "https://photos.example/a.jpg"}}}};
+    applet.lookup(QStringLiteral("k1abcd"));
+    QCOMPARE(applet.findChild<QLabel*>(QStringLiteral("qrzName"))->text(), QStringLiteral("Invented Person"));
+    QStringList lines;
+    for (QLabel* label : applet.findChildren<QLabel*>(QStringLiteral("qrzDetail"))) { lines << label->text(); }
+    QVERIFY(lines.contains(QStringLiteral("Class Extra")));
+    QVERIFY(lines.contains(QStringLiteral("LoTW yes")));
+    QVERIFY(applet.photoVisibleForTest());
+    QCOMPARE(core.asked.last(), (QJsonObject{{"type", "lookup"}, {"call", "K1ABCD"}, {"photo", true}}));
+
+    // The rotor asks the same way.
+    QString at;
+    applet.lookupQuietly(QStringLiteral("K1ABCD"), [&at](bool found, const QrzRecord& record) {
+        at = found ? record.lat + u',' + record.lon : QString();
+    });
+    QCOMPARE(at, QStringLiteral("41.5,-72.5"));
+
+    // No photo is no error.
+    core.answer.insert("photo", "");
+    applet.lookup(QStringLiteral("K1ABCD"));
+    QVERIFY(!applet.photoVisibleForTest());
+    QVERIFY(applet.photoReasonForTest().isEmpty());
+
+    core.answer = QJsonObject{{"ok", true}, {"signedIn", true}, {"found", false}, {"problem", ""}};
+    applet.lookup(QStringLiteral("K1ABCE"));
+    QCOMPARE(applet.findChild<QLabel*>(QStringLiteral("qrzStatus"))->text(), QStringLiteral("Callsign not found."));
+    QCOMPARE(script.logins + script.lookups, 0);
+}
+
+void TstQrzLookup::this_computer_looks_up_when_the_core_cannot()
+{
+    saveSignIn();
+    Script script;
+    Test::FakeLogbookAccess core;
+    core.answer = kCoreWithout;
+    QrzApplet applet(nullptr);
+    applet.client()->setTransportForTest(scripted(&script));
+    applet.setLogbook(&core);
+    // The Core has no sign-in.
+    applet.lookup(QStringLiteral("AA7BQ"));
+    QCOMPARE(script.lookups, 1);
+    for (const QJsonObject& request : core.asked) { QCOMPARE(request.value("do").toString(), QStringLiteral("state")); }
+    // An older Core.
+    core.setState(LogbookAccess::State::NeedsNewerCore, QStringLiteral("Update the Core."));
+    const qsizetype asked = core.asked.size();
+    applet.lookup(QStringLiteral("W1AW"));
+    QCOMPARE(script.lookups, 2);
+    QCOMPARE(core.asked.size(), asked);
+    // One that is signed in and gets no answer from QRZ.
+    core.answer = kCoreSignedIn;
+    core.setState(LogbookAccess::State::Ready, {});
+    core.answer = QJsonObject{{"ok", false}, {"signedIn", true}, {"found", false}, {"reason", "No answer."}};
+    applet.lookup(QStringLiteral("K1ABCD"));
+    QCOMPARE(core.asked.at(asked + 1).value("type").toString(), QStringLiteral("lookup"));
+    QCOMPARE(script.lookups, 3);
+    QCOMPARE(applet.findChild<QLabel*>(QStringLiteral("qrzName"))->text(), QStringLiteral("FRED \"The Boss\" LLOYD"));
+}
+
+void TstQrzLookup::a_refused_core_password_brings_the_form_back()
+{
+    Test::FakeLogbookAccess core;
+    core.answer = kCoreSignedIn;
+    QrzApplet applet(nullptr);
+    applet.setLogbook(&core);
+    applet.show();
+    core.answer = QJsonObject{{"ok", false}, {"signedIn", true}, {"state", "broken"}, {"reason", "Sign in again."},
+                              {"problem", "Sign in again."}};
+    applet.lookup(QStringLiteral("K1ABCD"));
+    QVERIFY(applet.findChild<QWidget*>(QStringLiteral("qrzAccountForm"))->isVisible());
+    QCOMPARE(applet.findChild<QLabel*>(QStringLiteral("qrzLoginStatus"))->text(), QStringLiteral("Sign in again."));
+}
+
+void TstQrzLookup::a_saved_sign_in_is_offered_to_the_core_once()
+{
+    const auto signInsSent = [](const Test::FakeLogbookAccess& core) {
+        return std::count_if(core.asked.cbegin(), core.asked.cend(), [](const QJsonObject& request) {
+            return request.value("do").toString() == QLatin1String("signIn");
+        });
+    };
+    Test::FakeLogbookAccess core;
+    core.answer = kCoreWithout;
+    Script script;
+    const auto open = [&](QrzApplet& applet) {
+        applet.client()->setTransportForTest(scripted(&script));
+        applet.setLogbook(&core);
+        applet.show();
+        QTRY_COMPARE(applet.findChild<QLabel*>(QStringLiteral("qrzSignedIn"))->text(), QStringLiteral("Signed in as W4KZO"));
+    };
+    const auto offer = [](QrzApplet& applet) { return applet.findChild<QWidget*>(QStringLiteral("qrzCoreOffer")); };
+    const auto press = [](QrzApplet& applet, const char* name) {
+        applet.findChild<QPushButton*>(QString::fromLatin1(name))->click();
+    };
+    {
+        // Nothing is saved here, so there is nothing to offer.
+        QrzApplet applet(nullptr);
+        applet.client()->setTransportForTest(scripted(&script));
+        applet.setLogbook(&core);
+        signInThroughForm(applet);
+        QVERIFY(offer(applet)->isHidden());
+    }
+    saveSignIn();
+    {
+        QrzApplet applet(nullptr);
+        open(applet);
+        QVERIFY(offer(applet)->isVisible());
+        QCOMPARE(applet.findChild<QLabel*>(QStringLiteral("qrzCoreOfferText"))->text(),
+                 QStringLiteral("Use this sign-in on the Core for every device?"));
+        QCOMPARE(signInsSent(core), 0);
+        // The Core could not. The offer stays, with the reason.
+        core.answer = QJsonObject{{"ok", false}, {"reason", "Not kept."}};
+        press(applet, "qrzCoreOfferUse");
+        QCOMPARE(signInsSent(core), 1);
+        QVERIFY(offer(applet)->isVisible());
+        QCOMPARE(applet.findChild<QLabel*>(QStringLiteral("qrzCoreOfferText"))->text(), QStringLiteral("Not kept."));
+        core.answer = kCoreSignedIn;
+        press(applet, "qrzCoreOfferUse");
+        QCOMPARE(core.asked.last(), (QJsonObject{{"type", "service"}, {"service", "qrz"}, {"do", "signIn"},
+                                                 {"user", "W4KZO"}, {"password", "secret"}}));
+        QVERIFY(!offer(applet)->isVisible());
+        // The Core keeps it now, so nothing readable is left here.
+        QVERIFY(!applet.findChild<QPushButton*>(QStringLiteral("qrzSignOut"))->isEnabled());
+        QVERIFY(!AppSettings::instance().contains(QStringLiteral("Qrz/Password")));
+        QVERIFY(!AppSettings::instance().contains(QStringLiteral("Qrz/SessionKey")));
+    }
+    saveSignIn();
+    AppSettings::instance().remove(QStringLiteral("Qrz/CoreOfferAnswered"));
+    core.answer = kCoreWithout;
+    {
+        QrzApplet applet(nullptr);
+        open(applet);
+        QVERIFY(offer(applet)->isVisible());
+        press(applet, "qrzCoreOfferNotNow");
+        QVERIFY(!offer(applet)->isVisible());
+    }
+    QrzApplet later(nullptr);
+    open(later);
+    QVERIFY(!offer(later)->isVisible());
+    QCOMPARE(signInsSent(core), 2);
+}
+
+namespace {
+// Of the named widgets, those that can be seen.
+QStringList seen(const QrzApplet& applet, const QStringList& names)
+{
+    QStringList out;
+    for (const QString& name : names) {
+        const auto* const widget = applet.findChild<QWidget*>(name);
+        if (!widget) { return {QStringLiteral("no ") + name}; }
+        if (widget->isVisible()) { out << name; }
+    }
+    return out;
+}
+const QStringList kBox{"qrzCall", "qrzLookupButton", "qrzClearButton"};
+QString statusOf(const QrzApplet& applet) { return applet.findChild<QLabel*>(QStringLiteral("qrzStatus"))->text(); }
+} // namespace
+
+void TstQrzLookup::beside_the_qso_log_it_is_only_the_card()
+{
+    Test::FakeLogbookAccess core;
+    core.answer = kCoreSignedIn;
+    ContactInProgress contact;
+    contact.setLogbook(&core);
+    QrzApplet applet(nullptr);
+    applet.setLogbook(&core);
+    applet.setContact(&contact);
+    applet.show();
+    applet.activateWindow();
+    const QJsonObject record{{"call", "K1ABCD"}, {"name", "Invented Person"}, {"grid", "FN31"}};
+    contact.setCall(QStringLiteral("K1ABCD"));
+    contact.answerLookup(QStringLiteral("K1ABCD"), true, record, {});
+    QCOMPARE(seen(applet, kBox), kBox);
+    applet.findChild<QLineEdit*>(QStringLiteral("qrzCall"))->setFocus();
+
+    applet.setCardOnly(true);
+    QCOMPARE(seen(applet, kBox + QStringList{"qrzSignedIn", "qrzSignOut", "qrzSetupChange"}), QStringList());
+    const QStringList card{"qrzName", "qrzDetails", "qrzTurnBeam", "qrzOpenPage"};
+    const QStringList line{"qrzStatus"}; // The QSO Log has the callsign, so not above a card.
+    QCOMPARE(seen(applet, card + line), card);
+    QVERIFY(applet.findChild<QPushButton*>(QStringLiteral("qrzOpenPage"))->isEnabled());
+    // Nothing got the focus of the box, least of all Turn beam.
+    QVERIFY(!applet.focusWidget() || !applet.focusWidget()->hasFocus());
+
+    contact.clear();
+    QCOMPARE(statusOf(applet), QStringLiteral("Enter a callsign in the QSO Log."));
+    applet.resize(400, 600);
+    const auto* const status = applet.findChild<QLabel*>(QStringLiteral("qrzStatus"));
+    const auto top = [&applet, status] { return status->mapTo(&applet, QPoint()).y(); };
+    QTRY_COMPARE(top(), 4); // The panel's margin.
+    applet.setCardOnly(false);
+    QTRY_VERIFY(top() > 200);
+    QCOMPARE(statusOf(applet), QStringLiteral("Enter a callsign."));
+    applet.setCardOnly(true);
+    QCOMPARE(statusOf(applet), QStringLiteral("Enter a callsign in the QSO Log."));
+
+    // The other words are the same as with the box.
+    core.holds = true;
+    contact.setCall(QStringLiteral("K1ABCE"));
+    contact.lookUpNow();
+    QCOMPARE(statusOf(applet), QStringLiteral("Looking up K1ABCE..."));
+    QCOMPARE(seen(applet, card + line), line);
+    contact.answerLookup(QStringLiteral("K1ABCE"), false, {}, {});
+    QCOMPARE(statusOf(applet), QStringLiteral("Callsign not found."));
+    QCOMPARE(seen(applet, line), line);
+    contact.setCall(QStringLiteral("K1ABCF"));
+    contact.lookUpNow();
+    contact.answerLookup(QStringLiteral("K1ABCF"), false, {}, QStringLiteral("No answer."));
+    QCOMPARE(statusOf(applet), QStringLiteral("No answer."));
+    QCOMPARE(seen(applet, line), line);
+    // With a notice the line stays.
+    contact.setCall(QStringLiteral("K1ABCD"));
+    contact.answerLookup(QStringLiteral("K1ABCD"), true, record, QStringLiteral("A notice."));
+    QCOMPARE(seen(applet, line + card), line + card);
+    QCOMPARE(statusOf(applet), QStringLiteral("K1ABCD"));
+    contact.clear();
+    core.holds = false;
+
+    // Lookup on QRZ from a spot.
+    core.answer = QJsonObject{{"ok", true}, {"signedIn", true}, {"found", true}, {"problem", ""}, {"record", record}};
+    applet.lookup(QStringLiteral("k1abcd"));
+    QCOMPARE(contact.call(), QStringLiteral("K1ABCD"));
+    QCOMPARE(applet.findChild<QLabel*>(QStringLiteral("qrzName"))->text(), QStringLiteral("Invented Person"));
+    QCOMPARE(seen(applet, card + line), card);
+    // The rotor's own.
+    bool found = false;
+    applet.lookupQuietly(QStringLiteral("K1ABCG"), [&found](bool is, const QrzRecord&) { found = is; });
+    QVERIFY(found);
+    QCOMPARE(contact.call(), QStringLiteral("K1ABCD"));
+
+    applet.setCardOnly(false);
+    QCOMPARE(seen(applet, kBox + card + line), kBox + card + line);
+    QCOMPARE(applet.findChild<QLineEdit*>(QStringLiteral("qrzCall"))->text(), QStringLiteral("K1ABCD"));
+    QCOMPARE(applet.findChild<QLabel*>(QStringLiteral("qrzSignedIn"))->text(),
+             QStringLiteral("The Core is signed in to QRZ for every device."));
+}
+
+void TstQrzLookup::beside_the_qso_log_it_is_smaller()
+{
+    Test::FakeLogbookAccess core;
+    core.answer = kCoreSignedIn;
+    ContactInProgress contact;
+    contact.setLogbook(&core);
+    QrzApplet applet(nullptr);
+    applet.setLogbook(&core);
+    applet.setContact(&contact);
+    applet.show();
+    const auto look = [&applet] {
+        QStringList out;
+        for (const QWidget* const part : applet.findChildren<QWidget*>()) { out << part->objectName() + part->styleSheet(); }
+        return out;
+    };
+    const auto px = [&applet](const char* name) {
+        auto* const part = applet.findChild<QWidget*>(QString::fromLatin1(name));
+        part->ensurePolished();
+        return part->font().pixelSize();
+    };
+    QByteArray png;
+    QBuffer buffer(&png);
+    buffer.open(QIODevice::WriteOnly);
+    QImage picture(400, 300, QImage::Format_RGB32);
+    picture.fill(Qt::red);
+    QVERIFY(picture.save(&buffer, "PNG"));
+    applet.setImageTransportForTest([&png](const QUrl&, const QrzApplet::ImageHandler& deliver) { deliver(png, {}); });
+    const auto answer = [&contact](const char* call, const char* photo) {
+        const QString asked = QString::fromLatin1(call);
+        contact.setCall(asked);
+        contact.answerLookup(asked, true, {{"call", asked}, {"name", "Invented Person"}, {"mailQsl", "no"}, {"lotw", "yes"}, {"photoUrl", photo}}, {});
+    };
+    answer("K1ABCD", "https://example.invalid/a.png");
+    contact.setPhoto(QStringLiteral("K1ABCD"), png);
+    const auto* const photo = applet.findChild<QLabel*>(QStringLiteral("qrzPhoto"));
+    QCOMPARE(photo->size(), QSize(220, 165));
+    const auto flags = [&applet] { return applet.findChildren<QLabel*>(QStringLiteral("qrzDetail")).constLast()->text(); };
+    const QStringList large = look();
+    QCOMPARE(flags(), QStringLiteral("Paper QSL no    LoTW yes"));
+    QCOMPARE(px("qrzName"), 22);
+    QCOMPARE(px("qrzDetail"), 17);
+
+    applet.setCardOnly(true);
+    QCOMPARE(flags(), QStringLiteral("Paper QSL no    LoTW yes").replace(QRegularExpression("(?<=\\w) (?=\\w)"), QString(QChar::Nbsp)));
+    QCOMPARE(px("qrzName"), 12);
+    for (const char* name : {"qrzDetail", "qrzStatus", "qrzLoginStatus", "qrzRememberPassword", "qrzRememberNote"}) {
+        QCOMPARE(px(name), 11);
+    }
+    QCOMPARE(px("qrzUsername"), 12); // As the fields of the QSO Log.
+    QVERIFY(applet.photoVisibleForTest());
+    QCOMPARE(photo->size(), QSize(114, 86));
+    // What comes later too.
+    answer("K1ABCE", "");
+    QCOMPARE(px("qrzDetail"), 11);
+    QCOMPARE(photo->width(), 110); // The words in its place.
+    answer("K1ABCD", "https://example.invalid/a.png");
+    contact.setPhoto(QStringLiteral("K1ABCD"), png);
+    QCOMPARE(photo->size(), QSize(114, 86));
+
+    applet.setCardOnly(false);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete); // The lines of before.
+    QStringList now = look();
+    QStringList before = large;
+    now.sort();
+    before.sort();
+    QCOMPARE(now, before);
+    QCOMPARE(flags(), QStringLiteral("Paper QSL no    LoTW yes"));
+    QCOMPARE(px("qrzName"), 22);
+    QCOMPARE(px("qrzDetail"), 17);
+    QCOMPARE(photo->size(), QSize(220, 165));
+}
+
+void TstQrzLookup::beside_the_qso_log_the_core_sign_in_opens_setup()
+{
+    Test::FakeLogbookAccess core;
+    core.answer = kCoreWithout;
+    QrzApplet applet(nullptr);
+    applet.setLogbook(&core);
+    applet.show();
+    const QStringList own{"qrzUsername", "qrzPassword", "qrzSignIn", "qrzBrowserCall", "qrzBrowserOpenPage"};
+    applet.setCardOnly(true);
+    QCOMPARE(seen(applet, kBox + own), QStringList());
+    QCOMPARE(seen(applet, {"qrzSetUp", "qrzLoginStatus"}), (QStringList{"qrzSetUp", "qrzLoginStatus"}));
+    QSignalSpy setup(&applet, &QrzApplet::setupWanted);
+    applet.findChild<QPushButton*>(QStringLiteral("qrzSetUp"))->click();
+    QCOMPARE(setup.count(), 1);
+    QCOMPARE(seen(applet, own), QStringList());
+    applet.setCardOnly(false);
+    QCOMPARE(seen(applet, own), (QStringList{"qrzBrowserCall", "qrzBrowserOpenPage"}));
+
+    // Signed in there, the station of the entry follows by itself.
+    applet.setCardOnly(true);
+    ContactInProgress contact;
+    contact.setLogbook(&core);
+    applet.setContact(&contact);
+    contact.setCall(QStringLiteral("K1ABCD"));
+    contact.answerLookup(QStringLiteral("K1ABCD"), false, {}, QStringLiteral("QRZ is not set up."));
+    QCOMPARE(seen(applet, {"qrzSetUp", "qrzStatus"}), QStringList{"qrzSetUp"});
+    core.answer = kCoreSignedIn;
+    core.answer.insert("found", true);
+    core.answer.insert("record", QJsonObject{{"call", "K1ABCD"}, {"name", "Invented Person"}});
+    core.setState(LogbookAccess::State::Ready, {});
+    QCOMPARE(seen(applet, {"qrzSetUp", "qrzStatus", "qrzName"}), QStringList{"qrzName"});
+    QCOMPARE(applet.findChild<QLabel*>(QStringLiteral("qrzName"))->text(), QStringLiteral("Invented Person"));
+}
+
+void TstQrzLookup::beside_the_qso_log_this_computer_signs_in_and_out()
+{
+    Script script;
+    QrzApplet applet(nullptr); // No Core that keeps a sign-in.
+    applet.client()->setTransportForTest(scripted(&script));
+    applet.show();
+    applet.setCardOnly(true);
+    const QStringList own{"qrzUsername", "qrzPassword", "qrzSignIn"};
+    auto* const open = applet.findChild<QPushButton*>(QStringLiteral("qrzSetUp"));
+    QVERIFY(open->isVisible());
+    QVERIFY(open->toolTip().isEmpty()); // It does not open Setup here.
+    QCOMPARE(seen(applet, own + QStringList{"qrzBrowserCall"}), QStringList());
+    QSignalSpy setup(&applet, &QrzApplet::setupWanted);
+    ContactInProgress contact;
+    applet.setContact(&contact);
+    contact.setCall(QStringLiteral("AA7BQ"));
+    contact.answerLookup(QStringLiteral("AA7BQ"), false, {}, QStringLiteral("QRZ is not set up."));
+    open->click();
+    QCOMPARE(setup.count(), 0);
+    QCOMPARE(seen(applet, own), own);
+    signInThroughForm(applet);
+    QCOMPARE(script.lookups, 1);
+    QCOMPARE(statusOf(applet), QStringLiteral("AA7BQ"));
+    QVERIFY(applet.findChild<QWidget*>(QStringLiteral("qrzName"))->isVisible());
+    contact.clear();
+    QCOMPARE(seen(applet, own + QStringList{"qrzSetUp"}), QStringList());
+    QCOMPARE(statusOf(applet), QStringLiteral("Enter a callsign in the QSO Log."));
+    QCOMPARE(applet.findChild<QLabel*>(QStringLiteral("qrzSignedIn"))->text(), QStringLiteral("Signed in as W4KZO"));
+    auto* const out = applet.findChild<QPushButton*>(QStringLiteral("qrzSignOut"));
+    QVERIFY(out->isVisible() && out->isEnabled());
+
+    // Also while the Core is signed in too.
+    Test::FakeLogbookAccess core;
+    core.answer = kCoreSignedIn;
+    applet.setLogbook(&core);
+    QCOMPARE(applet.findChild<QLabel*>(QStringLiteral("qrzSignedIn"))->text(), QStringLiteral("Signed in as W4KZO"));
+    QVERIFY(out->isVisible() && out->isEnabled());
+    applet.setCardOnly(false);
+    QCOMPARE(applet.findChild<QLabel*>(QStringLiteral("qrzSignedIn"))->text(),
+             QStringLiteral("The Core is signed in to QRZ for every device. This computer is signed in as W4KZO too."));
+    applet.setCardOnly(true);
+    applet.setLogbook(nullptr);
+
+    out->click();
+    QVERIFY(!applet.credentialsAvailable());
+    QCOMPARE(seen(applet, own + QStringList{"qrzSignOut"}), QStringList());
+    QVERIFY(open->isVisible());
 }
 
 QTEST_MAIN(TstQrzLookup)

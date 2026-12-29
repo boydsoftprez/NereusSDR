@@ -10,6 +10,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: The dBFS numbers of the live spectrum sit clear of the gain
+//               arrow, and only as many show as fit. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 //   2026-12-12 — Preserve the press frequency during vertical point drags
 //                 (#173). J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-10-02 — Native editor presentation, width gestures and exact runtime
@@ -592,8 +595,44 @@ int ParametricEqWidget::computedPlotMarginRight() const {
     int m = m_plotMarginRight;
     int gainNeed = m_globalHandleXOffset + (m_globalHandleSize * 2) + m_globalHitExtra + 6;
     if (gainNeed > m) m = gainNeed;
+    // NereusSDR: room for the live spectrum's numbers beside the arrow. Sized
+    // for the longest one, so the graph does not move when the floor changes.
+    if (m_spectrumVisible) {
+        const QFontMetrics fm(spectrumLabelFont());
+        m = std::max(m, spectrumLabelOffset() + fm.horizontalAdvance(QStringLiteral("-120")) + 4);
+    }
     if (m < 10) m = 10;
     return m;
+}
+
+QFont ParametricEqWidget::spectrumLabelFont() const
+{
+    QFont small = font();
+    small.setPointSizeF(std::max(6.5, small.pointSizeF() - 2.0));
+    return small;
+}
+
+int ParametricEqWidget::spectrumLabelOffset() const
+{
+    // drawGlobalGainHandle's arrow spans the offset plus its size.
+    return m_globalHandleXOffset + m_globalHandleSize + 4;
+}
+
+QVector<ParametricEqWidget::SpectrumLabel> ParametricEqWidget::spectrumLabels(const QRect& plot) const
+{
+    QVector<SpectrumLabel> labels;
+    const int span = -m_spectrumFloorDb;
+    if (!m_spectrumVisible || span <= 0) { return labels; }
+    const QFontMetrics fm(spectrumLabelFont());
+    int step = 20;
+    while (step < span && static_cast<double>(step) * plot.height() / span < fm.height() + 1) { step *= 2; }
+    const int x = plot.right() + spectrumLabelOffset();
+    for (int db = 0; db >= m_spectrumFloorDb; db -= step) {
+        const double norm = static_cast<double>(db - m_spectrumFloorDb) / span;
+        const int y = static_cast<int>(std::lround(plot.bottom() - norm * plot.height()));
+        labels.append({db, QRect(x, y - fm.height() / 2, fm.horizontalAdvance(QStringLiteral("-120")), fm.height())});
+    }
+    return labels;
 }
 
 // From Thetis ucParametricEq.cs:3365-3382 [v2.10.3.13].
@@ -2524,27 +2563,12 @@ void ParametricEqWidget::drawSpectrum(QPainter& g, const QRect& plot)
 // hidden under the band paint or the curve line.
 void ParametricEqWidget::drawSpectrumLabels(QPainter& g, const QRect& plot)
 {
-    if (!m_spectrumVisible) { return; }
-    const double floorDb = static_cast<double>(m_spectrumFloorDb);
-    const double spanDb = 0.0 - floorDb;
-    if (spanDb <= 0.0) { return; }
-
+    // Right margin, mirroring the gain labels in the left margin.
     g.save();
-    QFont small = g.font();
-    small.setPointSizeF(std::max(6.5, small.pointSizeF() - 2.0));
-    g.setFont(small);
-    const QColor text(0, 210, 245, 200);
-    // Right margin, mirroring the gain labels in the left margin. The global
-    // gain handle sits at the plot edge, so start clear of it.
-    const int x = plot.right() + 12;
-    const int width = std::min(40, this->width() - x - 2);
-    if (width < 20) { g.restore(); return; }
-    for (int db = 0; db >= m_spectrumFloorDb; db -= 20) {
-        const double norm = (static_cast<double>(db) - floorDb) / spanDb;
-        const int y = static_cast<int>(std::lround(plot.bottom() - norm * plot.height()));
-        const QRect box(x, y - 8, width, 16);
-        g.setPen(text);
-        g.drawText(box, Qt::AlignLeft | Qt::AlignVCenter, QString::number(db));
+    g.setFont(spectrumLabelFont());
+    g.setPen(QColor(0, 210, 245, 200));
+    for (const SpectrumLabel& label : spectrumLabels(plot)) {
+        g.drawText(label.box, Qt::AlignLeft | Qt::AlignVCenter, QString::number(label.db));
     }
     g.restore();
 }

@@ -401,6 +401,12 @@ private:
     // Enables the row while the Core takes its edits; otherwise disables it
     // with the plain reason the object carries.
     void applyRemoteStepAttAvailability();
+    // The RX1 preamp check box and its copies: disabled and unchecked with
+    // the reason where the radio does not act on it
+    // (BoardCapabilities::rx1PreampSwitchable), else as the row allows.
+    void applyRx1PreampAvailability();
+    // Whether the check box takes edits now; `reason` is why not.
+    bool rx1PreampAvailable(QString* reason) const;
     // Shows the object's values in the row (signals blocked).
     void showRemoteStepAttValues();
     // R-R3-46 / R-R3-11: the S-ATT value of this slice's own ADC (the other
@@ -601,7 +607,8 @@ private:
     QHBoxLayout* m_ovlRow{nullptr};
 
     // Phase 3P-B Task 10: RX1 preamp toggle for dual-ADC boards only.
-    // Visible only when BoardCapabilities::p2PreampPerAdc=true.
+    // Visible only when BoardCapabilities::p2PreampPerAdc=true; enabled only
+    // when the radio acts on it (rx1PreampSwitchable).
     QCheckBox*   m_rx1PreampToggle{nullptr};
 };
 

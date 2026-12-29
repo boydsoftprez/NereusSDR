@@ -460,11 +460,12 @@ private slots:
         QVERIFY(!pageIdsOf(v13).contains("dsp.filterPresets"));
         QVERIFY(!QJsonDocument(v13).toJson().contains("coverageV15"));
         QVERIFY(v13.value("coverage").toString().startsWith("partial: Filter Presets"));
-        // Version 15 includes the two new NNR availability readouts.
+        // Version 15 includes the two new NNR availability readouts and the
+        // automatic notch's five rows.
         const QJsonObject v15 = projectedCategory(dsp, 15);
         QCOMPARE(v15.value("version"), QJsonValue(15));
-        QCOMPARE(controlCount(v15, 0), 138);
-        QCOMPARE(controlCount(v15, 15), 33);
+        QCOMPARE(controlCount(v15, 0), 143);
+        QCOMPARE(controlCount(v15, 15), 38);
         QCOMPARE(controlById(v15, "dsp.nrAnf.nnrModelSlot").value("choices").toArray(),
                  (QJsonArray{"Voice Standard", "Voice Premium", "CW Standard", "CW Premium"}));
         for (int slot : {2, 3}) {
@@ -1497,8 +1498,18 @@ private slots:
                 QVERIFY(SetupDescriptionService::validatePaV14Control(raw.toObject()));
             }
         }
-        QVERIFY(!SetupDescriptionService::fitCategoryForVersion(service.pa(), 19)
-                     .contains("availability"));
+        // Only the two columns nothing reads for power (Max W, Use Max) say
+        // they are disabled; no control or row carries the on-air lock.
+        const auto carriesLock = [](const QJsonObject& control) {
+            if (control.contains("availability")) { return true; }
+            for (const QJsonValue& row : control.value("rows").toArray()) {
+                if (row.toObject().contains("availability")) { return true; }
+            }
+            return false;
+        };
+        for (const QJsonValue& raw : gainRows(service.pa(), 19, false)) {
+            QVERIFY(!carriesLock(raw.toObject()));
+        }
 
         // A band with no PA values (-1): every band is locked.
         service.setPaOnAirState(true, -1);
@@ -1519,7 +1530,7 @@ private slots:
         service.setPaOnAirState(false, -1);
         QCOMPARE(paSpy.count(), 2);
         for (const QJsonValue& raw : gainRows(service.pa(), 20, false)) {
-            QVERIFY(!QJsonDocument(raw.toObject()).toJson().contains("availability"));
+            QVERIFY(!carriesLock(raw.toObject()));
         }
         const quint32 offRevision = service.revision();
         service.noteTransmitHolderChanged();
@@ -2177,7 +2188,7 @@ private slots:
         const QString kAtTheCore = QStringLiteral(
             "Radio speaker at the Core (shared with every window and the phone)");
         const QString kAmplifierTip = QStringLiteral(
-            "The radio's built-in amplifier for its speaker jacks. Muting the radio speaker also switches it off. Off while transmitting keeps it on for CW and Tune, so you still hear the sidetone. Switching it can make a pop. Greyed out when the radio has no switchable speaker amplifier.");
+            "The radio's built-in amplifier for its speaker jacks. Muting the radio speaker also switches it off. Off while transmitting keeps it on for CW and Tune, so you still hear the sidetone. Switching it can make a pop. Grayed out when the radio has no switchable speaker amplifier.");
         const auto radio = [](const char* name) {
             return QJsonObject{{"property", QJsonObject{{"object", "radio"}, {"name", name}}}};
         };

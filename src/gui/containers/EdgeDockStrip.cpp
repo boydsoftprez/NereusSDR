@@ -85,6 +85,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - Keep this width: applyKeptWidths, othersFillWidth.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-05 - Blank Canvas: no edge docking at all (JJ: remove it
 //                 entirely). No Move to Edge in the container menu, and no
 //                 edge or strip takes a drop while arranging. J.J. Boyd
@@ -135,6 +137,7 @@
 #include <QSplitterHandle>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <cmath>
 
 namespace NereusSDR {
@@ -379,6 +382,28 @@ void EdgeDockStrip::setExtents(const QList<int>& extents)
 {
     if (extents.size() == m_splitter->count()) {
         m_splitter->setSizes(extents);
+    }
+}
+
+bool EdgeDockStrip::othersFillWidth(const QWidget* w) const
+{
+    const QList<QWidget*> shown = shownContainers();
+    return std::any_of(shown.cbegin(), shown.cend(), [w](const QWidget* other) {
+        const auto* c = qobject_cast<const ContainerWidget*>(other);
+        return other != w && (c == nullptr || c->keptWidth() <= 0);
+    });
+}
+
+void EdgeDockStrip::applyKeptWidths()
+{
+    // A strip along the top or bottom only: a side strip's panels are as
+    // wide as the strip. One shown panel has to fill the rest, or the strip
+    // would end in a gap; until there is one, the kept widths wait.
+    const bool applies = orientation() == Qt::Horizontal && othersFillWidth(nullptr);
+    for (QWidget* w : containers()) {
+        if (auto* c = qobject_cast<ContainerWidget*>(w)) {
+            c->holdKeptWidth(applies);
+        }
     }
 }
 
@@ -703,6 +728,7 @@ void EdgeDockArea::refreshLayout()
 {
     for (DockEdge edge : kEdges) {
         const int i = indexOf(edge);
+        strip(edge)->applyKeptWidths();
         const bool shown = strip(edge)->hasShownContainer() && !m_collapsed[i];
         m_shown[i] = shown;
         if (strip(edge)->isHidden() == shown) {

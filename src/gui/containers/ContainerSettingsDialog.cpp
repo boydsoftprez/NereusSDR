@@ -8,6 +8,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - "Text" and "Text box" in the add lists. Idea by
+//                 Joe Torrey (WD5Y). J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-13 - Per-meter ANAN menu and focused settings.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-16 - A frequency lock added to a free canvas starts square.
@@ -56,6 +59,12 @@
 //                 Panels, Panel sections, Longpath instruments); a heading
 //                 row cannot be selected and Add on it adds nothing.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-26 - The wheel over a drop-down or number box in Properties
+//                 scrolls the page. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-12-26 - The resize grip is made when the window shows, so it opens
+//                 in the corner on a monitor of any scale. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-26 - Paste settings onto an LED keeps the target's own guid,
 //                 so its 4-character ID (named by text overlay gates) does
 //                 not change. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
@@ -353,8 +362,13 @@ mw0lge@grange-lane.co.uk
 #include <QStringList>
 #include <QDoubleSpinBox>
 #include <QSpinBox>
+#include <QAbstractSpinBox>
+#include "gui/widgets/NumberBoxGuard.h"
 #include <QMessageBox>
 #include <QSet>
+#include <QShowEvent>
+#include <QSizeGrip>
+#include <QTimer>
 #include <optional>
 #include <QClipboard>
 #include <QApplication>
@@ -486,7 +500,6 @@ ContainerSettingsDialog::ContainerSettingsDialog(ContainerWidget* container,
     // the opening size shows the typical editor comfortably.
     setMinimumSize(960, 600);
     resize(1200, 900);
-    setSizeGripEnabled(true);
 
     if (m_manager && m_manager->workspaceStore()) {
         // Workspace preview: Apply commits through the manager, as the
@@ -533,6 +546,38 @@ ContainerSettingsDialog::ContainerSettingsDialog(ContainerWidget* container,
 ContainerSettingsDialog::~ContainerSettingsDialog()
 {
     qDeleteAll(m_workingItems);
+}
+
+void ContainerSettingsDialog::passWheelToPage(QWidget* page)
+{
+    for (QComboBox* combo : page->findChildren<QComboBox*>()) { combo->installEventFilter(this); }
+    for (QAbstractSpinBox* box : page->findChildren<QAbstractSpinBox*>()) { NumberBoxGuard::attach(box); }
+}
+
+bool ContainerSettingsDialog::eventFilter(QObject* watched, QEvent* event)
+{
+    // An open list has a window of its own and still scrolls.
+    if (event->type() == QEvent::Wheel && qobject_cast<QComboBox*>(watched) != nullptr) {
+        event->ignore();
+        return true;
+    }
+    return QDialog::eventFilter(watched, event);
+}
+
+void ContainerSettingsDialog::showEvent(QShowEvent* event)
+{
+    QDialog::showEvent(event);
+    if (isSizeGripEnabled()) { return; }
+    // The previews are native windows, so the grip beside them is one too.
+    // Made before the window is on its monitor, it keeps the place and size
+    // that the main monitor's scale gave it: partway across, until a resize.
+    QTimer::singleShot(0, this, [this] {
+        setSizeGripEnabled(true);
+        if (auto* grip = findChild<QSizeGrip*>(QString(), Qt::FindDirectChildrenOnly)) {
+            grip->show();
+            grip->raise();
+        }
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -901,6 +946,8 @@ void ContainerSettingsDialog::populateAvailableList()
         {"ROTATOR",        "Rotator"},
         {"SOLID",          "Solid Color"},
         {"SPACER",         "Spacer"},
+        {ContainerContentRegistry::kPlainTextCreationId, "Text"},
+        {ContainerContentRegistry::kTextBoxCreationId, "Text Box"},
         {"TEXTOVERLAY",    "Text Overlay"},
         {"VFODISPLAY",     "VFO Display"},
         {"WEBIMAGE",       "Web Image"},
@@ -1562,6 +1609,7 @@ void ContainerSettingsDialog::onItemSelectionChanged()
             m_contentEditor->setTabGroups(DockPresentation::groups(c));
             m_contentEditor->setEntry(entry);
             styleSelectorPopups(m_contentEditor);
+            passWheelToPage(m_contentEditor);
             scroll->setWidget(m_contentEditor); m_currentTypeEditor=scroll; m_propertyStack->addWidget(scroll); m_propertyStack->setCurrentWidget(scroll);
             findChild<QPushButton*>("duplicateContent")->setEnabled(!entry.typeId.startsWith("applet:") && !c.locked);
             m_btnRemove->setText(entry.typeId.startsWith("applet:")?tr("Return / hide view"):tr("Remove object"));
@@ -1607,6 +1655,7 @@ void ContainerSettingsDialog::onItemSelectionChanged()
     }
 
     styleSelectorPopups(editor);
+    passWheelToPage(editor);
 
     // Phase 3G-6 block 4b: wrap every editor page in a QScrollArea
     // so tall editors (NeedleItemEditor with 26+ rows + calibration
@@ -1746,6 +1795,8 @@ void ContainerSettingsDialog::onAddItem()
     QMenu* indicatorsMenu = menu->addMenu(QStringLiteral("Indicators"));
     indicatorsMenu->setStyleSheet(menu->styleSheet());
     indicatorsMenu->addAction(QStringLiteral("LED Indicator"), this, [this]{ addNewItem(QStringLiteral("LED")); });
+    indicatorsMenu->addAction(QStringLiteral("Text"), this, [this]{ addNewItem(QString::fromLatin1(ContainerContentRegistry::kPlainTextCreationId)); });
+    indicatorsMenu->addAction(QStringLiteral("Text Box"), this, [this]{ addNewItem(QString::fromLatin1(ContainerContentRegistry::kTextBoxCreationId)); });
     indicatorsMenu->addAction(QStringLiteral("Text Readout"),  this, [this]{ addNewItem(QStringLiteral("TEXT")); });
     indicatorsMenu->addAction(QStringLiteral("Clock"),         this, [this]{ addNewItem(QStringLiteral("CLOCK")); });
     indicatorsMenu->addAction(QStringLiteral("Text Overlay"),  this, [this]{ addNewItem(QStringLiteral("TEXTOVERLAY")); });
@@ -1936,6 +1987,7 @@ void ContainerSettingsDialog::addNewItem(const QString& typeTag)
             QSize initial(qMax(320,m_preview?m_preview->width():320),160);
             if(typeTag==QLatin1String("control.lock")) {initial=frequencyLockControlSize();}
             else if(typeTag.startsWith("control.")) {initial=singleContainerControlSize();}
+            else if(typeTag.startsWith("text.")) {initial=QSize(260,120);}
             // A type may ask for its own height (a Phone/CW copy, to hold either page).
             else if(const QSize reported=m_manager->contentRegistry()->newEntryCanvasSize(entry); reported.isValid()) {initial=QSize(qMax(initial.width(),reported.width()),reported.height());}
             c.contents.last().setFreeCanvasRect(QRectF(QPointF(0,bottom+20),QSizeF(initial)));

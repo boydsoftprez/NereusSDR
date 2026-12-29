@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - American spelling in the words shown. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-10-26 - Colour swatches show the colour drawn and say when it
 //                 follows the workspace look (ItemColourLook::paintSwatch).
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -381,7 +383,7 @@ void FilterDisplayItemEditor::buildThetisSettings()
     });
     m_refreshers.push_back([frames](const F& f) { frames->setValue(f.waterfallFrameInterval()); });
 
-    checkRow(QStringLiteral("Grey when not active"), QStringLiteral("filterGreyWhenNotActive"),
+    checkRow(QStringLiteral("Gray when not active"), QStringLiteral("filterGreyWhenNotActive"),
              &F::greyWhenNotActive, &F::setGreyWhenNotActive);
     checkRow(QStringLiteral("Snap lines"), QStringLiteral("filterSnapLines"),
              &F::snapLines, &F::setSnapLines);

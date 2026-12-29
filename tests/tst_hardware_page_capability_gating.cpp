@@ -132,6 +132,13 @@ private slots:
 
         QCOMPARE(page.tabTextForTest(HardwarePage::Tab::OcOutputs),
                  QStringLiteral("Hermes Lite Control"));
+
+        // The pin page sends you to the filter board's tab by its own name.
+        const QString filterTab = page.tabTextForTest(HardwarePage::Tab::Hl2IoBoard);
+        const auto* hint = page.findChild<QLabel*>(QStringLiteral("ocN2adrHint"));
+        QVERIFY(hint && !hint->isHidden());
+        QCOMPARE(hint->text(), QStringLiteral("N2ADR Filter (HL2): Hardware Config → %1").arg(filterTab));
+        QVERIFY(hint->toolTip().contains(QStringLiteral("the %1 tab").arg(filterTab)));
     }
 
     // Non-HL2 boards retain the standard "OC Outputs" title.

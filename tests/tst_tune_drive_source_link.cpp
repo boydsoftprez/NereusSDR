@@ -16,6 +16,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - Pulsed TUNE refused from an app that did not declare it.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-21 - Written for NereusSDR by J.J. Boyd (KG4VCF), with
 //                AI-assisted implementation via Anthropic Claude Code.
 // =================================================================
@@ -137,6 +139,24 @@ private slots:
         QCOMPARE(result.value(QStringLiteral("accepted")).toBool(false), true);
         QCOMPARE(result.value(QStringLiteral("reason")).toString(), QString());
         QCOMPARE(tx.tuneDrivePowerSource(), DrivePowerSource::DriveSlider);
+    }
+
+    // Pulsed TUNE: an app that never declared it cannot change it.
+    void olderClient_pulsedTuneRefused()
+    {
+        Core core;
+        Device b(QStringLiteral("iPad"), QStringLiteral("tablet"));
+        core.pair(b);
+        LoopbackTransport* appB = core.signIn(b);
+        QVERIFY(admitted(appB));
+        appB->sendText(SessionMessages::encode(SessionMessages::propertyWrite(
+            "transmit", {int64("pulsedTuneRate", 20)}, 85)));
+        QTRY_VERIFY(!propertyResult(appB, 85).isEmpty());
+        const QJsonObject refused = resultFor(appB, 85, QStringLiteral("pulsedTuneRate"));
+        QCOMPARE(refused.value(QStringLiteral("accepted")).toBool(true), false);
+        QCOMPARE(refused.value(QStringLiteral("reason")).toString(),
+                 QStringLiteral("Update this app to change pulsed TUNE on this Core."));
+        QCOMPARE(core.model->transmitModel().pulsedTuneRate(), 10);
     }
 
     // A client that declared tuneDriveSource 1 changes it.

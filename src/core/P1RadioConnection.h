@@ -8,6 +8,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - wireTxDrive: no drive above 61.44 MHz. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
+//   2026-12-22: Account for queued EP2 speaker demand during sender catch-up.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-27 - onStartRepeat: the start again until the first data.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-02 - Test seams setDiscoveredRadioForTest and codecForTest, for
 //                the two-receiver PureSignal map tests. J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
@@ -233,6 +239,7 @@ public:
 
     // Protocol identifier — 1 for OpenHPSDR P1.  See RadioConnection::protocolVersion.
     int protocolVersion() const override { return 1; }
+    bool paPowersAreNewPair() const override { return m_paPowersAreNewPair; }
 
     // Wire-format compose helpers — static, testable in isolation.
     // Each implementation cites its Thetis source line.
@@ -610,6 +617,8 @@ private slots:
     // Fires kConnectTimeoutMs after connectToRadio() if no first ep6 frame
     // arrives. Emits connectFailed(Timeout, ...) — Phase 3Q Task 3.
     void onConnectTimeout();
+    // Sends the start again while a connect waits for its first ep6 frame.
+    void onStartRepeat();
 
 private:
     // RadioConnection::setOcTxModes: a change forces bank 0 (the OC byte's
@@ -725,7 +734,7 @@ private:
     // sequence number and the round-robin. Called with the frame lock held
     // (the sender thread, or the connection thread while the sender is
     // stopped). frame holds kEp2FrameBytes.
-    void composeCommandFrame(quint8* frame);
+    void composeCommandFrame(quint8* frame, int followingPackets = 0);
     // The size of the EP2 frame (the Metis header and two 512-byte
     // USB frames), sendCommandFrame's buffer before the sender thread.
     // From Thetis networkproto1.c:219 [v2.10.3.15]:
@@ -754,9 +763,9 @@ private:
     // when the run flag drops; otherwise (the test seam) as the connection
     // thread takes it.
     int serviceEp2Send(qint64 nowNs, Ep2FrameSink sink, void* ctx, bool onSenderThread);
-    // The guard and pacer arithmetic of one frame: true when a frame is due
+    // The guard and pacer arithmetic of one frame: number of packets due
     // at nowNs. Starts the pacer clock if it has not started. Frame lock held.
-    bool ep2FrameDue(qint64 nowNs);
+    qint64 ep2FramesDue(qint64 nowNs);
     // Starts the sender (stopping any that runs first, so there is never
     // more than one). Connection thread.
     void startEp2Sender();
@@ -887,6 +896,9 @@ private:
     // no first ep6 frame arrives. Emits connectFailed(Timeout, ...). Cancelled
     // on first good ep6 in onReadyRead(). Created in init(), Qt-parent-owned.
     QTimer*       m_connectWatchdog{nullptr};
+    // Runs only while m_connectWatchdog does; both stop on the first data.
+    QTimer*       m_startRepeatTimer{nullptr};
+    int           m_startsSent{0};
 
     bool        m_running{false};
     bool        m_intentionalDisconnect{false};
@@ -984,6 +996,13 @@ private:
     // Connect watchdog: fires this many ms after connectToRadio() if no first
     // ep6 frame arrives → emits connectFailed(Timeout, ...). Design §4.1.
     static constexpr int kConnectTimeoutMs     = 2000;
+    // Five sends in all, as Thetis's SendStartToMetis (networkproto1.c:53
+    // [v2.10.3.15]). The spacing is ours: the last goes out 1.4 s after the
+    // first, which leaves it 600 ms, a little over the 500 ms Thetis waits
+    // for an answer to each (network.c:88 [v2.10.3.15]).
+    static constexpr int kMaxStartSends        = 5;
+    static constexpr int kStartRepeatMs        = 350;
+    static_assert((kMaxStartSends - 1) * kStartRepeatMs + 500 < kConnectTimeoutMs);
     // How long bindToRadioFacingAddress() waits for the OS to name the local
     // address that reaches the radio. A UDP connect sends nothing and is
     // normally answered at once. NereusSDR-original.
@@ -1041,7 +1060,8 @@ private:
     // arrive per 2 ms, so 16 keeps up with the stream while letting a queued
     // call or a due timer run between batches. Datagrams left behind are
     // read on the next call: each receiveDatagram() re-arms the socket's
-    // read notifier, which fires again while any are pending. A NereusSDR
+    // read notifier, which fires again while any are pending. On Windows the
+    // queued calls also need letPostedCallsRunBeforeNextRead. A NereusSDR
     // scheduling bound, not a Thetis value: Thetis reads on a thread of its
     // own (networkproto1.c MetisReadThreadMainLoop) and sends from another,
     // so it has no such loop.
@@ -1533,7 +1553,9 @@ private:
     // Radio codec (2026-09-30): writes 63 samples of the radio's receive
     // audio into the L/R bytes (0-3) of each 8-byte slot of an EP2 zone,
     // after fillTxZone. Leaves them zero while the audio ring has none due.
-    void fillRadioAudioZone(quint8* zone63) noexcept;
+    // From mi0bot ChannelMaster/networkproto1.c:1231-1239 [@c26a8a4].
+    static constexpr int kRadioAudioZoneFrames = 63;
+    void fillRadioAudioZone(quint8* zone63, int otherDueFrames = 0) noexcept;
     // G-05 follow-up: setMox(false) drops whatever is still queued (and an
     // unused key cushion), so none of it leads the next key.
     void discardTxIqOnUnkey() noexcept;
@@ -1546,6 +1568,9 @@ private:
 
     // Hardware config from profile
     int     m_txDrive{0};
+    // The drive bank 10 C1 carries: m_txDrive, or 0 while the radio would
+    // transmit above 61.44 MHz.
+    int wireTxDrive() const;
     bool    m_paEnabled{false};
     bool    m_duplex{true};
     bool    m_diversity{false};
@@ -1666,6 +1691,8 @@ private:
     quint16 m_paUserAdc0Raw{0};   // AIN3 — MKII PA Volts
     quint16 m_paUserAdc1Raw{0};   // AIN4 — MKII PA Amps
     quint16 m_paSupplyRaw{0};     // AIN6 — Hermes supply Volts
+    bool m_paForwardIsNew{false};   // no reflected power has come since
+    bool m_paPowersAreNewPair{false};
     // 2026-10-14: these latches are now emitted at the status tick
     // (serviceStatusTick, kStatusIntervalIdleMs), not once per parsed frame.
 

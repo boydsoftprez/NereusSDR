@@ -21,6 +21,8 @@
 // original's build_static / build_live split.
 //
 // Modification history (NereusSDR):
+//   2026-12-26 - VintageScale::thinNumerals and numeralsThatFit(). J.J.
+//                 Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-09-18 — Created for the vintage S-Meter face (Lee, AI-assisted
 //                 via Anthropic Claude Code).
 //   2026-10-26 — paintPointer() can leave the shadow out (a dial copy's
@@ -67,6 +69,9 @@ struct VintageScaleBand {
 };
 
 struct VintageScale {
+    // Numerals that would lie over each other at the size drawn are left
+    // out evenly; every tick stays.
+    bool thinNumerals = false;
     QVector<VintageScaleTick> ticks;
     QVector<VintageScaleBand> bands;
 };
@@ -108,6 +113,11 @@ public:
     // fraction `frac`.
     static void paintPointer(QPainter& p, const Geometry& g, const VintageFaceTheme& t,
                              float frac, bool shadow = true);
+
+    // Which of the numerals drawn in `boxes` (in scale order) to keep so
+    // that none lie over each other: all, or every second, third and so on,
+    // always with the first and the last.
+    static QVector<bool> numeralsThatFit(const QVector<QRectF>& boxes);
 
     // Pivot cap and brass screw; drawn over the pointer.
     static void paintHub(QPainter& p, const Geometry& g, const VintageFaceTheme& t);

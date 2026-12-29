@@ -589,6 +589,8 @@ if(TARGET wdsp_static)
     set_source_files_properties(WdspRecoveryProbe.c PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
     target_include_directories(tst_wdsp_recovery PRIVATE ${FFTW3_INCLUDE_DIRS})
     target_compile_definitions(tst_wdsp_recovery PRIVATE WDSP_STATIC_BUILD)
+    # The APF's bi-quad stays stable over the whole range its controls allow.
+    nereus_add_test(tst_wdsp_apf_stability EXTRA_LABELS core)
     # One profile's close never deletes the impulse cache another profile
     # saved in the shared DSP folder.
     nereus_add_test(tst_wdsp_impulse_cache_profiles EXTRA_LABELS core)
@@ -676,6 +678,15 @@ if(TARGET wdsp_static)
     # clears it, and the TX time-out does not see it. REALTIME, as
     # tst_stop_transmit_now: a real TX channel runs.
     nereus_add_test(tst_tx_rf_hold EXTRA_LABELS core REALTIME)
+    # TX Audio Check with sound (2026-12-25): heard on the monitor, never
+    # keyed, no I/Q, and ordinary transmit sample for sample as before.
+    nereus_add_test(tst_tx_audio_check
+        fakes/P1FakeRadio.cpp
+        fakes/ConnectableRadioModel.cpp
+        EXTRA_LABELS core REALTIME)
+    # Pulsed TUNE on a real TX channel: the pulse's rate, on time and ramp,
+    # nothing after it stops, and an unchanged steady TUNE. No wall clock.
+    nereus_add_test(tst_tune_pulse_envelope EXTRA_LABELS core)
     if(NOT WIN32)
         # R-R3-41: linux_port.c's thread-start hook fires once per channel
         # worker and flush thread, on that thread, with its kind and channel.
@@ -821,6 +832,9 @@ nereus_add_test(tst_workspace_reset_layout fakes/RemoteWindowHarness.cpp)
 nereus_add_test(tst_widget_style_scoping)
 # The meter poller publishes nothing while MainWindow's RadioModel is destroyed (real MainWindow offscreen).
 nereus_add_test(tst_mainwindow_meter_teardown fakes/RemoteWindowHarness.cpp)
+# The transmit audio meters read after every reconnect (real MainWindow, loopback P1 fake, offscreen).
+nereus_add_test(tst_tx_meters_reconnect fakes/RemoteWindowHarness.cpp fakes/P1FakeRadio.cpp)
+target_compile_definitions(tst_tx_meters_reconnect PRIVATE NEREUS_BUILD_TESTS)
 nereus_add_test(tst_longpath_instruments)
 nereus_add_test(tst_longpath_trace)
 add_executable(nereus_longpath_replay EXCLUDE_FROM_ALL tools/nereus_longpath_replay.cpp)
@@ -833,6 +847,113 @@ nereus_add_test(tst_container_document)
 nereus_add_test(tst_container_picker_catalog)
 # QRZ callsign lookup: the XML session, an encoded password, and the applet card.
 nereus_add_test(tst_qrz_lookup)
+# As nereusd is built: the core library and the photo code, and no window.
+nereus_add_test(tst_qrz_lookup_service CORE_ONLY fakes/FakeHttpService.cpp
+    ${CMAKE_SOURCE_DIR}/src/photo/SmallPhoto.cpp)
+nereus_add_test(tst_wavelog_sync fakes/FakeHttpService.cpp fakes/FakeWavelogServer.cpp)
+nereus_add_test(tst_wavelog_v2 fakes/FakeHttpService.cpp fakes/FakeWavelogServer.cpp)
+nereus_add_test(tst_wavelog_mirror fakes/FakeHttpService.cpp fakes/FakeWavelogServer.cpp)
+nereus_split_test(tst_wavelog_mirror ENV NEREUS_WAVELOG_MIRROR_GROUP GROUPS refilled matched)
+nereus_add_test(tst_wavelog_compare)
+target_compile_definitions(tst_wavelog_compare PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+nereus_add_test(tst_logbook_store)
+# Station logbook: schema 2, permanent identities and the upgrade of an
+# operator's log, with a forced failure after each step.
+nereus_add_test(tst_logbook_schema)
+target_compile_definitions(tst_logbook_schema PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+# Station logbook: change sets, history, undo, and two devices at odds.
+nereus_add_test(tst_logbook_changes)
+# Station logbook: filters, pages, totals, dupes, questions and saved rows.
+nereus_add_test(tst_logbook_queries)
+target_compile_definitions(tst_logbook_queries PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+# Station logbook: its own thread, the service around it, and the backups.
+nereus_add_test(tst_logbook_worker)
+nereus_add_test(tst_logbook_backups)
+# Station logbook: a Core that lost its log, and devices that still have it.
+nereus_add_test(tst_logbook_lost_log fakes/LoopbackTransport.cpp EXTRA_LABELS session)
+# Station logbook: service sign-ins, their requests, and what waits to be sent.
+nereus_add_test(tst_logbook_sign_ins fakes/FakeHttpService.cpp)
+target_link_libraries(tst_logbook_sign_ins PRIVATE nereus_sodium) # Reads the first version's file on its own.
+nereus_add_test(tst_logbook_service_queue fakes/FakeHttpService.cpp)
+nereus_add_test(tst_eqsl_service CORE_ONLY fakes/FakeHttpService.cpp)
+nereus_add_test(tst_qrz_logbook fakes/FakeHttpService.cpp)
+# Station logbook: LoTW, with a stand-in for the ARRL's program and one for its
+# website. The real ones are never used.
+add_executable(fake_tqsl EXCLUDE_FROM_ALL fakes/fake_tqsl.cpp)
+target_link_libraries(fake_tqsl PRIVATE Qt6::Core)
+nereus_add_test(tst_tqsl_runner)
+nereus_add_test(tst_lotw_service fakes/FakeHttpService.cpp)
+# Station logbook: what a support bundle says of it, and what it must not.
+nereus_add_test(tst_logbook_support_bundle fakes/FakeHttpService.cpp fakes/FakeWavelogServer.cpp)
+foreach(_lotw_test tst_tqsl_runner tst_lotw_service tst_logbook_support_bundle)
+    add_dependencies(${_lotw_test} fake_tqsl)
+    target_compile_definitions(${_lotw_test} PRIVATE NEREUS_FAKE_TQSL="$<TARGET_FILE:fake_tqsl>")
+endforeach()
+nereus_add_test(tst_contact_fields)
+target_compile_definitions(tst_contact_fields PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+# Station logbook: the messages a device and the Core exchange, and who may.
+nereus_add_test(tst_logbook_wire)
+target_compile_definitions(tst_logbook_wire PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+nereus_add_test(tst_logbook_link fakes/LoopbackTransport.cpp EXTRA_LABELS session)
+# Station logbook: a device's copy and outbox, and its access against a Core.
+nereus_add_test(tst_logbook_access fakes/LoopbackTransport.cpp EXTRA_LABELS session)
+# Station logbook: two devices and a Core at odds, from the cases Swift reads too.
+nereus_add_test(tst_logbook_merge fakes/LoopbackTransport.cpp EXTRA_LABELS session)
+target_compile_definitions(tst_logbook_merge PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+nereus_add_test(tst_logbook_sync fakes/LoopbackTransport.cpp EXTRA_LABELS session)
+nereus_add_test(tst_contact_in_progress)
+nereus_add_test(tst_logbook_entry_panels fakes/RemoteWindowHarness.cpp)
+# Station logbook: the map, its geometry and its panel.
+nereus_add_test(tst_map_geometry)
+nereus_add_test(tst_map_panel)
+target_compile_definitions(tst_map_panel PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+# Station logbook: the Log panel, editing, and ADIF and CSV files.
+nereus_add_test(tst_log_files)
+target_compile_definitions(tst_log_files PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+nereus_add_test(tst_log_table_panel)
+target_compile_definitions(tst_log_table_panel PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+# Station logbook: Check log, and confirmations with the picture of a card.
+nereus_add_test(tst_log_checks)
+target_compile_definitions(tst_log_checks PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+nereus_add_test(tst_confirmations)
+target_compile_definitions(tst_confirmations PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+# Station logbook: awards, from cases worked out by hand that Swift reads too.
+nereus_add_test(tst_awards)
+target_compile_definitions(tst_awards PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+nereus_add_test(tst_awards_panel)
+target_compile_definitions(tst_awards_panel PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+# Station logbook: what is chosen or filtered in one panel shows in the others.
+nereus_add_test(tst_logbook_links)
+# Station logbook: the flags beside its countries, and that their pictures are safe.
+nereus_add_test(tst_country_flags)
+# Station logbook: spots by what the log lacks, and where they are shown.
+nereus_add_test(tst_spot_ranking)
+nereus_add_test(tst_logbook_on_air fakes/RemoteWindowHarness.cpp)
+# Station logbook: statistics against a file worked out by hand, and their panel.
+nereus_add_test(tst_log_statistics)
+target_compile_definitions(tst_log_statistics PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+# Station logbook: spots that the operator sends, and names of parks and summits.
+nereus_add_test(tst_spot_sender)
+nereus_add_test(tst_park_summit_names fakes/FakeHttpService.cpp)
+target_compile_definitions(tst_park_summit_names PRIVATE NEREUS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+# Station logbook: operating from parks and summits, and their files.
+nereus_add_test(tst_activations)
+nereus_add_test(tst_activation_files)
+target_compile_definitions(tst_activation_files PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+# Station logbook: its window, the ten layouts and the panels in them.
+nereus_add_test(tst_logbook_window)
+target_compile_definitions(tst_logbook_window PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+# Station logbook: contests, their score, and their Cabrillo files.
+nereus_add_test(tst_contests fakes/LoopbackTransport.cpp EXTRA_LABELS session)
+target_compile_definitions(tst_contests PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+nereus_add_test(tst_cabrillo)
+target_compile_definitions(tst_cabrillo PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+nereus_add_test(tst_qso_log_applet)
+# Station logbook: Sync and history with its questions, locations and backups,
+# and the strip that says what is wrong.
+nereus_add_test(tst_logbook_sync_panel)
+nereus_add_test(tst_logbook_problem_strip)
+nereus_add_test(tst_logbook_backup_file fakes/LoopbackTransport.cpp EXTRA_LABELS session)
 # Container item colours and button grid styling survive a save and reload;
 # records saved before those fields existed still load.
 nereus_add_test(tst_container_item_persistence)
@@ -901,6 +1022,8 @@ nereus_add_test(tst_free_canvas_extent)
 # The visual preview waits for a quiet layout, not a fixed time, before it
 # freezes, feeds and grabs (offscreen; tests/visual/PreviewData.cpp).
 nereus_add_test(tst_visual_preview_quiet_layout visual/PreviewData.cpp)
+target_compile_definitions(tst_visual_preview_quiet_layout PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+target_include_directories(tst_visual_preview_quiet_layout PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 # R-R3-49: container title bar and filter passband use native hand cursors
 # (Qt 6.11.0 crashes drawing SizeAllCursor on macOS).
 nereus_add_test(tst_native_cursors EXTRA_LABELS gui)
@@ -1634,6 +1757,8 @@ target_compile_definitions(tst_p1_loopback_connection PRIVATE NEREUS_BUILD_TESTS
 # P1 reconnection state machine test — uses P1FakeRadio auto-streaming (Task 10)
 nereus_add_test(tst_reconnect_on_silence fakes/P1FakeRadio.cpp)
 target_compile_definitions(tst_reconnect_on_silence PRIVATE NEREUS_BUILD_TESTS)
+# The start is sent again until the radio answers (issue 936).
+nereus_add_test(tst_p1_start_repeat fakes/P1FakeRadio.cpp)
 
 # P1 transmit safety on a link loss: the reconnect comes back unkeyed, with
 # zero drive, the relay released and PureSignal off, and a key after the
@@ -2093,6 +2218,18 @@ nereus_add_test(tst_transmit_model_hl2_persistence)
 #   §8 PaTelemetryScaling::scaleFwdPowerWatts public lift parity
 nereus_add_test(tst_radio_model_drive_path)
 target_compile_definitions(tst_radio_model_drive_path PRIVATE NEREUS_BUILD_TESTS)
+# The power a key takes after a band change on the air or during a release.
+nereus_add_test(tst_tx_drive_after_band_change)
+target_compile_definitions(tst_tx_drive_after_band_change PRIVATE NEREUS_BUILD_TESTS)
+# A band edge passed on the air ends the key.
+nereus_add_test(tst_tx_band_edge_on_air)
+target_compile_definitions(tst_tx_band_edge_on_air PRIVATE NEREUS_BUILD_TESTS)
+# The transmit slice closed under a key.
+nereus_add_test(tst_tx_slice_closed_on_air)
+target_compile_definitions(tst_tx_slice_closed_on_air PRIVATE NEREUS_BUILD_TESTS)
+# Protocol 1 sends no drive above 61.44 MHz.
+nereus_add_test(tst_p1_no_drive_above_hf)
+target_compile_definitions(tst_p1_no_drive_above_hf PRIVATE NEREUS_BUILD_TESTS)
 
 # ── Phase 3M-1c F: MicProfileManager (load/save/delete/setActive) ────────────
 # Verifies the per-MAC mic-profile-bank API: F.1 class skeleton + load/save,
@@ -2839,6 +2976,16 @@ target_compile_definitions(tst_usb_bcd_output PRIVATE NEREUS_BUILD_TESTS)
 nereus_add_test(tst_anvelina_dx_outputs)
 target_compile_definitions(tst_anvelina_dx_outputs PRIVATE NEREUS_BUILD_TESTS)
 
+# ── The output pins on the wire: unchanged bytes for every radio while the
+# Anvelina band outputs and the AMP button are off, and their masks when on.
+nereus_add_test(tst_output_pin_wire)
+target_compile_definitions(tst_output_pin_wire PRIVATE NEREUS_BUILD_TESTS)
+# And their Setup page, a remote window and an older Core.
+nereus_add_test(tst_output_pins
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS core session gui)
+target_compile_definitions(tst_output_pins PRIVATE NEREUS_BUILD_TESTS)
+
 # ── Phase 3P-D Task 2: OC Outputs HF sub-sub-tab UI + matrix wiring ──────────
 # Smoke-tests construction, RX/TX pin sync (matrix→UI via changed()), reset
 # flow, GEN band row disabled state, and default TXPinAction (MoxTuneTwoTone).
@@ -3078,7 +3225,7 @@ nereus_add_test(tst_shared_input_filters)
 # reaches the wire on both protocols (console.cs:6843-6848).
 # NereusSDR-original tests: no Thetis port.
 nereus_add_test(tst_p1_band_outputs_follow_tx_slice)
-nereus_add_test(tst_p2_band_outputs_and_rx_lpf)
+nereus_add_test(tst_p2_band_outputs_and_rx_lpf fakes/P2FakeRadio.cpp)
 nereus_add_test(tst_hpf_bypass_on_tx)
 # Anvelina filter/OC plan Task 5: "Gnd BPF2 on Tx" (Thetis chkBPF2Gnd)
 # grounds the BPF2 input while keyed (P2 Alex1 bit 8), taken at the TX
@@ -3324,6 +3471,64 @@ nereus_add_test(tst_rx_channel_stop_feed REALTIME)
 # a connect's five channels load nothing.
 nereus_add_test(tst_rx_channel_dfnr_lazy)
 
+# Receive plugins plan Task 3 (A8): Vst3Plugin loads Steinberg's adelay
+# sample, built as a real plugin module by tests/plugins, runs it at 48 kHz
+# stereo in 64-sample blocks, and checks the delay sample by sample.
+if(NEREUS_ENABLE_PLUGINS)
+    add_subdirectory(plugins)
+    nereus_add_test(tst_vst3_plugin)
+    add_dependencies(tst_vst3_plugin adelay)
+    target_compile_definitions(tst_vst3_plugin PRIVATE
+        NEREUS_TEST_VST3_DIR="${NEREUS_TEST_VST3_DIR}")
+    # Task 4 (A3, A4, A5): the slot's NaN guard, overrun bypass, and
+    # lock-free publish and retire, with FakeAudioPlugin.
+    nereus_add_test(tst_rx_plugin_slot)
+    # Task 5 (A1, A2): the slot in RxChannel::processIq, after DFNR and MNR
+    # and before the TCI tap, on two real WDSP channels.
+    nereus_add_test(tst_rx_channel_plugin_insert EXTRA_LABELS core)
+    # Task 6 (A7): the scan helper and catalog: adelay is found, a module
+    # that crashes while read is reported and the scan goes on, and an
+    # unchanged module comes from the cache.
+    nereus_add_test(tst_plugin_scan)
+    add_dependencies(tst_plugin_scan adelay crash_on_load nereus-plugin-scan)
+    target_compile_definitions(tst_plugin_scan PRIVATE
+        NEREUS_TEST_VST3_DIR="${NEREUS_TEST_VST3_DIR}"
+        NEREUS_PLUGIN_SCAN_HELPER="$<TARGET_FILE:nereus-plugin-scan>")
+    # The window's loading overlay while a plugin loads.
+    nereus_add_test(tst_plugin_loading_overlay EXTRA_LABELS gui)
+    # Tasks 8 and 9: the FX button, its quick controls, the chooser and
+    # Setup's Plugins tab; no "VST" in what the operator sees (A10).
+    nereus_add_test(tst_vfo_fx_button EXTRA_LABELS gui)
+    add_dependencies(tst_vfo_fx_button adelay nereus-plugin-scan)
+    target_compile_definitions(tst_vfo_fx_button PRIVATE
+        NEREUS_TEST_VST3_DIR="${NEREUS_TEST_VST3_DIR}"
+        NEREUS_PLUGIN_SCAN_HELPER="$<TARGET_FILE:nereus-plugin-scan>")
+    # Task 7 (A6): slice settings and RxPluginController.
+    nereus_add_test(tst_rx_plugin_controller)
+    add_dependencies(tst_rx_plugin_controller adelay nereus-plugin-scan)
+    target_compile_definitions(tst_rx_plugin_controller PRIVATE
+        NEREUS_TEST_VST3_DIR="${NEREUS_TEST_VST3_DIR}"
+        NEREUS_PLUGIN_SCAN_HELPER="$<TARGET_FILE:nereus-plugin-scan>")
+    # Phase 2: a remote window's FX over the session (rxPluginsVersion 1):
+    # the Core's list, choosing, on and off, controls both ways, refusals,
+    # slice ownership, and waiting for a Core that is loading.
+    nereus_add_test(tst_rx_plugins_station
+        fakes/P1FakeRadio.cpp fakes/ConnectableRadioModel.cpp fakes/LoopbackTransport.cpp
+        EXTRA_LABELS session gui)
+    add_dependencies(tst_rx_plugins_station adelay nereus-plugin-scan)
+    target_compile_definitions(tst_rx_plugins_station PRIVATE
+        NEREUS_TEST_VST3_DIR="${NEREUS_TEST_VST3_DIR}"
+        NEREUS_PLUGIN_SCAN_HELPER="$<TARGET_FILE:nereus-plugin-scan>")
+    # Slice A's saved plugin is loaded when the app connects (its channel is
+    # activated by connectToRadio, not activateSliceChannel).
+    nereus_add_test(tst_rx_plugin_restore_at_connect
+        fakes/P1FakeRadio.cpp fakes/ConnectableRadioModel.cpp)
+    add_dependencies(tst_rx_plugin_restore_at_connect adelay nereus-plugin-scan)
+    target_compile_definitions(tst_rx_plugin_restore_at_connect PRIVATE
+        NEREUS_TEST_VST3_DIR="${NEREUS_TEST_VST3_DIR}"
+        NEREUS_PLUGIN_SCAN_HELPER="$<TARGET_FILE:nereus-plugin-scan>")
+endif()
+
 # R-R3-49, Sub-epic C-1: DFNR is offered only while it can run. No model (or
 # no DFNR in the build) hides the VFO flag's DFNR button and refuses DFNR; a
 # model failing at a channel's first selection turns it off with the reason;
@@ -3431,6 +3636,11 @@ nereus_add_test(tst_apollo_controller)
 nereus_add_test(tst_hf_auto)
 nereus_add_test(tst_hf_auto_panel)
 nereus_add_test(tst_hf_auto_station fakes/LoopbackTransport.cpp EXTRA_LABELS session)
+# The WaveNode power meter, read over USB.
+nereus_add_test(tst_wavenode_usb)
+target_compile_definitions(tst_wavenode_usb PRIVATE
+    NEREUS_ACCESSORY_SOURCE_DIR="${CMAKE_SOURCE_DIR}/src/core/accessories")
+nereus_add_test(tst_wavenode_usb_station fakes/LoopbackTransport.cpp EXTRA_LABELS session)
 
 # ── Phase 3P-F Task 5b: PennyLaneController model ────────────────────────────
 # Smoke test: default extCtrlEnabled = true (matches Thetis penny_ext_ctrl_enabled=true),
@@ -3604,20 +3814,9 @@ target_compile_definitions(tst_pa_values_page_gap_fill PRIVATE NEREUS_BUILD_TEST
 nereus_add_test(tst_pa_gain_by_band_page_editor)
 target_compile_definitions(tst_pa_gain_by_band_page_editor PRIVATE NEREUS_BUILD_TESTS)
 
-# ── Phase 7 of #167: PaGainByBandPage auto-cal sweep state machine ──────────
-# Verifies the auto-cal sweep state machine wired to the chkAutoPACalibrate
-# checkbox added in Phase 6. The sweep iterates HF bands (160m..6m) x drive
-# levels (10/20/.../90), engages TUNE at each step, reads calibrated FWD
-# power via PaCalProfile::interpolate(), computes the gain delta from
-# observed-vs-target, and writes new gain values into the active PaProfile.
-# Mirrors Thetis CalibratePAGain at console.cs:10228-10387 [v2.10.3.13]
-# (HF-only band loop) and chkAutoPACalibrate_CheckedChanged at
-# setup.cs:15683-15698 [v2.10.3.13] (panel toggle).
-# Tests cover: initial Idle state, toggle starts sweep, state transitions
-# across bands, profile gain values updated, safety abort on over-power,
-# user cancel halts cleanly (no partial writes), completion writes profile
-# via PaProfileManager, settle timer dispatches readings, cancel during
-# initialization, HF-only sweep skips VHF/GEN/WWV/XVTR.
+# ── PA Gain: Auto-Calibrate, Max W and Use Max are disabled ──────────────────
+# A forward power reading with the page open changes no gain table, whatever
+# the Auto-Calibrate box says, and no gate opens the box or the two columns.
 nereus_add_test(tst_pa_gain_by_band_page_auto_cal)
 target_compile_definitions(tst_pa_gain_by_band_page_auto_cal PRIVATE NEREUS_BUILD_TESTS)
 
@@ -3700,7 +3899,8 @@ nereus_add_test(tst_workspace_colour_sweep
     visual/ControlsSheet.cpp
     visual/PreviewData.cpp
     fakes/RemoteWindowHarness.cpp)
-target_compile_definitions(tst_workspace_colour_sweep PRIVATE NEREUS_BUILD_TESTS)
+target_compile_definitions(tst_workspace_colour_sweep PRIVATE NEREUS_BUILD_TESTS
+    NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data") # The invented log.
 # visual/PreviewScenes.cpp includes "fakes/..." headers, which resolve from
 # tests/ only, as on nereus_visual_preview (tests/visual/CMakeLists.txt).
 target_include_directories(tst_workspace_colour_sweep PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -4070,6 +4270,9 @@ target_compile_definitions(tst_tx_mic_latency PRIVATE NEREUS_BUILD_TESTS)
 # WDSP channels: the Setup > DSP filter type reaches TXASetMP / RXASetMP as
 # Thetis sends it (Low Latency is minimum phase).
 nereus_add_test(tst_tx_latency_dsp)
+# The transmit monitor's audio (MON, contact recordings) on a real WDSP TX
+# channel: no PureSignal correction in it, the audio itself in AM and FM.
+nereus_add_test(tst_tx_monitor_tap)
 # Receive leveler (2026-11-14): the leveler and its station check on
 # synthetic voice nets (tests/RxLevelerSynth.h); the measurement the Auto
 # values came from prints with NEREUS_RXL_MATRIX=1.
@@ -4207,6 +4410,41 @@ endif()
 # and a fake spectrum: offsets, refusals, cancel and full restore.
 nereus_add_test(tst_level_calibration_run)
 
+# PA gain calibration: base gain and drive-step corrections, prompts and
+# safety stops (Thetis CalibratePAGain) against a fake PA.
+nereus_add_test(tst_pa_gain_calibration_run)
+
+# PaGainCalibrationService on a RadioModel with a mock connection: start
+# refusals, the profile copy, TUNE keying and the radio state put back.
+nereus_add_test(tst_pa_gain_calibration_service)
+
+# The output pins ticked for an amplifier stay off through a calibration and
+# until the radio is unkeyed, read from the packets two stand-in radios get.
+nereus_add_test(tst_pa_calibration_amp_pins
+    fakes/P1FakeRadio.cpp
+    fakes/P2FakeRadio.cpp)
+
+# PA gain calibration run by the Core for a paired device or a remote window:
+# who may start and answer it, and every way it ends (window closed or quiet,
+# permission lost, transmit taken, a key press, disconnect, Core closing).
+nereus_add_test(tst_pa_gain_calibration_station
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS session)
+
+# Power limits for each band: the drive, a band change, the sliders' marks and
+# menu, Setup's rows, a remote window, an older Core, and the PA gain
+# calibration that puts them back. A mock radio and loopback only, no RF.
+nereus_add_test(tst_power_limits
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS core session gui)
+
+# Pulsed TUNE: SWR protection on simulated readings, the option, the PA gain
+# calibration's steady carrier, Setup's rows, the TUNE button, a remote window
+# and an older Core. A mock radio and loopback only, no RF.
+nereus_add_test(tst_pulsed_tune
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS core session gui)
+
 # Zero beat: the filter-origin bin, the peak search and the per-mode target
 # (Thetis btnZeroBeat_Click / FindPeakFreqInPassband) on synthetic frames.
 nereus_add_test(tst_zero_beat)
@@ -4305,6 +4543,7 @@ nereus_add_test(tst_tx_applet_vox_toggle)
 # TxCfcDialog).  PROC moved to PhoneCwApplet — see tst_phone_applet_proc.
 # (Renamed from tst_tx_applet_lev_eq_proc.cpp during the post-bench cleanup.)
 nereus_add_test(tst_tx_applet_lev_eq_cfc)
+nereus_add_test(tst_tx_stage_lights)
 
 # ── The TX applet's rows as independent container content ───────────────────
 # A container can hold the TX Monitor controls (or any other row) on their own.
@@ -4572,6 +4811,8 @@ target_compile_definitions(tst_setup_pages_start_at_top PRIVATE NEREUS_BUILD_TES
 # check box, radio button, push button or group title is cut short or
 # clipped by a parent. At 1440 x 900 the rows that stacked at 900 x 650 are
 # side by side again.
+# Setup's logbook pages, with every service played by a stand-in.
+nereus_add_test(tst_setup_logbook_pages fakes/FakeHttpService.cpp fakes/FakeWavelogServer.cpp)
 nereus_add_test(tst_setup_pages_fit_window)
 target_compile_definitions(tst_setup_pages_fit_window PRIVATE NEREUS_BUILD_TESTS)
 # The matrix is four rows (today and workspace look, 900 x 650 and 820 x 600)
@@ -4625,6 +4866,17 @@ target_link_libraries(tst_radio_discovery_probe PRIVATE Qt6::Network)
 # on the scan, not a fixed 3 s (PinnedRadioWait).
 nereus_add_test(tst_pinned_radio_wait)
 target_link_libraries(tst_pinned_radio_wait PRIVATE Qt6::Network)
+
+# A radio saved without ever answering is asked what it is before the first
+# connection (RadioIdentityCheck).
+# Auto-connect at startup keeps looking for a radio that is still booting.
+nereus_add_test(tst_startup_radio_wait fakes/P1FakeRadio.cpp)
+target_link_libraries(tst_startup_radio_wait PRIVATE Qt6::Network)
+# The radio lists name the model and show a typed-in radio once.
+nereus_add_test(tst_radio_rows)
+target_link_libraries(tst_radio_rows PRIVATE Qt6::Network)
+nereus_add_test(tst_radio_identity_check fakes/P1FakeRadio.cpp)
+target_link_libraries(tst_radio_identity_check PRIVATE Qt6::Network)
 
 # Review of PR 600, Important 2: a walk running when a local connection
 # starts sends nothing until it is Connected (or failed) plus the quiet
@@ -4933,6 +5185,10 @@ nereus_add_test(tst_maxbin_hold_decay)
 #   wdsp/dexp.c:187-227    - create_dexp impl: allocates DEXP, stores pdexp[id];
 #   wdsp/dexp.c:230-239    - destroy_dexp impl: frees, but does NOT null pdexp[id].
 nereus_add_test(tst_wdsp_engine_dexp_init)
+# The noise gate (DEXP) on the transmitted audio: untouched with DEXP off and
+# in digital modes, held, lowered and delayed in voice modes, VOX unchanged.
+nereus_add_test(tst_dexp_gate_audio)
+target_compile_definitions(tst_dexp_gate_audio PRIVATE NEREUS_BUILD_TESTS)
 
 # AGC Fixed Gain seed: a new or rebuilt WDSP RX channel must run the Fixed
 # Gain RxChannel caches (20 dB), not WDSP's create_wcpagc default of 1000.0
@@ -6816,6 +7072,11 @@ nereus_add_test(tst_display_fft_replan)
 # wire rate.
 nereus_add_test(tst_pan_rate_follows_stream)
 
+# A band change made while keyed: after the unkey the pan shows the slice's new
+# band at the zoom it had, local (Protocol 1 and 2) and on a Core.
+nereus_add_test(tst_band_change_while_keyed fakes/RemoteWindowHarness.cpp)
+target_compile_definitions(tst_band_change_while_keyed PRIVATE NEREUS_BUILD_TESTS)
+
 # Issue 700: the Linux platform theme choice before QApplication: Cinnamon goes
 # through the desktop portal unless the user picked a theme.
 nereus_add_test(tst_portal_theme_choice)
@@ -7458,6 +7719,8 @@ nereus_add_test(tst_pota_client)
 # rejectsMalformedLine. Source: AetherSDR src/core/DxClusterClient.cpp
 # [@0cd4559].
 nereus_add_test(tst_dx_cluster_parser)
+# The spot sources' logs belong to the profile that runs.
+nereus_add_test(tst_spot_log_profile)
 
 # ── Phase 3J-2 Task B4: WsjtxClient binary protocol parser ──────────────────
 # Pins the contract that WsjtxClient parses big-endian QDataStream Status
@@ -7469,6 +7732,8 @@ nereus_add_test(tst_dx_cluster_parser)
 # skipsLowConfidence, extractsCallsign (data-driven, 7 rows). Source:
 # AetherSDR src/core/WsjtxClient.cpp [@0cd4559].
 nereus_add_test(tst_wsjtx_decoder)
+# Station logbook: contacts from WSJT-X, logged, held and shown.
+nereus_add_test(tst_wsjtx_logging)
 
 # ── Phase 3J-2 Task B5: FreeDVReporterClient Engine.IO/Socket.IO parser ─────
 # Pins the contract that FreeDVReporterClient implements the Engine.IO v4 /
@@ -8599,6 +8864,10 @@ nereus_add_test(tst_settings_schema_v9_migration)
 # at the retired -6 dB default to Thetis's 0 dB, once.
 nereus_add_test(tst_settings_schema_v10_migration)
 
+# SettingsSchemaVersion v10 -> v11 moves a saved RADE2 filter that is still at
+# V1's 1700 Hz passband to V2's 1000 Hz, once.
+nereus_add_test(tst_settings_schema_v11_migration)
+
 # Phase 3F Sub-Epic B Task 1: SliceConfig + DdcAssignment shared structs.
 # 2 tests: slice_config_struct_has_required_fields,
 #          ddc_assignment_struct_has_required_fields.
@@ -8766,6 +9035,15 @@ nereus_add_test(tst_tci_multislice_surface)
 # iq_start:0 was fed consecutive blocks from unrelated DDCs under one header.
 nereus_add_test(tst_legacy_iq_tap_is_stream_zero)
 
+# 2026-12-25: a held main thread collects a bounded number of posted events.
+nereus_add_test(tst_event_backlog)
+# 2026-12-26: a handler that blocks the loop is a hold-up under every dispatcher.
+nereus_add_test(tst_held_loop_watch CORE_ONLY)
+nereus_add_test(tst_radio_status_backlog)
+target_compile_definitions(tst_radio_status_backlog PRIVATE NEREUS_BUILD_TESTS)
+nereus_add_test(tst_radio_ptt_stall)
+target_compile_definitions(tst_radio_ptt_stall PRIVATE NEREUS_BUILD_TESTS)
+
 # Bench report 2026-07-30: TUNE with PureSignal active blanked the whole bottom
 # bar for six seconds. QStatusBar::showMessage hides every non-permanent widget
 # while a message is up, and MainWindow::buildStatusBar adds the entire bar as
@@ -8814,6 +9092,7 @@ nereus_add_test(tst_spectrum_receiver_grab)
 # 35202 [v2.10.3.15]). NereusSDR-original.
 nereus_add_test(tst_filter_view_resync)
 nereus_add_test(tst_vfo_flag_drag)
+nereus_add_test(tst_vfo_flag_digit_wheel)
 # The receiver flag takes the workspace look (JJ, 2026-10-11): its sliders,
 # buttons and floating buttons carry the pass's sheets with the look on and
 # are untouched with it off.
@@ -9182,6 +9461,13 @@ if(WDSP_FOUND)
     endif()
 endif()
 
+# The output pins across a real connect: the HL2's N2ADR preset is applied
+# with the filter on, and the operator's own pins are kept with it off.
+nereus_add_test(tst_oc_pins_across_connect CORE_ONLY
+    fakes/P1FakeRadio.cpp
+    fakes/ConnectableRadioModel.cpp)
+target_compile_definitions(tst_oc_pins_across_connect PRIVATE NEREUS_BUILD_TESTS)
+
 # The fake connected-radio harness exercises Core models and DSP without GUI linkage.
 nereus_add_test(tst_connectable_radio_model CORE_ONLY
     fakes/P1FakeRadio.cpp
@@ -9441,6 +9727,43 @@ nereus_add_test(tst_remote_dsp_info
     EXTRA_LABELS session)
 target_compile_definitions(tst_remote_dsp_info PRIVATE NEREUS_BUILD_TESTS)
 
+# Issue 785: the automatic notch's Taps, Delay, Gain, Leak and Position: the
+# defaults are what WDSP creates it with, Setup > DSP > NR/ANF's numbers
+# reach WDSP scaled and per slice, they are saved, copied and kept over a
+# channel rebuild, and a remote window sets them on the Core or shows them
+# disabled with the reason. A fake radio and loopback only, no RF.
+if(TARGET wdsp_static)
+    nereus_add_test(tst_anf_tuning
+        WdspAnfProbe.c
+        fakes/P1FakeRadio.cpp
+        fakes/ConnectableRadioModel.cpp
+        fakes/LoopbackTransport.cpp
+        EXTRA_LABELS core session gui)
+    set_source_files_properties(WdspAnfProbe.c PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+    target_include_directories(tst_anf_tuning PRIVATE ${FFTW3_INCLUDE_DIRS})
+    target_compile_definitions(tst_anf_tuning PRIVATE NEREUS_BUILD_TESTS WDSP_STATIC_BUILD)
+endif()
+
+# The CW peak filter's type, bandwidth and gain in a remote window: set on
+# the Core, or disabled with the reason on an older one. A fake radio and
+# loopback only, no RF.
+nereus_add_test(tst_apf_shape
+    fakes/P1FakeRadio.cpp
+    fakes/ConnectableRadioModel.cpp
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS core session gui)
+target_compile_definitions(tst_apf_shape PRIVATE NEREUS_BUILD_TESTS)
+
+# The watt meter correction for each band: the watts, SWR and protection,
+# Setup > PA > Watt Meter's boxes here and in a remote window. A fake radio
+# and loopback only, no RF.
+nereus_add_test(tst_watt_meter_correction
+    fakes/P1FakeRadio.cpp
+    fakes/ConnectableRadioModel.cpp
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS core session gui)
+target_compile_definitions(tst_watt_meter_correction PRIVATE NEREUS_BUILD_TESTS)
+
 # Remote Daemon R2, Task 13: AppSettings mutator funnel. Before this task
 # only setValue()/remove()/clear() touched the m_settings map directly;
 # everything else (setHardwareValue/hardwareValue/hardwareValues/
@@ -9562,13 +9885,13 @@ nereus_add_test(tst_core_target_store)
 nereus_add_test(tst_core_address_probe fakes/LoopbackTransport.cpp)
 nereus_add_test(tst_cores_setup_page fakes/LoopbackTransport.cpp)
 nereus_add_test(tst_station_startup_selection)
-nereus_add_test(tst_gui_session_coordinator fakes/P1FakeRadio.cpp)
+nereus_add_test(tst_gui_session_coordinator fakes/P1FakeRadio.cpp fakes/P2FakeRadio.cpp)
 target_compile_definitions(tst_gui_session_coordinator PRIVATE NEREUS_BUILD_TESTS)
 # 79 s by itself, nearly every case a window of its own, and past the 120 s
-# limit in a loaded run; three entries of the same binary (the limit is not
+# limit in a loaded run; four entries of the same binary (the limit is not
 # raised; groups in the test's main()).
 nereus_split_test(tst_gui_session_coordinator
-    ENV NEREUS_GUI_SESSION_COORDINATOR_GROUP GROUPS startup replacement)
+    ENV NEREUS_GUI_SESSION_COORDINATOR_GROUP GROUPS startup replacement lostradio)
 # The headless Core (nereusd) and the desktop Core serve the same things,
 # except for the differences the test lists with their reasons.
 nereus_add_test(tst_core_parity fakes/LoopbackTransport.cpp EXTRA_LABELS session)
@@ -9700,10 +10023,10 @@ nereus_add_test(tst_gui_connection_controller fakes/LoopbackTransport.cpp fakes/
 target_compile_definitions(tst_gui_connection_controller PRIVATE
     NEREUS_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
     NEREUS_TEST_PYTHON="${NEREUS_TEST_PYTHON}")
-# 88 s by itself and past the 120 s limit in a loaded run; three entries of
+# 88 s by itself and past the 120 s limit in a loaded run; four entries of
 # the same binary (the limit is not raised; groups in the test's main()).
 nereus_split_test(tst_gui_connection_controller
-    ENV NEREUS_GUI_CONNECTION_CONTROLLER_GROUP GROUPS selector reconnect)
+    ENV NEREUS_GUI_CONNECTION_CONTROLLER_GROUP GROUPS selector reconnect typedradio)
 # iPhone app Task 18 (R-IOS-08): the desktop pairs with a Core. Its own
 # device key, one tap and the code against a real StationServer over the
 # loopback (IPv4 and IPv6), every refusal, then a sign-in by key.
@@ -9787,6 +10110,16 @@ target_compile_definitions(tst_data_channel_transport PRIVATE
 # teardown, including one closed during that teardown, and nothing is left
 # for the next application (three applications in one process).
 nereus_add_test(tst_data_channel_linger_teardown EXTRA_LABELS session)
+# The stand-in radio (release checks in the real app): one fake radio on
+# 127.0.0.1 only, run until stopped. Built by name only, never part of the
+# default build or an installer.
+add_executable(nereus_stand_in_radio EXCLUDE_FROM_ALL
+    tools/nereus_stand_in_radio.cpp
+    fakes/P1FakeRadio.cpp
+    fakes/P2FakeRadio.cpp)
+target_include_directories(nereus_stand_in_radio PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(nereus_stand_in_radio PRIVATE NereusCore Qt6::Network)
+set_target_properties(nereus_stand_in_radio PROPERTIES AUTOMOC ON)
 # iPhone app plan Task 27: one end of a connection through the remote
 # access service, for the traversal harness below. Not linked with the test
 # sandbox: it reaches a service in another network namespace, which a
@@ -10315,7 +10648,8 @@ if(TEST tst_tx_link_loss_each_path)
         RESOURCE_LOCK "tx-link-loss-each-path")
 endif()
 nereus_split_test(tst_tx_link_loss_each_path
-    ENV NEREUS_TX_LINK_LOSS_GROUP GROUPS starvation receipt_age stalled)
+    ENV NEREUS_TX_LINK_LOSS_GROUP GROUPS starvation receipt_age stalled
+    release_and_key)
 # iPhone app plan Task 39 (D14, R-IOS-13, R-IOS-21): the Core's transmit
 # meter pump, and the mirrored `txState` object (TransmitState): who keyed,
 # the time left, the meters ten times a second while keyed, and why the Core
@@ -11965,6 +12299,13 @@ target_compile_definitions(tst_fft_window_after_gap PRIVATE NEREUS_BUILD_TESTS)
 nereus_add_test(tst_p2_iq_drain_batching fakes/P2FakeRadio.cpp)
 target_compile_definitions(tst_p2_iq_drain_batching PRIVATE NEREUS_BUILD_TESTS)
 
+# An unkey, the transmit cut and Stop All TX reach the wire within 100 ms
+# while received packets outrun the connection thread, on both protocols
+# (2026-12-26). Loopback only.
+nereus_add_test(tst_unkey_under_receive_flood
+    fakes/P1FakeRadio.cpp fakes/P2FakeRadio.cpp REALTIME)
+target_compile_definitions(tst_unkey_under_receive_flood PRIVATE NEREUS_BUILD_TESTS)
+
 # R-R3-46 / R-R3-49 / R-R3-32 (remote-window parity Task 6): Setup > PA,
 # Radio Status's PA card and the HW meters in a remote window; the PA keys
 # taken by the Core off the air and applied at once; the Core's TX inhibit
@@ -12226,8 +12567,10 @@ if(Qt6WebSockets_FOUND)
     # out once. Four entries, each case its own window as before: the test's
     # main() deals the functions in turn to the rest, _part2, _part3 and
     # _part4 (the limit is not raised).
+    # 2026-12-28: the calibration cases of 2026.12.3 added 32 windows, 24 in
+    # one entry, which timed out; their rows have three entries of their own.
     nereus_split_test(tst_hot_key_transmit ENV NEREUS_HOT_KEY_TRANSMIT_GROUP
-        GROUPS part2 part3 part4)
+        GROUPS part2 part3 part4 calibration1 calibration2 calibration3)
 endif()
 nereus_add_test(tst_cw_soft_paddle)
 nereus_add_test(tst_hot_key_router fakes/RemoteWindowHarness.cpp)
@@ -12504,6 +12847,35 @@ foreach(_entry IN LISTS _nereus_dir_tests)
         endif()
     endif()
 endforeach()
+
+# Not a test: run.sh in tests/live/wavelog runs it against a real Wavelog in a
+# container. Nothing builds or runs it unasked.
+add_executable(wavelog_live_check EXCLUDE_FROM_ALL
+    live/wavelog/wavelog_live_check.cpp
+    fakes/FakeHttpService.cpp
+    fakes/FakeWavelogServer.cpp
+    $<TARGET_OBJECTS:nereus_test_sandbox>
+    $<TARGET_OBJECTS:nereus_test_home_guard>
+    $<TARGET_OBJECTS:nereus_test_shared_tls_key>)
+target_include_directories(wavelog_live_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(wavelog_live_check PRIVATE NereusSDRLib Qt6::Test)
+
+# Not a test: measures the station logbook with a large log
+# (docs/development/logbook-speed.md). Nothing builds or runs it unasked.
+add_executable(logbook_bench EXCLUDE_FROM_ALL
+    bench/logbook_bench.cpp
+    fakes/FakeHttpService.cpp
+    fakes/FakeWavelogServer.cpp
+    fakes/LoopbackTransport.cpp
+    fakes/P1FakeRadio.cpp
+    $<TARGET_OBJECTS:nereus_test_sandbox>
+    $<TARGET_OBJECTS:nereus_test_home_guard>
+    $<TARGET_OBJECTS:nereus_test_shared_tls_key>)
+if(TARGET nereus_test_fftw_wisdom)
+    target_sources(logbook_bench PRIVATE $<TARGET_OBJECTS:nereus_test_fftw_wisdom>)
+endif()
+target_include_directories(logbook_bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(logbook_bench PRIVATE NereusSDRLib Qt6::Test)
 
 # Workspace visual preview tool (not a test): tests/visual/.
 add_subdirectory(visual)

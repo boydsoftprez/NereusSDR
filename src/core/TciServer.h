@@ -6,6 +6,10 @@
 //   Project Files/Source/Console/TCIServer.cs, original licence included below
 //
 // Modification history (NereusSDR):
+//   2026-12-25 - I/Q reaches the main thread through a bounded store, and only
+//                for a stream an app wants: iqSamplesDropped(),
+//                refreshIqDemand(). J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-10-14 - Live TX dial visibility by J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code: sliceDrivesTx names receiver
 //                0's slice while TX is on a slice the client cannot see.
@@ -220,6 +224,7 @@ mw0lge@grange-lane.co.uk
 #include <vector>
 
 #include "TciClientSession.h"
+#include "core/EventBacklog.h"
 #include "core/audio/AudioRingSpsc.h"
 #include "core/session/media/IReceiverPcmSink.h"
 #include "core/session/media/RemoteTciAudioStage.h"
@@ -510,8 +515,8 @@ public:
 
     // Phase 18 Task 18.1: test-only hook — bypass the RadioModel::rawIqData
     // signal chain and inject IQ directly.  Used by tst_tci_iq_roundtrip;
-    // production code goes through the Qt::DirectConnection signal at
-    // RadioModel::rawIqData → TciServer::onRawIqDataReceived.
+    // production code goes from RadioModel::rawIqDataForStream through
+    // m_iqBacklog to TciServer::onRawIqDataReceived.
     void injectRawIqForTest(const QVector<float>& interleavedIQ);
     void injectRawIqForTest(int receiver, int sampleRate,
                             const QVector<float>& interleavedIQ);
@@ -522,6 +527,10 @@ public:
     // contains `receiver`, plus 1 if TciAlwaysStreamIq is True (simulating
     // the AlwaysStreamIQ override path).
     int activeIqSubscriberCount(int receiver) const;
+
+    // I/Q pairs no app received because the main thread was held for longer
+    // than m_iqBacklog can bridge.
+    quint64 iqSamplesDropped() const { return m_iqBacklog->dropped(); }
 
     // Test-only: the shared TciProtocol whose pending-notification queue every
     // broadcast lands in before the 5 ms drain timer hands it to clients.
@@ -635,7 +644,7 @@ private slots:
     void handleAudioUnsubscribe(std::shared_ptr<TciClientSession>& session, int rx);
 
     // Phase 18 Task 18.1: IQ binary stream tap.
-    // Connected to RadioModel::rawIqData with Qt::DirectConnection.
+    // Runs on the main thread, for each packet taken out of m_iqBacklog.
     // Applies IQSwap, then broadcasts IQ frames to subscribed clients.
     // From Thetis TCIServer.cs:5397-5435 [v2.10.3.13] — wantsIQStream +
     // PublishIQSamples.
@@ -643,6 +652,12 @@ private slots:
     void sendIqToSubscribers(int receiver, int sampleRate,
                              const QVector<float>& interleavedIQ);
     int publishedIqRate() const;
+    // Which streams the connection thread hands over: those an app wants now.
+    // Called when an app or a slice's stream changes, and on each drain tick
+    // for the rest (TciAlwaysStreamIq, the desktop receiver map, the rate).
+    void refreshIqDemand();
+    // Says in the log that I/Q was dropped, at most every 10 s.
+    void reportIqDrops();
 
     // Sets the shared RX and TX sensor timers to the shortest interval among
     // the apps still connected with sensors on (200 ms when none). Called
@@ -663,8 +678,8 @@ private slots:
     DspControlThread* rxAudioLane() const;
 
     // Phase 3J-1 review P2.3: connect RX audio tap (RxChannel::audioFrameReady
-    // → onAudioFrameReady) and IQ tap (RadioModel::rawIqData →
-    // onRawIqDataReceived).  Called from BOTH the constructor AND start() so
+    // → onAudioFrameReady) and IQ tap (RadioModel::rawIqDataForStream →
+    // m_iqBacklog).  Called from BOTH the constructor AND start() so
     // that a stop() → start() cycle reconnects the taps that stop() severs.
     //
     // If WDSP is not yet initialized at call time, defers the audio tap via
@@ -949,9 +964,32 @@ private:
 
     // Phase 3J-1 review P2.3: guard flag for the IQ tap connection.
     // hookAudioAndIqTaps() sets this to true after connecting
-    // RadioModel::rawIqData → onRawIqDataReceived; stop() resets it when it
+    // RadioModel::rawIqDataForStream → m_iqBacklog; stop() resets it when it
     // disconnects the signal.  Prevents double-connect on repeated start() calls.
     bool m_iqTapConnected{false};
+
+    // 2026-12-25: the I/Q an app wants, on its way from the connection thread
+    // to the main thread. At most one event is posted however long the main
+    // thread is held; then the oldest packets drop. Each packet keeps its size,
+    // since an app receives one frame per packet.
+    struct IqPacket {
+        int stream{-1};
+        QVector<float> samples;
+    };
+    struct IqPairs {
+        quint64 operator()(const IqPacket& packet) const
+        {
+            return quint64(packet.samples.size() / 2);
+        }
+    };
+    // About 1.3 s of two 384 kHz Protocol 2 streams.
+    static constexpr std::size_t kIqPacketsHeld = 4096;
+    std::shared_ptr<EventBacklog<IqPacket, IqPairs>> m_iqBacklog;
+    // One bit per wanted stream, read on the connection thread.
+    std::shared_ptr<std::atomic<quint32>> m_iqWantedStreams{
+        std::make_shared<std::atomic<quint32>>(0)};
+    quint64 m_iqDropsReported{0};
+    qint64 m_iqDropsReportedMs{0};
 
     // ── Phase 17: TX audio single-client mutex ───────────────────────────────
     //

@@ -59,3 +59,18 @@ gallery file matches the [manual original](../docs/manual/images/iphone-roundtab
 byte for byte. The hero still uses the panadapter capture above.
 
 Its SHA-256 is `7c147594df612949de70d671db5baa1d598b57c3900482b6bba280b85d8ea51a`.
+
+## desktop-pa-gain.webp, desktop-watt-meter.webp, desktop-cw-peak-filter.webp
+
+Made on 25 December 2026 by the program's test renderer while 2026.12.3 was
+being built, in the black look, with sample data. No real station names or
+addresses. The first two are cropped from the full page, the third is the whole
+capture. The sources are in the release working folder
+`NereusSDR-crew/release-2026-12-3-fixes/`, outside the repository. Take them
+again from the final build if these screens change.
+
+| Picture | Source | Crop (left, top, right, bottom) | Source SHA-256 |
+| --- | --- | --- | --- |
+| desktop-pa-gain.webp | `task-14-shots/pa-gain-finished.png` | 208, 182, 802, 478 | `1e9d034b6849aaf8e51d50b72386b32c2088ae54eb9ec78285ea98ba4d5bddc3` |
+| desktop-watt-meter.webp | `task-21-shots/watt-meter-anvelina.png` | 213, 372, 877, 602 | `a7b8509c4f84dd8f9e284b1a1e1be90294db80936acf843fde804a57c9a0825c` |
+| desktop-cw-peak-filter.webp | `task-20-shots/flag-cw-apf-local.png` | none | `38c682c795aaa11b4e8d76e1d581781d2897314a9f4660c55453bf52333bc16d` |

@@ -19,9 +19,13 @@
 #include <QSslSocket>
 #include <QTemporaryDir>
 
+#include <cmath>
+#include <initializer_list>
 #include <memory>
+#include <utility>
 
 #include "UnusedLoopbackPort.h"
+#include "core/ControlRanges.h"
 #include "core/CwxSender.h"
 #include "core/AppSettings.h"
 #include "core/NbFamily.h"
@@ -36,14 +40,17 @@
 #include "gui/PanadapterStack.h"
 #include "gui/SpectrumWidget.h"
 #include "gui/hotkeys/HotKeyDispatcher.h"
+#include "gui/hotkeys/HotKeyStateFeed.h"
 #include "gui/hotkeys/MainWindowHotKeyTargets.h"
 #include "gui/widgets/StatusToast.h"
 #include "gui/widgets/VfoWidget.h"
 #include "models/BandDefaults.h"
 #include "models/BandGrid.h"
+#include "models/CwKeyerController.h"
 #include "models/FilterPresetStore.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
+#include "models/TransmitModel.h"
 #include "models/recordings/RecordingsAccess.h"
 
 using namespace NereusSDR;
@@ -277,6 +284,214 @@ private slots:
         QVERIFY(w.a->locked());
         w.press("slice.lock");
         QVERIFY(!w.a->locked());
+    }
+
+    // Break-in and QSK go round as Thetis's MIDI buttons do over ZZCB and
+    // ZZQK, light the feed, and refuse in words what the radio can't do.
+    void breakInAndQskSwitch()
+    {
+        LocalWindow w;
+        w.openA();
+        TransmitModel& tx = w.model->transmitModel();
+        HotKeyStateFeed* const feed = w.window.hotKeyStateFeed();
+        QVERIFY(feed);
+        const QString breakIn = QStringLiteral("cw.breakin");
+        tx.setCwBreakInMode(static_cast<int>(CwBreakInMode::Off));
+        QVERIFY(!feed->isOn(breakIn));
+        const CwKeyerController* const keyer = w.model->cwKeyerController();
+        QVERIFY(keyer);
+        if (keyer->semiAvailable()) {
+            w.press("cw.breakin");
+            QCOMPARE(tx.cwBreakInMode(), static_cast<int>(CwBreakInMode::Semi));
+            QVERIFY(feed->isOn(breakIn));
+        }
+        tx.setCwBreakInMode(static_cast<int>(CwBreakInMode::Semi));
+        w.press("cw.breakin");
+        QCOMPARE(tx.cwBreakInMode(), static_cast<int>(CwBreakInMode::Off));
+        QVERIFY(!feed->isOn(breakIn));
+        w.press("cw.qsk");
+        if (keyer->qskAvailable()) {
+            QCOMPARE(tx.cwBreakInMode(), static_cast<int>(CwBreakInMode::Qsk));
+            QVERIFY(feed->isOn(QStringLiteral("cw.qsk")));
+            w.press("cw.qsk");
+            QCOMPARE(tx.cwBreakInMode(), static_cast<int>(CwBreakInMode::Semi));
+        } else {
+            QCOMPARE(tx.cwBreakInMode(), static_cast<int>(CwBreakInMode::Off));
+            QVERIFY(toastShown(w.window, keyer->qskUnavailableReason()));
+        }
+        QVERIFY(!w.model->isTransmitting());
+    }
+
+    void cwSpeedStepsAndStopsAtItsLimits()
+    {
+        LocalWindow w;
+        w.openA();
+        TransmitModel& tx = w.model->transmitModel();
+        tx.setCwKeyerSpeed(25);
+        w.press("cw.speed.up");
+        QCOMPARE(tx.cwKeyerSpeed(), 26);
+        w.keys->turn(QStringLiteral("cw.speed.up"), QStringLiteral("cw.speed.down"), -4, kKeyboard);
+        QCOMPARE(tx.cwKeyerSpeed(), 22);
+        w.keys->turn(QStringLiteral("cw.speed.up"), QStringLiteral("cw.speed.down"), 99, kKeyboard);
+        QCOMPARE(tx.cwKeyerSpeed(), 60);
+    }
+
+    // A knob never switches break-in, as it never keys.
+    void aKnobCannotSwitchBreakIn()
+    {
+        LocalWindow w;
+        w.openA();
+        TransmitModel& tx = w.model->transmitModel();
+        const int before = tx.cwBreakInMode();
+        w.keys->turn(QStringLiteral("cw.breakin"), QString(), 1, kKeyboard);
+        QCOMPARE(tx.cwBreakInMode(), before);
+    }
+
+    void apfRitXitAndFilterStep()
+    {
+        LocalWindow w;
+        w.openA();
+        w.press("mode.cwu");
+        QCOMPARE(w.a->dspMode(), DSPMode::CWU);
+        w.press("apf.toggle");
+        QVERIFY(w.a->apfEnabled());
+        w.press("apf.type.next");
+        QCOMPARE(w.a->apfType(), ControlRanges::kApfTypeBiQuad);
+        w.press("apf.type.next");
+        QCOMPARE(w.a->apfType(), ControlRanges::kApfTypeDoublePole);
+        w.press("apf.tune.down");
+        QCOMPARE(w.a->apfTuneHz(), -10);
+        w.press("apf.width.up");
+        QCOMPARE(w.a->apfBandwidthHz(), 150);
+        w.press("apf.width.down");
+        QCOMPARE(w.a->apfBandwidthHz(), 145);
+        w.press("apf.gain.up");
+        QCOMPARE(w.a->apfGain(), 5);
+        w.press("rit.up");
+        w.press("rit.up");
+        QCOMPARE(w.a->ritHz(), 20);
+        w.press("rit.clear");
+        QCOMPARE(w.a->ritHz(), 0);
+        w.press("xit.down");
+        QCOMPARE(w.a->xitHz(), -10);
+        w.press("xit.clear");
+        QCOMPARE(w.a->xitHz(), 0);
+
+        // CW keeps the filter's centre; its edges and shift move 20 Hz.
+        w.a->setFilter(400, 800);
+        w.press("filter.wider");
+        QCOMPARE(w.a->filterLow(), 375);
+        QCOMPARE(w.a->filterHigh(), 825);
+        w.press("filter.narrower");
+        QCOMPARE(w.a->filterLow(), 400);
+        QCOMPARE(w.a->filterHigh(), 800);
+        w.press("filter.shift.up");
+        QCOMPARE(w.a->filterLow(), 420);
+        QCOMPARE(w.a->filterHigh(), 820);
+        w.press("filter.high.down");
+        QCOMPARE(w.a->filterHigh(), 800);
+        w.press("filter.low.up");
+        QCOMPARE(w.a->filterLow(), 440);
+        for (int i = 0; i < 20; ++i) { w.press("filter.narrower"); }
+        QVERIFY(w.a->filterHigh() > w.a->filterLow());
+
+        // USB and LSB keep the inner edge.
+        w.a->setDspMode(DSPMode::USB);
+        w.a->setFilter(100, 2900);
+        w.press("filter.narrower");
+        QCOMPARE(w.a->filterLow(), 100);
+        QCOMPARE(w.a->filterHigh(), 2850);
+        w.a->setDspMode(DSPMode::LSB);
+        w.a->setFilter(-2900, -100);
+        w.press("filter.wider");
+        QCOMPARE(w.a->filterLow(), -2950);
+        QCOMPARE(w.a->filterHigh(), -100);
+    }
+
+    void bandAndModeActionsGoStraightThere()
+    {
+        LocalWindow w;
+        w.openA();
+        for (const auto& [id, band] : std::initializer_list<std::pair<const char*, Band>>{
+                 {"band.40m", Band::Band40m}, {"band.10m", Band::Band10m}, {"band.160m", Band::Band160m}}) {
+            w.press(id);
+            QCOMPARE(gridBand(w.a), band);
+        }
+        for (const auto& [id, mode] : std::initializer_list<std::pair<const char*, DSPMode>>{
+                 {"mode.lsb", DSPMode::LSB}, {"mode.usb", DSPMode::USB}, {"mode.am", DSPMode::AM},
+                 {"mode.sam", DSPMode::SAM}, {"mode.dsb", DSPMode::DSB}, {"mode.fm", DSPMode::FM},
+                 {"mode.digu", DSPMode::DIGU}, {"mode.digl", DSPMode::DIGL}, {"mode.drm", DSPMode::DRM}}) {
+            w.press(id);
+            QCOMPARE(w.a->dspMode(), mode);
+        }
+        w.a->setLocked(true);
+        w.press("band.20m");
+        w.press("mode.usb");
+        QCOMPARE(gridBand(w.a), Band::Band160m);
+        QCOMPARE(w.a->dspMode(), DSPMode::DRM);
+    }
+
+    void noiseAgcSquelchAndAudioActions()
+    {
+        LocalWindow w;
+        w.openA();
+        w.a->setDspMode(DSPMode::USB);
+        w.press("nr2.toggle");
+        QCOMPARE(w.a->activeNr(), NrSlot::NR2);
+        w.press("nr1.toggle");
+        QCOMPARE(w.a->activeNr(), NrSlot::NR1);
+        w.press("nr1.toggle");
+        QCOMPARE(w.a->activeNr(), NrSlot::Off);
+        w.press("nb2.toggle");
+        QCOMPARE(w.a->nbMode(), NbMode::NB2);
+        w.press("nb1.toggle");
+        QCOMPARE(w.a->nbMode(), NbMode::NB);
+        const bool snb = w.a->snbEnabled();
+        w.press("snb.toggle");
+        QCOMPARE(w.a->snbEnabled(), !snb);
+        w.press("agc.fast");
+        QCOMPARE(w.a->agcMode(), AGCMode::Fast);
+        w.press("agc.slow");
+        QCOMPARE(w.a->agcMode(), AGCMode::Slow);
+        w.a->setAutoAgcEnabled(false);
+        w.a->setAgcThreshold(-60);
+        w.press("agc.threshold.up");
+        QCOMPARE(w.a->agcThreshold(), -59);
+        w.press("binaural.toggle");
+        QVERIFY(w.a->binauralEnabled());
+        w.a->setAudioPan(0.0);
+        w.press("balance.right");
+        QVERIFY(w.a->audioPan() > 0.0);
+        w.press("balance.left");
+        QVERIFY(std::abs(w.a->audioPan()) < 1.0e-9);
+
+        // Squelch follows the mode.
+        w.press("squelch.toggle");
+        QVERIFY(w.a->ssqlEnabled() && !w.a->amsqEnabled() && !w.a->fmsqEnabled());
+        w.a->setSsqlThresh(20.0);
+        w.press("squelch.up");
+        QCOMPARE(w.a->ssqlThresh(), 21.0);
+        w.press("squelch.toggle");
+        w.a->setDspMode(DSPMode::FM);
+        w.press("squelch.toggle");
+        QVERIFY(w.a->fmsqEnabled() && !w.a->ssqlEnabled());
+        w.a->setFmsqThresh(-80.0);
+        w.press("squelch.down");
+        QVERIFY(w.a->fmsqThresh() < -80.0);
+        w.a->setDspMode(DSPMode::AM);
+        w.press("squelch.toggle");
+        QVERIFY(w.a->amsqEnabled());
+    }
+
+    void aHundredKilohertzStepMovesTheSlice()
+    {
+        LocalWindow w;
+        w.openA();
+        const double before = w.a->frequency();
+        w.press("tune.up100k");
+        QCOMPARE(w.a->frequency(), before + 100'000.0);
+        w.press("tune.down100k");
+        QCOMPARE(w.a->frequency(), before);
     }
 
     void nrAndNbCycleAsTheContainerButtonsDo()

@@ -29,7 +29,8 @@ namespace NereusSDR {
 class SliceModel;
 class VfoWidget;
 
-/// Wire model state that is rendered directly by a secondary slice flag.
+/// Wire model state that is rendered directly by a secondary slice flag, and
+/// set the flag to the slice's present values. Nothing is written back.
 ///
 /// The returned handles make the connection lifetime contract independently
 /// testable. MainWindow does not otherwise need to retain them.

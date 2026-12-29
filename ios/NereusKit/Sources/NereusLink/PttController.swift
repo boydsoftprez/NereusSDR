@@ -6,6 +6,9 @@
 // 2026-11-16: Recording plan Task 15: the keepalive runs while the Core's
 //   voice keyer sends this device's message. J.J. Boyd (KG4VCF), AI-assisted
 //   via Claude Code.
+// 2026-12-28: The keepalive goes on when a beat falls while its CW authority
+//   is being replaced. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//   Code.
 
 import Foundation
 import os
@@ -211,6 +214,8 @@ public actor PttController {
     /// Moves with each key and release, so a late answer to an earlier one
     /// changes nothing, and a key released before it went is never sent.
     private var generation = 0
+    /// The newest key's guard, when it has one, with that key's generation.
+    private var guardedKey: (keyGuard: PttKeyGuard, generation: Int)?
     /// The key's epoch, once its answer came.
     private var keyEpoch: Int64?
     private var remoteCwEpoch: Int64?
@@ -282,6 +287,10 @@ public actor PttController {
     /// The next transmit state is the first of a new session.
     private var firstReportOfSession = true
     private var report = TransmitStateReport()
+    /// The Core is starting a plugin (``setCoreLoading(_:)``).
+    private var coreLoading = false
+    /// The Core's own words for a key it would refuse then.
+    public static let coreLoadingText = "A plugin is starting. Transmit again when it has finished."
     /// The keying verbs' queue: each waits for the one before to be sent.
     private var sendTail: Task<Void, Never>?
     /// Commands still waiting for their answers (the tests wait on them).
@@ -326,6 +335,59 @@ public actor PttController {
             start(.ptt, trigger: trigger)
         case .keying, .keyed:
             release()
+        case .unkeying, .ending, .linkLost, .heldElsewhere, .waiting:
+            break
+        }
+    }
+
+    /// The PTT's key, for one who sets conditions on it: starts it when
+    /// nothing is keyed and never releases one. `keyGuard` is asked after
+    /// the microphone has started; refused or cancelled, nothing is sent
+    /// and the PTT is idle. Returns once `tx.key` has been handed to the
+    /// link (true), or will not be.
+    public func key(trigger: String = TransmitVerb.screenTrigger, guardedBy keyGuard: PttKeyGuard) async -> Bool {
+        guard linkUp, !keyGuard.permit.isRevoked else {
+            return false
+        }
+        switch snapshot.state {
+        case .idle, .refused:
+            break
+        default:
+            return false
+        }
+        guard let step = start(.ptt, trigger: trigger, guardedBy: keyGuard) else {
+            return false
+        }
+        _ = await step.value
+        return keyGuard.wasSent
+    }
+
+    /// Takes back a guarded key that has not been handed to the link: the
+    /// PTT is idle at once, though the microphone may still be starting.
+    /// One that has gone is left as it is.
+    public func withdraw(_ keyGuard: PttKeyGuard) {
+        guard keyGuard.cancel(), let guarded = guardedKey, guarded.keyGuard === keyGuard else {
+            return
+        }
+        withdraw(generation: guarded.generation)
+    }
+
+    /// Takes off what this device has on the air, and never keys: its key,
+    /// as ``stopAll()`` does; else, with `onAir` (the caller saw the radio
+    /// on the air for this device with no key of its own: VOX), a release,
+    /// which the Core reads as that key's end (RemoteKeying.cpp:935-946).
+    /// VOX stays armed.
+    public func unkey(onAir: Bool, owner: UInt64?, authority: CommandSendPermit) {
+        guard owner == logicalSessionOwner, !authority.isRevoked, linkUp else {
+            return
+        }
+        switch snapshot.state {
+        case .keying, .keyed:
+            release(authority: authority)
+        case .idle, .refused:
+            if onAir {
+                release(authority: authority)
+            }
         case .unkeying, .ending, .linkLost, .heldElsewhere, .waiting:
             break
         }
@@ -717,16 +779,30 @@ public actor PttController {
         }
     }
 
-    private func start(_ kind: KeyKind, trigger: String) {
+    /// While the Core starts a plugin no key is sent: it would wait there and
+    /// reach the radio when the plugin has started. A release always goes.
+    public func setCoreLoading(_ loading: Bool) {
+        coreLoading = loading
+    }
+
+    @discardableResult
+    private func start(_ kind: KeyKind, trigger: String,
+                       guardedBy keyGuard: PttKeyGuard? = nil) -> Task<TransmitPending?, Never>? {
         pruneCancelledIdleSleepRetirement()
-        guard idleSleepRetirement == nil else { return }
+        guard idleSleepRetirement == nil else { return nil }
+        guard !coreLoading else {
+            snapshot.state = .refused(TxRefusalInfo(reason: Self.coreLoadingText, code: "notReady"))
+            changed()
+            return nil
+        }
         guard unresolvedOffs.isEmpty, !failedOff else {
             snapshot.state = .refused(TxRefusalInfo(reason: Self.unresolvedOffText, code: "reconnectRequired"))
             changed()
-            return
+            return nil
         }
         generation += 1
         let mine = generation
+        guardedKey = keyGuard.map { ($0, mine) }
         snapshot.state = .keying
         snapshot.keyKind = kind
         snapshot.stop = nil
@@ -747,7 +823,7 @@ public actor PttController {
             verb = .tunerTune(on: true)
         }
         let keySession = session
-        enqueue(verb, generation: mine, microphone: kind == .ptt) { controller, answer in
+        return enqueue(verb, generation: mine, microphone: kind == .ptt, guardedBy: keyGuard) { controller, answer in
             await controller.settleKey(answer, generation: mine, session: keySession, kind: kind)
         }
     }
@@ -936,18 +1012,24 @@ public actor PttController {
     /// (`generation` set) goes only while it is still the one wanted and
     /// its session still stands; after the microphone's start, both are
     /// checked again. Every verb goes only in the session it was queued in.
+    /// A guarded key asks its guard last, and one that did not go is withdrawn.
+    @discardableResult
     private func enqueue(_ verb: TransmitVerb, generation mine: Int?, microphone: Bool,
                          authority intentAuthority: CommandSendPermit? = nil,
-                         then settle: @escaping @Sendable (PttController, TransmitAnswer) async -> Void) {
+                         guardedBy keyGuard: PttKeyGuard? = nil,
+                         then settle: @escaping @Sendable (PttController, TransmitAnswer) async -> Void)
+        -> Task<TransmitPending?, Never> {
         let previous = sendTail
         let commands = commands
         let startMicrophone = startMicrophone
         let clock = clock
         let queuedIn = session
-        let authority = CommandSendPermit(parents: [commandAuthority] + [intentAuthority].compactMap { $0 })
+        let authority = CommandSendPermit(parents: [commandAuthority]
+            + [intentAuthority, keyGuard?.permit].compactMap { $0 })
         let step = Task { [weak self] () -> TransmitPending? in
             await previous?.value
             guard !authority.isRevoked, let self, await self.maySend(generation: mine, session: queuedIn) else {
+                if let keyGuard { await self?.withdraw(keyGuard) }
                 return nil
             }
             if microphone {
@@ -960,7 +1042,19 @@ public actor PttController {
                     return nil
                 }
             }
-            return await commands.send(verb, copies: Self.copies, authority: authority)
+            if let keyGuard {
+                guard await keyGuard.stillWanted(), await self.maySend(generation: mine, session: queuedIn) else {
+                    await self.withdraw(keyGuard)
+                    return nil
+                }
+            }
+            let pending = await commands.send(verb, copies: Self.copies, authority: authority)
+            if let keyGuard, keyGuard.permit.isRevoked {
+                // Cancelled on its way to the link: it never went.
+                await self.withdraw(keyGuard)
+                return nil
+            }
+            return pending
         }
         sendTail = Task {
             _ = await step.value
@@ -974,6 +1068,23 @@ public actor PttController {
                 await settle(self, answer)
             }
         }
+        return step
+    }
+
+    /// A guarded key that never went: the PTT is idle, or says who holds
+    /// transmit, and nothing is sent for it.
+    private func withdraw(generation mine: Int) {
+        guard mine == generation, snapshot.state == .keying else {
+            return
+        }
+        Self.logger.info("A key was withdrawn before it was sent")
+        generation += 1
+        snapshot.state = .idle
+        snapshot.keyKind = nil
+        keyEpoch = nil
+        earlyStop = nil
+        followHolder(report)
+        changed()
     }
 
     /// The microphone did not start for a key still wanted: nothing was
@@ -1201,7 +1312,13 @@ public actor PttController {
     }
 
     private func keepaliveTick(_ token: Int) async {
-        guard token == keepaliveToken, keepaliveWanted else {
+        guard token == keepaliveToken else {
+            return
+        }
+        guard keepaliveWanted else {
+            // The CW authority is revoked and its successor still on its way
+            // here. With no timer kept, the successor starts a new one.
+            keepaliveTimer = nil
             return
         }
         scheduleKeepalive(token)

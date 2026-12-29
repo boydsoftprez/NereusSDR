@@ -390,6 +390,19 @@ ScanResult scanTree(const QString& absoluteDir)
 //   never fire. AppSettings::ensureSettingsAtVersion() (CoreInit.cpp) is
 //   what writes it, per machine, after that machine's own migrations run.
 //
+//   Wavelog/* -- the seven keys src/core reads, each for the program that
+//   has the key it goes with, and never for another computer. Enabled and
+//   RadioName are this computer's: whether this window reports its radio to
+//   Wavelog, and under which name (WavelogCredentials::use). Server,
+//   UploadServer, StationId, StationLabel and Uploads belong to the program
+//   that keeps the log and sends its contacts, a Core or a window with a
+//   radio of its own. They go with the sign-in in that program's own store
+//   (SignInStore's DesktopStore, WavelogUploads::restore). A remote window
+//   sees and changes the Core's over logbook.exchange.v2 (`service`), which
+//   tries the key first. As Station keys they would come over a window's own,
+//   and a window could put the Core's contacts in another Wavelog location
+//   without the key being tried. So all seven stay where they were written.
+//
 //   Not on this list: "radios/*". It is core-touched (AppSettings.cpp's
 //   own lastConnected()/setLastConnected()/discoveryProfile()/
 //   setDiscoveryProfile()), correctly classifies OperatorLocal, but is
@@ -419,6 +432,16 @@ const QSet<QString> kCoreExemptExact = {
     QStringLiteral("DisplayProfileApplied"),
     QStringLiteral("ClarityEnabled"),
     QStringLiteral("SettingsSchemaVersion"),
+    // This computer's radio in Wavelog.
+    QStringLiteral("Wavelog/Enabled"),
+    QStringLiteral("Wavelog/RadioName"),
+    // Of the program that keeps the log, and changed in a Core only through its
+    // logbook service.
+    QStringLiteral("Wavelog/Server"),
+    QStringLiteral("Wavelog/UploadServer"),
+    QStringLiteral("Wavelog/StationId"),
+    QStringLiteral("Wavelog/StationLabel"),
+    QStringLiteral("Wavelog/Uploads"),
 };
 
 // R-R3-42: keys of a server that src/core implements but only this
@@ -698,6 +721,10 @@ private slots:
             << QStringLiteral("Roundtable/InspectorScale") << int(SettingsScope::OperatorLocal);
         QTest::newRow("workspace zoom stays on the desktop")
             << QStringLiteral("Roundtable/InspectorScale/workspace-1") << int(SettingsScope::OperatorLocal);
+        QTest::newRow("inspector height stays on the desktop")
+            << QStringLiteral("Roundtable/InspectorHeight") << int(SettingsScope::OperatorLocal);
+        QTest::newRow("workspace inspector height stays on the desktop")
+            << QStringLiteral("Roundtable/InspectorHeight/workspace-1") << int(SettingsScope::OperatorLocal);
         QTest::newRow("only the inspector scale subtree is local")
             << QStringLiteral("Roundtable/InspectorScaleOther") << int(SettingsScope::Station);
         QTest::newRow("Roundtable/ChatWindowGeometry is OperatorLocal (this computer's window)")
@@ -869,6 +896,8 @@ private slots:
             << int(SettingsScope::OperatorLocal);
         QTest::newRow("FreeDvReporter/FrequencyAsKhz is OperatorLocal (a display unit)")
             << QStringLiteral("FreeDvReporter/FrequencyAsKhz") << int(SettingsScope::OperatorLocal);
+        QTest::newRow("FreeDvSpotsOnPanadapter is OperatorLocal (this window's panadapter)")
+            << QStringLiteral("FreeDvSpotsOnPanadapter") << int(SettingsScope::OperatorLocal);
         QTest::newRow("NewSlice/Mode is Station (the Core's new-slice choices)")
             << QStringLiteral("NewSlice/Mode") << int(SettingsScope::Station);
     }

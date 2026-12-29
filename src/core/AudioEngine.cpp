@@ -19,6 +19,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: The VAX transmit gain reaches the transmitted audio
+//               (pullVaxTxMicImpl). Bug found and first fixed by Joe Torrey
+//               (WD5Y). J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//               Code.
 //   2026-11-16: The microphone clip tap in pullTxMic (recording plan Task
 //               12). J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
 //               Code.
@@ -614,6 +618,8 @@ AudioEngine::AudioEngine(QObject* parent)
             static_cast<size_t>(kMixScratchMinFrames) * 2, 0.0f);
     }
     m_mixScratchFrames.store(kMixScratchMinFrames, std::memory_order_seq_cst);
+    m_txMicPullScratch.assign(static_cast<size_t>(kTxPullScratchBytes), 0);
+    m_vaxTxPullScratch.assign(static_cast<size_t>(kTxPullScratchBytes), 0);
 
     // Native audio plan Task 17: a role's new choice may change who is on
     // the ASIO driver (asioStatusChanged for the Setup cards).
@@ -5309,37 +5315,40 @@ int AudioEngine::pullTxMic(float* dst, int n)
         return 0;
     }
 
-    // To produce n mono output samples we need n * channels source samples.
-    const int needSrcSamples = n * channels;
-    const qint64 needBytes = static_cast<qint64>(needSrcSamples) * bytesPerSample;
-
-    // thread_local scratch avoids heap allocation on every audio-thread call.
-    // Grows once per thread; zero-alloc thereafter.
-    static thread_local std::vector<char> scratch;
-    if (static_cast<qint64>(scratch.size()) < needBytes) {
-        scratch.resize(static_cast<size_t>(needBytes));
+    // n mono output samples need n * channels source samples, read through
+    // the engine's own buffer: no allocation here.
+    const int bytesPerFrame = channels * bytesPerSample;
+    const int framesPerRead = kTxPullScratchBytes / bytesPerFrame;
+    int gotMonoSamples = 0;
+    while (gotMonoSamples < n) {
+        const int wantFrames = std::min(n - gotMonoSamples, framesPerRead);
+        const qint64 gotBytes = bus->pull(m_txMicPullScratch.data(),
+                                          static_cast<qint64>(wantFrames) * bytesPerFrame);
+        if (gotBytes <= 0) {
+            break;
+        }
+        const int gotFrames = static_cast<int>(gotBytes / bytesPerFrame);
+        float* const out = dst + gotMonoSamples;
+        if (fmt.sample == AudioFormat::Sample::Int16) {
+            const int16_t* src = reinterpret_cast<const int16_t*>(m_txMicPullScratch.data());
+            for (int i = 0; i < gotFrames; ++i) {
+                // Take left channel (index 0 in each interleaved frame).
+                out[i] = static_cast<float>(src[i * channels]) / 32768.0f;
+            }
+        } else {
+            // Float32
+            const float* src = reinterpret_cast<const float*>(m_txMicPullScratch.data());
+            for (int i = 0; i < gotFrames; ++i) {
+                out[i] = src[i * channels];
+            }
+        }
+        gotMonoSamples += gotFrames;
+        if (gotFrames < wantFrames) {
+            break;   // nothing more is waiting
+        }
     }
-
-    const qint64 gotBytes = bus->pull(scratch.data(), needBytes);
-    if (gotBytes <= 0) {
+    if (gotMonoSamples == 0) {
         return 0;
-    }
-
-    const int gotSrcSamples = static_cast<int>(gotBytes / bytesPerSample);
-    const int gotMonoSamples = gotSrcSamples / channels;
-
-    if (fmt.sample == AudioFormat::Sample::Int16) {
-        const int16_t* src = reinterpret_cast<const int16_t*>(scratch.data());
-        for (int i = 0; i < gotMonoSamples; ++i) {
-            // Take left channel (index 0 in each interleaved frame).
-            dst[i] = static_cast<float>(src[i * channels]) / 32768.0f;
-        }
-    } else {
-        // Float32
-        const float* src = reinterpret_cast<const float*>(scratch.data());
-        for (int i = 0; i < gotMonoSamples; ++i) {
-            dst[i] = src[i * channels];
-        }
     }
 
     // Recording plan Task 12: a copy for the microphone clip tap, before
@@ -5408,38 +5417,45 @@ int AudioEngine::pullVaxTxMicImpl(float* dst, int n, int maxBacklogFrames)
     constexpr int kVaxTxBytesPerSample  = static_cast<int>(sizeof(float));
     constexpr int kVaxTxBytesPerFrame   = kVaxTxChannels * kVaxTxBytesPerSample;
 
-    // To produce n mono output samples we pull n stereo frames.
-    const qint64 needBytes = static_cast<qint64>(n) * kVaxTxBytesPerFrame;
-
-    // thread_local scratch avoids heap allocation on every audio-thread call.
-    // Grows once per thread; zero-alloc thereafter.
-    static thread_local std::vector<char> scratch;
-    if (static_cast<qint64>(scratch.size()) < needBytes) {
-        scratch.resize(static_cast<size_t>(needBytes));
-    }
-
-    const qint64 gotBytes = maxBacklogFrames > 0
-        ? m_vaxTxBus->pullKeepingBacklog(scratch.data(), needBytes,
-                                         qint64(maxBacklogFrames) * kVaxTxBytesPerFrame)
-        : m_vaxTxBus->pull(scratch.data(), needBytes);
-    if (gotBytes <= 0) {
-        return 0;
-    }
-
-    const int gotFrames = static_cast<int>(gotBytes / kVaxTxBytesPerFrame);
-    const float* src = reinterpret_cast<const float*>(scratch.data());
+    // The VAX panel's TX gain, read once per block, as rxBlockReady reads
+    // the receive gains. Thetis scales its VAC transmit audio at the same
+    // point (ivac.c:139 [v2.10.3.15], vac_preamp). 1.0 changes nothing.
+    const float txGain = m_vaxTxGain.load(std::memory_order_acquire);
 
     // Stereo → mono via 0.5 * (L + R).  Apps writing to "NereusSDR
     // TX" send stereo (FreeDV/WSJT-X usually mirror to both channels);
     // averaging is the conservative downmix that preserves level when
     // both channels carry the same content and avoids one-sided clipping
     // when only one channel is active.
-    for (int i = 0; i < gotFrames; ++i) {
-        const float l = src[i * 2];
-        const float r = src[i * 2 + 1];
-        dst[i] = 0.5f * (l + r);
+    //
+    // n mono output samples need n stereo frames, read through the engine's
+    // own buffer: no allocation here.
+    constexpr int kFramesPerRead = kTxPullScratchBytes / kVaxTxBytesPerFrame;
+    int gotTotal = 0;
+    while (gotTotal < n) {
+        const int wantFrames = std::min(n - gotTotal, kFramesPerRead);
+        const qint64 needBytes = static_cast<qint64>(wantFrames) * kVaxTxBytesPerFrame;
+        const qint64 gotBytes = maxBacklogFrames > 0
+            ? m_vaxTxBus->pullKeepingBacklog(m_vaxTxPullScratch.data(), needBytes,
+                                             qint64(maxBacklogFrames) * kVaxTxBytesPerFrame)
+            : m_vaxTxBus->pull(m_vaxTxPullScratch.data(), needBytes);
+        if (gotBytes <= 0) {
+            break;
+        }
+        const int gotFrames = static_cast<int>(gotBytes / kVaxTxBytesPerFrame);
+        const float* src = reinterpret_cast<const float*>(m_vaxTxPullScratch.data());
+        float* const out = dst + gotTotal;
+        for (int i = 0; i < gotFrames; ++i) {
+            const float l = src[i * 2];
+            const float r = src[i * 2 + 1];
+            out[i] = 0.5f * (l + r) * txGain;
+        }
+        gotTotal += gotFrames;
+        if (gotFrames < wantFrames) {
+            break;   // nothing more is waiting
+        }
     }
-    return gotFrames;
+    return gotTotal;
 }
 
 void AudioEngine::setVolume(float volume)
@@ -5637,7 +5653,7 @@ void AudioEngine::setTxMonitorSampleRate(int hz)
 
 // Plan: 3M-1b E.3. Pre-code review §4.3 + §4.4.
 //
-// Receives the transmit channel's output (its I leg) from
+// Receives the operator's audio, from before the PureSignal correction, from
 // TxChannel::sip1OutputReady via Qt::DirectConnection, on the transmit
 // thread. When TX monitor is enabled it brings the mono block to the mix
 // rate and queues it for the DSP thread; pumpTxMonitorHandoff() expands it
@@ -5648,11 +5664,10 @@ void AudioEngine::setTxMonitorSampleRate(int hz)
 //
 // Two things this block is not, and the mixer needs both:
 //
-//  - It is not at the mix rate. It is the transmit channel's output, at
-//    the rate the radio takes its transmit I/Q: 192 kHz on Protocol 2, so
-//    256 frames for every 64 the mixer plays. Mixed in as it stands, it
-//    plays at a quarter of its speed and the ring discards three quarters
-//    of it. Thetis registers the transmitter's mixer input at that rate
+//  - It is not at the mix rate. It comes at the transmit DSP rate
+//    (TxChannel::kTxMonitorSampleRateHz, 96 kHz): 128 frames for every 64
+//    the mixer plays. Mixed in as it stands, it plays at half its speed
+//    and the ring discards half of it. Thetis registers the transmitter's mixer input at that rate
 //    and resamples it in the mixer:
 //    From Thetis cmaster.c:295-296 [v2.10.3.15]
 //      for (i = 0; i < pcm->cmXMTR; i++)
@@ -5688,6 +5703,20 @@ void AudioEngine::txMonitorBlockReady(const float* samples, int frames)
     if (!m_txMonitorEnabled.load(std::memory_order_acquire)) {
         return;
     }
+    queueTxMonitorBlock(samples, frames);
+}
+
+// TX Audio Check (NereusSDR-original): the operator asked to hear the check,
+// so it plays whether or not MON is on, at MON's level and on MON's output.
+// Same thread as txMonitorBlockReady (the transmit thread), never both for
+// one block, so the resampler and the queue keep their one producer.
+void AudioEngine::txCheckMonitorBlockReady(const float* samples, int frames)
+{
+    queueTxMonitorBlock(samples, frames);
+}
+
+void AudioEngine::queueTxMonitorBlock(const float* samples, int frames)
+{
     if (samples == nullptr || frames <= 0) {
         return;
     }

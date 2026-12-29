@@ -44,6 +44,9 @@
 //   2026-10-08 - Rotor control plan Task 8: m_chkTurnBeamOnTune ("Turn the
 //                 beam when I tune to a spot"). J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - m_chkWheelTunesDigit ("Wheel over a digit tunes that
+//                 digit"). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-12-07 - Zero beat step 4: m_chkZeroBeatRIT and
 //                 syncZeroBeatRitFromSetting. Simo (IU3QEZ), AI-assisted via
 //                 Anthropic Claude Code.
@@ -261,6 +264,9 @@ private:
     // Rotor control plan Task 8: "Turn the beam when I tune to a spot"
     // (Rotor/TurnOnTune), this window's preference, off by default.
     QCheckBox* m_chkTurnBeamOnTune{nullptr};
+    // "Wheel over a digit tunes that digit" (WheelTunesFlagDigit), this
+    // window's preference, off by default.
+    QCheckBox* m_chkWheelTunesDigit{nullptr};
 
     // Time Out Timers group (iPhone app plan Task 38). From Thetis
     // groupBoxTS32 on tpOptions2 (setup.designer.cs:10154-10299

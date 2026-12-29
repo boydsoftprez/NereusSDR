@@ -121,6 +121,13 @@
 // Migrated to VS2026 - 18/12/25 MW0LGE v2.10.3.12
 
 // Modification history (NereusSDR):
+//   2026-12-25 - Pulsed TUNE: the option, its rate, on time and ramp, and
+//                 whether TUNE is pulsing now (Thetis setup.cs
+//                 updateTunePulseInfo, console.cs _tune_pulse_*).
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - Power limits: each band's two limits announced and carried
+//                 to a window (limitPowerByBandJson, limitTunePowerByBandJson).
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-25 - pureSignalActive() is the PS-A state
 //                (PureSignal::isAutoCalEnabled), as Thetis console.cs:
 //                46819-46826 [v2.10.3.15] gates on chkFWCATUBypass.Checked.
@@ -618,6 +625,13 @@ public:
     int  limitTunePowerForBand(Band band) const;
     /// Store a band's tune slider limit, clamped to 0..100.
     void setLimitTunePowerForBand(Band band, int watts);
+    /// A limit of 100 is off: the slider's own top. Every band starts there.
+    static constexpr int kPowerLimitOff = 100;
+    QString limitPowerByBandJson() const;
+    QString limitTunePowerByBandJson() const;
+    /// A remote window with no Core, or one without power limits: every
+    /// band shows its limit off. Saves nothing.
+    void clearStationPowerLimits();
 
     /// The PWR slider's current limit (ptbPWR.LimitValue).  The band change
     /// assigns it from limitPowerForBand; setPowerUsingTargetDbm constrains
@@ -1647,6 +1661,33 @@ public:
     // last so every earlier property keeps its wire ordinal.
     Q_PROPERTY(QString cwQskUnavailableReason READ cwQskUnavailableReason
                WRITE setCwQskUnavailableReason NOTIFY cwQskUnavailableReasonChanged)
+    // Power limits (powerLimitsVersion 1): each band's RF Power and Tune
+    // limit, as powerByBandJson carries the powers. Outbound only
+    // (MirrorPolicy): a window sets one with setPowerLimit. Sent only to a
+    // peer that declared powerLimits 1. Declared last so every earlier
+    // property keeps its wire ordinal.
+    Q_PROPERTY(QString limitPowerByBandJson READ limitPowerByBandJson
+               NOTIFY limitPowerByBandJsonChanged)
+    Q_PROPERTY(QString limitTunePowerByBandJson READ limitTunePowerByBandJson
+               NOTIFY limitTunePowerByBandJsonChanged)
+    // Pulsed TUNE (pulsedTuneVersion 1): the option, pulses per second, the
+    // part of each period at full power (percent) and each ramp (ms). Then
+    // whether the TUNE on now is pulsing, which the radio's own model sets
+    // (outbound; a window's mirror writes it, nothing saves it). Sent only to
+    // a peer that declared pulsedTune 1. Declared last so every earlier
+    // property keeps its wire ordinal.
+    Q_PROPERTY(bool pulsedTune READ pulsedTune WRITE setPulsedTune NOTIFY pulsedTuneChanged)
+    Q_PROPERTY(int pulsedTuneRate READ pulsedTuneRate WRITE setPulsedTuneRate
+               NOTIFY pulsedTuneRateChanged)
+    Q_PROPERTY(int pulsedTuneOnPercent READ pulsedTuneOnPercent WRITE setPulsedTuneOnPercent
+               NOTIFY pulsedTuneOnPercentChanged)
+    Q_PROPERTY(int pulsedTuneRampMs READ pulsedTuneRampMs WRITE setPulsedTuneRampMs
+               NOTIFY pulsedTuneRampMsChanged)
+    Q_PROPERTY(bool tunePulsing READ tunePulsing WRITE setTunePulsing NOTIFY tunePulsingChanged)
+    // The least time at full power (ms) a pulse needs for the Core's radio to
+    // read its SWR; 0 with no radio known. Set and sent as tunePulsing is.
+    Q_PROPERTY(int pulsedTuneMinOnMs READ pulsedTuneMinOnMs WRITE setPulsedTuneMinOnMs
+               NOTIFY pulsedTuneMinOnMsChanged)
 
     /// Bypass PA settings flag. false (default) = use board-specific table.
     bool paSettingsBypass() const noexcept { return m_paSettingsBypass; }
@@ -2170,6 +2211,42 @@ public:
     /// TXPostGenMode=7 (pulsed) + setupTwoTonePulse() profile setters;
     /// when false, TXPostGenMode=1 (continuous).
     bool twoTonePulsed() const noexcept { return m_twoTonePulsed; }
+
+    // ── Pulsed TUNE ───────────────────────────────────────────────────────
+    // Ranges from Thetis setup.designer.cs:46457-46646 [v2.10.3.15]:
+    // nudPulsedTune_window 1..50, nudPulsedTune_percent 1..99,
+    // nudPulsedTune_ramp 1..100.
+    static constexpr int kPulsedTuneRateMin = 1;
+    static constexpr int kPulsedTuneRateMax = 50;
+    static constexpr int kPulsedTuneOnPercentMin = 1;
+    static constexpr int kPulsedTuneOnPercentMax = 99;
+    static constexpr int kPulsedTuneRampMsMin = 1;
+    static constexpr int kPulsedTuneRampMsMax = 100;
+    // From Thetis console.cs:30001-30005 [v2.10.3.15]
+    static constexpr int kPulsedTuneRateDefault = 10;      // 10 per second  [original inline comment from console.cs:30001]
+    static constexpr int kPulsedTuneOnPercentDefault = 25; // console.cs:30002: 0.25f
+    static constexpr int kPulsedTuneRampMsDefault = 9;     // 9ms  [original inline comment from console.cs:30005]
+    bool pulsedTune() const noexcept { return m_pulsedTune; }
+    int pulsedTuneRate() const noexcept { return m_pulsedTuneRate; }
+    int pulsedTuneOnPercent() const noexcept { return m_pulsedTuneOnPercent; }
+    int pulsedTuneRampMs() const noexcept { return m_pulsedTuneRampMs; }
+    bool tunePulsing() const noexcept { return m_tunePulsing; }
+    int pulsedTuneMinOnMs() const noexcept { return m_pulsedTuneMinOnMs; }
+
+    // What one pulse takes, in ms. From Thetis setup.cs:34442-34465
+    // [v2.10.3.15] updateTunePulseInfo.
+    struct PulsedTuneTiming {
+        float window = 0.0f;       // one period
+        float duty = 0.0f;         // at full power
+        float totalRamp = 0.0f;    // both ramps
+        float total = 0.0f;        // the whole pulse
+        float minOn = 0.0f;        // the radio's pulsedTuneMinOnMs
+        bool fits() const { return window >= total; }
+        bool longEnough() const { return duty >= minOn; }
+        // TUNE pulses with these; else it is steady.
+        bool pulses() const { return fits() && longEnough(); }
+    };
+    PulsedTuneTiming pulsedTuneTiming() const;
 
     /// Power-source selection for the two-tone test (Phase 3M-1c B.3).
     /// Default DriveSlider matches Thetis console.cs:46553 [v2.10.3.13]:
@@ -2834,6 +2911,12 @@ public slots:
     void setTwoToneFreq2Delay(int ms);
     void setTwoToneInvert(bool on);
     void setTwoTonePulsed(bool on);
+    void setPulsedTune(bool on);
+    void setPulsedTuneRate(int pulsesPerSecond);
+    void setPulsedTuneOnPercent(int percent);
+    void setPulsedTuneRampMs(int ms);
+    void setTunePulsing(bool pulsing);
+    void setPulsedTuneMinOnMs(int ms);
 
     // ── Two-tone drive-power source (3M-1c B.3) ───────────────────────────
     void setTwoToneDrivePowerSource(DrivePowerSource source);
@@ -2974,6 +3057,15 @@ signals:
     void cwxMemory7Changed(const QString& text);
     void cwxMemory8Changed(const QString& text);
     void cwQskUnavailableReasonChanged(const QString& reason);
+    /// A band's RF Power or Tune limit changed, or all were loaded.
+    void limitPowerByBandJsonChanged(const QString& json);
+    void limitTunePowerByBandJsonChanged(const QString& json);
+    void pulsedTuneChanged(bool on);
+    void pulsedTuneRateChanged(int pulsesPerSecond);
+    void pulsedTuneOnPercentChanged(int percent);
+    void pulsedTuneRampMsChanged(int ms);
+    void tunePulsingChanged(bool pulsing);
+    void pulsedTuneMinOnMsChanged(int ms);
 
     // ── DEXP envelope signals (3M-3a-iii Task 7) ──────────────────────────
     void dexpEnabledChanged(bool on);
@@ -3372,6 +3464,12 @@ private:
     int    m_twoToneFreq2Delay =     0;   // matches Thetis Designer
     bool   m_twoToneInvert     =  true;   // setup.Designer.cs:61963 [v2.10.3.13]
     bool   m_twoTonePulsed     = false;   // setup.Designer.cs:61643-61653 (default)
+    bool   m_pulsedTune = false;
+    int    m_pulsedTuneRate = kPulsedTuneRateDefault;
+    int    m_pulsedTuneOnPercent = kPulsedTuneOnPercentDefault;
+    int    m_pulsedTuneRampMs = kPulsedTuneRampMsDefault;
+    bool   m_tunePulsing = false;    // not saved
+    int    m_pulsedTuneMinOnMs = 0;  // not saved
 
     // ── Two-tone drive-power source (3M-1c B.3) ──────────────────────────
     // Default DriveSlider per Thetis console.cs:46553 [v2.10.3.13]:

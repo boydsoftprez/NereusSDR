@@ -8,6 +8,8 @@
 // remain stubs).
 //
 // Modification history (NereusSDR):
+//   2026-12-26 - American spelling in the words shown. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-11-30: Lookup on QRZ asks the window's QRZ container
 //               (setQrzLookup); without one it opens the call's QRZ page.
 //               Brian Sutton (W4KZO), AI-assisted via xAI Grok. History
@@ -2184,6 +2186,24 @@ void SpotHubDialog::buildFreeDvTab(QTabWidget* tabs)
                 });
         prefsLayout->addWidget(hideChk);
 
+        // This window's own panadapter only: FreeDV Reporter, its station
+        // list and the Spot List keep every spot. Local in a remote window
+        // too, so it is never held for the Core.
+        auto* panChk = new QCheckBox("Show FreeDV Reporter spots on the panadapter");
+        panChk->setObjectName("freedvSpotsOnPanadapterChk");
+        panChk->setToolTip(
+            "Uncheck to keep FreeDV Reporter spots off this window's "
+            "panadapter. They stay in the Spot List and in FreeDV Reporter.");
+        panChk->setChecked(
+            s.value("FreeDvSpotsOnPanadapter", "True").toString() == "True");
+        connect(panChk, &QCheckBox::toggled, this, [this](bool on) {
+            auto& settings = AppSettings::instance();
+            settings.setValue("FreeDvSpotsOnPanadapter", on ? "True" : "False");
+            settings.save();
+            emit settingsChanged();
+        });
+        prefsLayout->addWidget(panChk);
+
         layout->addWidget(prefsGroup);
     }
 
@@ -2459,6 +2479,7 @@ void SpotHubDialog::buildSpotListTab(QTabWidget* tabs)
     m_spotProxyModel = new BandFilterProxy(this);
     m_spotProxyModel->setObjectName("spotListProxyModel");
     if (m_spotTableModel) {
+        m_spotTableModel->setColorProvider(m_dxccProvider);
         m_spotProxyModel->setSourceModel(m_spotTableModel);
     }
     m_spotProxyModel->setSortRole(Qt::UserRole);
@@ -2757,10 +2778,35 @@ void SpotHubDialog::buildDisplayTab(QTabWidget* tabs)
     m_statUniqueCallsigns = makeStatRow("Unique Callsigns", "displayStatUniqueCallsigns");
     m_statActiveSources   = makeStatRow("Active Sources",   "displayStatActiveSources");
     m_statCtyDatEntries   = makeStatRow("cty.dat entries",  "displayStatCtyDatEntries");
-    m_statAdifQsos        = makeStatRow("ADIF QSOs",        "displayStatAdifQsos");
+    m_statAdifQsos        = makeStatRow("Logbook QSOs",        "displayStatAdifQsos");
     m_statDxccEntities    = makeStatRow("DXCC entities",    "displayStatDxccEntities");
     m_statNewDxcc         = makeStatRow("New DXCC in feed", "displayStatNewDxcc");
     m_statNewBands        = makeStatRow("New bands in feed","displayStatNewBands");
+
+    if (m_dxccProvider) {
+        auto* colors = new QCheckBox(tr("Color spots by DXCC history"), page);
+        colors->setObjectName("localDxccColors");
+        colors->setChecked(m_dxccProvider->isEnabled());
+        colors->setToolTip(tr("Uses the local logbook. Override Colors takes priority on the panadapter."));
+        leftCol->addSpacing(8);
+        leftCol->addWidget(colors);
+        const auto legend = [leftCol, page](const QString& text, const QColor& color) {
+            auto* line = new QLabel(text, page);
+            line->setStyleSheet(QStringLiteral("color: %1;").arg(color.name()));
+            leftCol->addWidget(line);
+        };
+        legend(tr("New DXCC entity"), m_dxccProvider->colorNewDxcc);
+        legend(tr("New band for entity"), m_dxccProvider->colorNewBand);
+        legend(tr("New mode group on band"), m_dxccProvider->colorNewMode);
+        legend(tr("Country not confirmed"), m_dxccProvider->colorNotConfirmed);
+        auto* worked = new QLabel(tr("Worked spots keep their usual color."), page);
+        worked->setWordWrap(true);
+        leftCol->addWidget(worked);
+        connect(colors, &QCheckBox::toggled, this, [this](bool on) {
+            AppSettings::instance().setValue(DxccColorProvider::kLocalColorsKey, on ? "True" : "False");
+            m_dxccProvider->setEnabled(on);
+        });
+    }
 
     leftCol->addStretch();
 
@@ -3923,7 +3969,7 @@ void SpotHubDialog::buildRoundtableTab(QTabWidget* tabs)
     m_rtDistanceCombo = new GuardedComboBox;
     m_rtDistanceCombo->setObjectName(QStringLiteral("roundtableDistanceUnits"));
     m_rtDistanceCombo->addItem(QStringLiteral("Miles (mi)"), QStringLiteral("mi"));
-    m_rtDistanceCombo->addItem(QStringLiteral("Kilometres (km)"), QStringLiteral("km"));
+    m_rtDistanceCombo->addItem(QStringLiteral("Kilometers (km)"), QStringLiteral("km"));
     connect(m_rtDistanceCombo, &QComboBox::currentIndexChanged, this, [this](int) {
         if (m_roundtable) {
             m_roundtable->setStationSetting(QStringLiteral("DistanceUnits"),
@@ -4478,7 +4524,7 @@ void SpotHubDialog::refreshRoundtable()
             status = rtDot("#e6c200", "warn")
                 + (since > 0
                        ? QStringLiteral("Can't reach the server, trying again (offline since %1 UTC)")
-                             .arg(QDateTime::fromMSecsSinceEpoch(since, Qt::UTC)
+                             .arg(QDateTime::fromMSecsSinceEpoch(since, QTimeZone::utc())
                                       .toString(QStringLiteral("HH:mm")))
                        : QStringLiteral("Can't reach the server, trying again"));
             break;

@@ -328,6 +328,29 @@ decision waits on the Core, the Core/GUI session's note for the phone names the 
 
 ---
 
+### 3.14 Driving Mode, 2026-12-27
+
+From [2026-12-27-driving-mode-design.md](2026-12-27-driving-mode-design.md),
+which has the full design and the calls listed for veto (its section 13).
+
+| # | Decision | Ruled by JJ, 2026-12-27 | Rejected |
+| --- | --- | --- | --- |
+| DM1 | **It is behind a switch** in Setup, General, Navigation. The switch is named "Driving Mode" and the tab "Driving". | "at a minimum, I wanna put it behind a switch"; "gate this mood on the settings screen". The names were recommended, and he then had the mockup updated with them. | Always on, as PR 943 has it; the name "Mobile". |
+| DM2 | **The page is for operating while driving:** larger buttons, less to mess up. | "operating while distracted driving ie larger buttons less to mess up on the screen" | A page of settings with PTT under it, as PR 943 has it. |
+| DM3 | **It has a real S-meter** and a small band view with a spectrum over a waterfall. | "We need an s meter"; "one represents real time and the other represents historical" | A signal number alone. |
+| DM4 | **The band view stays small all the time.** | "lock in the small strip" | Growing when touched, which covers mute, band and volume; hiding until tuning. |
+| DM5 | **Dragging the band view tunes, with the wheel's haptics.** | "bring the haptics into that as well" | Haptics on the wheel only. |
+| DM6 | **A tap on the band view lands on the slice's nearest step.** | "yes, land on the nearest step" | Jumping to the nearest station. |
+| DM7 | **A tap on the frequency brings up a tuning wheel** with a large rolling readout and haptics, moving by the set step. | "bring forward our slider dial and its haptics" | Arrows and dragging only. |
+| DM8 | **A tap on the slice letter opens a large page to switch slices.** Each tile has the letter in its color, the frequency, the band and the mode, in large text and without pictures. | "quick large format friendly way to switch"; "take the pictures off and make the text bigger" | A live band picture on each tile. |
+| DM9 | **PTT always transmits on the slice in view.** | "yes, PTT should always follow the slice I'm looking at" | Transmitting on the transmit slice, whichever is in view. |
+| DM10 | **The Settings page puts noise, RX width and RF power on top, large.** The other seven rows sit below. | "yes your recommendations" | Ten equal rows. |
+| DM11 | **A lock blocks everything except PTT, volume and mute.** Holding a button unlocks it. | "a lock that locks input except ptt"; "keep volume and mute working" | Leaving PTT as the only live control. |
+| DM12 | **No seek.** The tune arrows always move by the step. | "No seek" | Arrows that jump to the next strong signal. |
+| DM13 | **No spoken frequency.** | "No spoken" | Speaking the frequency after tuning. |
+| DM14 | **PTT from a headset or steering wheel button is on hold.** | "I like it but hold on that" | Building it with this page. |
+| DM15 | **The slice button is two buttons.** The letter opens the slices, the mode opens a page of every mode the Core offers. The six large buttons and PTT keep their sizes and places. | "Needs a mode button for driving mode" (2026-12-28); he then approved the mockup. | A mode that shows on the slice button and changes only on other tabs. |
+
 ## 4. Architecture
 
 ### 4.1 What runs where
@@ -592,7 +615,11 @@ the pass (D34). Pictures are in `2026-09-23-iphone-app-design/`.
 1. The toolbar, left to right: RX panel, the Sound panel (D77), Slice A, Pan 1,
    Display, the link dot with its round-trip time (a tap opens the Radio tab, JJ
    2026-09-26), and TX panel.
-2. The tab bar: Panadapter, Modes, Tools, Radio, Setup.
+2. The tab bar: Panadapter, Modes, Tools, Radio, Setup. With Driving Mode on
+   (DM1, off by default), Driving stands second, after Panadapter: a road page
+   with the slice, its mode, the frequency, meter, a small band view, six large buttons and a PTT
+   for the slice in view, a lock, and a Settings page of ten rows
+   ([2026-12-27-driving-mode-design.md](2026-12-27-driving-mode-design.md)).
 3. Tap the band to tune the active slice there; drag the band to move it;
    drag a flag or its passband to tune that slice in its step (D74). Zoom
    minus and plus sit at the bottom right of the waterfall; PTT at the bottom
@@ -1176,6 +1203,16 @@ Hardware evidence stays **pending** until a device or the bench shows it.
 | R-IOS-59 | More than one pan on the iPad (DC9, DC10, section 6.3 of the display controls spec): the limit from the Core's capabilities, Add a pan and Close this pan on the Pan sheet with their grayed reasons and the slices they move, one subscription per pan, shared and own rows, the toolbar following the pan last touched, a lower limit after reconnecting. | Software: the limit for each capability fixture (ANAN-G2, ANAN-G2E, Hermes Lite 2, Atlas); the allocator's split between two pans. Integration: two pans against a real Core with frames on both. Device: JJ's iPad on the G2E. |
 | R-IOS-60 | Setup > Display (DC11, DC12, section 7 of the display controls spec): the eight pages without "On this phone", each moved row where section 7.2 of the display controls spec puts it, the strip's buttons, dots, notes and actions, the iPhone's grayed pans, the opening rules, the band picker, the iPad's split view. | Software: the page tree for a version 29 Core; the strip's text for each pan state against the desktop's strings. Integration: Setup shot tests on the iPhone and the iPad, in default and large type; a UI test that Pan 2's Setup defaults opens that page on Pan 2. |
 | R-IOS-61 | The workspace look on every screen of this design (DC13, section 8 of the display controls spec). | Software: PR 603's check that no Swift file outside the kept files carries an old navy hex covers the new files. Integration: the shot tests above. |
+| R-IOS-62 | The switch (DM1, section 9): off by default, kept on the device; five tabs and no Driving page when off, six when on; the saved tab falls back to Panadapter. | Software: the tab list and the saved tab for both settings. Integration: pictures of the tab bar with the switch off match today's; a UI test turns it on and off. |
+| R-IOS-63 | The road page (DM2 to DM4, section 5): every part at every size without scrolling; the transmit state; the band view's 50 kHz view lent and given back. | Software: the view asked for and restored, and the saved zoom unchanged. Integration: pictures on the iPhone SE, an iPhone upright and sideways, and an iPad, compared with the mockup; the band view against a real Core. Device: readable at arm's length in a mount, parked. |
+| R-IOS-64 | Tuning (DM5 to DM7, DM12, section 6): arrows, drag, tap and wheel land on whole steps; repeat, coast, close and haptic rules. | Software: frequencies and haptic events for each input at several steps, in both directions, from an offset frequency; the Panadapter's three dials unchanged. Device: the feel of the wheel and the drag. |
+| R-IOS-65 | Band, mode, volume, mute and slices (DM8, DM15, section 7). | Software: each write, the mode's for the slice in view alone, the slice limit, and mute with volume up. Integration: a UI test of each page. |
+| R-IOS-66 | PTT (DM9, section 8): every line of the table, the 2 second limit, and every cancel rule. A tap never keys a slice other than the one in view. | Software: each line against `FakeStation`, including a late answer, a refusal, a second tap, a slice change and a lost link while transmit moves, with no `tx.key` sent in any of them. Integration: a UI test of the whole-rectangle button and a swipe. Device: JJ's phone and radio into a dummy load, with two slices on different bands, and with another device holding transmit. |
+| R-IOS-67 | The Settings page (DM10, section 10.1): the ten rows in their order and sizes, with PR 943's behavior and the three fixes. | Software: PR 943's tests and the fixes' tests. Integration: pictures upright, sideways and on the iPad. |
+| R-IOS-68 | The lock (DM11, section 10.2): what it blocks and what it does not, the 0.8 s hold, and when it stays on. | Software: every control's state while locked. Integration: a UI test that pokes each blocked control, then keys and unkeys while locked. Device: poked in the mount, parked. |
+
+In R-IOS-62 to R-IOS-68, section numbers and DM numbers are those of the
+[Driving Mode design](2026-12-27-driving-mode-design.md).
 
 ### 6.3 How this becomes a plan
 

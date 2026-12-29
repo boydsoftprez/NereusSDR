@@ -745,8 +745,7 @@ QMap<F, QList<Surface>> surfaces()
                                       named(QStringLiteral("antennaConflictPolicyGroup")))};
     map[F::OcExtras] = {
         functionButton(QStringLiteral("XPA"), B::Xpa),
-        onPage(QStringLiteral("Hardware Config"), QStringLiteral("hot switching"), named(QStringLiteral("ocAllowHotSwitching"))),
-        onPage(QStringLiteral("Hardware Config"), QStringLiteral("external PA"), named(QStringLiteral("ocExternalPaGroup")))};
+        onPage(QStringLiteral("Hardware Config"), QStringLiteral("hot switching"), named(QStringLiteral("ocAllowHotSwitching")))};
     map[F::MultimeterHolds] = {
         onPage(QStringLiteral("Multimeter"), QStringLiteral("peak hold"), text(QStringLiteral("Peak hold time:"))),
         onPage(QStringLiteral("Multimeter"), QStringLiteral("text hold"), text(QStringLiteral("Text hold time:"))),
@@ -761,8 +760,6 @@ QMap<F, QList<Surface>> surfaces()
     map[F::FreeDvToPsk] = {spot(QStringLiteral("freedvReportToPskChk"))};
     map[F::SmallFilter] = {onPage(QStringLiteral("Meter Styles"), QStringLiteral("small filter display"),
                                   named(QStringLiteral("appearanceVfoFlagGroup")))};
-    map[F::ApfParams] = {onPage(QStringLiteral("CW"), QStringLiteral("APF bandwidth"), text(QStringLiteral("Bandwidth"))),
-                         onPage(QStringLiteral("CW"), QStringLiteral("APF gain"), text(QStringLiteral("Gain")))};
     map[F::AmSquelchTail] = {onPage(QStringLiteral("AM/SAM"), QStringLiteral("max tail"), text(QStringLiteral("Max Tail")))};
     map[F::FmDeviation] = {onPage(QStringLiteral("FM"), QStringLiteral("deviation"),
                                   named(QStringLiteral("fmRxDeviationCombo"))),

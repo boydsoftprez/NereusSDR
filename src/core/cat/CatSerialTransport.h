@@ -26,6 +26,9 @@
 //              AI-assisted via OpenAI Codex.
 // 2026-10-06 - Export the class from the Windows Core DLL so the GUI and tests
 //              can use its signals. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-25 - The RTS and DTR lines on while a port is the Input PTT source,
+//              and off after. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//              Claude Code.
 #pragma once
 #include "core/NereusCoreExport.h"
 #include "CatConfiguration.h"
@@ -45,6 +48,8 @@ public:
     virtual qint64 write(const QByteArray&) = 0;
     virtual QByteArray read() = 0;
     virtual bool pins(bool& cts, bool& dsr, QString& error) = 0;
+    // RTS and DTR together. False, with the reason, when the port refuses.
+    virtual bool setOutputLines(bool on, QString& error) = 0;
 signals:
     void readyRead();
     void bytesWritten(qint64);
@@ -59,6 +64,9 @@ public:
     void stop();
     void writeBytes(const QByteArray&);
     bool setPinSampling(bool enabled);
+    // RTS and DTR feed a switch wired from them to CTS or DSR. A port that
+    // refuses is logged and stays open for CAT. stop() turns them off again.
+    void setOutputLines(bool on);
     bool isOpen() const { return m_active && m_device && m_device->isOpen(); }
     QString errorString() const { return m_error; }
     qint64 queuedBytes() const { return m_pending.size() + (m_device ? m_device->pendingBytes() : 0); }
@@ -77,5 +85,6 @@ private:
     quint64 m_generation{0};
     bool m_active{false};
     bool m_draining{false};
+    bool m_linesOn{false};
 };
 } // namespace NereusSDR

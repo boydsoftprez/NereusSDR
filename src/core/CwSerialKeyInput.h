@@ -34,9 +34,13 @@
 // 2026-10-27 - Final fix wave F5/F6: normalize opened port names and carry
 //              the gate's refusal to the main thread once per physical
 //              key hold. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+// 2026-12-26 - The PTT line reaches the main thread through a LevelBacklog:
+//              a press that is over when a held window goes on does not key.
+//              J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 #pragma once
 
 #include "core/CwTypes.h"
+#include "core/EventBacklog.h"
 #include "core/safety/TxRefusal.h"
 #include "core/NereusCoreExport.h"
 
@@ -142,7 +146,9 @@ public:
     // WaitCommEvent (EV_DSR | EV_CTS), macOS a 1 ms TIOCMGET poll.
     static std::unique_ptr<LineSource> createPlatformLineSource();
 
-    explicit CwSerialKeyInput(std::unique_ptr<LineSource> source, QObject* parent = nullptr);
+    // pttClock times how long a PTT line level has waited; a test sets its own.
+    explicit CwSerialKeyInput(std::unique_ptr<LineSource> source, QObject* parent = nullptr,
+                              LevelBacklog::Clock pttClock = &std::chrono::steady_clock::now);
     ~CwSerialKeyInput() override;                  // stops and joins its thread
 
     // Opens `port` and starts reading it (a reader already running stops
@@ -168,7 +174,8 @@ public:
     bool paddleDown() const { return m_paddleDown.load(std::memory_order_acquire); }
 
 signals:
-    void pttLineChanged(bool down);     // queued to the main thread
+    void pttLineChanged(bool down);     // on the main thread, never an old press
+    void pttPressAlreadyOver();         // one made and let go in a hold-up
     void paddleActivity();              // for the auto mode switch
     void keyRefused(const NereusSDR::TxRefusal& refusal); // once per physical key hold
     void failed(const QString& words);
@@ -210,6 +217,8 @@ private:
     bool m_dashOn{false};
     bool m_straightOn{false};
     bool m_pttOn{false};
+    // Written under m_mutex, so by one thread at a time; read on the main one.
+    const std::shared_ptr<LevelBacklog> m_pttLevels;
     TxRefusal m_gateRefusal;
     bool m_refusalPosted{false};
 };

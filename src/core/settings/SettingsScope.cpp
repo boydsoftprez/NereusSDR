@@ -81,6 +81,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - RxPluginState/ stays on the Core. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-11-05  J.J. Boyd / KG4VCF  DisplayPaintFps: each window's own paint
 //                                    rate; the DisplaySpectrumFps straddle
 //                                    ends. AI-assisted via Anthropic Claude
@@ -222,6 +224,9 @@
 //   2026-12-18 - Roundtable/ChatReadMarks (how far the chat is read and
 //                cleared) stays each computer's. Brian Sutton (W4KZO),
 //                AI-assisted via Claude Code / Opus 5.5.
+//   2026-12-22 - Roundtable/InspectorHeight (how tall the inspector is) stays
+//                each computer's. Brian Sutton (W4KZO), AI-assisted via
+//                Claude Code / Opus 5.6.
 // =================================================================
 
 #include "core/settings/SettingsScope.h"
@@ -331,6 +336,10 @@ const Rule kExceptions[] = {
     { "FreeDvReporter/DistanceMiles", SettingsScope::OperatorLocal },
     { "FreeDvReporter/DirectionAsCardinal", SettingsScope::OperatorLocal },
     { "FreeDvReporter/FrequencyAsKhz", SettingsScope::OperatorLocal },
+    // Whether this window's panadapter shows FreeDV Reporter spots (the Spot
+    // Hub's FreeDV tab): a display choice of each window, like
+    // IsSpotsEnabled, that the "FreeDv" prefix rule would make the Core's.
+    { "FreeDvSpotsOnPanadapter", SettingsScope::OperatorLocal },
 
     // Roundtable plan Task 11 (design 10.3): how many earlier turns a
     // Roundtable panel shows and what it opens on are each window's own
@@ -347,6 +356,7 @@ const Rule kExceptions[] = {
     // Roundtable window sits and how big it is.
     { "Roundtable/WindowGeometry", SettingsScope::OperatorLocal },
     { "Roundtable/InspectorScale", SettingsScope::OperatorLocal },
+    { "Roundtable/InspectorHeight", SettingsScope::OperatorLocal },
     // Likewise the chat window (RoundtableChatWindow).
     { "Roundtable/ChatWindowGeometry", SettingsScope::OperatorLocal },
     // The color the inspector's Messages lights up in, an Appearance choice.
@@ -411,6 +421,11 @@ const Rule kPrefixes[] = {
     // important prefix in this table -- it is the live VFO/AGC/filter/NR
     // state that R2 exists to keep in sync.
     { "Slice", SettingsScope::Station },
+
+    // A receive plugin's saved state (SliceModel::rxPluginStateKey). Only
+    // the computer running the plugin reads it, and it can be megabytes, so
+    // no device is sent it.
+    { "RxPluginState/", SettingsScope::OperatorLocal },
 
     // Legacy flat "Vfo*" keys, one-shot migrated into the Slice<N>/...
     // namespace above by SliceModel::migrateLegacyKeys() on startup
@@ -498,8 +513,9 @@ const Rule kPrefixes[] = {
     // HighlightMentions, Callsign, GridSquare, FirstRunAnswer, Hidden,
     // MuteList, MentionsSeenMs), so every device on the station sees the
     // same (U5, U6).
-    // Zoom belongs to this desktop, including the per-workspace keys.
+    // Zoom and height belong to this desktop, including the per-workspace keys.
     { "Roundtable/InspectorScale/", SettingsScope::OperatorLocal },
+    { "Roundtable/InspectorHeight/", SettingsScope::OperatorLocal },
     { "Roundtable", SettingsScope::Station },
     // Parity Task 19 (R-IOS-25; remote design section 6.4): WSJT-X and
     // SpotCollector listen for programs on the computer they run on, so
@@ -781,7 +797,9 @@ bool isModelOwnedNotchSettingsKey(QStringView rawKey)
         QStringLiteral("^notch(?:count|globalenabled|autoincrease"
                        "|(?:0|[1-9][0-9]*)(?:center|width|active))$"),
         QRegularExpression::CaseInsensitiveOption);
-    return kNotchKey.match(rawKey).hasMatch();
+    // toString(): matchView() is not in Qt 6.4 (Ubuntu 24.04), and match() of
+    // a view is deprecated in newer Qt.
+    return kNotchKey.match(rawKey.toString()).hasMatch();
 }
 
 bool isModelOwnedStepAttenuatorSettingsKey(QStringView rawKey)
@@ -840,6 +858,12 @@ bool isCoreOwnedRoundtableSettingsKey(QStringView rawKey)
     return false;
 }
 
+bool isCoreOwnedAmpSettingsKey(QStringView rawKey)
+{
+    return rawKey.startsWith(QLatin1String("hardware/"), Qt::CaseInsensitive)
+        && rawKey.endsWith(QLatin1String("/oc/amp/on"), Qt::CaseInsensitive);
+}
+
 bool isModelOwnedDspSettingsKey(QStringView rawKey)
 {
     const QString key = rawKey.toString().toLower();
@@ -855,6 +879,9 @@ bool isModelOwnedDspSettingsKey(QStringView rawKey)
     // first-run answer stays once-only and Hide my station is the
     // operator's.
     if (isCoreOwnedRoundtableSettingsKey(rawKey)) {
+        return true;
+    }
+    if (isCoreOwnedAmpSettingsKey(rawKey)) {
         return true;
     }
     // R-R3-21 / R-R3-09: the Core owns the notch list. An older app's
@@ -924,6 +951,9 @@ QString modelOwnedSettingsRefusal(QStringView rawKey)
     }
     if (isCoreOwnedRoundtableSettingsKey(rawKey)) {
         return QStringLiteral("This Core changes its Roundtable choices only through Roundtable.");
+    }
+    if (isCoreOwnedAmpSettingsKey(rawKey)) {
+        return QStringLiteral("Switch the amplifier pins with the AMP button.");
     }
     return QStringLiteral("The Core changes these settings only through their own controls.");
 }

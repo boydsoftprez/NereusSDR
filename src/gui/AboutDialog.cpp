@@ -102,14 +102,22 @@ mw0lge@grange-lane.co.uk
 //                 via Anthropic Claude Code.
 //   2026-12-16 — Credit Sigi (DH1KLM) for his NereusSDR contributions.
 //                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-26 — The WDSP card shows the version WDSP reports. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-31 — Added Brian Sutton (W4KZO / funsutton) to the
 //                 NereusSDR contributor roster. J.J. Boyd (KG4VCF),
 //                 AI-assisted via OpenAI Codex.
+//   2026-12-19 - Also built with: Steinberg's audio plugin SDK, in plain
+//                 words (receive plugins plan Task 12, design 4.9). Brian
+//                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "AboutDialog.h"
 #include "StyleConstants.h"
 #include "gui/styles/WorkspacePreview.h"
+#ifdef HAVE_WDSP
+#include "core/wdsp_api.h"
+#endif
 
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -367,10 +375,16 @@ void AboutDialog::buildUI()
         const char* desc;
     };
 
-    static constexpr std::array kLibraries = {
-        Library{"Qt 6",       "GUI, Networking & Audio"},
-        Library{"FFTW3",      "Spectrum & Waterfall FFT"},
-        Library{"WDSP v1.29", "DSP Engine"},
+    // WDSP says which version it is (third_party/wdsp/src/version.c: 220 is 2.2.0).
+    QByteArray wdsp("WDSP");
+#ifdef HAVE_WDSP
+    const int v = GetWDSPVersion();
+    wdsp = QStringLiteral("WDSP %1.%2.%3").arg(v / 100).arg((v / 10) % 10).arg(v % 10).toUtf8();
+#endif
+    const std::array kLibraries = {
+        Library{"Qt 6",           "GUI, Networking & Audio"},
+        Library{"FFTW3",          "Spectrum & Waterfall FFT"},
+        Library{wdsp.constData(), "DSP Engine"},
     };
 
     auto* cardRow = new QHBoxLayout();
@@ -402,9 +416,12 @@ void AboutDialog::buildUI()
     // §D exception: #aabbcc matches the card subtitle colour above.
     auto* alsoBuiltWith = new QLabel(
         QStringLiteral("Also built with RADE, Opus, PortAudio, RtMidi, hidapi, r8brain, rnnoise, "
-                       "DeepFilterNet, libspecbleach, libdatachannel, libjuice, "
+                       "DeepFilterNet, libspecbleach, Steinberg's audio plugin SDK, "
+                       "libdatachannel, libjuice, "
                        "usrsctp, libsrtp, plog, nlohmann json, OpenSSL and zlib. "
-                       "Their licenses ship with NereusSDR in its licenses folder."),
+                       "The logbook keeps its contacts with SQLite, and its flags are from flag-icons. "
+                       "Countries are found with cty.dat by Jim Reisert, AD1C. "
+                       "Their licenses and notices ship with NereusSDR in its licenses folder."),
         this);
     alsoBuiltWith->setAlignment(Qt::AlignCenter);
     alsoBuiltWith->setWordWrap(true);

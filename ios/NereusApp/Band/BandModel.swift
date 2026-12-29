@@ -1219,6 +1219,45 @@ final class BandModel: ObservableObject {
         changed()
     }
 
+    /// The pan's own view while the Driving page has the band at its own 50 kHz (``DrivingBand``).
+    struct Loan: Equatable {
+        /// What the pan gets back; nil when it had no view yet.
+        var view: TuneGestures.View?
+    }
+
+    /// Set while the Driving page has the band's view, or still owes it.
+    var loan: Loan?
+
+    /// The view the pan has once a loan ends: its own while its slice, at
+    /// `sliceHz`, is in it, else the slice in the middle at that width, as
+    /// the band does when a slice leaves its view, or with CTUN off when it
+    /// tunes. A pan that had no view yet opens at the width it would have
+    /// without the page. With no loan, the view it has.
+    func ownView(sliceHz: Double?, sampleRateHz: Double?) -> TuneGestures.View? {
+        guard let loan else {
+            return view
+        }
+        if let own = loan.view {
+            guard let sliceHz, !settings.ctun || abs(sliceHz - own.centerHz) > own.spanHz / 2 else {
+                return own
+            }
+            return TuneGestures.View(centerHz: sliceHz, spanHz: own.spanHz)
+        }
+        guard let sliceHz, let span = settings.rxViewSpanHz ?? sampleRateHz else {
+            return nil
+        }
+        return TuneGestures.View(centerHz: sliceHz, spanHz: span)
+    }
+
+    /// Moves the pan's own view: while it is lent, the view it gets back.
+    func requestOwnView(_ view: TuneGestures.View) {
+        if loan == nil {
+            requestView(view)
+        } else {
+            loan?.view = view
+        }
+    }
+
     /// Called by the view before each draw: sizes the waterfall to the
     /// band's pixel rows, notes the width to ask for, and commits a frame
     /// still waiting for its datagram.

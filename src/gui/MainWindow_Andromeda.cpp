@@ -6,6 +6,8 @@
 //   2026-12-17 - Andromeda button mapping by Sigi (DH1KLM).
 //   2026-12-18 - Preserve assigned gestures, guard dial and drive changes and
 //                 mark unsupported keys. J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-26 - MOX and TUNE end a PA gain calibration. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 // --- From Andromeda.cs ---
 //=================================================================
 // Andromeda.cs
@@ -37,6 +39,7 @@
 #include "gui/hotkeys/HotKeyDispatcher.h"
 #include "gui/hotkeys/MainWindowHotKeyTargets.h"
 #include "gui/hotkeys/devices/AndromedaPanel.h"
+#include "core/LogCategories.h"
 #include "core/ControlRanges.h"
 #include "core/StepAttenuatorFacade.h"
 #include "core/hotkeys/HotKeyActionList.h"
@@ -193,11 +196,18 @@ void MainWindow::setupAndromedaPanel()
     const auto mox = [this, press] {
         if (m_hotKeyDispatcher->holdsTransmit(kAndromedaSource)) {
             m_hotKeyDispatcher->release(QStringLiteral("tx.hold"), kAndromedaSource);
+        } else if (m_hotKeyDispatcher->endCalibration()) {
+            // The press is used up, whenever it was made.
+        } else if (m_hotKeyDispatcher->pressMayBeOld()) {
+            // A toggle, and no release follows: an old press never keys.
+            qCInfo(lcHotKeys) << "Front panel MOX not run: the window was held up when it was pressed";
         } else {
             press(QStringLiteral("tx.hold"));
         }
     };
     const auto tune = [this, state, press, releaseHostedTune] {
+        // Before the TUNE of the calibration is taken for somebody else's.
+        if (m_hotKeyDispatcher->endCalibration()) { return; }
         const bool wasOn = m_radioModel->transmitModel().isTune();
         if (desktopHosting()) {
             if (m_desktopStationController->panelTunePending()) {

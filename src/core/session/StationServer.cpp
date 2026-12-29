@@ -1,6 +1,38 @@
 // 2026-09-27: validate transmit-region writes and shared confirmations.
 // J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // Modification history (NereusSDR):
+//   2026-12-28 - A device that let go and pressed again while the Core was
+//                held up past the transmit cut keys again
+//                (finishTransmitCutOnMain). J.J. Boyd (KG4VCF), AI-assisted
+//                via Anthropic Claude Code.
+//   2026-12-27 - A window that writes a property hears what else the write
+//                changed on other objects (MirrorView::releaseSideEffects).
+//                J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
+//   2026-12-25: Pulsed TUNE (pulsedTuneVersion 1).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25: PA gain calibration for a device, and every way it ends.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25: Power limits for each band (powerLimitsVersion 1).
+//   2026-12-25: The Anvelina's outputs by band and the AMP button
+//               (outputPinsVersion 1).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - The watt meter correction for each band
+//                (wattMeterCorrectionVersion 1), and its value check. J.J.
+//                Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - The CW peak filter's shape, for a peer that declared apfShape
+//                (apfShapeVersion 1). J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
+//   2026-12-25 - The automatic notch's tuning, for a peer that declared
+//                anfTuning (anfTuningVersion 1). J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
+//   2026-12-22 - The Core's own window hears of log changes from the logbook itself.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-23: noteOlderApps, for the plugin choosers. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
+//   2026-12-21: Receive plugins phase 2: rxPluginsVersion 1, the rxPlugins
+//               object and the rxPlugins.* gate (peerGetsRxPlugins). Brian
+//               Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-12-18 - Explain unavailable RADE receive selection. J.J. Boyd (KG4VCF), with OpenAI Codex.
 //   2026-12-17 - Live FreeDV QSY requests. J.J. Boyd (KG4VCF), with OpenAI Codex.
 //   2026-12-07: Zero beat: zeroBeatVersion 1 and the zeroBeat gate
@@ -1240,6 +1272,11 @@
 // =================================================================
 
 #include "core/session/StationServer.h"
+#include "core/LogbookSync.h"
+#include "core/LogbookStore.h"
+#include "core/wavelog/WavelogSync.h"
+#include "core/wavelog/WavelogUploads.h"
+#include "core/wavelog/WavelogCredentials.h"
 #include "core/session/BandLinkFit.h"
 #include "core/session/RxOnlyLinkFit.h"
 
@@ -1319,11 +1356,17 @@
 #include "core/session/StateMirror.h"
 #include "core/session/StationCatalog.h"
 #include "core/session/BandStackFacade.h"
+#include "core/session/LogbookFacade.h"
+#include "core/logbook/LogbookService.h"
+#include "core/logbook/LogbookWire.h"
 #include "core/accessories/UsbBcdOutput.h"
+#include "core/accessories/WaveNodeUsb.h"
 #include "core/recordings/OnAirSource.h"
 #include "core/recordings/RecordingService.h"
 #include "core/session/RecordingsFacade.h"
+#include "core/session/RxPluginsFacade.h"
 #include "core/session/PaProfilesFacade.h"
+#include "core/PaGainCalibrationService.h"
 #include "core/PaProfileManager.h"
 #include "core/session/StationDevicesFacade.h"
 #include "core/session/CoreAddresses.h"
@@ -1345,8 +1388,11 @@
 #include <utility>
 #include "models/BandPlanManager.h"
 #include "core/AudioEngine.h"
+#include "core/plugins/PluginListSource.h"
 #include "models/RadioModel.h"
+#include "models/RxPluginController.h"
 #include "core/accessories/HfAutoMonitor.h"
+#include "core/accessories/HfAutoControl.h"
 #include "models/AudioTools.h"
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
@@ -1365,6 +1411,7 @@
 #include "core/roundtable/RoundtableState.h"
 #include "models/TunerModel.h"
 #include "core/setup/SetupDescriptionService.h"
+#include "core/PaBandCorrection.h"
 #include "core/PaCalProfile.h"
 #include "core/codec/AlexFilterMap.h"
 
@@ -1774,6 +1821,16 @@ constexpr const char* kBandStackKey = "bandStack";
 // Recording plan Task 5 (recordingsVersion 1): the Core's recordings.
 constexpr const char* kRecordingsKey = "recordings";
 
+// Receive plugins phase 2 (rxPluginsVersion 1): the Core's plugins (FX).
+constexpr const char* kRxPluginsKey = "rxPlugins";
+
+bool isRxPluginsMessage(const SessionMessage& message)
+{
+    return message.objectKey == kRxPluginsKey
+        || (message.kind == SessionMessageKind::Schema
+            && message.className == "RxPluginsFacade");
+}
+
 bool isRecordingsMessage(const SessionMessage& message)
 {
     return message.objectKey == kRecordingsKey
@@ -1786,6 +1843,21 @@ bool isBandStackMessage(const SessionMessage& message)
     return message.objectKey == kBandStackKey
         || (message.kind == SessionMessageKind::Schema
             && message.className == "BandStackFacade");
+}
+
+// logbookVersion 2: the state of the Core's station log.
+constexpr const char* kLogbookKey = "logbook";
+constexpr auto kLogbookRefusal = "Core logbook unavailable.";
+// What one device may have waiting for the log, over all its sessions. A
+// device asks one thing at a time.
+constexpr int kMaxLogbookWaiting = 4;
+constexpr qint64 kLogbookBacklogLimit = 1024 * 1024;
+
+bool isLogbookMessage(const SessionMessage& message)
+{
+    return message.objectKey == kLogbookKey
+        || (message.kind == SessionMessageKind::Schema
+            && message.className == "LogbookFacade");
 }
 
 bool isPaProfilesMessage(const SessionMessage& message)
@@ -1899,6 +1971,16 @@ constexpr PeerOnlyProperty kPeerOnlyProperties[] = {
     {"SliceModel", "slice:", true, "radeReason", "radeReason"},
     // When each slice's RX meter readings were measured (rxMeterStampsVersion 1).
     {"SliceModel", "slice:", true, "meterReadingNs", "rxMeterStamps"},
+    // The automatic notch's tuning (anfTuningVersion 1).
+    {"SliceModel", "slice:", true, "anfTaps", "anfTuning"},
+    {"SliceModel", "slice:", true, "anfDelay", "anfTuning"},
+    {"SliceModel", "slice:", true, "anfGain", "anfTuning"},
+    {"SliceModel", "slice:", true, "anfLeakage", "anfTuning"},
+    {"SliceModel", "slice:", true, "anfPosition", "anfTuning"},
+    // The CW peak filter's shape (apfShapeVersion 1).
+    {"SliceModel", "slice:", true, "apfType", "apfShape"},
+    {"SliceModel", "slice:", true, "apfBandwidthHz", "apfShape"},
+    {"SliceModel", "slice:", true, "apfGain", "apfShape"},
     // The Alex-1 low-pass in use, for the Alex tab's lamps (alexLpf 1,
     // radioHardwareVersion 10).
     {"RadioModel", "radio", false, "alexLpfBits", "alexLpf"},
@@ -1908,6 +1990,22 @@ constexpr PeerOnlyProperty kPeerOnlyProperties[] = {
     {"RadioModel", "radio", false, "levelCalPercent", "levelCalibration"},
     {"RadioModel", "radio", false, "levelCalMessage", "levelCalibration"},
     {"RadioModel", "radio", false, "levelCalSucceeded", "levelCalibration"},
+    // The Core's PA gain calibration run (paGainCalibrationVersion 1).
+    {"RadioModel", "radio", false, "paGainCalibration", "paGainCalibration"},
+    // The Anvelina's DX outputs as sent (outputPinsVersion 1).
+    {"RadioModel", "radio", false, "dxOutputsByte", "outputPins"},
+    {"RadioModel", "radio", false, "outputAmpInUse", "outputPins"},
+    {"RadioModel", "radio", false, "outputAmpOn", "outputPins"},
+    // Each band's RF Power and Tune limit (powerLimitsVersion 1).
+    {"TransmitModel", "transmit", false, "limitPowerByBandJson", "powerLimits"},
+    {"TransmitModel", "transmit", false, "limitTunePowerByBandJson", "powerLimits"},
+    // Pulsed TUNE (pulsedTuneVersion 1).
+    {"TransmitModel", "transmit", false, "pulsedTune", "pulsedTune"},
+    {"TransmitModel", "transmit", false, "pulsedTuneRate", "pulsedTune"},
+    {"TransmitModel", "transmit", false, "pulsedTuneOnPercent", "pulsedTune"},
+    {"TransmitModel", "transmit", false, "pulsedTuneRampMs", "pulsedTune"},
+    {"TransmitModel", "transmit", false, "tunePulsing", "pulsedTune"},
+    {"TransmitModel", "transmit", false, "pulsedTuneMinOnMs", "pulsedTune"},
     // Why the receive low-pass on chain 0's input is held, and the slice
     // holding it (rxFilterLowPassVersion 1, shared-input filters ruling (d)).
     {"RadioModel", "radio", false, "rxFilter0LowPassReason", "rxFilterLowPass"},
@@ -2177,10 +2275,15 @@ constexpr const char* kCwSettingsFeature = "cwSettings";
 constexpr const char* kCwSettingsWriteReason =
     "Update this app to change the CW settings on this Core.";
 
-bool isCwSettingsProperty(const QByteArray& name)
+// Pulsed TUNE: the same, from a peer that did not declare pulsedTune 1.
+constexpr const char* kPulsedTuneFeature = "pulsedTune";
+constexpr const char* kPulsedTuneWriteReason =
+    "Update this app to change pulsed TUNE on this Core.";
+
+bool isPropertyOfFeature(const QByteArray& name, const char* feature)
 {
     for (const PeerOnlyProperty& entry : kPeerOnlyProperties) {
-        if (name == entry.property && qstrcmp(entry.feature, kCwSettingsFeature) == 0) {
+        if (name == entry.property && qstrcmp(entry.feature, feature) == 0) {
             return true;
         }
     }
@@ -2261,6 +2364,11 @@ bool isTransmitDspOptionsKey(const QString& key)
 // Core refuses them as it refuses TransmitModel writes. Covered:
 //   hardware/<mac>/oc/tx/...            OC transmit pins (OcMatrix)
 //   hardware/<mac>/oc/actions/...       OC pin transmit actions (OcMatrix)
+//   hardware/<mac>/oc/dx/{tx,actions,followBand}/...  the same for the
+//                                       Anvelina's DX OUT 7 to 10
+//   hardware/<mac>/oc/amp/tx/...        amp ticks for transmit (OcMatrix);
+//                                       oc/amp/on is setOutputAmp's alone
+//                                       (isCoreOwnedAmpSettingsKey)
 //   hardware/<mac>/cal/{txDisplayOffset,paSens,paOffset}  (CalibrationController)
 //   hardware/<mac>/paCalibration/...    PA forward-power table (CalibrationController)
 //                                       and the Calibration tab's own copies of
@@ -2269,6 +2377,7 @@ bool isTransmitDspOptionsKey(const QString& key)
 //   hardware/<mac>/tx/...               TransmitModel, User Dig Out, mic profiles
 //   hardware/<mac>/pa/...               PA profiles (PaProfileManager)
 //   hardware/<mac>/powerByBand/..., tunePowerByBand/...   (TransmitModel)
+//   hardware/<mac>/limitPowerByBand/..., limitTunePowerByBand/...  (TransmitModel)
 //   any .../oc/extPa/...                the external PA group (OcOutputsHfTab)
 //   any .../oc/allowHotSwitching        OC lines switching while transmitting
 //   any .../alex/master/{hpfBypassOnTx,hpfBypassOnPs,disable6mLnaOnTx,
@@ -2276,6 +2385,41 @@ bool isTransmitDspOptionsKey(const QString& key)
 //   any .../alex/lpf/...                the Alex TX low-pass table
 //                                       (AntennaAlexAlex1Tab, its own keys and
 //                                       the Hardware page's copies)
+// The part of an OC key that names what it sets: "tx", "actions" and so on,
+// for pins 1 to 7 (hardware/<mac>/oc/tx/...), for the Anvelina's DX OUT 7 to
+// 10 (hardware/<mac>/oc/dx/tx/...) and for the amp ticks
+// (hardware/<mac>/oc/amp/tx/...) alike. `parts` are lower-case; empty for
+// any other key.
+QString ocKeyItem(const QStringList& parts)
+{
+    if (parts.size() < 4 || parts[0] != QLatin1String("hardware")
+        || parts[2] != QLatin1String("oc")) {
+        return {};
+    }
+    const bool nested = parts[3] == QLatin1String("dx") || parts[3] == QLatin1String("amp");
+    return nested && parts.size() > 4 ? parts[4] : parts[3];
+}
+
+// What can switch an amplifier's pin on while a PA gain calibration holds the
+// pins off: hardware/<mac>/oc/amp/{rx,tx}/... (a tick under Amp pins),
+// hardware/<mac>/oc/dx/followBand and hardware/<mac>/oc/dx/outN/enabled (the
+// Anvelina's DX outputs; their names, outN/label, switch nothing).
+bool isAmpPinHoldKey(const QString& rawKey)
+{
+    const QStringList parts = rawKey.toLower().split(QLatin1Char('/'));
+    const QString item = ocKeyItem(parts);
+    if (item.isEmpty()) {
+        return false;
+    }
+    if (parts[3] == QLatin1String("amp")) {
+        return parts.size() > 5;
+    }
+    return parts[3] == QLatin1String("dx")
+        && (item == QLatin1String("followband")
+            || (item.startsWith(QLatin1String("out"))
+                && parts.last() == QLatin1String("enabled")));
+}
+
 bool isTransmitHardwareKey(const QString& rawKey)
 {
     const QString key = rawKey.toLower();
@@ -2308,7 +2452,9 @@ bool isTransmitHardwareKey(const QString& rawKey)
     const QString& area = parts[2];
     const QString& item = parts[3];
     if (area == QLatin1String("oc")) {
-        return item == QLatin1String("tx") || item == QLatin1String("actions");
+        const QString kind = ocKeyItem(parts);
+        return kind == QLatin1String("tx") || kind == QLatin1String("actions")
+            || kind == QLatin1String("followband");
     }
     if (area == QLatin1String("cal")) {
         return item == QLatin1String("txdisplayoffset") || item == QLatin1String("pasens")
@@ -2327,7 +2473,9 @@ bool isTransmitHardwareKey(const QString& rawKey)
         return item == QLatin1String("ptthangms") || item == QLatin1String("txlatencyms");
     }
     return area == QLatin1String("tx") || area == QLatin1String("pa")
-        || area == QLatin1String("powerbyband") || area == QLatin1String("tunepowerbyband");
+        || area == QLatin1String("powerbyband") || area == QLatin1String("tunepowerbyband")
+        || area == QLatin1String("limitpowerbyband")
+        || area == QLatin1String("limittunepowerbyband");
 }
 
 // R-R3-49 (parity Task 5): Setup > Transmit > Power's SWR Protection and
@@ -2383,8 +2531,9 @@ bool isPaPageTransmitKey(const QString& rawKey)
 // MOX edge from console.cs:14920 [v2.10.3.15] updateOCTXPins.
 bool isOcTransmitPinKey(const QStringList& parts)
 {
-    return parts.size() >= 4 && parts[0] == QLatin1String("hardware")
-        && parts[2] == QLatin1String("oc") && parts[3] == QLatin1String("tx");
+    // And the Anvelina's "Follow the band", which can switch an amplifier.
+    const QString kind = ocKeyItem(parts);
+    return kind == QLatin1String("tx") || kind == QLatin1String("followband");
 }
 
 // R-R3-46 / R-R3-49 (parity Task 13): the transmit settings of Hardware
@@ -2409,7 +2558,7 @@ bool isTransmitHardwareKeyTakenOnAir(const QStringList& parts)
     const QString& area = parts[2];
     const QString& item = parts[3];
     if (area == QLatin1String("oc")) {
-        return item == QLatin1String("actions");
+        return ocKeyItem(parts) == QLatin1String("actions");
     }
     if (area == QLatin1String("cal")) {
         return item == QLatin1String("txdisplayoffset") || item == QLatin1String("pasens")
@@ -2490,6 +2639,22 @@ QString calibrationKeyValueRefusal(const QString& key, const QVariant& value, HP
         return within(0.0, spec.maximum)
             ? QString()
             : QStringLiteral("Choose a calibration point from 0 to %1 W.").arg(spec.maximum);
+    }
+    const QLatin1String correction("paCalibration/bandCorrection/");
+    if (rest.startsWith(correction, Qt::CaseInsensitive)) {
+        const QString name = rest.mid(correction.size());
+        if (name.compare(QLatin1String("StartingValues"), Qt::CaseInsensitive) == 0) {
+            return text == QLatin1String("True") || text == QLatin1String("False")
+                ? QString() : QStringLiteral("The Core expected this box to be on or off.");
+        }
+        for (int i = 0; i < PaBandCorrection::kBandCount; ++i) {
+            if (name.compare(bandKeyName(static_cast<Band>(i)), Qt::CaseInsensitive) == 0) {
+                return within(PaBandCorrection::kMinimum, PaBandCorrection::kMaximum)
+                    ? QString()
+                    : QStringLiteral("Choose a watt meter correction from 0.50 to 2.00.");
+            }
+        }
+        return QStringLiteral("The watt meter has no correction for this band.");
     }
     if (rest.compare(QLatin1String("paCalibration/boardClass"), Qt::CaseInsensitive) == 0) {
         const PaCalBoardClass boardClass = paCalBoardClassFor(model);
@@ -2785,7 +2950,7 @@ QString peerNameForThisProcess()
 // Each side's own AppSettings schema version, read by the key name
 // AppSettings::ensureSettingsAtVersion() writes it under. Read rather than
 // hardcoded: the literal lives at exactly one place today (CoreInit.cpp's
-// ensureSettingsAtVersion(10) call), and duplicating it here would create a
+// ensureSettingsAtVersion(11) call), and duplicating it here would create a
 // second copy free to drift from the migrations that actually ran.
 qint32 settingsSchemaVersionOf(const AppSettings& settings)
 {
@@ -3419,6 +3584,15 @@ StationServer::StationServer(RadioModel* radioModel, AppSettings& settings,
                 &RadioModel::reportTransmitHolderChanged);
         connect(m_remoteKeying.get(), &RemoteKeying::pendingKeyEnded, m_radioModel,
                 &RadioModel::retryOwedAmpRestore);
+        // PA gain calibration: a run a device started keys as that device,
+        // and is watched as its keys are.
+        if (PaGainCalibrationService* calibration = m_radioModel->paGainCalibrationService()) {
+            calibration->setRemoteKey([this](const KeyerIdentity& keyer) {
+                return m_remoteKeying->tuneForCalibration(keyer);
+            });
+            connect(m_radioModel, &RadioModel::paGainCalStateChanged, this,
+                    &StationServer::followPaGainCalibration);
+        }
         // Task 77 fix round 4: a device's tunerTune that ended without
         // keying: that device is told why (about its own request: no `by`
         // keys, no Take it back).
@@ -3484,6 +3658,8 @@ StationServer::StationServer(RadioModel* radioModel, AppSettings& settings,
                     m_radioModel->cancelRemoteCw(epoch);
                     m_radioModel->catchUpTransmitCut(message);
                 }
+                // PA gain calibration: its run ends keyed or at a prompt.
+                abandonPaGainCalibrationOf(deviceId, message);
                 disarmVoxArmedBy(deviceId, m_watchdogVoxOffWhy != nullptr
                                                ? m_watchdogVoxOffWhy
                                                : "its link went quiet");
@@ -3728,10 +3904,18 @@ StationServer::StationServer(RadioModel* radioModel, AppSettings& settings,
         if (!stopText.isEmpty() && m_radioModel) {
             m_radioModel->stopAllTx(stopText);
         }
+        abandonPaGainCalibrationOf(
+            id, QStringLiteral("Stopped: the device running it was removed from the Core."));
         // iPhone app plan Task 34 (ruling 8.15): a revoked device's hold
         // on transmit is released through a transfer to nobody.
         if (m_transmitHolder) {
             m_transmitHolder->release(id, QStringLiteral("The device was removed from the Core."));
+        }
+    });
+    // What a removed device still waits for in the log is not done.
+    connect(m_devices.get(), &DeviceStore::deviceRemoved, this, [this](const QByteArray& id) {
+        if (const std::shared_ptr<LogbookDevice> device = m_logbookDevices.take(id)) {
+            device->removed = true;
         }
     });
     // iPhone app Task 73 (ruling 4.11): revoking a device closes its slices,
@@ -3831,6 +4015,9 @@ StationServer::StationServer(RadioModel* radioModel, AppSettings& settings,
     // iPhone app Task 19 (R-IOS-06): the catalogue follows the Core's radio,
     // its filter presets and its band plans from here on.
     m_catalog = std::make_unique<StationCatalog>();
+    // logbookVersion 2: the state of the Core's log, from here on.
+    m_logbook = std::make_unique<LogbookFacade>();
+    followLogbook();
     // R-R3-49 / R-IOS-18: the Core's PA Gain profiles follow its bank.
     m_paProfiles = std::make_unique<PaProfilesFacade>();
     if (radioModel != nullptr && radioModel->role() != RadioModel::Role::Remote) {
@@ -4827,6 +5014,11 @@ StationServer::StationServer(RadioModel* radioModel, AppSettings& settings,
                                     waitUs / 1000, watched);
             }
         };
+        // PA gain calibration: the start and the answers.
+        access.paGainCalibration = [this](const QByteArray& requester, const QString& owner,
+                                          const QVector<Band>& bands, const QByteArray& action) {
+            return paGainCalibrationCommand(requester, owner, bands, action);
+        };
         // Task 77 (ruling 7.7): the transmitter's own settings are the
         // holder's while transmit is held.
         // On the air, ruling 7.4's words come first. A receive-only Core
@@ -5154,6 +5346,17 @@ StationServer::StationServer(RadioModel* radioModel, AppSettings& settings,
 
 StationServer::~StationServer()
 {
+    // PA gain calibration: a device's run ends with the server its device is
+    // on, while the server can still stop it.
+    if (m_radioModel) {
+        disconnect(m_radioModel, &RadioModel::paGainCalStateChanged, this, nullptr);
+        if (PaGainCalibrationService* calibration = m_radioModel->paGainCalibrationServiceOrNull()) {
+            if (calibration->isActive() && !calibration->starter().isStation()) {
+                calibration->abandon(QStringLiteral("Stopped: the Core closed its connections."));
+            }
+            calibration->setRemoteKey({});
+        }
+    }
     // Remote transmit cut off the main thread: nothing the guard's cut
     // reaches may go first. The cut lets go of this object and the line,
     // then the guard stops and joins its thread. A receipt hook still
@@ -5187,6 +5390,11 @@ StationServer::~StationServer()
 
     const bool canonical = m_radioModel && m_radioModel->m_diversityStationServer == this;
     if (canonical) { m_radioModel->m_diversityStationServer.clear(); }
+    // Nobody is connected any more; the list itself outlives this server.
+    if (m_radioModel && m_radioModel->rxPlugins() != nullptr
+        && m_radioModel->rxPlugins()->pluginList() != nullptr) {
+        m_radioModel->rxPlugins()->pluginList()->setOlderAppConnected(false);
+    }
 
     // Roundtable plan Task 11: setUpRoundtable() pointed the model's
     // RoundtableState at this server's settings, and the model may outlive
@@ -6257,9 +6465,12 @@ void StationServer::dropPeer(SessionTransport* transport, const QString& reason,
     const quint64 mediaEpoch = it->mediaEpoch;
     // Task 77 fix wave, M6: its tx.take copies are forgotten with it.
     m_takeCopies.remove(it->sessionId);
+    // What it asked of the log is still done, and not answered.
+    m_logbookSessions.remove(it->sessionId);
     // Control logging lane: its skipped counts and folded answers.
     m_controlLog.closed(transport, controlLogPeer(*it));
     m_peers.erase(it);
+    noteOlderApps();
     // Parity Task 19: nothing more from any record stream.
     for (auto& [name, stream] : m_recordStreams) {
         Q_UNUSED(name);
@@ -6671,6 +6882,28 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
                 false, QStringLiteral("The Core could not read this request."), {}));
             break;
         }
+        if (message.commandVerb == "logbook.exchange.v1" || message.commandVerb == "logbook.exchange.v2"
+            || message.commandVerb == "wavelog.configure.v1") {
+            // As with station backups, only a paired device in a complete
+            // session can read private records or configure the uploader.
+            // Never echo the credential or include it in logbook exchanges.
+            const bool allowed = !m_closing && !it->dropping && it->snapshotComplete
+                && it->sessionId != 0 && peerSeesPairingCode(transport)
+                && m_radioModel && m_radioModel->role() == RadioModel::Role::Local
+                && message.commandId && message.arguments.size() == 1
+                && message.arguments.first().ordinal == 0 && message.arguments.first().name == "batch"
+                && message.arguments.first().kind == MirrorWireKind::Utf8;
+            if (message.commandVerb == "wavelog.configure.v1") {
+                auto* sync = allowed ? m_radioModel->findChild<WavelogSync*>() : nullptr;
+                const bool accepted = sync && WavelogCredentials::configureService(
+                    *sync, message.arguments.first().value.toString());
+                send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId,
+                    accepted, accepted ? QString() : QStringLiteral("Core configuration unavailable."), {}));
+                break;
+            }
+            handleLogbookExchange(transport, message, allowed);
+            break;
+        }
         if (message.commandVerb == "hfAuto.read") {
             // A paired peer can read one current report, never select a port,
             // start a capture, read arbitrary serial traffic or write a byte.
@@ -6754,6 +6987,39 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
             send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId,
                 ok, ok ? QString() : QStringLiteral("USB band output unavailable. Refresh and try again."), {},
                 {{0, "adapter", MirrorWireKind::Utf8, reply}}));
+            break;
+        }
+        if (message.commandVerb == "hfAuto.control") {
+            // The Core's tuner and its transmit state decide. The same
+            // permission as the USB band adapter: a paired device.
+            const auto& args = message.arguments;
+            const bool permitted = it->snapshotComplete && peerSeesPairingCode(transport)
+                && peerGetsHfAuto(transport)
+                && peerGetsFeatureProperties(transport, QByteArrayLiteral("hfAutoControl"))
+                && args.size() == 1 && args.front().name == "request" && args.front().ordinal == 0
+                && args.front().kind == MirrorWireKind::Utf8;
+            auto* tuner = permitted ? m_radioModel->findChild<HfAutoMonitor*>() : nullptr;
+            const QString reply = tuner ? tuner->control()->answer(args.front().value.toString()) : QString();
+            const bool ok = !reply.isEmpty();
+            send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId,
+                ok, ok ? QString() : QStringLiteral("The Core's tuner cannot be controlled now."), {},
+                {{0, "tuner", MirrorWireKind::Utf8, reply}}));
+            break;
+        }
+        if (message.commandVerb == "waveNode.meter") {
+            // The same permission as the USB band adapter: a paired device.
+            // Choosing a meter only opens it for reading.
+            const auto& args = message.arguments;
+            const bool permitted = it->snapshotComplete && peerSeesPairingCode(transport)
+                && peerGetsFeatureProperties(transport, QByteArrayLiteral("waveNodeUsb"))
+                && args.size() == 1 && args.front().name == "request" && args.front().ordinal == 0
+                && args.front().kind == MirrorWireKind::Utf8;
+            auto* meter = permitted ? m_radioModel->findChild<WaveNodeUsb*>() : nullptr;
+            const QString reply = meter ? meter->answer(args.front().value.toString()) : QString();
+            const bool ok = !reply.isEmpty();
+            send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId,
+                ok, ok ? QString() : QStringLiteral("The WaveNode meter is unavailable on this Core."), {},
+                {{0, "meter", MirrorWireKind::Utf8, reply}}));
             break;
         }
         if (message.commandVerb == "tx.watchRelay") {
@@ -7267,6 +7533,16 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
                     : QStringLiteral("Update this app to zero beat on this Core."), {}));
             break;
         }
+        // Receive plugins phase 2 (rxPluginsVersion 1): to a peer that
+        // declared rxPlugins on a Core that runs its own radio.
+        if (message.commandVerb.startsWith("rxPlugins.") && !peerGetsRxPlugins(transport)) {
+            send(transport, SessionMessages::commandResult(
+                message.commandVerb, message.commandId, false,
+                !m_radioModel.isNull() && m_radioModel->role() == RadioModel::Role::Remote
+                    ? QStringLiteral("This Core cannot run plugins for this app.")
+                    : QStringLiteral("Update this app to use plugins on this Core."), {}));
+            break;
+        }
         if (message.commandVerb.startsWith("bandStack.") && !peerGetsBandStack(transport)) {
             send(transport, SessionMessages::commandResult(
                 message.commandVerb, message.commandId, false,
@@ -7378,6 +7654,38 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
                 refusal = QStringLiteral("Change the radio's sample rate from a paired device.");
             } else if (!m_radioModel.isNull()) {
                 m_radioModel->stationOnAirRefusal(&refusal);
+            }
+            if (!refusal.isEmpty()) {
+                send(transport, SessionMessages::commandResult(
+                    message.commandVerb, message.commandId, false, refusal, {}));
+                break;
+            }
+        }
+        // The AMP button (outputPinsVersion 1): it lets an amplifier's pins
+        // switch, so it needs transmit permission as keying does.
+        if (message.commandVerb == "setOutputAmp") {
+            const TxDecision decision = txDecisionFor(transport);
+            if (!decision.permitted) {
+                send(transport, SessionMessages::commandResult(
+                    message.commandVerb, message.commandId, false, decision.refusal.text, {}));
+                break;
+            }
+        }
+        // A band's power limit and the band's tune power can raise the power
+        // TUNE and MOX send, so they need transmit permission as the same
+        // settings do when written (takesTransmitSettingsOnAir): a
+        // receive-only Core takes them from a peer offered its transmit
+        // settings.
+        if ((message.commandVerb == "setPowerLimit"
+             || message.commandVerb == "setTunePowerForTxBand")
+            && !m_radioModel.isNull()) {
+            QString refusal;
+            if (m_radioModel->receiveOnlyStationPolicy()) {
+                if (!transmitSettingsOffered(peerKey(transport))) {
+                    refusal = QString::fromLatin1(kReceiveOnlyTransmitReason);
+                }
+            } else if (const TxDecision decision = txDecisionFor(transport); !decision.permitted) {
+                refusal = decision.refusal.text;
             }
             if (!refusal.isEmpty()) {
                 send(transport, SessionMessages::commandResult(
@@ -8829,6 +9137,13 @@ void StationServer::promoteToSession(SessionTransport* transport)
         return;
     }
     m_peers[transport].snapshotComplete = true;
+    noteOlderApps();
+    if (!m_peers.contains(transport)) {
+        return;
+    }
+    if (peerGetsLogbook(transport)) {
+        m_logbook->refresh();
+    }
     // iPhone app plan Task 34: txPermitted can be true only from here, so a
     // permitted session is sent its capabilities again now.
     publishTxPermitted();
@@ -8964,6 +9279,10 @@ void StationServer::buildMirror()
     // Band stack plan Task 4 (bandStackVersion 1): the Core's band stack, only
     // to a peer that declared bandStack (sendToPeer).
     m_mirror->watch(QByteArray(kBandStackKey), m_radioModel->bandStackFacade());
+    // logbookVersion 2: the state of the Core's log, only to a paired device
+    // that declared logbook (sendToPeer).
+    followLogbook();
+    m_mirror->watch(QByteArray(kLogbookKey), m_logbook.get());
     // Recording plan Task 5 (recordingsVersion 1): the Core's recordings, only
     // to a peer that declared recordings (sendToPeer). Serving opens the
     // recordings folder. Each device's playback goes to that device only.
@@ -8975,6 +9294,10 @@ void StationServer::buildMirror()
         connect(recordings, &RecordingService::playbackRefused, this,
                 &StationServer::sendRecordingsPlayRefusal);
     }
+    // Receive plugins phase 2 (rxPluginsVersion 1): the Core's plugins, only
+    // to a peer that declared rxPlugins (sendToPeer). Serving starts no scan.
+    m_radioModel->rxPluginsFacade()->publish();
+    m_mirror->watch(QByteArray(kRxPluginsKey), m_radioModel->rxPluginsFacade());
     m_setupDescription->setRadioContext(m_radioModel->boardCapabilities(),
                                         m_radioModel->hardwareProfile().model,
                                         m_radioModel->currentRadioInfo());
@@ -9155,6 +9478,24 @@ void StationServer::handlePropertyWrite(SessionTransport* transport,
                     && (!peerGetsFeatureProperties(transport, QByteArrayLiteral("radeStatus"))
                         || !peerDeclares(transport, QByteArrayLiteral("radeStatus"), 3))) {
                     refusal = QStringLiteral("This connection does not support choosing how to receive RADE. Update the app and Core.");
+                }
+                if (refusal.isEmpty()
+                    && !peerGetsFeatureProperties(transport, QByteArrayLiteral("anfTuning"))
+                    && std::any_of(message.updates.cbegin(), message.updates.cend(), [](const MirrorUpdate& u) {
+                        const MirrorPolicy::FeatureGate* gate =
+                            MirrorPolicy::featureGateFor("SliceModel", u.name);
+                        return gate != nullptr && qstrcmp(gate->feature, "anfTuning") == 0;
+                    })) {
+                    refusal = QStringLiteral("Update this app to change the ANF settings on this Core.");
+                }
+                if (refusal.isEmpty()
+                    && !peerGetsFeatureProperties(transport, QByteArrayLiteral("apfShape"))
+                    && std::any_of(message.updates.cbegin(), message.updates.cend(), [](const MirrorUpdate& u) {
+                        const MirrorPolicy::FeatureGate* gate =
+                            MirrorPolicy::featureGateFor("SliceModel", u.name);
+                        return gate != nullptr && qstrcmp(gate->feature, "apfShape") == 0;
+                    })) {
+                    refusal = QStringLiteral("Update this app to change the CW peak filter settings on this Core.");
                 }
                 // Fix wave I2 (ruling 8.11): the transmit slice is frozen
                 // while the station device keys it.
@@ -9524,9 +9865,14 @@ QList<SessionPropertyResult> StationServer::applyPropertyWrite(
             refusals.insert(update.name, QString::fromLatin1(kRadioSpeakerWriteReason));
             continue;
         }
-        if (transmitObjectWrite && isCwSettingsProperty(update.name)
+        if (transmitObjectWrite && isPropertyOfFeature(update.name, kCwSettingsFeature)
             && !peerGetsFeatureProperties(transport, QByteArray(kCwSettingsFeature))) {
             refusals.insert(update.name, QString::fromLatin1(kCwSettingsWriteReason));
+            continue;
+        }
+        if (transmitObjectWrite && isPropertyOfFeature(update.name, kPulsedTuneFeature)
+            && !peerGetsFeatureProperties(transport, QByteArray(kPulsedTuneFeature))) {
+            refusals.insert(update.name, QString::fromLatin1(kPulsedTuneWriteReason));
             continue;
         }
         if (radioWrite && isCoreSpeakerProperty(update.name) && !peerGetsCoreSpeaker(transport)) {
@@ -9742,6 +10088,11 @@ QList<SessionPropertyResult> StationServer::applyPropertyWrite(
             }
         }
     }
+    // And whatever else the write changed on other objects: the RF power of
+    // the band a tune reached, another slice's antenna, the transmit filter.
+    if (MirrorView* const view = peerFor(transport).view.data()) {
+        view->releaseSideEffects();
+    }
     return results;
 }
 
@@ -9773,9 +10124,10 @@ void StationServer::handleSettingsWrite(SessionTransport* transport,
             const QVariant restored = m_settings.value(key);
             qCInfo(lcStation) << "Refused remote settings write" << key << ":"
                               << decision.refusal.code;
-            send(transport, SessionMessages::settingsReject(key, restored.isValid(),
-                                                            restored.toString(),
-                                                            decision.refusal.text));
+            const QString held = ampPinHoldRefusal(key);
+            send(transport, SessionMessages::settingsReject(
+                key, restored.isValid(), restored.toString(),
+                held.isEmpty() ? decision.refusal.text : held));
             return;
         }
     }
@@ -10120,7 +10472,8 @@ void StationServer::handleSettingsRemove(SessionTransport* transport, const Sess
         const bool plainReason = nr3Path || isModelOwnedNotchSettingsKey(key)
             || isModelOwnedStepAttenuatorSettingsKey(key)
             || isModelOwnedAlexAntennaSettingsKey(key)
-            || isCoreOwnedIdentitySettingsKey(key) || isCoreOwnedRoundtableSettingsKey(key);
+            || isCoreOwnedIdentitySettingsKey(key) || isCoreOwnedRoundtableSettingsKey(key)
+            || isCoreOwnedAmpSettingsKey(key);
         // iPhone app Task 71: to the session that asked (the only one
         // before).
         send(transport, SessionMessages::settingsReject(key, value.isValid(), value.toString(),
@@ -10149,9 +10502,10 @@ void StationServer::handleSettingsRemove(SessionTransport* transport, const Sess
             const QVariant restored = m_settings.value(key);
             qCInfo(lcStation) << "Refused remote settings remove" << key << ":"
                               << decision.refusal.code;
-            send(transport, SessionMessages::settingsReject(key, restored.isValid(),
-                                                            restored.toString(),
-                                                            decision.refusal.text));
+            const QString held = ampPinHoldRefusal(key);
+            send(transport, SessionMessages::settingsReject(
+                key, restored.isValid(), restored.toString(),
+                held.isEmpty() ? decision.refusal.text : held));
             return;
         }
     }
@@ -10929,9 +11283,19 @@ void StationServer::sendToPeer(SessionTransport* transport, const SessionMessage
         if (isBandStackMessage(message) && !peerGetsBandStack(transport)) {
             return;
         }
+        // Nor the state of the log to anyone but a paired device that
+        // declared logbook 2.
+        if (isLogbookMessage(message) && !peerGetsLogbook(transport)) {
+            return;
+        }
         // Recording plan Task 5: nor the recordings to a peer that did not
         // declare recordings.
         if (isRecordingsMessage(message) && !peerGetsRecordings(transport)) {
+            return;
+        }
+        // Receive plugins phase 2: nor the plugins to a peer that did not
+        // declare rxPlugins.
+        if (isRxPluginsMessage(message) && !peerGetsRxPlugins(transport)) {
             return;
         }
         // iPhone app Task 19: nor the catalogue to an older app.
@@ -11020,6 +11384,28 @@ bool StationServer::peerGetsRecordings(SessionTransport* transport) const
         && peerDeclares(transport, QByteArrayLiteral("recordings"), 1);
 }
 
+bool StationServer::peerGetsRxPlugins(SessionTransport* transport) const
+{
+    // peerPtr, not m_peers: the station device's own peer is not in m_peers.
+    const Peer* peer = peerPtr(transport);
+    return peer != nullptr && !m_radioModel.isNull()
+        && m_radioModel->role() != RadioModel::Role::Remote
+        && peer->agreedMinor >= kRadioIdentitySessionProtocolMinor
+        && peerDeclares(transport, QByteArrayLiteral("rxPlugins"), 1);
+}
+
+void StationServer::noteOlderApps()
+{
+    if (m_radioModel.isNull() || m_radioModel->rxPluginsFacade() == nullptr) {
+        return;
+    }
+    bool older = false;
+    for (auto it = m_peers.cbegin(); it != m_peers.cend(); ++it) {
+        older = older || (it->authenticated && it->snapshotComplete && !peerGetsRxPlugins(it.key()));
+    }
+    m_radioModel->rxPluginsFacade()->setOlderAppConnected(older);
+}
+
 bool StationServer::peerGetsZeroBeat(SessionTransport* transport) const
 {
     // peerPtr, not m_peers: the station device's own peer is not in m_peers.
@@ -11098,6 +11484,130 @@ bool StationServer::peerGetsBandStack(SessionTransport* transport) const
         && m_radioModel->role() != RadioModel::Role::Remote
         && peer->agreedMinor >= kRadioIdentitySessionProtocolMinor
         && peerDeclares(transport, QByteArrayLiteral("bandStack"), 1);
+}
+
+bool StationServer::peerGetsLogbook(SessionTransport* transport) const
+{
+    const auto peer = m_peers.constFind(transport);
+    return peer != m_peers.cend() && peerSeesPairingCode(transport)
+        && peer->agreedMinor >= kRadioIdentitySessionProtocolMinor
+        && peerDeclares(transport, QByteArrayLiteral("logbook"), LogbookFacade::kVersion)
+        && !m_radioModel.isNull() && m_radioModel->role() == RadioModel::Role::Local
+        && m_radioModel->logbookService() != nullptr;
+}
+
+void StationServer::followLogbook()
+{
+    if (m_radioModel.isNull() || m_radioModel->role() != RadioModel::Role::Local) {
+        return;
+    }
+    m_logbook->bind(m_radioModel->logbookService(), [this]() { return wavelogUploads(); });
+}
+
+WavelogUploads* StationServer::wavelogUploads() const
+{
+    auto* sync = m_radioModel ? m_radioModel->findChild<WavelogSync*>() : nullptr;
+    return sync ? sync->uploads() : nullptr;
+}
+
+void StationServer::handleLogbookExchange(SessionTransport* transport, const SessionMessage& message,
+                                          bool allowed)
+{
+    // The caller has checked who asks. The log is read and changed on its own
+    // thread, so the answer comes later (answerLogbook).
+    const bool second = message.commandVerb == "logbook.exchange.v2";
+    LogbookService* const logbook = allowed ? m_radioModel->logbookService() : nullptr;
+    // The name in the history is the one the device was paired with.
+    const std::optional<PairedDevice> record =
+        allowed ? m_devices->find(peerFor(transport).deviceId) : std::nullopt;
+    if (logbook == nullptr || !record || (second && !peerGetsLogbook(transport))) {
+        send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId, false,
+                                                       QString::fromLatin1(kLogbookRefusal), {}));
+        return;
+    }
+    // Not taken now. Version 2 is told as for any message that was not
+    // answered, so the device keeps its changes and sends them again.
+    const auto notNow = [&](const QString& words, const QString& batch) {
+        send(transport, SessionMessages::commandResult(
+                            message.commandVerb, message.commandId, second, second ? QString() : words, {},
+                            second ? QList<MirrorUpdate>{{0, "batch", MirrorWireKind::Utf8, batch}}
+                                   : QList<MirrorUpdate>{}));
+    };
+    const QString request = message.arguments.first().value.toString();
+    if (LogbookWire::isTooLong(request)) {
+        notNow(QString::fromLatin1(kLogbookRefusal), LogbookWire::tooLarge());
+        return;
+    }
+    const quint64 sessionId = peerFor(transport).sessionId;
+    LogbookSession& session = m_logbookSessions[sessionId];
+    const LogbookSession::Asked asked{message.commandVerb, request};
+    if (const auto running = session.running.constFind(message.commandId); running != session.running.cend()) {
+        if (*running != asked) {
+            const QString words = QStringLiteral("This request has the number of another that still waits for its answer.");
+            notNow(words, LogbookWire::refusal(words));
+        }
+        return; // Sent again. The answer to the first answers both.
+    }
+    // However often the device signs in, it is the same one that waits.
+    std::shared_ptr<LogbookDevice>& waiting = m_logbookDevices[record->id];
+    if (!waiting) {
+        waiting = std::make_shared<LogbookDevice>();
+    }
+    if (waiting->waiting >= kMaxLogbookWaiting || transport->backlogBytes() >= kLogbookBacklogLimit) {
+        const QString words = QStringLiteral("The Core is busy with the logbook. Try again shortly.");
+        notNow(words, LogbookWire::refusal(words));
+        return;
+    }
+    ++waiting->waiting;
+    session.running.insert(message.commandId, asked);
+    LogDevice device(record->name, StationIdentity::toBase64Url(record->id));
+    device.removed = std::shared_ptr<const std::atomic<bool>>(waiting, &waiting->removed);
+    WavelogUploads* const uploads = wavelogUploads();
+    const auto answer = [this, to = QPointer<SessionTransport>(transport), sessionId, waiting,
+                         verb = message.commandVerb, id = message.commandId](bool accepted, const QString& batch,
+                                                                             bool nothingCarried) {
+        --waiting->waiting;
+        answerLogbook(to, sessionId, verb, id, accepted, batch, nothingCarried);
+    };
+    if (!second) {
+        LogbookSync::serve(*logbook, request, uploads, session.group, device, this,
+                           [answer](const LogbookSync::Served& served) {
+                               answer(served.accepted, served.reply, served.nothingCarried);
+                           });
+        return;
+    }
+    logbook->exchange(request, device, uploads ? uploads->destination() : QString(), this,
+                      [answer, uploads = QPointer<WavelogUploads>(uploads)](const QString& reply, bool changed) {
+                          if (changed && uploads) { uploads->wake(); }
+                          answer(true, reply, false);
+                      });
+}
+
+void StationServer::answerLogbook(const QPointer<SessionTransport>& transport, quint64 sessionId,
+                                  const QByteArray& verb, quint32 commandId, bool accepted, const QString& batch,
+                                  bool nothingCarried)
+{
+    const auto session = m_logbookSessions.find(sessionId);
+    if (session == m_logbookSessions.end()) {
+        return; // It ended meanwhile.
+    }
+    session->running.remove(commandId);
+    // Only the session that asked, while it still may.
+    const auto peer = m_peers.constFind(transport.data());
+    if (transport.isNull() || peer == m_peers.cend() || peer->sessionId != sessionId || peer->dropping || m_closing
+        || !peerSeesPairingCode(transport)) {
+        return;
+    }
+    QList<MirrorUpdate> fields;
+    if (accepted) {
+        fields.append({0, "batch", MirrorWireKind::Utf8, batch});
+    }
+    const SessionMessage result = SessionMessages::commandResult(
+        verb, commandId, accepted, accepted ? QString() : QString::fromLatin1(kLogbookRefusal), {}, fields);
+    if (accepted && nothingCarried) {
+        m_controlLog.carriedNothing(transport, result);
+    }
+    send(transport, result);
 }
 
 bool StationServer::peerGetsPaProfiles(SessionTransport* transport) const
@@ -11815,6 +12325,7 @@ TxDecision StationServer::txDecisionFor(SessionTransport* transport) const
 
 void StationServer::publishTxPermitted()
 {
+    checkPaGainCalibrationAccess();
     // A session learns its txPermitted in `capabilities`, sent again (as
     // the display allowance's are, section 5.2) only when the value
     // changed. Not before its snapshot is complete: until then it is false
@@ -11839,6 +12350,117 @@ void StationServer::publishTxPermitted()
 }
 
 // ── iPhone app plan Task 37: the watchdog, starvation and VOX ─────────────
+
+// ── PA gain calibration (paGainCalibrationVersion 1) ─────────────────────
+
+TxRefusal StationServer::paGainCalibrationCommand(const QByteArray& requester,
+                                                  const QString& owner,
+                                                  const QVector<Band>& bands,
+                                                  const QByteArray& action)
+{
+    const auto plain = [](const QString& text) {
+        TxRefusal refusal;
+        refusal.text = text;
+        return refusal;
+    };
+    PaGainCalibrationService* const calibration =
+        m_radioModel ? m_radioModel->paGainCalibrationService() : nullptr;
+    if (calibration == nullptr || !m_remoteKeying || requester.isEmpty()) {
+        return TxRefusals::notReady();
+    }
+    KeyerIdentity keyer;
+    keyer.deviceId = requester;
+    keyer.source = PttMode::Manual;
+    keyer.session = owner;
+    if (!bands.isEmpty()) {
+        if (const TxRefusal refusal = m_remoteKeying->calibrationRefusal(keyer);
+            !refusal.isEmpty()) {
+            return refusal;
+        }
+        return plain(calibration->startFor(keyer, bands));
+    }
+    if (!calibration->isActive()) {
+        return plain(QStringLiteral("No PA gain calibration is running."));
+    }
+    if (!calibration->startedBy(keyer)) {
+        return plain(QStringLiteral("Another device is running the PA gain calibration."));
+    }
+    if (action == "go") {
+        // Its own refusal, if any, is the run's message at the prompt.
+        calibration->go();
+    } else if (action == "skip") {
+        calibration->skip();
+    } else if (action == "stop") {
+        calibration->stop();
+    } else {
+        calibration->answerKeep(action == "keep");
+    }
+    return {};
+}
+
+void StationServer::followPaGainCalibration()
+{
+    const PaGainCalibrationService* const calibration =
+        m_radioModel ? m_radioModel->paGainCalibrationServiceOrNull() : nullptr;
+    if (calibration == nullptr || !m_txWatchdog) {
+        return;
+    }
+    const QByteArray device = calibration->isActive() && !calibration->starter().isStation()
+        ? calibration->starter().deviceId
+        : QByteArray();
+    if (device == m_watchedCalibrationDevice) {
+        return;
+    }
+    const QByteArray was = std::exchange(m_watchedCalibrationDevice, device);
+    m_txWatchdog->setRunActive(was, false);
+    m_txWatchdog->setRunActive(device, true);
+}
+
+void StationServer::abandonPaGainCalibrationOf(const QByteArray& deviceId, const QString& reason)
+{
+    PaGainCalibrationService* const calibration =
+        m_radioModel ? m_radioModel->paGainCalibrationServiceOrNull() : nullptr;
+    if (calibration != nullptr && calibration->isActive() && !deviceId.isEmpty()
+        && calibration->starter().deviceId == deviceId) {
+        calibration->abandon(reason);
+    }
+}
+
+void StationServer::checkPaGainCalibrationAccess()
+{
+    PaGainCalibrationService* const calibration =
+        m_radioModel ? m_radioModel->paGainCalibrationServiceOrNull() : nullptr;
+    if (calibration == nullptr || !calibration->isActive()) {
+        return;
+    }
+    const KeyerIdentity starter = calibration->starter();
+    if (m_transmitHolder) {
+        const auto holder = m_transmitHolder->holder();
+        if (holder && holder->deviceId != starter.deviceId) {
+            calibration->stopFor(QStringLiteral("Stopped: %1 took the transmitter.")
+                                     .arg(holder->name.isEmpty()
+                                              ? deviceNameForStop(holder->deviceId)
+                                              : holder->name));
+            return;
+        }
+    }
+    if (starter.isStation()) {
+        return;
+    }
+    const quint64 sessionId = sessionIdOfOwner(starter.session);
+    for (auto it = m_peers.cbegin(); it != m_peers.cend(); ++it) {
+        if (it->sessionId == sessionId && it->sessionDeviceId == starter.deviceId) {
+            StationTxGate sessionOnly;
+            sessionOnly.setRemoteTransmitAllowed(m_txGate.remoteTransmitAllowed());
+            const TxDecision decision = sessionOnly.decide(peerInfoFor(it.key()));
+            if (!decision.permitted) {
+                calibration->abandon(QStringLiteral("Stopped: ") + decision.refusal.text);
+            }
+            return;
+        }
+    }
+    calibration->abandon(RemoteTxWatchdog::stopMessage(deviceNameForStop(starter.deviceId)));
+}
 
 void StationServer::followKeyedForWatchdog()
 {
@@ -12089,6 +12711,17 @@ void StationServer::finishTransmitCutOnMain(quint64 mediaEpoch, quint64 armSeria
     // cut was set, so stopping it makes the model agree with the radio.
     const QString sentence = RemoteTxWatchdog::stopMessage(
         deviceId.isEmpty() ? QStringLiteral("a device") : deviceNameForStop(deviceId));
+    // With no key down any more (an end-of-over tail is after the release),
+    // the catch-up ends none, so a key that waits was pressed after the
+    // release read above. It is not the lost link's, and it keys. Every real
+    // stop, tripQuiet's included, has dropped what waited before this.
+    const bool endsAKey = m_radioModel->anythingKeyed() && !m_radioModel->endOfOverTailActive();
+    if (m_remoteKeying && !endsAKey) {
+        m_remoteKeying->keepWaitingKeysDuring([radio = m_radioModel, sentence]() {
+            if (radio) { radio->catchUpTransmitCut(sentence); }
+        });
+        return;
+    }
     m_radioModel->catchUpTransmitCut(sentence);
 }
 
@@ -12701,7 +13334,14 @@ void StationServer::watchUnstartedTake(quint64 epoch)
             m_radioModel ? m_radioModel->twoToneController() : nullptr;
         // Task 77: a Tuner Genius autotune keys once the amplifier is in
         // standby (up to 1.5 s), so its take is still starting meanwhile.
-        const bool starting = (twoTone != nullptr && twoTone->isActivationInFlight())
+        // PA gain calibration: its device keeps transmit from the start to
+        // the first Go, and between two readings.
+        const PaGainCalibrationService* calibration =
+            m_radioModel ? m_radioModel->paGainCalibrationServiceOrNull() : nullptr;
+        const bool calibrating = calibration != nullptr && calibration->isActive()
+            && m_transmitHolder->isHeldBy(calibration->starter().deviceId);
+        const bool starting = calibrating
+            || (twoTone != nullptr && twoTone->isActivationInFlight())
             || (m_radioModel && m_radioModel->isTgxlAutotuneInProgress());
         if (moxOn || starting) {
             QTimer::singleShot(kUnstartedTakeRecheckMs, this,
@@ -14352,6 +14992,12 @@ bool StationServer::receiveOnlyRefusesKey(SessionTransport* transport,
     return !(isTransmitSettingKeyAcceptedOffAir(key) && transmitSettingsOffered(transport));
 }
 
+QString StationServer::ampPinHoldRefusal(const QString& key) const
+{
+    return m_radioModel && isAmpPinHoldKey(key) ? m_radioModel->ampPinTicksHeldReason()
+                                                : QString();
+}
+
 QString StationServer::transmitSettingOnAirRefusal(const QString& key) const
 {
     QString reason;
@@ -14372,6 +15018,12 @@ QString StationServer::transmitSettingOnAirRefusal(const QString& key) const
         && m_radioModel) {
         m_radioModel->stationOnAirRefusal(&reason);
         return reason;
+    }
+    // A calibration holds the amp pins off, at its prompts too: no tick,
+    // receive or transmit, is taken away until it lets go, and no DX output
+    // is switched by hand.
+    if (const QString held = ampPinHoldRefusal(key); !held.isEmpty()) {
+        return held;
     }
     if (m_radioModel.isNull() || !isTransmitSettingKeyAcceptedOffAir(key)) {
         return reason;
@@ -15814,6 +16466,9 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
             // Zero beat: the zeroBeat verb, to a peer that declared zeroBeat 1
             // (after txSsbModMonitorVersion on the wire).
             caps.zeroBeatVersion = peerGetsZeroBeat(transport) ? 1 : 0;
+            // Receive plugins phase 2: the Core's plugins, to a peer that
+            // declared rxPlugins 1 (the last entry before coreBuildInfo).
+            caps.rxPluginsVersion = peerGetsRxPlugins(transport) ? RxPluginsFacade::kVersion : 0;
             // R-R3-47 / R-R3-22: the Tuner Genius's own settings.
             caps.remoteTgxlControlVersion = tgxlControlVersion();
             // iPhone app Task 12 (R-IOS-08): device sign-in by key, last.
@@ -15965,13 +16620,35 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
             if (peerGetsHfAuto(transport)) {
                 const auto* input = m_radioModel->findChild<HfAutoMonitor*>();
                 caps.hfAutoVersion = input && input->serving() ? 1 : 0;
+                caps.hfAutoControlVersion = caps.hfAutoVersion && peerSeesPairingCode(transport)
+                    && peerGetsFeatureProperties(transport, QByteArrayLiteral("hfAutoControl")) ? 1 : 0;
             }
             caps.audioToolsVersion =
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("audioTools")) ? 1 : 0;
+            caps.anfTuningVersion =
+                peerGetsFeatureProperties(transport, QByteArrayLiteral("anfTuning")) ? 1 : 0;
+            caps.apfShapeVersion =
+                peerGetsFeatureProperties(transport, QByteArrayLiteral("apfShape")) ? 1 : 0;
+            caps.wattMeterCorrectionVersion =
+                peerGetsFeatureProperties(transport, QByteArrayLiteral("wattMeterCorrection")) ? 1 : 0;
+            caps.paGainCalibrationVersion =
+                peerGetsFeatureProperties(transport, QByteArrayLiteral("paGainCalibration")) ? 1 : 0;
+            caps.powerLimitsVersion =
+                peerGetsFeatureProperties(transport, QByteArrayLiteral("powerLimits")) ? 1 : 0;
+            caps.pulsedTuneVersion =
+                peerGetsFeatureProperties(transport, QByteArrayLiteral("pulsedTune")) ? 1 : 0;
+            caps.outputPinsVersion =
+                peerGetsFeatureProperties(transport, QByteArrayLiteral("outputPins")) ? 1 : 0;
             caps.rxMeterStampsVersion =
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("rxMeterStamps")) ? 1 : 0;
             caps.usbBcdVersion = peerGetsFeatureProperties(transport, QByteArrayLiteral("usbBcd"))
                 && peerSeesPairingCode(transport) && m_radioModel->findChild<UsbBcdOutput*>() ? 1 : 0;
+            if (peerGetsFeatureProperties(transport, QByteArrayLiteral("waveNodeUsb"))
+                && peerSeesPairingCode(transport)) {
+                const auto* meter = m_radioModel->findChild<WaveNodeUsb*>();
+                caps.waveNodeUsbVersion = meter && meter->available(false) ? 1 : 0;
+            }
+            caps.logbookVersion = peerGetsLogbook(transport) ? LogbookFacade::kVersion : 0;
             caps.nnrLoadWarningVersion =
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("nnrLoadWarning")) ? 1 : 0;
             // Display codec v2 (NSDC v2): for a minor-11 peer that declared

@@ -25,6 +25,28 @@ public enum LinkFixtureLoader {
         return try String(contentsOf: suite.appendingPathComponent("bandstack/facade-document.json"), encoding: .utf8)
     }
 
+    /// One of the station log's shared case files, `tests/data/logbook`,
+    /// which the Core's own tests read too.
+    public static func logbookFile(_ name: String) throws -> Data {
+        let suite = root.deletingLastPathComponent().deletingLastPathComponent()
+        return try Data(contentsOf: suite.appendingPathComponent("logbook/\(name)"))
+    }
+
+    /// The country file at the top of the checkout, which the app bundles.
+    public static func countryFile() throws -> String { try shared("cty.dat") }
+
+    /// The table of the countries' flags, which the app bundles.
+    public static func flagFile() throws -> String { try shared("resources/dxcc-flags.csv") }
+
+    /// A file of the checkout that the app bundles.
+    private static func shared(_ path: String) throws -> String {
+        var top = root
+        for _ in 0..<4 {
+            top.deleteLastPathComponent()
+        }
+        return try String(contentsOf: top.appendingPathComponent(path), encoding: .utf8)
+    }
+
     /// A fixture the suite does not describe the way the link document says.
     public struct Malformed: Error, CustomStringConvertible {
         public let description: String

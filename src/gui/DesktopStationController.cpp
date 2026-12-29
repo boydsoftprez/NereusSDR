@@ -3,6 +3,7 @@
 
 #include "core/AppSettings.h"
 #include "core/MoxController.h"
+#include "core/PaGainCalibrationService.h"
 #include "core/SliceOwnership.h"
 #include "core/StepAttenuatorController.h"
 #include "core/TwoToneController.h"
@@ -342,8 +343,16 @@ DesktopStationController::RequestResult DesktopStationController::takeAndKey(
     const QPointer<RadioModel> modelRef(m_model);
     const quint64 intent = m_intentGeneration;
     if (key != Key::Take) { m_keyTakeWaiting = key; }
+    // Taking transmit ends a PA gain calibration the other device runs. The
+    // press then keys nothing, as any press that stops one. The take leaves
+    // this computer's own run going (one started before Run Core was turned
+    // on): keyNow ends that one, as it does with transmit held already.
+    const PaGainCalibrationService* const calibration = m_model->paGainCalibrationServiceOrNull();
+    const bool endsCalibration = calibration && calibration->holdsTuneSettings()
+        && !calibration->starter().isStation();
     const TransmitHolder::TakeVerdict verdict = stationServer->takeTransmitForStation(
-        shownEpoch, shownKeyed, [self, serverRef, modelRef, intent, key](bool assigned) {
+        shownEpoch, shownKeyed,
+        [self, serverRef, modelRef, intent, key, endsCalibration](bool assigned) {
             // TX badge take: the take ends here, held or not.
             if (key == Key::Take) {
                 if (!self || self->m_intentGeneration != intent || self->m_takeInFlight == 0) {
@@ -363,6 +372,13 @@ DesktopStationController::RequestResult DesktopStationController::takeAndKey(
                 || self->m_model != modelRef || !self->stationHoldsTransmit()) {
                 if (self && self->m_intentGeneration == intent) {
                     emit self->keyTakeNotGranted(false);
+                }
+                return;
+            }
+            if (endsCalibration) {
+                emit self->keyTakeNotGranted(false);
+                if (modelRef && modelRef->moxController()) {
+                    modelRef->moxController()->reportStoppedCalibration();
                 }
                 return;
             }

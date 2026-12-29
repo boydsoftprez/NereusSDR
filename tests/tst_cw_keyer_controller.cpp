@@ -9,6 +9,9 @@
 // fake connection records the wire states it is handed.
 //
 // Modification history (NereusSDR):
+//   2026-12-27: with the keyer on, a tune or an XIT change is evaluated
+//               twice: before the frequency is sent and again after.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-11-01: CW tester-feedback regression coverage. J.J. Boyd (KG4VCF),
 //               AI-assisted via OpenAI Codex.
 //   2026-10-26: CW transmit, the CW keyer controller. J.J. Boyd (KG4VCF),
@@ -201,12 +204,13 @@ private slots:
         QVERIFY(rig.conn.states.last().enable);
         const int pushes = rig.conn.states.size();
 
-        // In band and still CW: re-evaluated, the same state, nothing sent.
+        // In band and still CW: re-evaluated before the frequency is sent
+        // and again after, the same state, nothing sent.
         const int evaluations = rig.keyer()->evaluationCountForTest();
         QSignalSpy wire(rig.keyer(), &CwKeyerController::wireStateChanged);
         slice->setFrequency(14'060'000.0);
         pump();
-        QCOMPARE(rig.keyer()->evaluationCountForTest(), evaluations + 1);
+        QCOMPARE(rig.keyer()->evaluationCountForTest(), evaluations + 2);
         QCOMPARE(wire.count(), 0);
         QCOMPARE(rig.conn.states.size(), pushes);
 
@@ -216,7 +220,8 @@ private slots:
         QCOMPARE(rig.conn.states.last(), rig.keyer()->wireState());
     }
 
-    // ── R-CW-06: each input re-evaluates once and emits only on a change ──
+    // ── R-CW-06: each input re-evaluates once, a transmit frequency with the
+    // keyer on twice (before it is sent and after), and emits only on a change ──
     void eachInputReevaluatesAndEmitsOnlyWhenTheStateChanges()
     {
         Rig rig;
@@ -281,18 +286,19 @@ private slots:
         }
 
         // XIT: the carrier (dial plus XIT) moved past the band edge refuses;
-        // the offset and its switch are each an input.
+        // the offset and its switch are each an input, evaluated before the
+        // frequency is sent and again after.
         s->setFrequency(14'345'000.0);
         pump();
         int before = k->evaluationCountForTest();
         s->setXitHz(9'000);
         pump();
-        QCOMPARE(k->evaluationCountForTest(), before + 1);
+        QCOMPARE(k->evaluationCountForTest(), before + 2);
         QVERIFY(k->keyerAllowed());
         before = k->evaluationCountForTest();
         s->setXitEnabled(true);
         pump();
-        QCOMPARE(k->evaluationCountForTest(), before + 1);
+        QCOMPARE(k->evaluationCountForTest(), before + 2);
         QVERIFY2(!k->keyerAllowed(), qPrintable(QString::number(rig.model.txFrequencyForSlice(s))));
         QCOMPARE(k->refusal().code, QByteArray(TxRefusals::kBandPlan));
         s->setXitEnabled(false);
@@ -875,6 +881,38 @@ private slots:
         QVERIFY(k->isStopLatched());
         QVERIFY(!rig.conn.states.last().enable);
         QVERIFY(!rig.conn.states.last().breakIn);
+    }
+
+    // A paddle held while a receive plugin started: the radio's keyer stays
+    // off until the paddle is let go.
+    void aPaddleHeldPastAPluginStartKeysAfterItsRelease()
+    {
+        Rig rig;
+        CwKeyerController* k = rig.keyer();
+        rig.model.transmitModel().setCwBreakInMode(static_cast<int>(CwBreakInMode::Semi));
+        pump();
+        QVERIFY(rig.conn.states.last().enable);
+        rig.key(false, true, false);
+        k->onPluginHoldChanged(false);
+        pump();
+        QVERIFY(!rig.conn.states.last().enable);
+        rig.key(false, false, false);
+        QVERIFY(rig.conn.states.last().enable);
+        // Off the band meanwhile, tuned back with the paddle still down.
+        rig.key(false, true, false);
+        rig.slice->setFrequency(14'400'000.0);
+        k->onPluginHoldChanged(false);
+        pump();
+        QCOMPARE(k->refusal(), TxRefusals::pluginStarting());
+        rig.slice->setFrequency(14'050'000.0);
+        pump();
+        QVERIFY(!rig.conn.states.last().enable);
+        rig.key(false, false, false);
+        QVERIFY(rig.conn.states.last().enable);
+        // Up when it started: nothing to wait for.
+        k->onPluginHoldChanged(false);
+        pump();
+        QVERIFY(rig.conn.states.last().enable);
     }
 
     void cutCatchUpLatchesAndHoldsTheCutWhileTheKeyIsDown()

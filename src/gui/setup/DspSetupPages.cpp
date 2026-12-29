@@ -8,6 +8,22 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - A plugin folder that does not exist is named.
+//                 J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-26 - American spelling in the words shown. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-26: The ANF tab and the CW page's APF say in the page why their
+//               settings are disabled on an older Core. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
+//   2026-12-25: The CW page's APF type, bandwidth and gain say why they are
+//               disabled on an older Core. J.J. Boyd (KG4VCF), AI-assisted
+//               via Anthropic Claude Code.
+//   2026-12-25: The ANF tab's Taps, Delay, Gain, Leak and Position (issue
+//               785). J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//               Code.
+//   2026-12-23 - CW page: APF type, bandwidth and gain are live. Simo
+//                 (IU3QEZ), AI-assisted via Anthropic Claude Code.
 //   2026-11-14: RX Leveler section (Brian Sutton, W4KZO, AI-assisted via
 //               xAI Grok): maximum cut in
 //               place of pause hold, new ranges, and the live gain read
@@ -108,6 +124,18 @@
 //               AI-assisted via Anthropic Claude Code.
 //   2026-10-15 - The AGC Max Gain spinner follows the slice the same way.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - The number beside every NR/ANF slider follows a change made
+//               elsewhere, and the ANF group is titled Automatic Notch
+//               Filter. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//               Claude Code.
+//   2026-12-19 - NR/ANF page: the Plugins sub-tab (extra plugin folder,
+//                 Rescan, plugins found) and selectPluginsTab (receive
+//                 plugins plan Task 9). Brian Sutton (W4KZO), AI-assisted
+//                 via Anthropic Claude Code.
+//   2026-12-21 - Receive plugins phase 2: the Plugins tab shows the Core's plugins
+//                 in a remote window.
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 //=================================================================
@@ -174,6 +202,10 @@
 #include "core/wdsp_api.h"
 #include "models/NotchModel.h"
 #include "models/RadioModel.h"
+#include "models/RxPluginController.h"
+#ifdef HAVE_PLUGIN_HOST
+#include "core/plugins/PluginHost.h"
+#endif
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
 #include "gui/widgets/NnrControls.h"
@@ -183,8 +215,12 @@
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QCoreApplication>
+#include <QHBoxLayout>
+#include <QLineEdit>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
+#include <QDir>
 #include <QFileInfo>
 #include <QFrame>
 #include <QGroupBox>
@@ -879,6 +915,37 @@ void AgcAlcSetupPage::updateCustomGating(AGCMode mode)
     m_agcHang->setEnabled(custom);
 }
 
+namespace {
+
+// The number beside an NR/ANF slider: the slider's position as the operator
+// reads it.
+class SliderNumber : public QLabel {
+public:
+    SliderNumber(double scale, int decimals, const QString& suffix)
+        : m_scale(scale), m_decimals(decimals), m_suffix(suffix) {}
+    void showPosition(int position)
+    {
+        setText(QString::number(position / m_scale, 'f', m_decimals) + m_suffix);
+    }
+
+private:
+    double m_scale;
+    int m_decimals;
+    QString m_suffix;
+};
+
+// The slice changed (the flag, another window, the phone): move the slider
+// without writing back, and set the number beside it, which a blocked slider
+// does not tell.
+void followSlice(QSlider* slider, SliderNumber* number, int position)
+{
+    const QSignalBlocker block(slider);
+    slider->setValue(position);
+    number->showPosition(slider->value());
+}
+
+} // namespace
+
 // ══════════════════════════════════════════════════════════════════════════════
 // NrAnfSetupPage
 // ══════════════════════════════════════════════════════════════════════════════
@@ -999,6 +1066,7 @@ void NrAnfSetupPage::rebuildForActiveSlice()
         "QComboBox { background: #1a2a3a; border: 1px solid #304050; "
         "border-radius: 3px; color: #c8d8e8; font-size: 12px; padding: 2px 4px; }"
         "QComboBox::drop-down { border: none; }"
+        "QComboBox::down-arrow { image: url(:/icons/spin-down.svg); width: 10px; height: 10px; }"
         "QComboBox QAbstractItemView { background: #1a2a3a; color: #c8d8e8; "
         "selection-background-color: #00b4d8; }";
     static const QString kSlider =
@@ -1031,7 +1099,7 @@ void NrAnfSetupPage::rebuildForActiveSlice()
                            int minimum, int maximum, int defaultValue,
                            const QString& tooltip = QString(),
                            const QString& suffix = QString())
-        -> std::pair<QSlider*, QLabel*>
+        -> std::pair<QSlider*, SliderNumber*>
     {
         auto* row = new QHBoxLayout;
         row->setSpacing(8);
@@ -1052,14 +1120,15 @@ void NrAnfSetupPage::rebuildForActiveSlice()
         if (!tooltip.isEmpty()) { slider->setToolTip(tooltip); }
         row->addWidget(slider, /*stretch=*/1);
 
-        auto* value = new QLabel(QString::number(defaultValue) + suffix);
+        auto* value = new SliderNumber(1.0, 0, suffix);
+        value->showPosition(slider->value());
         value->setStyleSheet("QLabel { color: #c8d8e8; font-size: 12px; font-weight: bold; }");
         value->setFixedWidth(48);
         value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
         row->addWidget(value);
 
         QObject::connect(slider, &QSlider::valueChanged, value,
-            [value, suffix](int v) { value->setText(QString::number(v) + suffix); });
+            [value](int v) { value->showPosition(v); });
 
         parent->addLayout(row);
         return {slider, value};
@@ -1073,7 +1142,7 @@ void NrAnfSetupPage::rebuildForActiveSlice()
                                  double step, int decimals,
                                  const QString& tooltip = QString(),
                                      const QString& suffix = QString())
-        -> std::tuple<QSlider*, QLabel*, double>
+        -> std::tuple<QSlider*, SliderNumber*, double>
     {
         const double scale = 1.0 / step;   // e.g. step=0.1 → scale=10
         auto* row = new QHBoxLayout;
@@ -1088,7 +1157,7 @@ void NrAnfSetupPage::rebuildForActiveSlice()
         auto* slider = new QSlider(Qt::Horizontal);
         slider->setRange(static_cast<int>(minimum * scale),
                          static_cast<int>(maximum * scale));
-        slider->setValue(static_cast<int>(defaultValue * scale));
+        slider->setValue(qRound(defaultValue * scale));
         slider->setStyleSheet(
             "QSlider::groove:horizontal { background: #1a2a3a; height: 4px; border-radius: 2px; }"
             "QSlider::handle:horizontal { background: #00b4d8; width: 12px; height: 12px; "
@@ -1096,17 +1165,15 @@ void NrAnfSetupPage::rebuildForActiveSlice()
         if (!tooltip.isEmpty()) { slider->setToolTip(tooltip); }
         row->addWidget(slider, 1);
 
-        auto* value = new QLabel;
+        auto* value = new SliderNumber(scale, decimals, suffix);
         value->setStyleSheet("QLabel { color: #c8d8e8; font-size: 12px; font-weight: bold; }");
         value->setFixedWidth(56);
         value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        value->setText(QString::number(defaultValue, 'f', decimals) + suffix);
+        value->showPosition(slider->value());
         row->addWidget(value);
 
         QObject::connect(slider, &QSlider::valueChanged, value,
-            [value, scale, decimals, suffix](int v) {
-                value->setText(QString::number(v / scale, 'f', decimals) + suffix);
-            });
+            [value](int v) { value->showPosition(v); });
 
         parent->addLayout(row);
         return {slider, value, scale};
@@ -1223,19 +1290,17 @@ void NrAnfSetupPage::rebuildForActiveSlice()
             });
 
             // ── Model → UI (bi-directional sync) ────────────────────────────
-            connect(slice, &SliceModel::nr1TapsChanged, taps, [taps](int v) {
-                QSignalBlocker b(taps); taps->setValue(v);
+            connect(slice, &SliceModel::nr1TapsChanged, taps, [taps, tapsVal](int v) {
+                followSlice(taps, tapsVal, v);
             });
-            connect(slice, &SliceModel::nr1DelayChanged, delay, [delay](int v) {
-                QSignalBlocker b(delay); delay->setValue(v);
+            connect(slice, &SliceModel::nr1DelayChanged, delay, [delay, delayVal](int v) {
+                followSlice(delay, delayVal, v);
             });
-            connect(slice, &SliceModel::nr1GainChanged, gain, [gain](double v) {
-                QSignalBlocker b(gain);
-                gain->setValue(ControlRanges::nrSliderFromValue(ControlRanges::kNr1Gain, v));
+            connect(slice, &SliceModel::nr1GainChanged, gain, [gain, gainVal](double v) {
+                followSlice(gain, gainVal, ControlRanges::nrSliderFromValue(ControlRanges::kNr1Gain, v));
             });
-            connect(slice, &SliceModel::nr1LeakageChanged, leak, [leak](double v) {
-                QSignalBlocker b(leak);
-                leak->setValue(ControlRanges::nrSliderFromValue(ControlRanges::kNr1Leak, v));
+            connect(slice, &SliceModel::nr1LeakageChanged, leak, [leak, leakVal](double v) {
+                followSlice(leak, leakVal, ControlRanges::nrSliderFromValue(ControlRanges::kNr1Leak, v));
             });
             connect(slice, &SliceModel::nr1PositionChanged, preRdo,
                     [preRdo, postRdo](NrPosition p) {
@@ -1434,11 +1499,11 @@ void NrAnfSetupPage::rebuildForActiveSlice()
                     npeRdos[idx]->setChecked(true);
                 }
             });
-            connect(slice, &SliceModel::nr2TrainT1Changed, t1, [t1, t1Scale](double v) {
-                QSignalBlocker b(t1); t1->setValue(static_cast<int>(v * t1Scale));
+            connect(slice, &SliceModel::nr2TrainT1Changed, t1, [t1, t1Val, t1Scale](double v) {
+                followSlice(t1, t1Val, qRound(v * t1Scale));
             });
-            connect(slice, &SliceModel::nr2TrainT2Changed, t2, [t2, t2Scale](double v) {
-                QSignalBlocker b(t2); t2->setValue(static_cast<int>(v * t2Scale));
+            connect(slice, &SliceModel::nr2TrainT2Changed, t2, [t2, t2Val, t2Scale](double v) {
+                followSlice(t2, t2Val, qRound(v * t2Scale));
             });
             connect(slice, &SliceModel::nr2AeFilterChanged, aeChk, [aeChk](bool v) {
                 QSignalBlocker b(aeChk); aeChk->setChecked(v);
@@ -1453,19 +1518,19 @@ void NrAnfSetupPage::rebuildForActiveSlice()
                 QSignalBlocker b(ppRun); ppRun->setChecked(v);
             });
             connect(slice, &SliceModel::nr2Post2LevelChanged, ppLevel,
-                    [ppLevel, ppLevelScale](double v) {
-                QSignalBlocker b(ppLevel); ppLevel->setValue(static_cast<int>(v * ppLevelScale));
+                    [ppLevel, ppLevelVal, ppLevelScale](double v) {
+                followSlice(ppLevel, ppLevelVal, qRound(v * ppLevelScale));
             });
             connect(slice, &SliceModel::nr2Post2FactorChanged, ppFactor,
-                    [ppFactor, ppFactorScale](double v) {
-                QSignalBlocker b(ppFactor); ppFactor->setValue(static_cast<int>(v * ppFactorScale));
+                    [ppFactor, ppFactorVal, ppFactorScale](double v) {
+                followSlice(ppFactor, ppFactorVal, qRound(v * ppFactorScale));
             });
             connect(slice, &SliceModel::nr2Post2RateChanged, ppRate,
-                    [ppRate, ppRateScale](double v) {
-                QSignalBlocker b(ppRate); ppRate->setValue(static_cast<int>(v * ppRateScale));
+                    [ppRate, ppRateVal, ppRateScale](double v) {
+                followSlice(ppRate, ppRateVal, qRound(v * ppRateScale));
             });
-            connect(slice, &SliceModel::nr2Post2TaperChanged, ppTaper, [ppTaper](int v) {
-                QSignalBlocker b(ppTaper); ppTaper->setValue(v);
+            connect(slice, &SliceModel::nr2Post2TaperChanged, ppTaper, [ppTaper, ppTaperVal](int v) {
+                followSlice(ppTaper, ppTaperVal, v);
             });
         }
     }
@@ -1656,24 +1721,24 @@ void NrAnfSetupPage::rebuildForActiveSlice()
 
             // ── Model → UI ────────────────────────────────────────────────
             connect(slice, &SliceModel::nr4ReductionChanged, reduction,
-                    [reduction, reductionScale](double v) {
-                QSignalBlocker b(reduction); reduction->setValue(static_cast<int>(v * reductionScale));
+                    [reduction, reductionVal, reductionScale](double v) {
+                followSlice(reduction, reductionVal, qRound(v * reductionScale));
             });
             connect(slice, &SliceModel::nr4SmoothingChanged, smoothing,
-                    [smoothing, smoothingScale](double v) {
-                QSignalBlocker b(smoothing); smoothing->setValue(static_cast<int>(v * smoothingScale));
+                    [smoothing, smoothingVal, smoothingScale](double v) {
+                followSlice(smoothing, smoothingVal, qRound(v * smoothingScale));
             });
             connect(slice, &SliceModel::nr4WhiteningChanged, whitening,
-                    [whitening, whiteningScale](double v) {
-                QSignalBlocker b(whitening); whitening->setValue(static_cast<int>(v * whiteningScale));
+                    [whitening, whiteningVal, whiteningScale](double v) {
+                followSlice(whitening, whiteningVal, qRound(v * whiteningScale));
             });
             connect(slice, &SliceModel::nr4RescaleChanged, rescale,
-                    [rescale, rescaleScale](double v) {
-                QSignalBlocker b(rescale); rescale->setValue(static_cast<int>(v * rescaleScale));
+                    [rescale, rescaleVal, rescaleScale](double v) {
+                followSlice(rescale, rescaleVal, qRound(v * rescaleScale));
             });
             connect(slice, &SliceModel::nr4PostThreshChanged, snrThresh,
-                    [snrThresh, snrThreshScale](double v) {
-                QSignalBlocker b(snrThresh); snrThresh->setValue(static_cast<int>(v * snrThreshScale));
+                    [snrThresh, snrThreshVal, snrThreshScale](double v) {
+                followSlice(snrThresh, snrThreshVal, qRound(v * snrThreshScale));
             });
             connect(slice, &SliceModel::nr4AlgoChanged, algo1,
                     [algo1, algo2, algo3](SbnrAlgo v) {
@@ -1742,7 +1807,6 @@ void NrAnfSetupPage::rebuildForActiveSlice()
             QString());
         betaSl->setProperty("nereusSetupId", "dsp.nrAnf.dfnrPostFilterBeta");
         betaSl->setProperty("nereusSetupScale", 100.0);
-        Q_UNUSED(attenVal); Q_UNUSED(betaVal);
 
         tabLay->addStretch(1);
 
@@ -1756,11 +1820,11 @@ void NrAnfSetupPage::rebuildForActiveSlice()
             });
 
             // ── Model → UI ────────────────────────────────────────────────
-            connect(slice, &SliceModel::dfnrAttenLimitChanged, attenSl, [attenSl](double v) {
-                QSignalBlocker b(attenSl); attenSl->setValue(static_cast<int>(v));
+            connect(slice, &SliceModel::dfnrAttenLimitChanged, attenSl, [attenSl, attenVal](double v) {
+                followSlice(attenSl, attenVal, qRound(v));
             });
-            connect(slice, &SliceModel::dfnrPostFilterBetaChanged, betaSl, [betaSl, betaScale](double v) {
-                QSignalBlocker b(betaSl); betaSl->setValue(static_cast<int>(v * betaScale));
+            connect(slice, &SliceModel::dfnrPostFilterBetaChanged, betaSl, [betaSl, betaVal, betaScale](double v) {
+                followSlice(betaSl, betaVal, qRound(v * betaScale));
             });
         }
     }
@@ -1800,7 +1864,6 @@ void NrAnfSetupPage::rebuildForActiveSlice()
                "Default 100%%."));
         strSl->setProperty("nereusSetupId", "dsp.nrAnf.mnrStrength");
         strSl->setProperty("nereusSetupScale", 100.0);
-        Q_UNUSED(strVal);
 
         auto [oversubSl, oversubVal] = mnrRow(
             kMnrOversub, slice ? slice->mnrOversub() : kMnrOversub.defaultValue,
@@ -1808,7 +1871,6 @@ void NrAnfSetupPage::rebuildForActiveSlice()
                "on low-SNR bins; 1 = gentle, 4 = default, 20+ = underwater."));
         oversubSl->setProperty("nereusSetupId", "dsp.nrAnf.mnrOversub");
         oversubSl->setProperty("nereusSetupScale", 1.0);
-        Q_UNUSED(oversubVal);
 
         auto [floorSl, floorVal] = mnrRow(
             kMnrFloor, slice ? slice->mnrFloor() : kMnrFloor.defaultValue,
@@ -1816,7 +1878,6 @@ void NrAnfSetupPage::rebuildForActiveSlice()
                "50 = -26 dB (default), 1000 = 0 dB, 2000 = amplify."));
         floorSl->setProperty("nereusSetupId", "dsp.nrAnf.mnrFloor");
         floorSl->setProperty("nereusSetupScale", 1000.0);
-        Q_UNUSED(floorVal);
 
         auto [alphaSl, alphaVal] = mnrRow(
             kMnrAlpha, slice ? slice->mnrAlpha() : kMnrAlpha.defaultValue,
@@ -1825,7 +1886,6 @@ void NrAnfSetupPage::rebuildForActiveSlice()
                "100 = frozen prior SNR."));
         alphaSl->setProperty("nereusSetupId", "dsp.nrAnf.mnrAlpha");
         alphaSl->setProperty("nereusSetupScale", 100.0);
-        Q_UNUSED(alphaVal);
 
         auto [biasSl, biasVal] = mnrRow(
             kMnrBias, slice ? slice->mnrBias() : kMnrBias.defaultValue,
@@ -1834,7 +1894,6 @@ void NrAnfSetupPage::rebuildForActiveSlice()
                "Nudge up if NR is weak, down if it eats speech."));
         biasSl->setProperty("nereusSetupId", "dsp.nrAnf.mnrBias");
         biasSl->setProperty("nereusSetupScale", 10.0);
-        Q_UNUSED(biasVal);
 
         auto [gsmoothSl, gsmoothVal] = mnrRow(
             kMnrGsmooth, slice ? slice->mnrGsmooth() : kMnrGsmooth.defaultValue,
@@ -1842,7 +1901,6 @@ void NrAnfSetupPage::rebuildForActiveSlice()
                "70 = balanced (default), 100 = frozen gain."));
         gsmoothSl->setProperty("nereusSetupId", "dsp.nrAnf.mnrGsmooth");
         gsmoothSl->setProperty("nereusSetupScale", 100.0);
-        Q_UNUSED(gsmoothVal);
 
         QWidget* mnrGroup = grpLay->parentWidget();
         const auto applyMnr = [model, mnrNote, mnrGroup]() {
@@ -1873,43 +1931,43 @@ void NrAnfSetupPage::rebuildForActiveSlice()
             connect(strSl, &QSlider::valueChanged, slice, [slice](int v) {
                 slice->setMnrStrength(ControlRanges::nrValueFromSlider(ControlRanges::kMnrStrength, v));
             });
-            connect(slice, &SliceModel::mnrStrengthChanged, strSl, [strSl](double v) {
-                QSignalBlocker b(strSl); strSl->setValue(ControlRanges::nrSliderFromValue(ControlRanges::kMnrStrength, v));
+            connect(slice, &SliceModel::mnrStrengthChanged, strSl, [strSl, strVal](double v) {
+                followSlice(strSl, strVal, ControlRanges::nrSliderFromValue(ControlRanges::kMnrStrength, v));
             });
 
             connect(oversubSl, &QSlider::valueChanged, slice, [slice](int v) {
                 slice->setMnrOversub(static_cast<double>(v));
             });
-            connect(slice, &SliceModel::mnrOversubChanged, oversubSl, [oversubSl](double v) {
-                QSignalBlocker b(oversubSl); oversubSl->setValue(ControlRanges::nrSliderFromValue(ControlRanges::kMnrOversub, v));
+            connect(slice, &SliceModel::mnrOversubChanged, oversubSl, [oversubSl, oversubVal](double v) {
+                followSlice(oversubSl, oversubVal, ControlRanges::nrSliderFromValue(ControlRanges::kMnrOversub, v));
             });
 
             connect(floorSl, &QSlider::valueChanged, slice, [slice](int v) {
                 slice->setMnrFloor(ControlRanges::nrValueFromSlider(ControlRanges::kMnrFloor, v));
             });
-            connect(slice, &SliceModel::mnrFloorChanged, floorSl, [floorSl](double v) {
-                QSignalBlocker b(floorSl); floorSl->setValue(ControlRanges::nrSliderFromValue(ControlRanges::kMnrFloor, v));
+            connect(slice, &SliceModel::mnrFloorChanged, floorSl, [floorSl, floorVal](double v) {
+                followSlice(floorSl, floorVal, ControlRanges::nrSliderFromValue(ControlRanges::kMnrFloor, v));
             });
 
             connect(alphaSl, &QSlider::valueChanged, slice, [slice](int v) {
                 slice->setMnrAlpha(ControlRanges::nrValueFromSlider(ControlRanges::kMnrAlpha, v));
             });
-            connect(slice, &SliceModel::mnrAlphaChanged, alphaSl, [alphaSl](double v) {
-                QSignalBlocker b(alphaSl); alphaSl->setValue(ControlRanges::nrSliderFromValue(ControlRanges::kMnrAlpha, v));
+            connect(slice, &SliceModel::mnrAlphaChanged, alphaSl, [alphaSl, alphaVal](double v) {
+                followSlice(alphaSl, alphaVal, ControlRanges::nrSliderFromValue(ControlRanges::kMnrAlpha, v));
             });
 
             connect(biasSl, &QSlider::valueChanged, slice, [slice](int v) {
                 slice->setMnrBias(ControlRanges::nrValueFromSlider(ControlRanges::kMnrBias, v));
             });
-            connect(slice, &SliceModel::mnrBiasChanged, biasSl, [biasSl](double v) {
-                QSignalBlocker b(biasSl); biasSl->setValue(ControlRanges::nrSliderFromValue(ControlRanges::kMnrBias, v));
+            connect(slice, &SliceModel::mnrBiasChanged, biasSl, [biasSl, biasVal](double v) {
+                followSlice(biasSl, biasVal, ControlRanges::nrSliderFromValue(ControlRanges::kMnrBias, v));
             });
 
             connect(gsmoothSl, &QSlider::valueChanged, slice, [slice](int v) {
                 slice->setMnrGsmooth(ControlRanges::nrValueFromSlider(ControlRanges::kMnrGsmooth, v));
             });
-            connect(slice, &SliceModel::mnrGsmoothChanged, gsmoothSl, [gsmoothSl](double v) {
-                QSignalBlocker b(gsmoothSl); gsmoothSl->setValue(ControlRanges::nrSliderFromValue(ControlRanges::kMnrGsmooth, v));
+            connect(slice, &SliceModel::mnrGsmoothChanged, gsmoothSl, [gsmoothSl, gsmoothVal](double v) {
+                followSlice(gsmoothSl, gsmoothVal, ControlRanges::nrSliderFromValue(ControlRanges::kMnrGsmooth, v));
             });
         }
     }
@@ -1976,13 +2034,11 @@ void NrAnfSetupPage::rebuildForActiveSlice()
     }
 
     // From Thetis setup.designer.cs — chkDSPANFEnable [v2.10.3.13].
-    // Advanced ANF tuning (Taps/Delay/Gain/Leakage) is not yet in SliceModel;
-    // deferred to a future phase. This tab wires the Enable toggle only.
     {
         auto [tabPage, tabLay] = makeTab(tabs, "ANF");
         Q_UNUSED(tabPage)
 
-        QVBoxLayout* grpLay = makeGroup(tabLay, "Adaptive Noise Filter");
+        QVBoxLayout* grpLay = makeGroup(tabLay, "Automatic Notch Filter");
 
         // Note: NrSlot::Off means ANF is included as part of the NR selector
         // but ANF itself doesn't have a dedicated NrSlot — in Thetis ANF is a
@@ -2013,6 +2069,233 @@ void NrAnfSetupPage::rebuildForActiveSlice()
         }
         grpLay->addWidget(anfEnableChk);
 
+        auto* tuningNote = new QLabel;
+        tuningNote->setObjectName(QStringLiteral("anfUnavailableNote"));
+        tuningNote->setStyleSheet(kInfoLbl);
+        tuningNote->setWordWrap(true);
+        tuningNote->hide();
+        grpLay->addWidget(tuningNote);
+
+        // Taps, Delay, Gain, Leak and Position (issue 785), built as the NR1
+        // tab's rows are, from ControlRanges.h.
+        // Tooltips from Thetis setup.designer.cs:43633-43781 [v2.10.3.15].
+        // Position is ANF's own: Thetis's one Pre-AGC / Post-AGC choice
+        // moves ANF and every noise reduction together (setup.cs:8747-8763
+        // [v2.10.3.15]).
+        using namespace ControlRanges;
+        const auto anfRow = [&](const NrControl& control, double current,
+                                const QString& tooltip, const char* setupId) {
+            const auto row = addSliderRow(grpLay, QString::fromUtf8(control.label),
+                                          static_cast<int>(control.min),
+                                          static_cast<int>(control.max),
+                                          nrSliderFromValue(control, current), tooltip);
+            row.first->setProperty("nereusSetupId", setupId);
+            return row;
+        };
+        const QString tapsTip = tr("Determines the length of the computed notch filter.");
+        const QString delayTip = tr("Determines how far back you look in the signal before you "
+                                    "begin to compute a cancellation filter.");
+        const QString rateTip = tr("Determines the adaptation rate of the filter.");
+        const auto [taps, tapsVal] = anfRow(kAnfTaps, slice ? slice->anfTaps() : kAnfTaps.defaultValue,
+                                          tapsTip, "dsp.nrAnf.anfTaps");
+        const auto [delay, delayVal] = anfRow(kAnfDelay, slice ? slice->anfDelay() : kAnfDelay.defaultValue,
+                                delayTip, "dsp.nrAnf.anfDelay");
+        const auto [gain, gainVal] = anfRow(kAnfGain, slice ? slice->anfGain() : kAnfGain.defaultValue,
+                               rateTip, "dsp.nrAnf.anfGain");
+        gain->setProperty("nereusSetupScale", 1000000.0);
+        const auto [leak, leakVal] = anfRow(kAnfLeak, slice ? slice->anfLeakage() : kAnfLeak.defaultValue,
+                               rateTip, "dsp.nrAnf.anfLeakage");
+        leak->setProperty("nereusSetupScale", 1000.0);
+
+        auto [preRdo, postRdo] = addPositionRow(grpLay);
+        auto* choice = new QButtonGroup(grpLay->parentWidget());
+        choice->setProperty("nereusSetupId", "dsp.nrAnf.anfPosition");
+        choice->addButton(preRdo, 0);
+        choice->addButton(postRdo, 1);
+        const bool isPost = slice && slice->anfPosition() == NrPosition::PostAgc;
+        preRdo->setChecked(!isPost);
+        postRdo->setChecked(isPost);
+
+        // A Core without these settings leaves them disabled with the reason.
+        const auto showAvailable = [model, tuningNote, taps = taps, delay = delay, gain = gain,
+                                    leak = leak, tapsTip, delayTip, rateTip,
+                                    preRdo = preRdo, postRdo = postRdo] {
+            const QString reason = model ? model->anfTuningUnavailableReason() : QString();
+            tuningNote->setText(reason);
+            tuningNote->setVisible(!reason.isEmpty());
+            const auto show = [&reason](QWidget* w, const QString& tip) {
+                w->setEnabled(reason.isEmpty());
+                w->setToolTip(reason.isEmpty() ? tip : reason);
+            };
+            show(taps, tapsTip);
+            show(delay, delayTip);
+            show(gain, rateTip);
+            show(leak, rateTip);
+            show(preRdo, QString());
+            show(postRdo, QString());
+        };
+        showAvailable();
+        if (model) {
+            connect(model, &RadioModel::anfTuningAvailabilityChanged, taps, showAvailable);
+        }
+
+        if (slice) {
+            connect(taps, &QSlider::valueChanged, slice, &SliceModel::setAnfTaps);
+            connect(delay, &QSlider::valueChanged, slice, &SliceModel::setAnfDelay);
+            connect(gain, &QSlider::valueChanged, slice, [slice](int v) {
+                // Slider x 1e-6 to the WDSP domain, as Thetis converts it.
+                slice->setAnfGain(ControlRanges::nrValueFromSlider(ControlRanges::kAnfGain, v));
+            });
+            connect(leak, &QSlider::valueChanged, slice, [slice](int v) {
+                // Slider x 1e-3 to the WDSP domain, as Thetis converts it.
+                slice->setAnfLeakage(ControlRanges::nrValueFromSlider(ControlRanges::kAnfLeak, v));
+            });
+            connect(preRdo, &QRadioButton::toggled, slice, [slice](bool checked) {
+                if (checked) { slice->setAnfPosition(NrPosition::PreAgc); }
+            });
+            connect(postRdo, &QRadioButton::toggled, slice, [slice](bool checked) {
+                if (checked) { slice->setAnfPosition(NrPosition::PostAgc); }
+            });
+
+            connect(slice, &SliceModel::anfTapsChanged, taps,
+                    [taps = taps, tapsVal = tapsVal](int v) {
+                followSlice(taps, tapsVal, v);
+            });
+            connect(slice, &SliceModel::anfDelayChanged, delay,
+                    [delay = delay, delayVal = delayVal](int v) {
+                followSlice(delay, delayVal, v);
+            });
+            connect(slice, &SliceModel::anfGainChanged, gain,
+                    [gain = gain, gainVal = gainVal](double v) {
+                followSlice(gain, gainVal, ControlRanges::nrSliderFromValue(ControlRanges::kAnfGain, v));
+            });
+            connect(slice, &SliceModel::anfLeakageChanged, leak,
+                    [leak = leak, leakVal = leakVal](double v) {
+                followSlice(leak, leakVal, ControlRanges::nrSliderFromValue(ControlRanges::kAnfLeak, v));
+            });
+            connect(slice, &SliceModel::anfPositionChanged, preRdo,
+                    [preRdo = preRdo, postRdo = postRdo](NrPosition p) {
+                QSignalBlocker b1(preRdo), b2(postRdo);
+                preRdo->setChecked(p == NrPosition::PreAgc);
+                postRdo->setChecked(p == NrPosition::PostAgc);
+            });
+        }
+
+        tabLay->addStretch(1);
+    }
+
+    // ── Plugins tab (receive plugins plan Task 9, design V17) ─────────────
+    // The extra plugin folder, Rescan, and what the last scan found and
+    // could not read. Plain words only (design 4.9). The plugin itself is
+    // chosen with the VFO flag's FX button.
+    {
+        auto [tabPage, tabLay] = makeTab(tabs, "Plugins");
+        Q_UNUSED(tabPage)
+        QVBoxLayout* grpLay = makeGroup(tabLay, "Plugin folder");
+        RxPluginController* plugins = model ? model->rxPlugins() : nullptr;
+        // Phase 2: in a remote window, the Core's plugins.
+        const bool remote = plugins != nullptr && plugins->isRemote();
+        auto* about = new QLabel(remote
+            ? tr("Plugins run on the computer running the Core, and are installed there. Choose "
+                 "one for a slice with the FX button on its VFO flag. Set an extra plugin "
+                 "folder in NereusSDR on that computer.")
+            : tr("Plugins in the standard plugin folders, or this folder. Choose a plugin "
+                 "for a slice with the FX button on its VFO flag."));
+        about->setStyleSheet(kInfoLbl);
+        about->setWordWrap(true);
+        grpLay->addWidget(about);
+        PluginListSource* found = plugins != nullptr ? plugins->pluginList() : nullptr;
+#ifdef HAVE_PLUGIN_HOST
+        if (!remote) {
+            PluginCatalog& catalog = PluginCatalog::instance();
+            auto* folderRow = new QHBoxLayout;
+            auto* folderEdit = new QLineEdit(catalog.extraFolder());
+            folderEdit->setObjectName(QStringLiteral("pluginFolderEdit"));
+            folderEdit->setReadOnly(true);
+            folderEdit->setPlaceholderText(tr("No extra folder"));
+            auto* browse = new QPushButton(tr("Choose..."));
+            browse->setObjectName(QStringLiteral("pluginFolderBrowse"));
+            auto* clearFolder = new QPushButton(tr("Clear"));
+            folderRow->addWidget(folderEdit, 1);
+            folderRow->addWidget(browse);
+            folderRow->addWidget(clearFolder);
+            grpLay->addLayout(folderRow);
+            connect(browse, &QPushButton::clicked, folderEdit, [this, folderEdit, &catalog]() {
+                const QString dir = QFileDialog::getExistingDirectory(
+                    this, tr("Plugin folder"), catalog.extraFolder());
+                if (!dir.isEmpty()) {
+                    catalog.setExtraFolder(dir);
+                    folderEdit->setText(dir);
+                    catalog.startScan();
+                }
+            });
+            connect(clearFolder, &QPushButton::clicked, folderEdit, [folderEdit, &catalog]() {
+                catalog.setExtraFolder(QString());
+                folderEdit->clear();
+                catalog.startScan();
+            });
+        }
+#endif
+        if (found != nullptr) {
+            QVBoxLayout* foundLay = makeGroup(tabLay, "Plugins found");
+            auto* rescan = new QPushButton(tr("Rescan"));
+            rescan->setObjectName(QStringLiteral("pluginRescan"));
+            auto* status = new QLabel;
+            status->setStyleSheet(kInfoLbl);
+            status->setWordWrap(true);
+            auto* list = new QLabel;
+            list->setObjectName(QStringLiteral("pluginFoundList"));
+            list->setWordWrap(true);
+            list->setTextInteractionFlags(Qt::TextSelectableByMouse);
+            foundLay->addWidget(rescan, 0, Qt::AlignLeft);
+            foundLay->addWidget(status);
+            foundLay->addWidget(list);
+
+            auto refresh = [status, list, rescan, plugins, found]() {
+                const QString reason = plugins->cannotRunReason();
+                rescan->setToolTip(reason);
+                if (!reason.isEmpty()) {
+                    status->setText(reason);
+                    list->clear();
+                    rescan->setEnabled(false);
+                    return;
+                }
+                if (found->isScanning()) {
+                    status->setText(QCoreApplication::translate("NrAnfSetupPage", "Looking for plugins..."));
+                    rescan->setEnabled(false);
+                    return;
+                }
+                rescan->setEnabled(true);
+                QStringList lines;
+                if (const QString missing = found->missingFolder(); !missing.isEmpty()) {
+                    lines << QCoreApplication::translate("NrAnfSetupPage",
+                                 "The plugin folder %1 does not exist.")
+                                 .arg(QDir::toNativeSeparators(missing));
+                }
+                for (const PluginDescriptor& d : found->plugins()) {
+                    lines << (d.vendor.isEmpty() ? d.name : QStringLiteral("%1 (%2)").arg(d.name, d.vendor));
+                }
+                for (const PluginListSource::Failure& f : found->failures()) {
+                    lines << QCoreApplication::translate("NrAnfSetupPage", "Could not read %1: %2")
+                                 .arg(f.module.isEmpty() ? QStringLiteral("-") : QFileInfo(f.module).fileName(),
+                                      f.reason);
+                }
+                list->setText(lines.isEmpty()
+                    ? QCoreApplication::translate("NrAnfSetupPage",
+                          "No plugins listed. Press Rescan, or open the chooser from FX.")
+                    : lines.join(QLatin1Char('\n')));
+                status->clear();
+            };
+            connect(found, &PluginListSource::scanStarted, list, refresh);
+            connect(found, &PluginListSource::scanFinished, list, refresh);
+            connect(plugins, &RxPluginController::availabilityChanged, list, refresh);
+            connect(rescan, &QPushButton::clicked, list, [found]() { found->startScan(true); });
+            refresh();
+        } else {
+            auto* none = new QLabel(tr("Plugins are not part of this build."));
+            none->setStyleSheet(kInfoLbl);
+            grpLay->addWidget(none);
+        }
         tabLay->addStretch(1);
     }
     tabs->setEnabled(slice != nullptr);
@@ -2187,7 +2470,7 @@ NbSnbSetupPage::NbSnbSetupPage(RadioModel* model, QWidget* parent,
     nb1Mode->setCurrentIndex(slice ? slice->nb2Mode() : 0);
     nb1Mode->setToolTip(tr(
         "Method used to fill in the blanked samples when NB2 triggers.\n"
-        "Zero silences the impulse entirely; the other modes synthesise\n"
+        "Zero silences the impulse entirely; the other modes synthesize\n"
         "a replacement waveform from surrounding samples to reduce\n"
         "audible artifacts on voice peaks."));
     addLabeledCombo(nb1Lay, "NB2 Mode", nb1Mode);
@@ -2329,6 +2612,10 @@ NbSnbSetupPage::NbSnbSetupPage(RadioModel* model, QWidget* parent,
 // ranges and defaults are R-CW-01's (TransmitModel's constants, cited
 // there). Each control writes its TransmitModel property and follows it.
 //
+namespace {
+QLabel* cwNote(const QString& text);   // a small note on the CW page, below
+} // namespace
+
 CwSetupPage::CwSetupPage(RadioModel* model, QWidget* parent,
                          DspReceiverSelection* selection)
     : ReceiverDspSetupPage("CW", model, parent, selection)
@@ -2352,8 +2639,8 @@ CwSetupPage::CwSetupPage(RadioModel* model, QWidget* parent,
     // as RadioModel sends it: From Thetis setup.cs:17112 [v2.10.3.15] --
     // freq = CWPitch + tuneOffset, with RadioModel's pitch
     // (RadioModel::cwPitchHz, R-CW-27). The range is the flag slider's
-    // -500..+500 Hz around it, and follows a pitch change.
-    static constexpr int kApfCenterSpanHz = 500;
+    // -250..+250 Hz around it, and follows a pitch change.
+    static constexpr int kApfCenterSpanHz = ControlRanges::kApfTuneMaxHz;
     const auto apfPitchHz = [model]() {
         return model ? model->cwPitchHz() : kCwPitchDefaultHz;
     };
@@ -2364,28 +2651,99 @@ CwSetupPage::CwSetupPage(RadioModel* model, QWidget* parent,
     auto* apfCenterValue = new QLabel;
     addLabeledSlider(apfLay, "Center Freq", apfCenter, apfCenterValue);
 
-    // No slice setting holds these two yet; they stay as they were.
+    auto* apfShapeNote = cwNote(QString());
+    apfShapeNote->setObjectName(QStringLiteral("apfUnavailableNote"));
+    apfShapeNote->hide();
+    apfLay->addWidget(apfShapeNote);
+
+    auto* apfType = new QComboBox;
+    apfType->setObjectName(QStringLiteral("apfTypeCombo"));
+    apfType->setProperty("nereusSetupId", "dsp.cw.apfType");
+    for (const char* name : ControlRanges::kApfTypeNames) {
+        apfType->addItem(QString::fromLatin1(name));
+    }
+    const QString apfTypeTip = QStringLiteral(
+        "Double Pole: gentle skirts, nearby signals stay audible. Matched: best "
+        "signal to noise when the width in Hz is about the speed in WPM. "
+        "Gaussian: steep skirts, no ringing. Bi-Quad: a recursive filter, "
+        "uneven around its center.");
+    addLabeledCombo(apfLay, "Type", apfType);
+
     auto* apfBw = new QSlider(Qt::Horizontal);
-    apfBw->setRange(10, 500);
-    apfBw->setEnabled(false);
+    apfBw->setRange(ControlRanges::kApfBandwidthMinHz, ControlRanges::kApfBandwidthMaxHz);
     apfBw->setObjectName(QStringLiteral("apfBandwidthSlider"));
-    // R-R3-49: hidden until a slice setting holds them.
-    UnbuiltFeatures::hideLayoutUnlessBuilt(addLabeledSlider(apfLay, "Bandwidth", apfBw),
-                                           UnbuiltFeature::ApfParams);
+    apfBw->setProperty("nereusSetupId", "dsp.cw.apfBandwidth");
+    // From Thetis setup.designer.cs:41289 [v2.10.3.15]; only the bi-quad's
+    // width is the -3 dB one, the other three's is about -6 dB.
+    const QString apfBwTip = QStringLiteral(
+        "Approximate bandwidth of Audio Peaking Filter: -3 dB for Bi-Quad, "
+        "-6 dB for the others. Narrow filters delay the audio more.");
+    auto* apfBwValue = new QLabel;
+    addLabeledSlider(apfLay, "Bandwidth", apfBw, apfBwValue);
 
     auto* apfGain = new QSlider(Qt::Horizontal);
-    apfGain->setRange(0, 100);
-    apfGain->setEnabled(false);
+    apfGain->setRange(ControlRanges::kApfGainMin, ControlRanges::kApfGainMax);
     apfGain->setObjectName(QStringLiteral("apfGainSlider"));
-    UnbuiltFeatures::hideLayoutUnlessBuilt(addLabeledSlider(apfLay, "Gain", apfGain),
-                                           UnbuiltFeature::ApfParams);
+    apfGain->setProperty("nereusSetupId", "dsp.cw.apfGain");
+    // From Thetis setup.designer.cs:41273 [v2.10.3.15]
+    const QString apfGainTip = QStringLiteral("Gain of Audio Peaking Filter");
+    auto* apfGainValue = new QLabel;
+    addLabeledSlider(apfLay, "Gain", apfGain, apfGainValue);
 
     bindToActiveSlice(this, model, receiverSelection(),
-                      [model, apfPitchHz, apfEnable, apfCenter, apfCenterValue](SliceModel* s) {
+                      [model, apfPitchHz, apfEnable, apfCenter, apfCenterValue,
+                       apfShapeNote, apfType, apfBw, apfBwValue, apfGain, apfGainValue,
+                       apfTypeTip, apfBwTip, apfGainTip](SliceModel* s) {
         SliceBindings conns;
         setSliceAvailable(apfEnable, s != nullptr);
         setSliceAvailable(apfCenter, s != nullptr);
+        // A Core without the type, bandwidth and gain leaves them disabled
+        // with the reason; Enable and Center Freq still work there.
+        const auto showShapeAvailable = [model, apfShapeNote, apfType, apfBw, apfGain, typeTip = apfTypeTip,
+                                         bwTip = apfBwTip, gainTip = apfGainTip](bool hasSlice) {
+            const QString reason = model && hasSlice ? model->apfShapeUnavailableReason() : QString();
+            apfShapeNote->setText(reason);
+            apfShapeNote->setVisible(!reason.isEmpty());
+            const auto show = [&reason, hasSlice](QWidget* w, const QString& tip) {
+                setSliceAvailable(w, hasSlice, tip);
+                if (!reason.isEmpty()) {
+                    w->setEnabled(false);
+                    w->setToolTip(reason);
+                }
+            };
+            show(apfType, typeTip);
+            show(apfBw, bwTip);
+            show(apfGain, gainTip);
+        };
+        showShapeAvailable(s != nullptr);
         if (!s) { return conns; }
+        if (model) {
+            conns << connect(model, &RadioModel::apfShapeAvailabilityChanged, apfType,
+                             [showShapeAvailable] { showShapeAvailable(true); });
+        }
+        const auto showType = [apfType](int type) {
+            QSignalBlocker block(apfType);
+            apfType->setCurrentIndex(type);
+        };
+        const auto showBandwidth = [apfBw, apfBwValue](int hz) {
+            QSignalBlocker block(apfBw);
+            apfBw->setValue(hz);
+            apfBwValue->setText(QStringLiteral("%1 Hz").arg(hz));
+        };
+        const auto showGain = [apfGain, apfGainValue](int gain) {
+            QSignalBlocker block(apfGain);
+            apfGain->setValue(gain);
+            apfGainValue->setText(QStringLiteral("%1 dB").arg(gain / 10.0, 0, 'f', 1));
+        };
+        showType(s->apfType());
+        showBandwidth(s->apfBandwidthHz());
+        showGain(s->apfGain());
+        conns << connect(apfType, &QComboBox::currentIndexChanged, s, &SliceModel::setApfType);
+        conns << connect(apfBw, &QSlider::valueChanged, s, &SliceModel::setApfBandwidthHz);
+        conns << connect(apfGain, &QSlider::valueChanged, s, &SliceModel::setApfGain);
+        conns << connect(s, &SliceModel::apfTypeChanged, apfType, showType);
+        conns << connect(s, &SliceModel::apfBandwidthHzChanged, apfBw, showBandwidth);
+        conns << connect(s, &SliceModel::apfGainChanged, apfGain, showGain);
         // R-CW-27: the range and the centre follow the pitch; the slice's
         // tune offset stays.
         const auto showCenter = [apfPitchHz, apfCenter, apfCenterValue](int tune) {
@@ -2756,16 +3114,19 @@ void CwSetupPage::buildTransmitGroups(RadioModel* model)
 
     // ── Model to page ────────────────────────────────────────────────────────
     const auto show = [this]() { showFromModel(); };
-    for (auto signal : {&TransmitModel::cwKeyerModeChanged, &TransmitModel::cwKeyerWeightChanged,
-                        &TransmitModel::cwKeyerSpeedChanged, &TransmitModel::cwBreakInModeChanged,
-                        &TransmitModel::cwBreakInDelayMsChanged,
-                        &TransmitModel::cwKeyDownDelayMsChanged,
-                        &TransmitModel::cwKeyUpDelayMsChanged,
-                        &TransmitModel::cwSerialKeyLineChanged,
-                        &TransmitModel::cwSerialPttLineChanged,
-                        &TransmitModel::cwAutoModeReturnMsChanged}) {
-        connect(&tx, signal, this, show);
-    }
+    // One connect() each, not a loop over a list: MinGW keeps a list this
+    // long as constant data, whose signal addresses are not the Core
+    // library's, and on Windows no connection was made.
+    connect(&tx, &TransmitModel::cwKeyerModeChanged, this, show);
+    connect(&tx, &TransmitModel::cwKeyerWeightChanged, this, show);
+    connect(&tx, &TransmitModel::cwKeyerSpeedChanged, this, show);
+    connect(&tx, &TransmitModel::cwBreakInModeChanged, this, show);
+    connect(&tx, &TransmitModel::cwBreakInDelayMsChanged, this, show);
+    connect(&tx, &TransmitModel::cwKeyDownDelayMsChanged, this, show);
+    connect(&tx, &TransmitModel::cwKeyUpDelayMsChanged, this, show);
+    connect(&tx, &TransmitModel::cwSerialKeyLineChanged, this, show);
+    connect(&tx, &TransmitModel::cwSerialPttLineChanged, this, show);
+    connect(&tx, &TransmitModel::cwAutoModeReturnMsChanged, this, show);
     for (auto signal : {&TransmitModel::cwReversePaddlesChanged,
                         &TransmitModel::cwStrictSpacingChanged,
                         &TransmitModel::cwSidetoneChanged,
@@ -3929,6 +4290,17 @@ void MnfSetupPage::showEvent(QShowEvent* event)
     // connect), so re-resolve on every visit as well as on the signal.
     refreshMinNotchWidth();
     rebuildTable();
+}
+
+void NrAnfSetupPage::selectPluginsTab()
+{
+    if (!m_tabs) { return; }
+    for (int i = 0; i < m_tabs->count(); ++i) {
+        if (m_tabs->tabText(i) == QStringLiteral("Plugins")) {
+            m_tabs->setCurrentIndex(i);
+            return;
+        }
+    }
 }
 
 // ══════════════════════════════════════════════════════════════════════════════

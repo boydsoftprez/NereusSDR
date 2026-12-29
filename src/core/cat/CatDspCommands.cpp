@@ -175,6 +175,8 @@ mw0lge@grange-lane.co.uk
 
 // Ported from Thetis CAT/CATCommands.cs and console.cs [v2.10.3.15].
 // Modification history (NereusSDR):
+// 2026-12-23 - ZZAA, ZZAB and ZZAY. Simo (IU3QEZ), AI-assisted via Anthropic
+//              Claude Code.
 // 2026-10-04 - Slice-bound CAT DSP commands adapted by J.J. Boyd (KG4VCF),
 //              AI-assisted via OpenAI Codex.
 // 2026-10-06 - ZZVL with no secondary bound cycles the primary lock on and off.
@@ -243,6 +245,8 @@ constexpr float kNrReductionMaximum = 20.0f;
 constexpr int kAgcMinimum = -20;
 constexpr int kAgcMaximum = 120;
 constexpr int kApfTuneMaximum = 250;
+// The widest value a four-character APF field holds.
+constexpr int kApfFieldMaximum = 9999;
 constexpr int kDigitalOffsetMaximum = 5000;
 constexpr int kAttenuationMaximum = 31;
 // From Thetis CAT/CATCommands.cs:2014-2048 [v2.10.3.15].
@@ -283,7 +287,7 @@ CatCommandResult CatDspCommands::execute(const CatRequest& request,CatSessionCon
     const CatDescriptor* descriptor=catalog.find(code);
     if (!descriptor) { return error(); }
     const int width=descriptor->answerWidth;
-    const QList<QByteArray> unavailable{"ZZAA","ZZAB","ZZAY","ZZDB","ZZDC","ZZDF","ZZDG","ZZDH","ZZEA","ZZER","ZZHA","ZZLC","ZZLD","ZZLG","ZZLH","ZZXT"};
+    const QList<QByteArray> unavailable{"ZZDB","ZZDC","ZZDF","ZZDG","ZZDH","ZZEA","ZZER","ZZHA","ZZLC","ZZLD","ZZLG","ZZLH","ZZXT"};
 // we have to remove the leading zero and replace it with the sign.
 // [original inline comment from CATCommands.cs:1063]
 // we have to remove the leading zero and replace it with the sign.
@@ -421,6 +425,28 @@ CatCommandResult CatDspCommands::execute(const CatRequest& request,CatSessionCon
 // we have to remove the leading zero and replace it with the sign.
 // [original inline comment from CATCommands.cs:1371]
     if (code == "ZZAT") { if (get) { return payload(signedNumber(slice->apfTuneHz(),width)); } slice->setApfTuneHz(int(std::clamp(input,qint64(-kApfTuneMaximum),qint64(kApfTuneMaximum)))); return result(); }
+    // From Thetis CAT/CATCommands.cs:1038-1108,1400-1430 [v2.10.3.15]: gain 0 to
+    // 100 (tenths of a dB) and bandwidth 10 to 150 Hz, signed fields, and the
+    // type 0 to 3. The setters clamp to the same ranges.
+//-W2PA Sets or reads the APF gain (A for amplitude since G is taken)
+// [original inline comment from CATCommands.cs:1037]
+//-W2PA Sets or reads the APF bandwidth
+// [original inline comment from CATCommands.cs:1072]
+// AFP tYpe
+// [original inline comment from CATCommands.cs:1400]
+// we have to remove the leading zero and replace it with the sign.
+// [original inline comment from CATCommands.cs:1063,1098]
+    if (code == "ZZAA" || code == "ZZAB" || code == "ZZAY") {
+        if (get) {
+            return payload(code == "ZZAY" ? number(slice->apfType(),width)
+                           : signedNumber(code == "ZZAA" ? slice->apfGain() : slice->apfBandwidthHz(),width));
+        }
+        const int value=int(std::clamp(input,qint64(-kApfFieldMaximum),qint64(kApfFieldMaximum)));
+        if (code == "ZZAA") { slice->setApfGain(value); }
+        else if (code == "ZZAB") { slice->setApfBandwidthHz(value); }
+        else { slice->setApfType(value); }
+        return result();
+    }
     if (code == "ZZOL" || code == "ZZOU") {
         if (get) { return payload(number(code == "ZZOL" ? slice->diglOffsetHz() : slice->diguOffsetHz(),width)); }
         const int value=int(std::clamp(input,qint64(0),qint64(kDigitalOffsetMaximum)));

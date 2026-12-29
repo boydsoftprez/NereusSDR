@@ -148,6 +148,42 @@ private slots:
                  "separator overhead was lost, so the bar was undercounted");
     }
 
+    // A tile with a minimum width takes that width, whatever its hint says.
+    // The CAT and TCI tiles were charged for their words alone, so a full
+    // bar did not fold and the layout drew the RX row over itself.
+    void aMinimumWidthCounts() {
+        ChromeBarController c;
+        auto* tile = new QLabel(QStringLiteral("X"), host);
+        tile->setMinimumWidth(60);
+        c.addItem(tile, nullptr, 1, "Tile");
+        c.relayout(ChromeFoldPlan::kPadPx + 60);
+        QVERIFY(!tile->isHidden());
+        c.setNaturalWidth(tile, 10);
+        c.relayout(ChromeFoldPlan::kPadPx + 59);
+        QVERIFY(tile->isHidden());
+    }
+
+    // A restyle that widens an item counts once the bar is asked to look
+    // again; the one item with its own reckoning keeps it.
+    void remeasureTakesThePresentWidths() {
+        ChromeBarController c;
+        QWidget row(host);
+        QLabel tile(QStringLiteral("CPU"), host);
+        QLabel kept(QStringLiteral("a long row of words"), host);
+        c.addItem(&tile, nullptr, 1, "Tile");
+        c.addItem(&kept, nullptr, 0, QString());
+        c.setNaturalWidth(&kept, 5);
+        const int fits = ChromeFoldPlan::kPadPx + ChromeFoldPlan::kGapPx + tile.sizeHint().width() + 5;
+        c.relayout(fits);
+        QVERIFY(!tile.isHidden());
+        tile.setStyleSheet(QStringLiteral("font-size: 40px;"));
+        c.remeasure(&kept);
+        c.relayout(fits);
+        QVERIFY(tile.isHidden());
+        c.relayout(fits + 400);
+        QVERIFY(!tile.isHidden());
+    }
+
     void setNaturalWidthChangesTheDecision() {
         ChromeBarController c;
         QLabel* sys = makeItem(60);

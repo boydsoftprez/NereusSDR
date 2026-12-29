@@ -270,6 +270,35 @@ private slots:
         QVERIFY(thread.wait(5000));
     }
 
+    // 2026-12-25: a held main thread keeps about 2 s of ticks, not one for
+    // every row of the stall.
+    void ticksOfAHeldWindowStopAtTwoSeconds()
+    {
+        struct MetaCallCounter : QObject {
+            int count{0};
+            bool eventFilter(QObject*, QEvent* event) override
+            {
+                if (event->type() == QEvent::MetaCall) { ++count; }
+                return false;
+            }
+        };
+        SpectrumWidget widget;
+        widget.resize(420, 240);
+        widget.setWfUpdatePeriodMs(10);
+        QCOMPARE(widget.waterfallTickerPeriodNsForTest(), 10 * kMs);
+        QTest::qWait(100);
+        MetaCallCounter counter;
+        widget.installEventFilter(&counter);
+        // 350 rows' worth, with the main thread held.
+        QThread::msleep(3500);
+        QCoreApplication::sendPostedEvents(&widget);
+        QVERIFY2(counter.count > 20, qPrintable(QString::number(counter.count)));
+        QVERIFY2(counter.count <= 205, qPrintable(QString::number(counter.count)));
+        // And it ticks on.
+        counter.count = 0;
+        QTRY_VERIFY(counter.count >= 10);
+    }
+
     void remotePanTicksAtTheCoresRowPeriod()
     {
         SpectrumWidget widget;

@@ -7,12 +7,15 @@
 //   2026-11-15 - J.J. Boyd (KG4VCF), hosted Linux CI: the test runs as four
 //                ctest entries (main() deals the functions), each case still
 //                on its own window. AI-assisted via Anthropic Claude Code.
+//   2026-12-28 - J.J. Boyd (KG4VCF): three more entries, for the rows of the
+//                calibration cases. AI-assisted via Anthropic Claude Code.
 // no-port-check: NereusSDR-original test.
 // What keys the radio from a hot key: hold to talk, MOX, TUNE and two-tone on
 // real local, hosting and remote windows. Nothing here keys a real radio.
 #include <QtTest/QtTest>
 
 #include <QApplication>
+#include <QDialog>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -23,14 +26,19 @@
 #include <QSignalSpy>
 #include <QSslSocket>
 #include <QTemporaryDir>
+#include <QThread>
 
 #include <memory>
 #include <optional>
 
 #include "TestFunctionGroups.h"
+#include "FakePaGainCalibrationHost.h"
 #include "UnusedLoopbackPort.h"
 #include "core/AppSettings.h"
 #include "core/MoxController.h"
+#include "core/PaGainCalibrationService.h"
+#include "core/PaGainCalibrationStatus.h"
+#include "core/PaProfileManager.h"
 #include "core/RadioConnection.h"
 #include "core/SliceOwnership.h"
 #include "core/TwoToneController.h"
@@ -48,9 +56,13 @@
 #include "gui/DesktopStationController.h"
 #include "gui/MainWindow.h"
 #include "gui/applets/TxApplet.h"
+#include "gui/containers/ContainerWidget.h"
+#include "core/HeldLoopWatch.h"
 #include "gui/hotkeys/HotKeyStateFeed.h"
 #include "gui/hotkeys/HotKeyDispatcher.h"
 #include "gui/hotkeys/MainWindowHotKeyTargets.h"
+#include "gui/hotkeys/TransmitButtonGuard.h"
+#include "gui/hotkeys/devices/AndromedaPanel.h"
 #include "gui/multidevice/TakeTransmitDialog.h"
 #include "gui/widgets/StatusToast.h"
 #include "models/RadioModel.h"
@@ -316,6 +328,58 @@ struct WaitingTake {
     std::function<void()> endOfWait;
 };
 
+// A press made in a hold-up of 300 ms never keys, but it ends a PA gain
+// calibration as a press made now does, keyed or at a question.
+struct CalibrationPress {
+    QString id;
+    bool keyed;
+    bool late;
+    QString tag() const
+    {
+        return QStringLiteral("%1, %2, %3").arg(id, keyed ? QStringLiteral("keyed")
+                                                         : QStringLiteral("at a question"),
+                                                late ? QStringLiteral("late")
+                                                     : QStringLiteral("at once"));
+    }
+};
+
+// The rows, for the _data functions and for main(), which deals them out.
+QList<CalibrationPress> calibrationPresses()
+{
+    QList<CalibrationPress> rows;
+    for (const QString& id : {kMox, kTune, kTwoTone, kHold, QStringLiteral("panel MOX"),
+                              QStringLiteral("panel TUNE")}) {
+        for (const bool keyed : {true, false}) {
+            for (const bool late : {true, false}) {
+                rows.append({id, keyed, late});
+            }
+        }
+    }
+    return rows;
+}
+
+// A remote window's: no panel, and every press late.
+QList<CalibrationPress> calibrationPressesOnTheCore()
+{
+    QList<CalibrationPress> rows;
+    for (const QString& id : {kMox, kTune, kTwoTone, kHold}) {
+        for (const bool keyed : {true, false}) {
+            rows.append({id, keyed, true});
+        }
+    }
+    return rows;
+}
+
+void addRows(const QList<CalibrationPress>& rows)
+{
+    QTest::addColumn<QString>("id");
+    QTest::addColumn<bool>("keyed");
+    QTest::addColumn<bool>("late");
+    for (const CalibrationPress& row : rows) {
+        QTest::newRow(qPrintable(row.tag())) << row.id << row.keyed << row.late;
+    }
+}
+
 } // namespace
 
 class TestHotKeyTransmit final : public QObject {
@@ -381,6 +445,337 @@ private slots:
         QTRY_VERIFY(!w.model->isTune());
         QTRY_VERIFY(!w.mox->isMox());
         QVERIFY(!w.targets.tuneOrTwoToneOn());
+    }
+
+    // Presses made while the window was held up. A toggle turns off, never
+    // on; the front panel's MOX, which has no release, is one too.
+    void localOldPressesOnlyTurnOff_data()
+    {
+        QTest::addColumn<QString>("id");
+        QTest::newRow("MOX") << kMox;
+        QTest::newRow("TUNE") << kTune;
+        QTest::newRow("two-tone") << kTwoTone;
+        QTest::newRow("VOX") << kVox;
+        QTest::newRow("front panel MOX") << QString();
+    }
+    void localOldPressesOnlyTurnOff()
+    {
+        QFETCH(QString, id);
+        LocalWindow w;
+        bool old = false;
+        w.keys->setOldPressCheck([&old] { return old; });
+        auto* const panel = w.window.findChild<AndromedaPanel*>();
+        QVERIFY(panel);
+        const auto press = [&] {
+            if (id.isEmpty()) {
+                panel->control(2, 47, 1);
+                panel->control(2, 47, 0);
+            } else {
+                w.press(id);
+            }
+        };
+        const auto on = [&] {
+            return id == kVox ? w.model->transmitModel().voxEnabled()
+                 : id == kTune ? w.model->isTune()
+                 : id == kTwoTone ? w.model->twoToneController()->isActive() : w.mox->isMox();
+        };
+        old = true;
+        press();
+        old = false;
+        w.keys->onOldHoldTimer();
+        pump();
+        QVERIFY(!on());
+        QVERIFY(!w.mox->isMox());
+
+        press();
+        QTRY_VERIFY(on());
+        old = true;
+        press();
+        QTRY_VERIFY(!on());
+        press();
+        old = false;
+        w.keys->onOldHoldTimer();
+        pump();
+        QVERIFY(!on());
+        QTRY_VERIFY(!w.mox->isMox());
+    }
+
+    // A click, Space or Enter on the window's own buttons waits in the loop as
+    // a hot key does, and follows the same rule.
+    void localOldClicksOnlyTurnOff_data()
+    {
+        QTest::addColumn<QString>("id");
+        QTest::addColumn<QString>("how");
+        for (const QString& id : {kMox, kTune, kTwoTone}) {
+            for (const char* const how : {"click", "double click", "Space", "let go late", "Space let go late"}) {
+                QTest::addRow("%s, %s", qPrintable(id), how) << id << QString::fromLatin1(how);
+            }
+        }
+    }
+    void localOldClicksOnlyTurnOff()
+    {
+        QFETCH(QString, id);
+        QFETCH(QString, how);
+        LocalWindow w;
+        bool old = false;
+        w.keys->setOldPressCheck([&old] { return old; });
+        auto* const applet = w.window.findChild<TxApplet*>();
+        QVERIFY(applet);
+        QPushButton* const button = id == kMox ? applet->moxButton()
+            : id == kTune ? applet->tuneButton() : applet->twoToneButton();
+        QVERIFY(button);
+        button->setEnabled(true);
+        const auto on = [&] {
+            return id == kTune ? w.model->isTune()
+                 : id == kTwoTone ? w.model->twoToneController()->isActive() : w.mox->isMox();
+        };
+        const auto lateClick = [&] {
+            const bool byKey = how.startsWith(QLatin1String("Space"));
+            old = !how.endsWith(QLatin1String("let go late"));
+            if (byKey) { QTest::keyPress(button, Qt::Key_Space); }
+            else if (how == QLatin1String("double click")) { QTest::mouseDClick(button, Qt::LeftButton); }
+            else { QTest::mousePress(button, Qt::LeftButton); }
+            old = true;
+            if (byKey) { QTest::keyRelease(button, Qt::Key_Space); }
+            else { QTest::mouseRelease(button, Qt::LeftButton); }
+            old = false;
+            pump();
+        };
+        lateClick();
+        QVERIFY(!on());
+        QVERIFY(!w.mox->isMox());
+        QVERIFY(!button->isChecked());
+        QVERIFY(!button->isDown());
+
+        QTest::mouseClick(button, Qt::LeftButton);
+        QTRY_VERIFY(on());
+        if (how != QLatin1String("double click")) {
+            lateClick();
+        } else {
+            old = true;
+            QTest::mouseClick(button, Qt::LeftButton);
+            old = false;
+        }
+        QTRY_VERIFY(!on());
+        QTRY_VERIFY(!w.mox->isMox());
+    }
+
+    // The buttons drawn inside a meter are no widgets of their own.
+    void localOldMeterButtonsOnlyTurnOff_data()
+    {
+        QTest::addColumn<int>("button");
+        QTest::newRow("MOX") << static_cast<int>(OtherButtonItem::ButtonId::Mox);
+        QTest::newRow("TUNE") << static_cast<int>(OtherButtonItem::ButtonId::Tun);
+        QTest::newRow("2TONE") << static_cast<int>(OtherButtonItem::ButtonId::TwoTon);
+    }
+    void localOldMeterButtonsOnlyTurnOff()
+    {
+        QFETCH(int, button);
+        LocalWindow w;
+        bool old = true;
+        w.keys->setOldPressCheck([&old] { return old; });
+        auto* const container = w.window.findChild<ContainerWidget*>();
+        QVERIFY(container);
+        const auto on = [&] {
+            return w.mox->isMox() || w.model->isTune() || w.model->twoToneController()->isActive();
+        };
+        emit container->otherButtonClicked(button);
+        pump();
+        QVERIFY(!on());
+        old = false;
+        emit container->otherButtonClicked(button);
+        QTRY_VERIFY(on());
+        QTRY_VERIFY(w.mox->isMox());
+        old = true;
+        emit container->otherButtonClicked(button);
+        QTRY_VERIFY(!on());
+    }
+
+    void aLateClickEndsACalibration()
+    {
+        CountingConnection connection;
+        LocalWindow w;
+        w.model->setHpsdrModelForTest(HPSDRModel::ANVELINAPRO3);
+        w.model->injectConnectionForTest(&connection);
+        bool old = false;
+        w.keys->setOldPressCheck([&old] { return old; });
+        const auto letGo = qScopeGuard([&w]() {
+            w.model->requestPaGainCalibrationStop();
+            QTest::qWait(50);
+            w.model->injectConnectionForTest(nullptr);
+        });
+        w.mox->setMoxCheck({});
+        w.model->setTuneOffSettleMsForTest(0);
+        w.model->setLastBandForTest(Band::Band20m);
+        w.model->paProfileManager()->setMacAddress(QStringLiteral("AABBCCDDEEFF"));
+        w.model->paProfileManager()->load(HPSDRModel::ANVELINAPRO3);
+        PaGainCalibrationService* const run = w.model->paGainCalibrationService();
+        QCOMPARE(run->start({Band::Band40m}), QString());
+        QPushButton* const mox = w.window.findChild<TxApplet*>()->moxButton();
+        mox->setEnabled(true);
+        // The run's own Go, pressed late, neither keys nor ends it.
+        QPushButton go;
+        go.show();
+        int went = 0;
+        connect(&go, &QPushButton::clicked, &go, [&went] { ++went; });
+        TransmitButtonGuard::mark(&go, QString::fromLatin1(HotKeyDispatcher::kGoesOn));
+        old = true;
+        QTest::mouseClick(&go, Qt::LeftButton);
+        QCOMPARE(went, 0);
+        QVERIFY(run->run().isActive());
+        QTest::mouseClick(mox, Qt::LeftButton);
+        old = false;
+        QTRY_VERIFY(!run->run().isActive());
+        pump();
+        QVERIFY(!w.mox->isMox());
+        QVERIFY(!connection.moxCalls.contains(true));
+        QTest::mouseClick(&go, Qt::LeftButton);
+        QCOMPARE(went, 1);
+    }
+
+    // A button that keys while it is down always hears its release, and Enter
+    // in a dialog presses its default button without a click.
+    void otherButtonsThatKey()
+    {
+        LocalWindow w;
+        bool old = false;
+        w.keys->setOldPressCheck([&old] { return old; });
+        QDialog dialog;
+        QPushButton key(&dialog);
+        QPushButton take(&dialog);
+        take.move(0, 60);
+        take.setDefault(true);
+        QStringList heard;
+        connect(&key, &QPushButton::pressed, &key, [&] { heard << QStringLiteral("down"); });
+        connect(&key, &QPushButton::released, &key, [&] { heard << QStringLiteral("up"); });
+        connect(&take, &QPushButton::clicked, &take, [&] { heard << QStringLiteral("take"); });
+        TransmitButtonGuard::mark(&key, QStringLiteral("cwx.key"), TransmitButtonGuard::Keys::Press);
+        TransmitButtonGuard::mark(&take, QString::fromLatin1(HotKeyDispatcher::kGoesOn));
+        dialog.show();
+        QTest::mousePress(&key, Qt::LeftButton);
+        old = true;
+        QTest::mouseRelease(&key, Qt::LeftButton);
+        QCOMPARE(heard, QStringList({QStringLiteral("down"), QStringLiteral("up")}));
+        heard.clear();
+        QTest::mouseClick(&key, Qt::LeftButton);
+        QTest::keyClick(&dialog, Qt::Key_Return);
+        QTest::keyClick(&take, Qt::Key_Return);
+        QCOMPARE(heard, QStringList());
+        old = false;
+        QTest::keyClick(&dialog, Qt::Key_Return);
+        QCOMPARE(heard, QStringList({QStringLiteral("take")}));
+    }
+
+    static void pressAndLetGo(MainWindow& window, const QString& id)
+    {
+        if (id.startsWith(QLatin1String("panel"))) {
+            auto* const panel = window.findChild<AndromedaPanel*>();
+            const int button = id.endsWith(QLatin1String("MOX")) ? 47 : 48;
+            panel->control(2, button, 1);
+            panel->control(2, button, 0);
+            return;
+        }
+        window.hotKeyDispatcher()->press(id, kKeyboard);
+        window.hotKeyDispatcher()->release(id, kKeyboard);
+    }
+
+    void aLatePressEndsACalibration_data() { addRows(calibrationPresses()); }
+    void aLatePressEndsACalibration()
+    {
+        QFETCH(QString, id);
+        QFETCH(bool, keyed);
+        QFETCH(bool, late);
+        CountingConnection connection;
+        LocalWindow w;
+        w.model->setHpsdrModelForTest(HPSDRModel::ANVELINAPRO3);
+        w.model->injectConnectionForTest(&connection);
+        HeldLoopWatch watch;
+        watch.start();
+        w.keys->setOldPressCheck([&watch]() { return watch.pressMayBeOld(); });
+        const auto letGo = qScopeGuard([&w]() {
+            w.keys->setOldPressCheck({});
+            w.model->requestPaGainCalibrationStop();
+            QTest::qWait(50);       // the radio is put back
+            w.model->injectConnectionForTest(nullptr);
+        });
+        w.mox->setMoxCheck({});
+        w.model->setTuneOffSettleMsForTest(0);
+        w.model->setLastBandForTest(Band::Band20m);
+        w.model->paProfileManager()->setMacAddress(QStringLiteral("AABBCCDDEEFF"));
+        w.model->paProfileManager()->load(HPSDRModel::ANVELINAPRO3);
+        PaGainCalibrationService* const run = w.model->paGainCalibrationService();
+        PaGainCalibrationRun::Timings slow;
+        slow.capMs = 600000;
+        run->setTimingsForTest(slow);
+        QCOMPARE(run->start({Band::Band40m}), QString());
+        if (keyed) {
+            run->go();
+            pump();
+            QVERIFY(w.model->isTune());
+        }
+        QTest::qWait(150);
+        QTRY_VERIFY(!w.keys->pressMayBeOld());
+        connection.moxCalls.clear();
+        if (late) {
+            QThread::msleep(300);
+            QVERIFY(w.keys->pressMayBeOld());
+        }
+        pressAndLetGo(w.window, id);
+        QTRY_VERIFY(!run->run().isActive());
+        QTRY_VERIFY(!w.keys->pressMayBeOld());
+        QTest::qWait(HotKeyDispatcher::kOldHoldMs * 2);
+        QTRY_VERIFY(!w.model->isTune());
+        QTRY_VERIFY(!w.mox->isMox());
+        QVERIFY(!connection.moxCalls.contains(true));
+    }
+
+    void aLatePressEndsACalibrationOnTheCore_data() { addRows(calibrationPressesOnTheCore()); }
+    void aLatePressEndsACalibrationOnTheCore()
+    {
+        QFETCH(QString, id);
+        QFETCH(bool, keyed);
+        RemoteWindowHarness::Options options;
+        options.sliceAccess = true;
+        RemoteWindowHarness h(options);
+        QVERIFY(h.start());
+        h.server().setRemoteTransmitAllowed(true);
+        h.server().setTokenSessionsMayTransmitForTest(true);
+        QVERIFY(connectSharing(h));
+        PaGainCalTest::FakePaHost radio;
+        radio.frozenSample = true;      // stays keyed
+        PaGainCalibrationService* const run = h.station().paGainCalibrationService();
+        run->setHostForTest(&radio);
+        RadioModel* const model = h.window()->radioModel();
+        HotKeyDispatcher* const keys = h.window()->hotKeyDispatcher();
+        HeldLoopWatch watch;
+        watch.start();
+        keys->setOldPressCheck([&watch]() { return watch.pressMayBeOld(); });
+        const auto letGo = qScopeGuard([run, keys]() {
+            keys->setOldPressCheck({});
+            run->stop();
+            run->setHostForTest(nullptr);
+        });
+        QCOMPARE(model->requestStartPaGainCalibration({Band::Band20m}), QString());
+        QTRY_VERIFY(model->paGainCalibrationMine());
+        if (keyed) {
+            model->requestPaGainCalibrationGo();
+            QTRY_VERIFY(radio.keyed);
+            QTRY_COMPARE(model->paGainCalibrationStatus().state,
+                         PaGainCalibrationStatus::State::StepsKeying);
+        }
+        QTest::qWait(150);
+        QTRY_VERIFY(!keys->pressMayBeOld());
+        const int keyDowns = radio.keyCount;
+        QSignalSpy walks(h.station().moxController(), &MoxController::moxStateChanged);
+        QThread::msleep(300);
+        QVERIFY(keys->pressMayBeOld());
+        pressAndLetGo(*h.window(), id);
+        QTRY_VERIFY(!run->run().isActive());
+        QVERIFY(!radio.keyed);
+        QTRY_VERIFY(!keys->pressMayBeOld());
+        QTest::qWait(HotKeyDispatcher::kOldHoldMs * 2);
+        QCOMPARE(radio.keyCount, keyDowns);
+        QCOMPARE(walks.size(), 0);
     }
 
     void localTwoToneIsTheButtonsToggle()
@@ -1192,11 +1587,30 @@ int main(int argc, char** argv)
     // _part2, _part3 and _part4 (tests/CMakeLists.txt), so a new function
     // lands in one with no list to edit. Each case still builds its own
     // window.
+    // Hosted Linux CI, 2026-12-28: the two calibration functions are 32
+    // windows, 24 of them in one entry, which got through 29 windows in its
+    // 120 s. Their rows go in turn to _calibration1 to _calibration3.
     constexpr int kEntries = 4;
+    constexpr int kCalibrationEntries = 3;
     QList<NereusSDR::TestFunctionGroups::Group> groups{
-        {QStringLiteral("part2"), {}}, {QStringLiteral("part3"), {}}, {QStringLiteral("part4"), {}}};
+        {QStringLiteral("part2"), {}}, {QStringLiteral("part3"), {}}, {QStringLiteral("part4"), {}},
+        {QStringLiteral("calibration1"), {}}, {QStringLiteral("calibration2"), {}},
+        {QStringLiteral("calibration3"), {}}};
+    int row = 0;
+    const auto deal = [&](const QString& function,
+                          const QList<CalibrationPress>& presses) {
+        for (const CalibrationPress& press : presses) {
+            groups[kEntries - 1 + row++ % kCalibrationEntries].entries.append(
+                function + QLatin1Char(':') + press.tag());
+        }
+    };
+    const QString local = QStringLiteral("aLatePressEndsACalibration");
+    const QString onTheCore = QStringLiteral("aLatePressEndsACalibrationOnTheCore");
+    deal(local, calibrationPresses());
+    deal(onTheCore, calibrationPressesOnTheCore());
     int index = 0;
     for (const QString& name : NereusSDR::TestFunctionGroups::testFunctions(test.metaObject())) {
+        if (name == local || name == onTheCore) { continue; }
         // Every fourth stays in the rest, so the rest is never empty.
         const int slot = index++ % kEntries;
         if (slot > 0) {

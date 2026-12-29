@@ -21,6 +21,12 @@
 // 2026-11-16: Recording plan Task 18, PTT tapped while the Core's voice
 //   keyer sends this phone's message stops the message and keys nothing.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-25: Power limits for each band (powerLimitsVersion 1), pulsed
+//   TUNE (pulsedTuneVersion 1) and the AMP button (outputPinsVersion 1).
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-28: The Core names typed CW's sender in hexadecimal; it is read in
+//   the form of this phone's own id. J.J. Boyd (KG4VCF), AI-assisted via
+//   Anthropic Claude Code.
 
 import Combine
 import Foundation
@@ -51,6 +57,11 @@ final class TransmitModel: ObservableObject {
     @Published private(set) var ptt = PttController.Snapshot()
     /// The Core's transmit state as the PTT and the keyed view read it.
     @Published private(set) var report = TransmitStateReport()
+    /// Moves with each session of the link: what the Core said in an earlier one is over.
+    var snapshotIdentity: UInt64 { mirror.snapshotIdentity }
+    /// The slice the Core says transmit is bound to (`txSliceId`), -1 for
+    /// none; nil from a Core that does not send it.
+    @Published private(set) var txSliceId: Int?
     /// Display-only source selection; the radio readings and control paths stay separate.
     @Published private(set) var meterRule = TransmitMeterRule(radioForwardW: nil, radioSwr: nil)
     /// The radio's readings while keyed.
@@ -112,6 +123,32 @@ final class TransmitModel: ObservableObject {
     /// a Core that sends none.
     @Published private(set) var powerControl = TransmitModel.powerFallback
     @Published private(set) var tuneControl = TransmitModel.powerFallback
+    /// Each band's limit on RF Power and Tune (`powerLimitsVersion` 1).
+    @Published private(set) var powerLimits = PowerLimits()
+    /// The transmit slice's band by the Core's key; nil while no slice here transmits.
+    @Published private(set) var powerLimitBand: String?
+    /// Why no limit can change; nil when they can.
+    @Published private(set) var powerLimitsReason: String?
+    /// A PA gain calibration runs at the Core, so no Tune limit can change
+    /// and the amplifier pins stay off. Not while only its question whether
+    /// to keep the result is open, which can wait for hours.
+    @Published private(set) var paCalibrating = false
+    /// The calibration sets the tune power itself, past the band's limit.
+    @Published private(set) var paCalibrationSetsTune = false
+    /// The Core's words for a limit it did not take.
+    @Published private(set) var powerLimitProblem: String?
+    /// The band that limit is for; Setup shows the words under it.
+    @Published private(set) var powerLimitProblemBand: String?
+    /// Pulsed TUNE as the Core keeps it (`pulsedTuneVersion` 1).
+    @Published private(set) var pulsedTune = PulsedTune()
+    /// Why pulsed TUNE cannot change; nil when it can.
+    @Published private(set) var pulsedTuneReason: String?
+    /// The TUNE on now sends pulses.
+    @Published private(set) var tunePulsing = false
+    /// The output pins ticked for an amplifier may switch (`outputPinsVersion` 1).
+    @Published private(set) var ampPinsOn = false
+    /// Why this phone cannot switch them on this Core and radio, on or off the air.
+    @Published private(set) var ampPinsBlocked: String?
     @Published private(set) var proc = false
     @Published private(set) var vox = false
     /// MON lit: the Core's `monEnabled` is on and the Core has put the
@@ -139,6 +176,8 @@ final class TransmitModel: ObservableObject {
     /// This phone transmits: its own key, or a VOX key of its own (the
     /// Core keyed and this phone holds transmit). The band's sound follows it.
     @Published private(set) var transmittingHere = false
+    /// When this phone went on the air, by its key, its VOX or its CW; nil off the air. Typed CW counts as one.
+    private(set) var onAirSince: ContinuousClock.Instant?
     /// The radio is on the air for someone else: another device, the
     /// radio's own PTT or the Core's own window. The holder's name as the
     /// PTT shows it ("Radio" for the radio's PTT), empty when the Core names
@@ -494,6 +533,8 @@ final class TransmitModel: ObservableObject {
     /// slider (RF Power) and the tune slider (Tune Pwr).
     static let driveSliderSource: Int64 = 0
     static let tuneSliderSource: Int64 = 1
+    /// Setup's fixed power, which no slider's limit holds.
+    static let fixedSource: Int64 = 2
     /// Why a power slider is greyed by the drive sources, in the desktop
     /// TX applet's words (TxApplet::applyDriveSourceGate).
     static let tuneSourceSetupText = "TUNE's drive source is chosen in the desktop's Setup > Transmit > Power."
@@ -832,20 +873,92 @@ final class TransmitModel: ObservableObject {
     /// it did (recording design section 6.6, "tap it or PTT to stop").
     /// Set by the app to its voice keyer.
     var voiceMessageStop: (() -> Bool)?
+    /// Whether the voice keyer has this phone's message going out now, not
+    /// waiting to repeat it. Set by the app to its recordings client.
+    var voiceMessageOnAir: (() -> Bool)?
+
+    /// The Core is sending this phone's typed CW (a text or a memory).
+    private var cwSendingHere: Bool {
+        guard keyedReadingsCurrent, let thisDeviceId, let cw = report.remoteCw else {
+            return false
+        }
+        return cw.active && cw.deviceId == thisDeviceId
+    }
+
+    /// The TX pill's Stop has something of this phone's to end: its key
+    /// (PTT, TUNE, the tuner's tune), its voice message on the air, or its
+    /// typed CW. Not a VOX key: only turning VOX off ends that, which Stop
+    /// does not do.
+    var stoppable: Bool {
+        ptt.transmitting || (transmittingHere && voiceMessageOnAir?() == true) || cwSendingHere
+    }
 
     /// The PTT, and the TX panel's MOX.
     func tapPtt() {
+        guard asksToKey() else {
+            return
+        }
+        let controller = controller
+        Task { await controller.tap(trigger: TransmitVerb.screenTrigger) }
+    }
+
+    /// The PTT's key under `keyGuard`'s conditions (the Driving page): it
+    /// can only key. False when nothing was asked of the PTT, for the
+    /// reasons ``tapPtt()`` shows; else `ended` says whether `tx.key` went.
+    func keyPtt(guardedBy keyGuard: PttKeyGuard, ended: @escaping @MainActor (Bool) -> Void) -> Bool {
+        guard asksToKey() else {
+            return false
+        }
+        let controller = controller
+        Task { ended(await controller.key(guardedBy: keyGuard)) }
+        return true
+    }
+
+    /// Takes back a guarded key that has not gone to the Core.
+    func withdraw(_ keyGuard: PttKeyGuard) {
+        let controller = controller
+        Task { await controller.withdraw(keyGuard) }
+    }
+
+    /// The radio is on the air for this phone: its key, or its VOX.
+    var onAirHere: Bool { ptt.transmitting || (report.keyed && report.heldHere) }
+
+    /// ``onAirHere``, or the Core is sending this phone's typed CW and the
+    /// radio is not keyed for a moment, as between two characters.
+    var sendingHere: Bool { onAirHere || cwSendingHere }
+
+    /// Takes off what this phone has on the air: its typed CW, and its key,
+    /// else what keyed the radio for it without one (VOX, which stays armed,
+    /// or its CW). It can never key. `keyGuard`: a key on its way, withdrawn first.
+    func unkeyPtt(withdrawing keyGuard: PttKeyGuard? = nil) {
+        heldNote = nil
+        let onAir = report.keyed && report.heldHere
+        stopRemoteCw()
+        let controller = controller
+        let owner = microphoneOwner
+        let authority = CommandSendPermit(parents: [localStopAuthority])
+        Task {
+            if let keyGuard {
+                await controller.withdraw(keyGuard)
+            }
+            await controller.unkey(onAir: onAir, owner: owner, authority: authority)
+        }
+    }
+
+    /// Whether a tap goes to the PTT; when not, its reason shows, or the
+    /// voice message stops, or the take's question comes up.
+    private func asksToKey() -> Bool {
         #if DEBUG
         keyObserver?("tap")
         #endif
         if !ptt.transmitting, voiceMessageStop?() == true {
             // The message stops; nothing is sent to key.
             heldNote = nil
-            return
+            return false
         }
         guard offered else {
             heldNote = Self.noRemoteTransmitText
-            return
+            return false
         }
         switch ptt.state {
         case .heldElsewhere:
@@ -853,19 +966,18 @@ final class TransmitModel: ObservableObject {
             // comes up, as the TX button's does; the take never keys.
             if askToTake?(nil) == true {
                 heldNote = nil
-                return
+                return false
             }
             heldNote = permission?.reason
-            return
+            return false
         case .waiting:
             // Nothing is sent: taking transmit arrives with the Core's take (Task 77).
             heldNote = permission?.reason
-            return
+            return false
         default:
             heldNote = nil
         }
-        let controller = controller
-        Task { await controller.tap(trigger: TransmitVerb.screenTrigger) }
+        return true
     }
 
     // MARK: Press and hold (the Roundtable sheet's PTT)
@@ -959,6 +1071,13 @@ final class TransmitModel: ObservableObject {
         await holdChain?.value
     }
 
+    /// The Core is starting a plugin (``FxModel/coreLoading``): no key is
+    /// sent until it has finished.
+    func setCoreLoading(_ loading: Bool) {
+        let controller = controller
+        Task { await controller.setCoreLoading(loading) }
+    }
+
     /// The TX panel's TUNE.
     func toggleTune() {
         #if DEBUG
@@ -1022,9 +1141,12 @@ final class TransmitModel: ObservableObject {
         Task { await controller.tunerTuneEndedUnkeyed() }
     }
 
-    /// Stop, on the TX pill: everything of this phone's that is on ends.
+    /// Stop, on the TX pill: this phone's key ends, its voice message, as
+    /// PTT stops it, and its typed CW, as the CW page's Stop does. VOX stays
+    /// armed. It never keys.
     func stopAll() {
         stopRemoteCw()
+        _ = voiceMessageStop?()
         let controller = controller
         let owner = microphoneOwner
         let authority = CommandSendPermit(parents: [localStopAuthority])
@@ -1035,7 +1157,8 @@ final class TransmitModel: ObservableObject {
     /// session. Mic-only loss deliberately does not call this all-content off.
     @discardableResult
     private func stopRemoteCw() -> Task<Void, Never>? {
-        let wanted = remoteCwLease.hasActivity
+        // The Core may be sending what this app started before it was opened again.
+        let wanted = remoteCwLease.hasActivity || cwSendingHere
         remoteCwLease.stop()
         guard wanted, let commands, mirror.capabilityVersion("remoteCwVersion") >= 1 else { return nil }
         let authority = remoteCwLease.releaseAuthority
@@ -1091,6 +1214,164 @@ final class TransmitModel: ObservableObject {
         // write is (StationClient.cpp:1040-1068).
         invoke("setTunePowerForTxBand", [CommandArgument(name: "watts", value: .int(watts))],
                shows: [.init(Self.transmitKey, "tunePowerForTxBand", .int(watts))])
+    }
+
+    // MARK: Power limits
+
+    func control(of slider: PowerLimits.Slider) -> StationCatalog.TransmitRange {
+        slider == .rfPower ? powerControl : tuneControl
+    }
+
+    /// Why this slider's limits cannot change on any band.
+    func powerLimitsReason(_ slider: PowerLimits.Slider) -> String? {
+        powerLimitsReason ?? (slider == .tune && paCalibrating ? PowerLimits.calibratingText : nil)
+    }
+
+    /// Why the TX panel's Limit row is greyed: no limit can change, or the
+    /// transmit slice is on a band that has none.
+    var powerLimitRowReason: String? {
+        if let powerLimitsReason {
+            return powerLimitsReason
+        }
+        guard let powerLimitBand else {
+            return PowerLimits.noSliceText
+        }
+        return PowerLimits.bands.contains(powerLimitBand) ? nil : PowerLimits.noBandText(powerLimitBand)
+    }
+
+    /// The limit the slider's mark and number show, or nil with none on the
+    /// transmit band. RF Power has none while TUNE or the two-tone test
+    /// sends Setup's fixed power, and Tune none while a PA gain calibration
+    /// sets its power, as on the desktop.
+    func limitInForce(_ slider: PowerLimits.Slider) -> Double? {
+        guard let powerLimitBand else {
+            return nil
+        }
+        if slider == .rfPower,
+           coreTune ? tuneDrivePowerSource == Self.fixedSource
+               : twoToneOn && twoToneDrivePowerSource == Self.fixedSource {
+            return nil
+        }
+        if slider == .tune, paCalibrationSetsTune {
+            return nil
+        }
+        let limit = powerLimits.limit(slider, powerLimitBand)
+        return PowerLimits.holds(limit, on: control(of: slider)) ? Double(limit) : nil
+    }
+
+    /// One band's limit, in slider steps; the slider's top or more is none.
+    /// The Core keeps it and holds its drive to it at once.
+    func setPowerLimit(_ slider: PowerLimits.Slider, band: String, _ limit: Int) {
+        guard powerLimitsReason(slider) == nil, PowerLimits.bands.contains(band) else {
+            return
+        }
+        let watts = PowerLimits.holds(limit, on: control(of: slider)) ? max(limit, 0) : PowerLimits.off
+        powerLimitProblem = nil
+        // Each band's own queue: a second band's limit replaces none waiting.
+        invoke(PowerLimits.verb, control: "\(PowerLimits.verb).\(slider.rawValue).\(band)", [
+            CommandArgument(name: "slider", value: .text(slider.rawValue)),
+            CommandArgument(name: "band", value: .text(band)),
+            CommandArgument(name: "watts", value: .int(Int64(watts))),
+        ], shows: [.init(Self.transmitKey, slider.property, .text(powerLimits.json(slider, band, watts)))]) { [weak self] outcome in
+            guard let self, outcome.isCurrent, !outcome.accepted, !outcome.heldForQuestion, !outcome.reason.isEmpty else {
+                return
+            }
+            self.powerLimitProblem = outcome.reason
+            self.powerLimitProblemBand = band
+        }
+        // The next band's limit is built on this one.
+        set(\.powerLimits, Self.powerLimits(mirror.object(Self.transmitKey)))
+    }
+
+    private static func powerLimits(_ transmit: MirrorObject?) -> PowerLimits {
+        PowerLimits(rfPower: transmit?[PowerLimits.Slider.rfPower.property].text,
+                    tune: transmit?[PowerLimits.Slider.tune.property].text)
+    }
+
+    // MARK: Pulsed TUNE
+
+    /// The Core reads the option when TUNE goes on: a change never alters
+    /// the TUNE on now.
+    func setPulsedTune(_ on: Bool) {
+        guard pulsedTuneReason == nil else {
+            return
+        }
+        write(Self.transmitKey, PulsedTune.onProperty, .bool(on))
+    }
+
+    func setPulsedTune(_ number: PulsedTune.Number, _ value: Int) {
+        guard pulsedTuneReason == nil else {
+            return
+        }
+        let held = min(max(Double(value), number.range.lowerBound), number.range.upperBound)
+        write(Self.transmitKey, number.property, .int(Int64(held)))
+    }
+
+    // MARK: The AMP button
+
+    static let ampCapability = "outputPinsVersion"
+    static let ampVerb = "setOutputAmp"
+    static let ampOnProperty = "outputAmpOn"
+    static let ampInUseProperty = "outputAmpInUse"
+    static let ampPinsOlderCoreText = "This Core cannot switch amplifier pins for this app. Update the Core to use it."
+    static let ampPinsNoRadioText = "Connect to a radio to switch the amplifier pins."
+    static let ampPinsAbsentText = "This radio has no output pins for an amplifier."
+    /// The Core's words when it refuses AMP in a calibration.
+    static let ampPinsCalibratingText = "PA gain calibration keeps the amplifier pins off. AMP comes back when it ends."
+    /// What AMP is for, in the desktop's words.
+    static let ampPinsText = "Lets the output pins ticked for an amplifier in Setup switch. This works on "
+        + "amplifiers keyed from an open-collector pin, not from the PTT output jack or the network."
+    /// The pins are ticked on the desktop's page, which this app does not have.
+    static let ampPinsNoneText = "No output pin is ticked for an amplifier. Tick one in NereusSDR on a computer: "
+        + "Setup > Hardware Config > OC Outputs (Hermes Lite Control on a Hermes Lite 2)."
+
+    /// Why the AMP button cannot change them now; nil when it can.
+    var ampPinsReason: String? {
+        ampPinsBlocked ?? (coreOnAir || ptt.transmitting ? Self.onAirText : nil)
+    }
+
+    /// The TX panel's lines about AMP: what it is for where the radio has the
+    /// pins, and why it is greyed.
+    var ampPinsNotes: (about: String?, reason: String?) {
+        let hasPins = ampPinsBlocked == nil || ampPinsBlocked == Self.ampPinsNoneText
+            || ampPinsBlocked == Self.ampPinsCalibratingText
+        return (hasPins ? Self.ampPinsText : nil, ampPinsReason)
+    }
+
+    /// Lets the output pins ticked for an amplifier switch, or not. It keys
+    /// nothing. The button shows the Core's state, not the press.
+    func toggleAmpPins() {
+        guard ampPinsReason == nil else {
+            return
+        }
+        invoke(Self.ampVerb, [CommandArgument(name: "on", value: .bool(!ampPinsOn))], shows: [])
+    }
+
+    /// A calibration's reason first: the device running it holds transmit, but
+    /// that is not what keeps the pins off. Then transmit permission, as TUNE
+    /// and MOX beside it.
+    private func ampBlocked(_ radio: MirrorObject?) -> String? {
+        guard mirror.isSnapshotComplete, !mirror.isStale else {
+            return SetupControlDispatcher.notConnectedReason
+        }
+        let inUse = radio?[Self.ampInUseProperty].flag == true
+        if paCalibrating, inUse, mirror.capabilityVersion(Self.ampCapability) >= 1,
+           mirror.capabilities["radioConnected"] != .bool(false) {
+            return Self.ampPinsCalibratingText
+        }
+        if !permitted {
+            return permission?.reason ?? Self.noRemoteTransmitText
+        }
+        if mirror.capabilityVersion(Self.ampCapability) < 1 {
+            return Self.ampPinsOlderCoreText
+        }
+        if mirror.capabilities["radioConnected"] == .bool(false) {
+            return Self.ampPinsNoRadioText
+        }
+        if (catalog ?? slices.catalog)?.board.outputPins == false {
+            return Self.ampPinsAbsentText
+        }
+        return inUse ? nil : Self.ampPinsNoneText
     }
 
     func toggleProc() {
@@ -1282,6 +1563,18 @@ final class TransmitModel: ObservableObject {
                                                           onLateOutcome: late)
                              }, onOutcome: { [weak self] in self?.noteWrite($0) },
                              readCurrent: { RxPanelModel.number(store.object(Self.transmitKey)?[property]) }, close: close)
+    }
+
+    /// One press of the Driving tab's TX width: the high edge moves 100 Hz
+    /// and the low edge stays.
+    func stepTxFilterHigh(up: Bool) {
+        guard settingsEditable(1), !inCw, let low = txFilterLowHz, let high = txFilterHighHz else {
+            return
+        }
+        let next = DrivingSteps.txHighEdge(from: high, lowHz: low, up: up)
+        if next != high {
+            write(Self.transmitKey, "filterHigh", .int(next))
+        }
     }
 
     /// Match RX (D81): the TX filter becomes the active slice's receive
@@ -1929,17 +2222,20 @@ final class TransmitModel: ObservableObject {
 
     /// A command that changes a mirrored value, shown at the touch and kept
     /// until the Core answers (``CommandHoldQueue``).
-    private func invoke(_ verb: String, _ arguments: [CommandArgument], shows: [CommandHoldQueue.Shown]) {
+    private func invoke(_ verb: String, control: String? = nil, _ arguments: [CommandArgument],
+                        shows: [CommandHoldQueue.Shown], onOutcome: ((PropertyWriteOutcome) -> Void)? = nil) {
         guard let commands else {
             noteWrite(.notSent)
+            onOutcome?(.notSent)
             return
         }
-        commandHolds.send(verb, shows: shows, invokeWithLate: { late in
+        commandHolds.send(control ?? verb, shows: shows, invokeWithLate: { late in
             try await commands.invokeHeld(verb, arguments: arguments, timeout: .seconds(5), onLateOutcome: { outcome in
                 await MainActor.run { late(outcome) }
             })
         }, onOutcome: { [weak self] outcome in
             self?.noteWrite(PropertyWriteOutcome(outcome))
+            onOutcome?(PropertyWriteOutcome(outcome))
         })
     }
 
@@ -2004,7 +2300,13 @@ final class TransmitModel: ObservableObject {
     }
 
     private func updateTransmittingHere() {
-        set(\.transmittingHere, ptt.transmitting || (report.keyed && report.heldHere))
+        if !sendingHere {
+            onAirSince = nil
+        } else if onAirSince == nil {
+            // The Core has counted already when the phone finds itself on the air, as after a lost link.
+            onAirSince = .now - .seconds(keyedForSeconds)
+        }
+        set(\.transmittingHere, onAirHere)
         let elsewhere = txStateOnAir && !transmittingHere && !report.heldHere
         set(\.onAirElsewhere, elsewhere ? (report.held ? report.holderLabel : "") : nil)
     }
@@ -2130,7 +2432,10 @@ final class TransmitModel: ObservableObject {
             next.holderAway = state["holderAway"].flag ?? false
             next.holderTransferring = state["holderTransferring"].flag ?? false
             if mirror.capabilityVersion("remoteCwVersion") >= 2 {
-                next.remoteCw = .init(deviceId: state["remoteCwDeviceId"].text,
+                let sender = state["remoteCwDeviceId"].text.map {
+                    TransmitStateReport.RemoteCwActivity.deviceId(reported: $0)
+                }
+                next.remoteCw = .init(deviceId: sender,
                                       epoch: state["remoteCwEpoch"].whole,
                                       active: state["remoteCwActive"].flag)
             }
@@ -2149,6 +2454,7 @@ final class TransmitModel: ObservableObject {
                 && slices.entries.contains { $0.id == txSliceId }
             set(\.radioOnAirSliceId, radioOnAir ? txSliceId : nil)
         }
+        set(\.txSliceId, state?["txSliceId"].whole.map(Int.init))
         txStateOnAir = next.keyed || state?["tuning"].flag == true || state?["twoTone"].flag == true
         if next != report {
             report = next
@@ -2206,6 +2512,9 @@ final class TransmitModel: ObservableObject {
         let ranges = (catalog ?? slices.catalog)?.board.transmit
         set(\.powerControl, ranges?.power ?? Self.powerFallback)
         set(\.tuneControl, ranges?.tunePowerForTxBand ?? Self.powerFallback)
+        set(\.powerLimits, Self.powerLimits(transmit))
+        let bands = (catalog ?? slices.catalog)?.bands?.map { (id: $0.id, label: $0.label) } ?? []
+        set(\.powerLimitBand, BandStackModel.bandKey(id: slices.entries.first { $0.slice.txSlice }?.band, bands: bands))
         set(\.proc, transmit?["cpdrOn"].flag ?? false)
         let voxWas = vox
         set(\.vox, transmit?["voxEnabled"].flag ?? false)
@@ -2259,6 +2568,19 @@ final class TransmitModel: ObservableObject {
             ? (inhibitWords.isEmpty ? Self.inhibitInputText : inhibitWords) : nil)
         set(\.coreOnAir, radio?["transmitting"].flag == true || transmit?["tune"].flag == true || twoToneOn)
         set(\.micMuted, settingsVersion >= Self.micMutedVersion && transmit?["micMuted"].flag == true)
+        set(\.powerLimitsReason, mirror.isSnapshotComplete && mirror.capabilityVersion(PowerLimits.capability) < 1
+            ? PowerLimits.olderCoreText
+            : settingsReason(1) ?? (mirror.isSnapshotComplete ? nil : SetupControlDispatcher.notConnectedReason))
+        let calibration = PowerLimits.calibrationState(radio?["paGainCalibration"].text)
+        set(\.paCalibrating, calibration != nil && calibration != "askKeep")
+        set(\.paCalibrationSetsTune, ["stepsKeying", "awaitFull", "fullKeying"].contains(calibration))
+        set(\.pulsedTune, PulsedTune(transmit))
+        set(\.pulsedTuneReason, mirror.isSnapshotComplete && mirror.capabilityVersion(PulsedTune.capability) < 1
+            ? PulsedTune.olderCoreText
+            : settingsReason(1) ?? (mirror.isSnapshotComplete ? nil : SetupControlDispatcher.notConnectedReason))
+        set(\.tunePulsing, transmit?[PulsedTune.pulsingProperty].flag == true)
+        set(\.ampPinsOn, radio?[Self.ampOnProperty].flag == true)
+        set(\.ampPinsBlocked, ampBlocked(radio))
 
         // The transmit stage meters (JJ, 2026-09-28): the Core's seven
         // readings at `txReadingsVersion` 3, and each one's recent peak,

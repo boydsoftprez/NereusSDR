@@ -600,6 +600,32 @@ private slots:
         QCOMPARE(flagA->x(), xABefore);
     }
 
+    // Transmit takes the view to the carrier and gives it back: the flag is
+    // where it was, not where the transmit view had it. DUP changed while
+    // keyed swaps the view the same way.
+    void the_flag_is_beside_its_line_after_transmit()
+    {
+        SpectrumWidget w;
+        placePan(w);
+        VfoWidget* flag = w.addVfoWidget(0);
+        flag->setFrequency(kSliceBHz);
+        w.setVfoFrequency(kSliceBHz);
+        w.updateVfoPositions();
+        const int receiveX = flag->x();
+
+        w.setMoxOverlay(true);
+        w.setDisplayWindowPreservingHistory(kSliceBHz, w.bandwidth());
+        const int transmitX = flag->x();
+        QVERIFY(transmitX != receiveX);
+        w.setDisplayDuplex(true);
+        QCOMPARE(flag->x(), receiveX);
+        w.setDisplayDuplex(false);
+        w.setDisplayWindowPreservingHistory(kSliceBHz, w.bandwidth());
+        QCOMPARE(flag->x(), transmitX);
+        w.setMoxOverlay(false);
+        QCOMPARE(flag->x(), receiveX);
+    }
+
     // A slice tuned outside this pan's visible window has no x to sit at, so
     // its flag hides -- but only that flag. Before the fix the whole pan's
     // flags hid or showed together off the pan-level off-screen state.

@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - American spelling in the words shown. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-10-25 - Ported the other-buttons table (OtherButtonIdHelpers
 //                 CheckBoxData) for Thetis button numbers, plus the map from
 //                 NereusSDR's earlier button numbers. J.J. Boyd (KG4VCF),
@@ -145,7 +147,7 @@ constexpr Row kRows[] = {
     {3, 18, "Fill", "Fill the panadaptor area", "Display"}, // FILL_SPECTRUM [ucOtherButtonsOptionsGrid.cs:611]
     {3, 19, "PAN+", "Pan the display to the right", "Display"}, // PAN_P5 [ucOtherButtonsOptionsGrid.cs:612]
     {3, 20, "PAN-", "Pan the display to the left", "Display"}, // PAN_M5 [ucOtherButtonsOptionsGrid.cs:613]
-    {3, 21, "Centre", "Centre the display", "Display"}, // PAN_CENTRE [ucOtherButtonsOptionsGrid.cs:614]
+    {3, 21, "Center", "Center the display", "Display"}, // PAN_CENTRE [ucOtherButtonsOptionsGrid.cs:614]
     {3, 22, "ZTB", "Zoom to band", "Display"}, // ZTB [ucOtherButtonsOptionsGrid.cs:615]
     {3, 23, "0.5x", "0.5x zoom", "Display"}, // ZOOM_0P5 [ucOtherButtonsOptionsGrid.cs:616]
     {3, 24, "1x", "1x zoom", "Display"}, // ZOOM_1 [ucOtherButtonsOptionsGrid.cs:617]
@@ -219,7 +221,7 @@ constexpr Row kRows[] = {
     {9, 1, "DB Man", "Show database manager", "Forms"}, // FORM_DBMAN [ucOtherButtonsOptionsGrid.cs:699]
     {9, 2, "Memory", "Show memory form", "Forms"}, // FORM_MEMORY [ucOtherButtonsOptionsGrid.cs:700]
     {9, 3, "AmpView", "Show ampview form", "Forms"}, // FORM_AMPVIEW [ucOtherButtonsOptionsGrid.cs:701]
-    {9, 4, "Equaliser", "Show equaliser form", "Forms"}, // FORM_EQ [ucOtherButtonsOptionsGrid.cs:702]
+    {9, 4, "Equalizer", "Show equalizer form", "Forms"}, // FORM_EQ [ucOtherButtonsOptionsGrid.cs:702]
     {9, 5, "XVTR", "Show transverter form", "Forms"}, // FORM_XVTR [ucOtherButtonsOptionsGrid.cs:703]
     {9, 6, "CWX", "Show CWX form", "Forms"}, // FORM_CWX [ucOtherButtonsOptionsGrid.cs:704]
     {9, 8, "Diversity", "Show diversity form", "Forms"}, // FORM_DIVERSITY [ucOtherButtonsOptionsGrid.cs:705]

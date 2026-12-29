@@ -6,6 +6,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-21: Receive plugins phase 2: RxPluginsFacade mirrored
+//               (read-only). Brian Sutton (W4KZO), AI-assisted via Anthropic
+//               Claude Code.
 //   2026-11-15: Recording plan Task 5: RecordingsFacade mirrored (read-only).
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-05: Band stack plan Task 4: BandStackFacade mirrored (read-only).
@@ -178,9 +181,15 @@ const char* const kMirroredClasses[] = {
     // Band stack plan Task 4 (bandStackVersion 1): the Core's band stack,
     // read-only; the bandStack.* verbs change it.
     "NereusSDR::BandStackFacade",
+    // logbookVersion 2: the state of the Core's station log, read-only;
+    // logbook.exchange.v2 changes the log.
+    "NereusSDR::LogbookFacade",
     // Recording plan Task 5 (recordingsVersion 1): the Core's recordings,
     // read-only; the recordings.* verbs change them.
     "NereusSDR::RecordingsFacade",
+    // Receive plugins phase 2 (rxPluginsVersion 1): the Core's plugins,
+    // read-only; the rxPlugins.* verbs change them.
+    "NereusSDR::RxPluginsFacade",
     // Rotor control plan Task 4b (remoteRotorControlVersion 1): the Core's
     // antenna rotor, read-only; the rotor commands change it.
     "NereusSDR::RotorLink::RotorModel",

@@ -233,6 +233,27 @@ private slots:
         QCOMPARE(slice->apfTuneHz(), 100);
         slice->setApfTuneHz(-50);
         QCOMPARE(center->value(), 550);
+
+        auto* type = page.findChild<QComboBox*>(QStringLiteral("apfTypeCombo"));
+        auto* width = page.findChild<QSlider*>(QStringLiteral("apfBandwidthSlider"));
+        auto* gain = page.findChild<QSlider*>(QStringLiteral("apfGainSlider"));
+        QVERIFY(type && width && gain);
+        QVERIFY(!type->isHidden() && !width->isHidden() && !gain->isHidden());
+        QCOMPARE(type->currentIndex(), ControlRanges::kApfTypeGaussian);
+        QCOMPARE(width->value(), 150);
+        QCOMPARE(gain->value(), 0);
+        type->setCurrentIndex(ControlRanges::kApfTypeBiQuad);
+        width->setValue(50);
+        gain->setValue(60);
+        QCOMPARE(slice->apfType(), ControlRanges::kApfTypeBiQuad);
+        QCOMPARE(slice->apfBandwidthHz(), 50);
+        QCOMPARE(slice->apfGain(), 60);
+        slice->setApfType(ControlRanges::kApfTypeMatched);
+        slice->setApfBandwidthHz(25);
+        slice->setApfGain(10);
+        QCOMPARE(type->currentIndex(), ControlRanges::kApfTypeMatched);
+        QCOMPARE(width->value(), 25);
+        QCOMPARE(gain->value(), 10);
     }
 
     // CW transmit (R-CW-43): the DSP > CW transmit controls carry their
@@ -381,13 +402,13 @@ private slots:
         active->setFmsqThresh(-60.0);
         QVERIFY(anf->isChecked());
         QCOMPARE(center->value(), model.cwPitchHz() + 120);
-        // R-CW-27: the range is the pitch plus or minus 500 and follows a
+        // R-CW-27: the range is the pitch plus or minus 250 and follows a
         // pitch change; the tune offset stays.
-        QCOMPARE(center->minimum(), model.cwPitchHz() - 500);
-        QCOMPARE(center->maximum(), model.cwPitchHz() + 500);
+        QCOMPARE(center->minimum(), model.cwPitchHz() - 250);
+        QCOMPARE(center->maximum(), model.cwPitchHz() + 250);
         model.setCwPitchHz(700);
-        QCOMPARE(center->minimum(), 200);
-        QCOMPARE(center->maximum(), 1200);
+        QCOMPARE(center->minimum(), 450);
+        QCOMPARE(center->maximum(), 950);
         QCOMPARE(center->value(), 820);
         QCOMPARE(active->apfTuneHz(), 120);
         center->setValue(750);

@@ -19,6 +19,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: The automatic notch's (ANF) Taps, Delay, Gain, Leak and
+//               Position (issue 785). J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
+//   2026-12-23 - The APF's types, tune, bandwidth and gain, from Thetis's
+//                 Setup form; the Gaussian is the default. Simo (IU3QEZ), AI-
+//                 assisted via Anthropic Claude Code.
 //   2026-12-05: Issue #813: Decimation documented as Thetis's pixel
 //               decimation; the bin width is rate / FFT size. J.J. Boyd
 //               (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -135,6 +141,59 @@ inline constexpr int kAutoAgcOffsetMaxDb = 60;
 inline constexpr int kAfGainMin = 0;
 inline constexpr int kAfGainMax = 100;
 inline constexpr int kAfGainStep = 1;
+
+// APF, the CW audio peak filter (Setup > DSP > CW and the VFO flag).
+// The four filters, by the value SetRXASPCWSelection takes and in the order
+// Thetis's type combo lists them:
+// From Thetis Project Files/Source/Console/setup.designer.cs:41323-41326 [v2.10.3.15]
+//   "Double Pole", "Matched", "Gaussian", "Bi-Quad"
+// From Thetis Project Files/Source/Console/radio.cs:1988 [v2.10.3.15]
+//   //0=double pole, 1=matched, 2=gaussain, 3=bi-quad
+inline constexpr int kApfTypeDoublePole = 0;
+inline constexpr int kApfTypeMatched = 1;
+inline constexpr int kApfTypeGaussian = 2;
+inline constexpr int kApfTypeBiQuad = 3;
+inline constexpr std::array<const char*, 4> kApfTypeNames{
+    "Double Pole", "Matched", "Gaussian", "Bi-Quad"};
+// NereusSDR default, on purpose not Thetis's (Bi-Quad, radio.cs:1989
+// [v2.10.3.15]): the Gaussian has steeper skirts and does not ring. Set
+// kApfTypeBiQuad here for Thetis's.
+inline constexpr int kApfTypeDefault = kApfTypeGaussian;
+// Tune, the offset from the CW pitch, in Hz:
+// From Thetis Project Files/Source/Console/setup.designer.cs:41299-41300 [v2.10.3.15]
+//   this.tbRX1APFTune.Maximum = 250;
+//   this.tbRX1APFTune.Minimum = -250;
+inline constexpr int kApfTuneMinHz = -250;
+inline constexpr int kApfTuneMaxHz = 250;
+// Bandwidth in Hz. radio.cs starts at 600 Hz, but Thetis's Setup form pushes
+// its own 150 before anything is heard (setup.cs:2711-2725). WDSP before
+// 2.2.0 needed the limit too: its bi-quad (iir.c calc_speak) went unstable
+// once the bandwidth passed about 1.18 times the centre frequency. WDSP
+// 2.2.0 holds that ratio to 1.
+// From Thetis Project Files/Source/Console/setup.designer.cs:41283-41290 [v2.10.3.15]
+//   this.tbRX1APFBW.Maximum = 150;
+//   this.tbRX1APFBW.Minimum = 10;
+//   this.tbRX1APFBW.Value = 150;
+inline constexpr int kApfBandwidthMinHz = 10;
+inline constexpr int kApfBandwidthMaxHz = 150;
+inline constexpr int kApfBandwidthDefaultHz = 150;
+// Gain, in Thetis's slider units (tenths of a dB, 0 to 10 dB):
+// From Thetis Project Files/Source/Console/setup.designer.cs:41268 [v2.10.3.15]
+//   this.tbDSPAudRX1APFGain.Maximum = 100;
+inline constexpr int kApfGainMin = 0;
+inline constexpr int kApfGainMax = 100;
+inline constexpr int kApfGainDefault = 0;
+// One step of a hot key or a knob (NereusSDR's own; Thetis's knobs are absolute).
+inline constexpr int kApfTuneStepHz = 10;
+inline constexpr int kApfBandwidthStepHz = 5;
+inline constexpr int kApfGainStep = 5;
+/// The linear gain WDSP takes for slider value `gain`.
+// From Thetis Project Files/Source/Console/setup.cs:17088 [v2.10.3.15]
+//   RXAPFGain = Math.Pow(10.0, (double)tbDSPAudRX1APFGain.Value / 200.0);
+inline double apfGainLinear(int gain)
+{
+    return std::pow(10.0, static_cast<double>(gain) / 200.0);
+}
 
 // SSB squelch (SSQL), the VFO flag's and the RX applet's SQL slider, in
 // slider units (0 to 100). SliceModel's ssqlThresh holds the slider value;
@@ -854,6 +913,47 @@ inline constexpr NrControl kNr1Position =
     nrChoice("nr1Position", "Position", kNrPositions, kNrPositionDefault);
 inline constexpr std::array<NrControl, 5> kNr1Controls{
     kNr1Taps, kNr1Delay, kNr1Gain, kNr1Leak, kNr1Position,
+};
+
+// The automatic notch (WDSP ANF). Thetis's ANF spinboxes, in their own units:
+// From Thetis Project Files/Source/Console/setup.designer.cs:43633-43781 [v2.10.3.15]
+//   this.udLMSANFLeak.Maximum = 1000;   this.udLMSANFLeak.Minimum = 1;   Value = 100
+//   this.udLMSANFgain.Maximum = 1000;   this.udLMSANFgain.Minimum = 1;   Value = 100
+//   this.udLMSANFdelay.Maximum = 1023;  this.udLMSANFdelay.Minimum = 1;  Value = 16
+//   this.udLMSANFtaps.Maximum = 1024;   this.udLMSANFtaps.Minimum = 1;   Value = 64
+//   (each Increment = 1)
+// and what Thetis hands WDSP for them:
+// From Thetis Project Files/Source/Console/setup.cs:8717-8730 [v2.10.3.15]
+//   console.radio.GetDSPRX(0, 0).SetANFVals(
+//       (int)udLMSANFtaps.Value,
+//       (int)udLMSANFdelay.Value,
+//       1e-6 * (double)udLMSANFgain.Value,
+//       1e-3 * (double)udLMSANFLeak.Value);
+// These defaults, and Pre-AGC (radANFPreAGC starts checked), are also what
+// WDSP creates the notch with (third_party/wdsp/src/RXA.c, create_anf: 64,
+// 16, 0.0001, 0.1, position 0), so nothing changes until a control moves.
+//
+// Position differs from Thetis on purpose: Thetis's one Pre-AGC / Post-AGC
+// choice moves ANF and every noise reduction together
+// (radANFPreAGC_CheckedChanged). Here it is ANF's own, as each noise
+// reduction's Position already is.
+inline constexpr double kAnfGainScale = 1e-6;
+inline constexpr double kAnfLeakScale = 1e-3;
+inline constexpr int kAnfPositionDefault = 0;
+inline constexpr NrControl kAnfTaps =
+    nrSlider("anfTaps", "Taps", 1, 1024, 1, 1, 1, 0, "", 64);
+inline constexpr NrControl kAnfDelay =
+    nrSlider("anfDelay", "Delay", 1, 1023, 1, 1, 1, 0, "", 16);
+inline constexpr NrControl kAnfGain =
+    nrSlider("anfGain", "Gain", 1, 1000, 1, kAnfGainScale, 1, 0, "", 100 * kAnfGainScale);
+inline constexpr NrControl kAnfLeak =
+    nrSlider("anfLeakage", "Leak", 1, 1000, 1, kAnfLeakScale, 1, 0, "", 100 * kAnfLeakScale);
+inline constexpr NrControl kAnfPosition =
+    nrChoice("anfPosition", "Position", kNrPositions, kAnfPositionDefault);
+// Not in kNoiseReductionSlots: ANF is not a noise reduction slot. The
+// catalogue lists it beside them as `anf`.
+inline constexpr std::array<NrControl, 5> kAnfControls{
+    kAnfTaps, kAnfDelay, kAnfGain, kAnfLeak, kAnfPosition,
 };
 
 // NR2 (WDSP EMNR). The popup's labels and choices, and a new slice's

@@ -24,6 +24,7 @@
 #include <QAction>
 #include <QImage>
 #include <QMenu>
+#include <QPainter>
 
 #include <limits>
 
@@ -69,10 +70,75 @@ private slots:
     void noReadingShowsDashes_data();
     void noReadingShowsDashes();
     void realLevelAfterNoReadingDisplaysAsBefore();
+    void crowdedNumeralsAreLeftOutEvenly();
+    void forwardPowerNumeralsNeverTouch();
 
 private:
     static QImage grab(SMeterWidget& w, float needleSettleDbm);
 };
+
+namespace {
+// The Forward Power scale to `top` watts with a numeral every `step` watts.
+VintageScale powerScale(int top, int step, bool thin)
+{
+    VintageScale scale;
+    scale.thinNumerals = thin;
+    for (int watts = 0; watts <= top; watts += 10) {
+        const bool major = watts % 20 == 0;
+        scale.ticks.append({watts / static_cast<float>(top), major,
+                            watts % step == 0 ? QString::number(watts) : QString()});
+    }
+    scale.bands.append({5.0f / 6.0f, 1.0f, VintageScaleBand::Color::Red});
+    return scale;
+}
+
+QImage face(const QSize& size, const VintageScale& scale)
+{
+    QImage image(size, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    QPainter p(&image);
+    VintageMeterFace::paintStatic(p, QRectF(QPointF(0, 0), size), Qt::transparent,
+                                  VintageMeterFace::theme(0), scale,
+                                  QStringLiteral("FORWARD POWER"), QStringLiteral("WATTS"));
+    return image;
+}
+} // namespace
+
+void SMeterWidgetFaceTest::crowdedNumeralsAreLeftOutEvenly()
+{
+    const auto row = [](int count, double pitch, double width) {
+        QVector<QRectF> boxes;
+        for (int i = 0; i < count; ++i) { boxes.append(QRectF(i * pitch, 0, width, 8)); }
+        return boxes;
+    };
+    const auto kept = [](const QVector<bool>& keep) {
+        QList<int> at;
+        for (int i = 0; i < keep.size(); ++i) { if (keep.at(i)) { at.append(i); } }
+        return at;
+    };
+    QCOMPARE(kept(VintageMeterFace::numeralsThatFit(row(7, 10, 8))), QList<int>({0, 1, 2, 3, 4, 5, 6}));
+    QCOMPARE(kept(VintageMeterFace::numeralsThatFit(row(13, 10, 15))), QList<int>({0, 2, 4, 6, 8, 10, 12}));
+    QCOMPARE(kept(VintageMeterFace::numeralsThatFit(row(13, 10, 35))), QList<int>({0, 4, 8, 12}));
+    // An odd one out before the last goes; the last stays.
+    QVector<QRectF> uneven = row(6, 10, 8);
+    uneven.append(QRectF(54, 0, 8, 8));
+    QCOMPARE(kept(VintageMeterFace::numeralsThatFit(uneven)), QList<int>({0, 1, 2, 3, 4, 6}));
+    QCOMPARE(kept(VintageMeterFace::numeralsThatFit(row(2, 1, 8))), QList<int>({0, 1}));
+    QVERIFY(VintageMeterFace::numeralsThatFit({}).isEmpty());
+}
+
+void SMeterWidgetFaceTest::forwardPowerNumeralsNeverTouch()
+{
+    // In the Main Panel the dial shows an even part of them, every tick kept.
+    const QSize panel(280, 140);
+    const QImage thinned = face(panel, powerScale(240, 20, true));
+    QVERIFY(thinned != face(panel, powerScale(240, 20, false)));
+    QVERIFY(thinned == face(panel, powerScale(240, 40, false))
+            || thinned == face(panel, powerScale(240, 60, false))
+            || thinned == face(panel, powerScale(240, 80, false)));
+    // A 100 W radio's all fit, so all are there.
+    QVERIFY(face(panel, powerScale(120, 20, true)) == face(panel, powerScale(120, 20, false)));
+}
 
 QImage SMeterWidgetFaceTest::grab(SMeterWidget& w, float dbm)
 {

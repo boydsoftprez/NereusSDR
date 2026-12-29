@@ -43,19 +43,23 @@
 
 #include <QtTest>
 
+#include <QCheckBox>
 #include <QHash>
 #include <QJsonObject>
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QSpinBox>
 #include <QTemporaryDir>
 
+#include <chrono>
 #include <iterator>
 
 #include "core/AppSettings.h"
 #include "core/DxClusterClient.h"
+#include "core/RadioDiscovery.h"
 #include "core/SpotSourceHost.h"
 #include "core/SliceOwnership.h"
 #include "UnusedLoopbackPort.h"
@@ -70,6 +74,8 @@
 #include "fakes/LoopbackTransport.h"
 #include "fakes/RemoteWindowHarness.h"
 #include "fakes/UpgradedCoreToken.h"
+#include "gui/MainWindow.h"
+#include "gui/SpectrumWidget.h"
 #include "gui/SpotHubDialog.h"
 #include "models/RadioModel.h"
 #include "models/SpotModeResolver.h"
@@ -96,12 +102,13 @@ std::unique_ptr<RadioModel> makeCore()
     return model;
 }
 
-void addCoreSpot(RadioModel& core, int index, const QString& call, double mhz)
+void addCoreSpot(RadioModel& core, int index, const QString& call, double mhz,
+                 const QString& source = QStringLiteral("Cluster"))
 {
     QMap<QString, QString> kvs;
     kvs[QStringLiteral("callsign")] = call;
     kvs[QStringLiteral("rx_freq")] = QString::number(mhz, 'f', 4);
-    kvs[QStringLiteral("source")] = QStringLiteral("Cluster");
+    kvs[QStringLiteral("source")] = source;
     kvs[QStringLiteral("spotter_callsign")] = QStringLiteral("W3LPL");
     kvs[QStringLiteral("comment")] = QStringLiteral("CW");
     core.spotModel()->applySpotStatus(index, kvs);
@@ -112,6 +119,19 @@ QStringList calls(const SpotModel& model)
     QStringList out;
     for (const SpotData& spot : model.spots()) {
         out.append(spot.callsign);
+    }
+    out.sort();
+    return out;
+}
+
+// The calls the window's panadapters hold as spot markers.
+QStringList overlayCalls(const MainWindow& window)
+{
+    QStringList out;
+    for (const SpectrumWidget* pan : window.findChildren<SpectrumWidget*>()) {
+        for (const SpectrumWidget::SpotMarker& marker : pan->spotMarkersForTest()) {
+            out.append(marker.callsign);
+        }
     }
     out.sort();
     return out;
@@ -521,6 +541,101 @@ private slots:
         QTRY_VERIFY(host->isEnabled());
         QTRY_VERIFY(connectBtn->isEnabled());
         QCOMPARE(host->toolTip(), QString());
+    }
+
+    // Issue 927: "Show FreeDV Reporter spots on the panadapter" takes the
+    // FreeDV Reporter spots off this window's panadapter alone and brings
+    // them back; the model keeps every spot, and the choice is saved.
+    void freeDvSpotsLeaveAndReturnToThePanadapter()
+    {
+        const QStringList both{QStringLiteral("JA1ABC"), QStringLiteral("KF7DV")};
+        const QStringList clusterOnly{QStringLiteral("JA1ABC")};
+        RadioDiscovery::clearHoldOffForTest();
+        {
+            RadioDiscovery discovery;
+            discovery.holdOffScans(std::chrono::minutes{5});
+        }
+        const auto releaseHoldOff = qScopeGuard([] { RadioDiscovery::clearHoldOffForTest(); });
+        {
+            MainWindow window({}, nullptr, MainWindow::ConnectionStartup::Deferred);
+            window.show();
+            RadioModel* model = window.radioModel();
+            addCoreSpot(*model, 1, QStringLiteral("JA1ABC"), 14.025);
+            addCoreSpot(*model, 2, QStringLiteral("KF7DV"), 14.236, QStringLiteral("FreeDV"));
+            QTRY_COMPARE(overlayCalls(window), both);
+
+            QVERIFY(QMetaObject::invokeMethod(&window, "openSpotHub"));
+            auto* hub = window.findChild<SpotHubDialog*>();
+            QVERIFY(hub);
+            auto* box = hub->findChild<QCheckBox*>(QStringLiteral("freedvSpotsOnPanadapterChk"));
+            QVERIFY(box);
+            QCOMPARE(box->text(), QStringLiteral("Show FreeDV Reporter spots on the panadapter"));
+            QVERIFY(box->isEnabled());
+            QVERIFY(box->isChecked());
+
+            box->click();
+            QCOMPARE(overlayCalls(window), clusterOnly);
+            QCOMPARE(model->spotModel()->spots().size(), 2);
+            // A new one does not appear; another source's does.
+            addCoreSpot(*model, 3, QStringLiteral("KG7DV"), 7.177, QStringLiteral("FreeDV"));
+            addCoreSpot(*model, 4, QStringLiteral("VK2XYZ"), 7.010);
+            QTRY_COMPARE(overlayCalls(window),
+                         (QStringList{QStringLiteral("JA1ABC"), QStringLiteral("VK2XYZ")}));
+            QCOMPARE(model->spotModel()->spots().size(), 4);
+            model->spotModel()->removeSpot(3);
+            model->spotModel()->removeSpot(4);
+
+            box->click();
+            QTRY_COMPARE(overlayCalls(window), both);
+            QCOMPARE(model->spotModel()->spots().size(), 2);
+            box->click();
+            QCOMPARE(overlayCalls(window), clusterOnly);
+        }
+        // Saved to the file, and the next window starts from it.
+        AppSettings saved(AppSettings::instance().filePath());
+        saved.load();
+        QCOMPARE(saved.value(QStringLiteral("FreeDvSpotsOnPanadapter")).toString(),
+                 QStringLiteral("False"));
+        MainWindow window({}, nullptr, MainWindow::ConnectionStartup::Deferred);
+        window.show();
+        addCoreSpot(*window.radioModel(), 2, QStringLiteral("KF7DV"), 14.236, QStringLiteral("FreeDV"));
+        addCoreSpot(*window.radioModel(), 1, QStringLiteral("JA1ABC"), 14.025);
+        QTRY_COMPARE(overlayCalls(window), clusterOnly);
+    }
+
+    // The same with the spots of a Core, in a real remote window; the Core
+    // keeps its spots and is not asked.
+    void freeDvSpotsOfACoreLeaveAndReturnToThePanadapter()
+    {
+        const QStringList both{QStringLiteral("JA1ABC"), QStringLiteral("KF7DV")};
+        RemoteWindowHarness h;
+        QVERIFY(h.start());
+        QAction* spotHub = h.menuAction(QStringLiteral("&Tools"), QStringLiteral("Spot &Hub..."));
+        QVERIFY(spotHub);
+        spotHub->trigger();
+        auto* hub = h.window()->findChild<SpotHubDialog*>();
+        QVERIFY(hub);
+        auto* box = hub->findChild<QCheckBox*>(QStringLiteral("freedvSpotsOnPanadapterChk"));
+        QVERIFY(box);
+        // This window's own choice: it never waits for the Core.
+        QVERIFY(box->isEnabled());
+        QVERIFY(box->isChecked());
+
+        addCoreSpot(h.station(), 1, QStringLiteral("JA1ABC"), 14.025);
+        addCoreSpot(h.station(), 2, QStringLiteral("KF7DV"), 14.236, QStringLiteral("FreeDV"));
+        QAction* connect = h.menuAction(QStringLiteral("&Radio"), QStringLiteral("&Connect"));
+        QVERIFY(connect && connect->isEnabled());
+        connect->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(h.client()->isHandshakeComplete(), 10000);
+        QTRY_COMPARE(overlayCalls(*h.window()), both);
+
+        box->click();
+        QCOMPARE(overlayCalls(*h.window()), QStringList{QStringLiteral("JA1ABC")});
+        QCOMPARE(h.remoteModel()->spotModel()->spots().size(), 2);
+        QCOMPARE(h.remoteModel()->spotTableModel()->rowCount(), 2);
+        QCOMPARE(h.station().spotModel()->spots().size(), 2);
+        box->click();
+        QTRY_COMPARE(overlayCalls(*h.window()), both);
     }
 
 private:

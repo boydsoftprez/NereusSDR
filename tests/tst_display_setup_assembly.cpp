@@ -23,6 +23,8 @@
 #include <QSpinBox>
 #include "models/PanadapterModel.h"
 #include <QSlider>
+#include <QImage>
+#include <QTemporaryDir>
 #include <QStackedWidget>
 #include <QTreeWidget>
 #include "core/AppSettings.h"
@@ -870,6 +872,40 @@ private slots:
         pan0.setSpectrumRenderMode(0);
         QVERIFY(!speed->isEnabled());
         QVERIFY(!speedValue->isEnabled());
+    }
+
+    // Opacity with no background: its slider and number are off together, and
+    // on together once there is a picture to use it on.
+    void opacityIsOffAsAWholeWithoutABackground() {
+        SpectrumWidget pan;
+        pan.setPanIndex(0); pan.loadSettings();
+        RadioModel model;
+        model.setSpectrumWidget(&pan);
+        SetupDialog dialog(&model);
+        dialog.setPanWidgetsProvider([&pan] { return QList<SpectrumWidget*>{&pan}; });
+        dialog.setDisplayPanIndex(0);
+        QWidget* page = selected(dialog, QStringLiteral("View"));
+        QVERIFY(page);
+        dialog.show();
+        QCoreApplication::processEvents();
+        auto* slider = qobject_cast<QSlider*>(byId(page, QStringLiteral("display.view.backgroundOpacity")));
+        QVERIFY(slider);
+        auto* number = slider->parentWidget()->findChild<QSpinBox*>();
+        QVERIFY(number);
+        QVERIFY(!number->isEnabled());
+        QVERIFY(!slider->isEnabled());
+        QTemporaryDir pictures;
+        QImage picture(8, 8, QImage::Format_ARGB32);
+        picture.fill(Qt::blue);
+        const QString path = pictures.filePath(QStringLiteral("background.png"));
+        QVERIFY(picture.save(path));
+        pan.setBackgroundEnabled(true);
+        pan.setBackgroundImagePath(path);
+        QTRY_VERIFY(slider->isEnabled() && number->isEnabled());
+        pan.setBackgroundEnabled(false);
+        QTRY_VERIFY(!slider->isEnabled() && !number->isEnabled());
+        pan.setBackgroundEnabled(true);
+        QTRY_VERIFY(slider->isEnabled() && number->isEnabled());
     }
 
     void multimeterKeepsHiddenLegacyNumbersOutOfTheApprovedVisibleInventory() {

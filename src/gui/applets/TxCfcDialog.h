@@ -103,6 +103,7 @@
 
 #include <QCloseEvent>
 #include <QDialog>
+#include <QElapsedTimer>
 #include <functional>
 #include <QPointer>
 #include <QShowEvent>
@@ -127,7 +128,9 @@ class QAbstractSpinBox;
 namespace NereusSDR {
 
 class ParametricEqWidget;
+class AudioTools;
 class EqEditHistory;
+class RadioModel;
 class TransmitModel;
 class TxChannel;
 
@@ -167,6 +170,13 @@ public:
     // them); empty hides the note.
     void setBarChartUnavailable(const QString& reason);
     QLabel* barChartReasonLabel() const { return m_barChartReasonLabel; }
+
+    // Live transmit spectrum behind both curves (NereusSDR-original): the
+    // one the TX equalizer shows, read through AudioTools, so it is the
+    // same in a local and a remote window. Off each time the window is
+    // made, as in the equalizer. A reason (an older Core) disables it.
+    void setLiveSpectrumSource(RadioModel* radio);
+    void setLiveSpectrumUnavailable(const QString& reason);
 
     // Setup publication (CFC band editor): a remote window's route to the
     // Core's cfc.setProfile command. With both hooks set and available()
@@ -293,6 +303,10 @@ private slots:
     void syncFromModel();
 
 private:
+    QWidget* buildSpectrumRow();
+    // Drops the live and held traces; the choice to show them stays.
+    void clearSpectrum();
+    void updateSpectrumTimer();
     void buildUi();
     void wireSignals();
     void seedWidgetsFromTransmitModel();
@@ -401,6 +415,14 @@ private:
     // Parity Task 33: a remote window's bar chart source and its note.
     std::function<void(bool)> m_stationBarChart;
     QLabel*         m_barChartReasonLabel = nullptr;
+    // Live transmit spectrum.
+    QPointer<RadioModel> m_radio;
+    QPointer<AudioTools> m_audioTools;
+    QWidget*        m_spectrumRow      = nullptr;
+    QCheckBox*      m_spectrumShow     = nullptr;
+    QLabel*         m_spectrumStatus   = nullptr;
+    QTimer*         m_spectrumTimer    = nullptr;
+    QElapsedTimer   m_spectrumAge;
     // Setup publication (CFC band editor): the remote command route.
     void sendPendingStationProfile();
     void clearStationProfileInFlight();

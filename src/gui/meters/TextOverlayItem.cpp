@@ -51,6 +51,9 @@
 //                 meter data source tokens, %group%, and %precis=N% for the
 //                 whole line. Unknown text such as %1 stays as written.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - The RxTxSwap panel fills the item's whole box. Found and
+//                 first fixed by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 // --- From MeterManager.cs ---
@@ -439,15 +442,11 @@ QColor TextOverlayItem::panelColour() const
     return withAlpha(c, flipFade ? m_panelFadeValue : ContentFade::kUndimmedLevel);
 }
 
-// The panel is the item's width wide and padding * width tall (Thetis
-// sizes the item SpacerPadding high, MeterManager.cs:27565
-// [v2.10.3.15]); it stops at the item's bottom edge, as LEDItem's does.
+// The panel is the item's whole box: x, y, w and h of the item.
+// From Thetis MeterManager.cs:34167-34173 [v2.10.3.15]
 QRect TextOverlayItem::swapPanelRect(int widgetW, int widgetH) const
 {
-    QRect rect = pixelRect(widgetW, widgetH);
-    const int height = qRound(static_cast<double>(rect.width()) * static_cast<double>(m_padding));
-    rect.setHeight(std::clamp(height, 0, rect.height()));
-    return rect;
+    return pixelRect(widgetW, widgetH);
 }
 
 QFont TextOverlayItem::swapFont(bool tx, const QPaintDevice* device, int widgetW) const

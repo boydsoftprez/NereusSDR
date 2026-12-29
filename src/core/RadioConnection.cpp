@@ -5,6 +5,12 @@
 // implemented from the Thetis console.cs interface specification.
 //
 // Modification history (NereusSDR):
+//   2026-12-26 - noteSending: the first send after a stop of the whole
+//                program cuts the transmit. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
+//   2026-12-26 - letPostedCallsRunBeforeNextRead, so an unkey never waits
+//                behind received packets. J.J. Boyd (KG4VCF), AI-assisted
+//                via Anthropic Claude Code.
 //   2026-10-27: Add approved remote CW hold/activity integration for
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-27: Propose unused isolated CW bridge RED bootstrap for
@@ -24,6 +30,9 @@
 #include "P1RadioConnection.h"
 #include "P2RadioConnection.h"
 #include "LogCategories.h"
+
+#include <QAbstractEventDispatcher>
+#include <QThread>
 
 #include <algorithm>
 
@@ -66,6 +75,45 @@ void RadioConnection::cutTransmit()
                               Qt::QueuedConnection);
 }
 
+void RadioConnection::noteSending()
+{
+    using Time = ProgramStopWatch::Time;
+    if (!isConnected()) {
+        m_lastSend.store(kNotSent, std::memory_order_relaxed);
+        return;
+    }
+    const Time::rep now = m_sendClock().time_since_epoch().count();
+    const auto gapSince = [now](Time::rep last) {
+        return last == kNotSent ? Time::duration::zero() : Time::duration(now - last);
+    };
+    if (gapSince(m_lastSend.load(std::memory_order_acquire)) < kSendGapEndsTransmit) {
+        m_lastSend.store(now, std::memory_order_release);
+        return;
+    }
+    Time::duration gap;
+    bool cutHere = false;
+    {
+        // The other sending thread may have found the gap too. The cut is set
+        // before the time, so a thread that reads the new time sees the cut.
+        const std::lock_guard lock(m_sendGapMutex);
+        gap = gapSince(m_lastSend.load(std::memory_order_relaxed));
+        if (gap < kSendGapEndsTransmit) { return; }
+        cutHere = !m_transmitCut.exchange(true, std::memory_order_acq_rel);
+        m_lastSend.store(now, std::memory_order_release);
+    }
+    qCInfo(lcConnection) << "Nothing went to the radio for about"
+                         << std::chrono::duration_cast<std::chrono::milliseconds>(gap).count()
+                         << "ms; it goes on unkeyed";
+    if (cutHere) {
+        if (QThread::currentThread() == thread()) {
+            applyTransmitCut();
+        } else {
+            QMetaObject::invokeMethod(this, [this]() { applyTransmitCut(); }, Qt::QueuedConnection);
+        }
+    }
+    emit transmitCutAfterSendGap();
+}
+
 std::shared_ptr<RemoteCwSafetyState> RadioConnection::remoteCwSafetyState() const
 {
     return m_remoteCwSafetyState;
@@ -101,6 +149,31 @@ void RadioConnection::applyRemoteRfHold()
     // Concrete connections prompt their existing control-bank paths.
 }
 
+// ---------------------------------------------------------------------------
+// letPostedCallsRunBeforeNextRead (2026-12-26). NereusSDR-original.
+//
+// Returning from onReadyRead is not enough on Windows. Qt's dispatcher there
+// (QEventDispatcherWin32::processEvents, Qt 6.11.0) delivers posted calls
+// once at its top, then handles window messages until none is left, and the
+// socket's next read arrives as one of those messages for as long as
+// datagrams wait. An unkey posted while packets came faster than this thread
+// read them waited until the flood ended (8.3 s on Protocol 1, 117 s on
+// Protocol 2, measured 2026-12-26).
+//
+// interrupt() only sets a flag and wakes the thread. processEvents then
+// returns to QThread's event loop, which calls it again, and posted calls go
+// first. The socket's message, or the one that re-arms it, stays queued, so
+// the rest is read without a new arrival. On Linux and macOS a connection
+// thread's dispatcher delivers posted calls on every pass already; there this
+// costs one extra pass that does not wait.
+// ---------------------------------------------------------------------------
+void RadioConnection::letPostedCallsRunBeforeNextRead()
+{
+    if (QAbstractEventDispatcher* dispatcher = QAbstractEventDispatcher::instance()) {
+        dispatcher->interrupt();
+    }
+}
+
 void RadioConnection::clearTransmitCut()
 {
     if (m_transmitCut.exchange(false, std::memory_order_acq_rel)) {
@@ -114,6 +187,17 @@ void RadioConnection::applyTransmitCut()
     qCWarning(lcConnection) << "Transmit cut: MOX and the T/R relay off";
     setMox(false);
     setTrxRelay(false);
+}
+
+void RadioConnection::applyReceiverUpdate(const ReceiverUpdate& update)
+{
+    for (const auto& [receiver, hz] : update.frequencies) {
+        setReceiverFrequency(receiver, hz);
+    }
+    if (update.vfoHzBySlot) { setReceiverVfoFrequencies(*update.vfoHzBySlot); }
+    if (update.alexRxBpf) { setAlexRxBpf(*update.alexRxBpf); }
+    if (update.slotMask) { setLiveReceiverSlots(*update.slotMask); }
+    if (update.receiverCount) { setActiveReceiverCount(*update.receiverCount); }
 }
 
 // ---------------------------------------------------------------------------
@@ -170,6 +254,7 @@ void RadioConnection::setState(ConnectionState newState)
             m_publishedOcByte  = -1;
             m_publishedOcBand  = -1;
             m_publishedOcKeyed = -1;
+            m_publishedDxOutputs = -1;
             // CW transmit (2026-10-26): no status comes now, so the radio's
             // key reads up; a key still held reads down again on the first
             // status after a reconnect.

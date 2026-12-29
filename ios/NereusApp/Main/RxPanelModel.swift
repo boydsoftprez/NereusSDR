@@ -51,8 +51,8 @@ final class RxPanelModel: ObservableObject {
         let text: String
         let lowHz: Int64
         let highHz: Int64
-        /// The slice's filter is this preset's, within 50 Hz at each edge
-        /// (the desktop RX applet's match).
+        /// The slice's filter is on this preset, and on no other
+        /// (``RxPanelModel/closestPreset(_:low:high:)``).
         let lit: Bool
 
         var id: Int { slot }
@@ -195,8 +195,31 @@ final class RxPanelModel: ObservableObject {
     static let filterEdgeOrderText = "The low edge must be at least 10 Hz below the high edge."
     /// The mirrored object that says which models the Core can run.
     static let dspAssetsKey = "dspAssets"
-    /// Two edges this close are the same preset (the desktop RX applet's rule).
+    /// A filter is on a preset only when both edges are this close (the
+    /// desktop RX applet's rule).
     static let presetToleranceHz: Int64 = 50
+
+    /// The place in `presets` of the one the filter `low` to `high` is on:
+    /// the closest of those within ``presetToleranceHz``, the first of two as
+    /// close, or nil when none is, as the desktop picks it. CW's narrow
+    /// presets are closer together than that, so several can be within it.
+    static func closestPreset(_ presets: [StationCatalog.FilterPreset], low: Int64?, high: Int64?) -> Int? {
+        guard let low, let high else {
+            return nil
+        }
+        var closest: (place: Int, off: Int64)?
+        for (place, preset) in presets.enumerated() {
+            let lowOff = abs(low - Int64(preset.lowHz.rounded())), highOff = abs(high - Int64(preset.highHz.rounded()))
+            guard lowOff <= presetToleranceHz, highOff <= presetToleranceHz else {
+                continue
+            }
+            if let best = closest, best.off <= lowOff + highOff {
+                continue
+            }
+            closest = (place, lowOff + highOff)
+        }
+        return closest?.place
+    }
 
     // What the panel shows.
     @Published private(set) var sliceLetter: String?
@@ -222,6 +245,9 @@ final class RxPanelModel: ObservableObject {
     @Published private(set) var note: String?
     /// Why a control whose property this Core does not mirror is greyed.
     @Published private(set) var olderCore: Set<String> = []
+
+    /// The slice's receive plugin, beside the noise buttons.
+    let fx: FxModel
 
     private let store: MirrorStore
     /// The band's slices: the panel follows the active one. On the iPad
@@ -253,6 +279,7 @@ final class RxPanelModel: ObservableObject {
         self.catalogFeed = catalogFeed
         self.commands = commands
         self.captureSender = captureSender
+        fx = FxModel(store: store, slices: slices, commands: commands)
         activeWatch = slices.$activeSliceId.sink { [weak self] next in
             if let self, let target = self.nnrWarningTarget, next != target.sliceId {
                 self.nnrWarningAuthority?.revoke()
@@ -285,6 +312,7 @@ final class RxPanelModel: ObservableObject {
             return
         }
         self.slices = slices
+        fx.follow(slices)
         activeWatch = slices.$activeSliceId.sink { [weak self] next in
             if let self, let target = self.nnrWarningTarget, next != target.sliceId {
                 self.nnrWarningAuthority?.revoke()
@@ -617,13 +645,10 @@ final class RxPanelModel: ObservableObject {
         set(\.filterLowHz, low)
         set(\.filterHighHz, high)
         let presets = catalog?.offeredFilterPresets(forMode: mode) ?? []
-        set(\.presets, presets.map { preset in
-            let presetLow = Int64(preset.lowHz.rounded())
-            let presetHigh = Int64(preset.highHz.rounded())
-            let lit = low.map { abs($0 - presetLow) <= Self.presetToleranceHz } == true
-                && high.map { abs($0 - presetHigh) <= Self.presetToleranceHz } == true
-            return Preset(slot: preset.slot, name: preset.label, text: BandSlice.widthText(hz: preset.highHz - preset.lowHz),
-                          lowHz: presetLow, highHz: presetHigh, lit: lit)
+        let on = Self.closestPreset(presets, low: low, high: high)
+        set(\.presets, presets.enumerated().map { place, preset in
+            Preset(slot: preset.slot, name: preset.label, text: BandSlice.widthText(hz: preset.highHz - preset.lowHz),
+                   lowHz: Int64(preset.lowHz.rounded()), highHz: Int64(preset.highHz.rounded()), lit: place == on)
         })
 
         var noise: [Noise] = []

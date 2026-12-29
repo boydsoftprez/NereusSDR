@@ -124,6 +124,158 @@ private slots:
         QCOMPARE(bar.width(), windowWidth);
     }
 
+    // In a narrow window the profile badge floats over the left end of the
+    // bar. The startup wait gets its room, as the prompt above does; the
+    // rates, which would push the volume sliders about, end before it.
+    void narrowBarKeepsTheConnectionTextClearOfTheProfileBadge() {
+        WorkspacePreview::setEnabledForTest(true);
+        const auto restore = qScopeGuard([] { WorkspacePreview::setEnabledForTest(false); });
+        AudioEngine engine;
+        QWidget host;
+        TitleBar bar(&engine, &host);
+        ConnectionSegment* segment = bar.connectionSegment();
+        QLabel* title = nullptr;
+        for (QLabel* label : bar.findChildren<QLabel*>(QString(), Qt::FindDirectChildrenOnly)) {
+            if (label->text() == QStringLiteral("NereusSDR")) { title = label; }
+        }
+        QVERIFY(title);
+        segment->setState(ConnectionState::Connected);
+        const int windowWidth = bar.sizeHint().width();
+        host.resize(2 * windowWidth, bar.height());
+        bar.resize(host.size());
+        host.show();
+        ProfileRailDock dock(nullptr, title, &host, &bar);
+        dock.show();
+        bar.resize(windowWidth, bar.height());
+        const auto badgeOver = [&] { return dock.isVisible() && dock.x() < segment->geometry().right(); };
+        // While there is room the badge has a place of its own; narrow the
+        // bar until it floats over the segment.
+        for (int width = windowWidth; width > 0 && !badgeOver(); width -= 10) {
+            bar.resize(width, bar.height());
+            QCoreApplication::processEvents();
+        }
+        QTRY_VERIFY(badgeOver());
+        const bool stackedBefore = bar.volumeStacked();
+        segment->setRates(125.9, 0.4);
+        segment->setRttMs(12);
+        QTRY_VERIFY(segment->coveredFrom() >= 0);
+        QVERIFY(segment->x() + segment->coveredFrom() < dock.x());
+        segment->grab();
+        QVERIFY2(segment->textRightForTest() <= segment->coveredFrom(), qPrintable(
+            QStringLiteral("text ends at %1, badge at %2").arg(segment->textRightForTest())
+                .arg(segment->coveredFrom())));
+        QCOMPARE(bar.volumeStacked(), stackedBefore);
+
+        segment->setState(ConnectionState::Disconnected);
+        segment->setStartupWaitText(QStringLiteral("Waiting for radio"));
+        QTRY_VERIFY(!badgeOver());
+        QTRY_COMPARE(segment->coveredFrom(), -1);
+        segment->grab();
+        const QFontMetrics metrics(WorkspacePreview::readableFont(
+            QFont(QStringLiteral("SF Mono"), 10, QFont::DemiBold), segment), segment);
+        QVERIFY(segment->textRightForTest() >= 25 + metrics.horizontalAdvance(QStringLiteral("Waiting for radio")));
+    }
+
+    // The link readings are drawn whole or not at all, and which ones show
+    // depends on the room, not on the numbers of the moment.
+    void linkReadingsAreWholeAtEveryWidth() {
+        ConnectionSegment small;
+        ConnectionSegment large;
+        for (ConnectionSegment* segment : {&small, &large}) { segment->setState(ConnectionState::Connected); }
+        small.setRates(9.3, 0.1);
+        small.setRttMs(2);
+        large.setRates(88.8, 48.8);
+        large.setRttMs(88);
+        const QString up = QChar(0x25B2) + QStringLiteral(" 48.8 Mbps");
+        const QString trip = QStringLiteral("88 ms");
+        const QString down = QChar(0x25BC) + QStringLiteral(" 88.8 Mbps");
+        const QString pip(QChar(0x25CF));
+        const QStringList allowed{QString(), down, trip + QLatin1Char(' ') + down,
+                                  trip + QLatin1Char(' ') + down + QLatin1Char(' ') + pip,
+                                  QStringList{up, trip, down, pip}.join(QLatin1Char(' '))};
+        for (int width = 0; width <= 400; ++width) {
+            const QString text = large.localTextForWidth(width);
+            QVERIFY2(allowed.contains(text) || text == pip || text == trip
+                         || text == trip + QLatin1Char(' ') + pip
+                         || text == down + QLatin1Char(' ') + pip,
+                     qPrintable(QStringLiteral("%1 px: %2").arg(width).arg(text)));
+            QCOMPARE(small.localTextForWidth(width).count(QLatin1Char(' ')), text.count(QLatin1Char(' ')));
+        }
+        // At its own size the segment draws every reading, and no reading
+        // changes that size.
+        QCOMPARE(small.sizeHint(), large.sizeHint());
+        large.resize(large.sizeHint());
+        large.grab();
+        QVERIFY(large.localTextForWidth(large.width() - 31) == allowed.last());
+        QVERIFY(large.textRightForTest() <= large.width());
+    }
+
+    // With the window wide enough the whole line stands clear of the badge.
+    void linkReadingsAreWholeBesideTheProfileBadge() {
+        WorkspacePreview::setEnabledForTest(true);
+        const auto restore = qScopeGuard([] { WorkspacePreview::setEnabledForTest(false); });
+        AudioEngine engine;
+        QWidget host;
+        TitleBar bar(&engine, &host);
+        ConnectionSegment* segment = bar.connectionSegment();
+        QLabel* title = nullptr;
+        for (QLabel* label : bar.findChildren<QLabel*>(QString(), Qt::FindDirectChildrenOnly)) {
+            if (label->text() == QStringLiteral("NereusSDR")) { title = label; }
+        }
+        QVERIFY(title);
+        segment->setState(ConnectionState::Connected);
+        segment->setRates(18.7, 0.4);
+        segment->setRttMs(17);
+        host.resize(1366, bar.height());
+        bar.resize(host.size());
+        host.show();
+        ProfileRailDock dock(nullptr, title, &host, &bar);
+        dock.show();
+        QTRY_VERIFY(dock.isVisible());
+        QTRY_COMPARE(segment->coveredFrom(), -1);
+        QTRY_VERIFY(segment->width() >= segment->sizeHint().width());
+        QVERIFY(segment->localTextForWidth(segment->width() - 31).contains(QStringLiteral("18.7 Mbps")));
+        QVERIFY(segment->localTextForWidth(segment->width() - 31).contains(QStringLiteral("0.4 Mbps")));
+    }
+
+    // The stacked PC and RADIO number boxes are inside the bar, edges too.
+    void stackedVolumeBoxesAreWhole() {
+        for (const bool look : {true, false}) {
+            WorkspacePreview::setEnabledForTest(look);
+            const auto restore = qScopeGuard([] { WorkspacePreview::setEnabledForTest(false); });
+            AudioEngine engine;
+            QWidget host;
+            TitleBar bar(&engine, &host);
+            const int full = 2 * bar.sizeHint().width();
+            bar.resize(full, bar.height());
+            host.resize(bar.size());
+            if (look) { WorkspacePreview::themeSubtree(&host); }
+            host.show();
+            for (int width = full; width > 100 && !bar.volumeStacked(); width -= 20) {
+                bar.resize(width, bar.height());
+                QCoreApplication::processEvents();
+            }
+            QVERIFY(bar.volumeStacked());
+            QCoreApplication::processEvents();
+            auto* group = bar.findChild<QWidget*>(QStringLiteral("headerVolumeGroup"));
+            QVERIFY(group);
+            int boxes = 0;
+            QRect above;
+            for (QLabel* label : group->findChildren<QLabel*>()) {
+                if (!label->property("nereusHeaderReadoutStacked").toBool()) { continue; }
+                ++boxes;
+                QVERIFY2(label->visibleRegion().boundingRect() == label->rect(),
+                         qPrintable(QStringLiteral("box %1 of %2 px high shows %3").arg(boxes)
+                             .arg(label->height()).arg(label->visibleRegion().boundingRect().height())));
+                const QRect box(label->mapTo(&bar, QPoint(0, 0)), label->size());
+                QVERIFY(bar.rect().contains(box));
+                QVERIFY(!box.intersects(above));
+                above = box;
+            }
+            QCOMPARE(boxes, 2);
+        }
+    }
+
     void fullVolumeFitsBothReadoutFormsAfterReapplication() {
         WorkspacePreview::setEnabledForTest(true);
         QWidget host;
@@ -144,7 +296,11 @@ private slots:
             QCoreApplication::processEvents();
             const QFontMetrics metrics(readout->font(), readout);
             QVERIFY(readout->width() >= metrics.horizontalAdvance(readout->text()) + 6);
-            QVERIFY(readout->height() >= metrics.height() + (stacked ? 2 : 4));
+            // Stacked, two boxes share the bar: room for whole digits and both
+            // edges (stackedVolumeBoxesAreWhole has the bar itself).
+            QVERIFY(readout->height() >= (stacked
+                ? metrics.tightBoundingRect(QStringLiteral("0123456789")).height() + 4
+                : metrics.height() + 4));
         }
         WorkspacePreview::setEnabledForTest(false);
         HeaderVolumeStyle::applyForm(button, word, slider, readout, true, 0,

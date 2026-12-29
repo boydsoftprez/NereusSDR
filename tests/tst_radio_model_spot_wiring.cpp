@@ -27,7 +27,9 @@
 #include <QSignalSpy>
 
 #include "models/RadioModel.h"
+#include "fakes/WsjtxPackets.h"
 #include "models/SpotModel.h"
+#include "models/SpotModeResolver.h"
 #include "models/FreeDVStationModel.h"
 #include "models/RxDecodeModel.h"
 #include "core/DxClusterClient.h"
@@ -161,6 +163,90 @@ private slots:
         QCOMPARE(spy.count(), 1);
         QCOMPARE(model.spotModel()->spots().first().source,
                  QStringLiteral("WSJT-X"));
+    }
+
+    // A decode's text does not name its mode; the spot has it from WSJT-X's
+    // status. In a remote window too, which listens to its own WSJT-X.
+    void wsjtxDecodeKeepsItsMode_data()
+    {
+        QTest::addColumn<bool>("remote");
+        QTest::addColumn<double>("dialHz");
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<int>("clicked");
+        for (const bool remote : {false, true}) {
+            const char* const where = remote ? "remote" : "local";
+            QTest::addRow("%s FT8 40 m", where) << remote << 7074000.0 << "FT8" << int(DSPMode::DIGU);
+            QTest::addRow("%s FT4 20 m", where) << remote << 14080000.0 << "FT4" << int(DSPMode::DIGU);
+            // Not in the click's table: by the band plan, as before.
+            QTest::addRow("%s Q65 6 m", where) << remote << 50275000.0 << "Q65" << int(DSPMode::USB);
+        }
+    }
+    void wsjtxDecodeKeepsItsMode()
+    {
+        QFETCH(bool, remote);
+        QFETCH(double, dialHz);
+        QFETCH(QString, mode);
+        QFETCH(int, clicked);
+        RadioModel model(remote ? RadioModel::Role::Remote : RadioModel::Role::Local);
+        model.wsjtx()->processPacketForTest(Test::wsjtxPacket(1, [&](QDataStream& out) {
+            out << quint64(dialHz);
+            Test::putText(out, mode);
+        }));
+        model.wsjtx()->processPacketForTest(Test::wsjtxPacket(2, [](QDataStream& out) {
+            out << quint8(1) << quint32(61680000) << qint32(5) << double(0.4) << quint32(1320);
+            Test::putText(out, QStringLiteral("~"));
+            Test::putText(out, QStringLiteral("CQ JA1MZK PM95"));
+            out << quint8(0) << quint8(0);
+        }));
+        QCOMPARE(model.spotModel()->spots().size(), 1);
+        const SpotData spot = model.spotModel()->spots().first();
+        QCOMPARE(spot.mode, mode);
+        const auto dsp = SpotModeResolver::dspModeForSpot(spot);
+        QVERIFY(dsp.has_value());
+        QCOMPARE(int(*dsp), clicked);
+        QCOMPARE(model.rxDecodeModel()->decodes().first().mode, mode);
+    }
+
+    // PSK Reporter gets the mode WSJT-X named, and nothing until it has named
+    // one. The client has no server here, so nothing can leave this computer.
+    void wsjtxDecodeIsReportedInItsMode_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::newRow("FT8") << QStringLiteral("FT8");
+        QTest::newRow("FT4") << QStringLiteral("FT4");
+        QTest::newRow("no status yet") << QString();
+    }
+    void wsjtxDecodeIsReportedInItsMode()
+    {
+        QFETCH(QString, mode);
+        RadioModel model;
+        PskReporterClient* const psk = model.pskReporter();
+        psk->setServerHost(QString());
+        QVERIFY(!psk->hasServerHost());
+        psk->setIdentity(QStringLiteral("Q0RX"), QStringLiteral("AA00aa"), QStringLiteral("test"));
+        psk->setAutoSendIntervalSec(PskReporterClient::kReportingIntervalSec);
+        QVERIFY(psk->isAutoSendActive());
+
+        if (!mode.isEmpty()) {
+            model.wsjtx()->processPacketForTest(Test::wsjtxPacket(1, [&](QDataStream& out) {
+                out << quint64(14080000);
+                Test::putText(out, mode);
+            }));
+        }
+        model.wsjtx()->processPacketForTest(Test::wsjtxPacket(2, [](QDataStream& out) {
+            out << quint8(1) << quint32(61680000) << qint32(5) << double(0.4) << quint32(1320);
+            Test::putText(out, QStringLiteral("~"));
+            Test::putText(out, QStringLiteral("CQ JA1MZK PM95"));
+            out << quint8(0) << quint8(0);
+        }));
+        QCOMPARE(model.rxDecodeModel()->decodes().size(), 1);
+
+        const QVector<DxSpot> queued = psk->parseDatagramForTest(psk->buildDatagramForTest());
+        QCOMPARE(queued.size(), mode.isEmpty() ? 0 : 1);
+        if (!mode.isEmpty()) {
+            QCOMPARE(queued.first().dxCall, QStringLiteral("JA1MZK"));
+            QCOMPARE(queued.first().comment, mode);  // the parser puts the mode there
+        }
     }
 
     void wsjtxDecodeAppliesToRxDecodeModel()

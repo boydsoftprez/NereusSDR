@@ -160,6 +160,8 @@ private:
     // Guarded by m_inputProducer. Sized for the largest record at
     // construction, so pushInput on the DSP thread never grows it.
     std::vector<float> m_pushScratch = std::vector<float>(kMaxRecordFloats);
+    // pushOutput's: only the decoder thread writes the output ring.
+    std::vector<float> m_outputScratch = std::vector<float>(kMaxRecordFloats);
 
     std::atomic<quint32> m_epoch{0};
     std::atomic<quint32> m_receiveRevision{0};

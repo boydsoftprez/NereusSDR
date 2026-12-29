@@ -36,6 +36,8 @@
 #include <QCheckBox>
 #include <QLabel>
 #include <QPushButton>
+#include <QLineEdit>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QSpinBox>
 
@@ -45,6 +47,7 @@
 #include "core/RadioStatus.h"
 #include "core/StepAttenuatorController.h"
 #include "gui/SetupDialog.h"
+#include "core/wavelog/WavelogSync.h"
 #include "gui/setup/DspSetupPages.h"
 #include "gui/setup/PaSetupPages.h"
 #include "gui/setup/TransmitSetupPages.h"
@@ -116,6 +119,29 @@ private slots:
     // 3. A late-built page still sees live state.
     void lazily_realized_page_reads_live_controller_state();
     void lazily_realized_page_persists_edits_to_appsettings();
+
+    // The live radio updates are this window's, not the dialog's.
+    void wavelog_session_outlives_setup()
+    {
+        RadioModel model;
+        WavelogSync sync([]() -> std::optional<WavelogRadio> { return std::nullopt; });
+        sync.configure("https://log.example.org", "Desk", "fake-test-key", true);
+        {
+            SetupDialog dialog(&model, nullptr, &sync);
+            QWidget* page = dialog.realizePageForTest(QStringLiteral("Wavelog"));
+            QVERIFY(page);
+            auto* key = page->findChild<QLineEdit*>("wavelogKey");
+            auto* name = page->findChild<QLineEdit*>("wavelogRadioName");
+            QVERIFY(key && name);
+            QCOMPARE(key->echoMode(), QLineEdit::Password);
+            QVERIFY(key->text().isEmpty());
+            name->setText("Shack");
+            emit name->editingFinished();
+            QCOMPARE(sync.name(), QString("Shack"));
+        }
+        QVERIFY(sync.wanted());
+        QCOMPARE(sync.key(), QString("fake-test-key"));
+    }
 
     // 4. Cross-page wiring survives the split.
     void pa_reset_realizes_the_values_page_on_demand();

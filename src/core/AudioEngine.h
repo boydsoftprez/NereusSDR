@@ -21,6 +21,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: setVaxTxGain now changes the transmitted audio. Bug found
+//               and first fixed by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 //   2026-11-16: The microphone clip tap (recording plan Task 12):
 //               setTxMicClipTap / drainTxMicClipTap, a copy of what
 //               pullTxMic hands the transmitter, for recording a voice
@@ -204,8 +207,7 @@
 //                 m_vaxMuted[1..4], m_vaxTxGain plus setters/getters/change-
 //                 signals. rxBlockReady now skips the push entirely when a
 //                 channel is muted and applies gain via a thread_local scratch
-//                 buffer when gain != 1.0f. TX gain is storage-only pending
-//                 Phase 3M TX pull wiring. Matches VaxApplet control-wiring
+//                 buffer when gain != 1.0f. Matches VaxApplet control-wiring
 //                 rows in docs/architecture/2026-04-19-vax-design.md §6.4.
 //   2026-04-27 — Phase 3M-1b E.3 by J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code. Adds txMonitorBlockReady(samples,frames)
@@ -1332,8 +1334,8 @@ public:
 
     /// TX-monitor block consumer. Called via Qt::DirectConnection from
     /// TxChannel::sip1OutputReady on the transmit thread (TxWorkerThread).
-    /// When monitor is enabled, converts the mono block from the transmit
-    /// channel's output rate (setTxMonitorSampleRate) to the mix rate and
+    /// When monitor is enabled, converts the mono block from the
+    /// monitor's rate (setTxMonitorSampleRate) to the mix rate and
     /// queues it for the DSP thread, which expands it to interleaved
     /// stereo (L=R) and accumulates it into MasterMixer at
     /// kTxMonitorSlotId at its next drain (pumpTxMonitorHandoff), so the
@@ -1352,9 +1354,15 @@ public:
     /// Plan: 3M-1b E.3. Pre-code review §4.3 + §4.4.
     void txMonitorBlockReady(const float* samples, int frames);
 
+    /// TX Audio Check: a block of processed audio that was not transmitted,
+    /// from TxChannel::checkMonitorReady on the transmit thread. Plays as
+    /// txMonitorBlockReady plays MON, but does not need MON to be on. Same
+    /// DirectConnection contract. Receivers are not muted or turned down.
+    void txCheckMonitorBlockReady(const float* samples, int frames);
+
     /// The sample rate of the blocks txMonitorBlockReady receives: the
-    /// transmit channel's output rate, 192 kHz on Protocol 2 and 48 kHz
-    /// on Protocol 1. The mix runs at kMasterMixSampleRateHz, so a block
+    /// transmit monitor's, TxChannel::kTxMonitorSampleRateHz (96 kHz) on
+    /// every radio. The mix runs at kMasterMixSampleRateHz, so a block
     /// at any other rate is resampled on its way in. Thetis does the same
     /// inside its mixer, where the transmitter's input is registered at
     /// the transmit channel's output rate and every input has a resampler:
@@ -1439,7 +1447,8 @@ public:
     // float32 → mono float32 by averaging L+R, and writes up to `n`
     // samples to `dst`. Returns the number of mono samples written;
     // returns 0 if m_vaxTxBus is null, not open, dst is null, n <= 0,
-    // or no data is ready.
+    // or no data is ready. The samples carry the VAX TX gain
+    // (setVaxTxGain).
     //
     // Format contract: VAX TX shm is fixed at 48 kHz stereo float32 by
     // the plugin↔CoreAudioHalBus contract (hal-plugin/NereusSDRVAX.cpp
@@ -1449,8 +1458,9 @@ public:
     // Threading: called from the WDSP audio thread (via
     // VaxTxMicSource::pullSamples → CompositeTxMicRouter dispatch).
     // Audio-thread-safe: m_vaxTxBus->pull is lock-free (POSIX shm
-    // ring); a thread_local scratch buffer absorbs the stereo source
-    // bytes so we do not allocate per call.
+    // ring); an engine buffer sized ahead (m_vaxTxPullScratch) absorbs
+    // the stereo source bytes so we do not allocate per call. One reader
+    // at a time, as the bus itself wants.
     int pullVaxTxMic(float* dst, int n);
 
     // As pullVaxTxMic(), for a reader that takes the audio in bursts: a
@@ -1622,8 +1632,8 @@ public:
     // m_masterVolume handshake. `channel` is 1..4; out-of-range calls are
     // silent no-ops. setVaxRxGain clamps to [0.0, 1.0] before comparing
     // against the prior value; change-signals fire only when the value
-    // actually changes. setVaxTxGain is storage + signal only — applying it
-    // on the TX pull side lives in Phase 3M (see TODO next to m_vaxTxGain).
+    // actually changes. setVaxTxGain clamps the same way; pullVaxTxMic
+    // applies it to the audio it hands the transmitter.
     void setVaxRxGain(int channel, float gain);
     void setVaxMuted(int channel, bool muted);
     void setVaxTxGain(float gain);
@@ -2191,6 +2201,19 @@ private:
     std::vector<float> m_rxLevelerScratch; // the leveled copy of one block
     std::atomic<int> m_mixScratchFrames{0};
 
+    // What pullTxMic and pullVaxTxMic read from the bus into, one for each
+    // bus's one reader. Sized in the constructor and never grown: a larger
+    // pull is read a buffer at a time. Not thread_local: the reader may be
+    // a std::thread that ends (the remote window's microphone), and MinGW
+    // frees such a thread's storage before the vector in it is destroyed,
+    // which damages the heap. 4800 frames is the largest pull asked for
+    // (RemoteRigctlServer's kPumpFrames).
+    static constexpr int kTxPullScratchFrames = 4800;
+    static constexpr int kTxPullScratchBytes =
+        kTxPullScratchFrames * 2 * static_cast<int>(sizeof(float));
+    std::vector<char> m_txMicPullScratch;
+    std::vector<char> m_vaxTxPullScratch;
+
     // One receive-only remote-media observer.  Its lifetime is owned by the
     // caller; set/clear establish the quiescent boundary before the raw
     // pointer changes.  Keep this separate from the mixer admission gate:
@@ -2353,6 +2376,9 @@ private:
     // audio thread in E.3's txMonitorBlockReady slot. Same acq_rel /
     // acquire pairing as m_masterMuted above.
     std::atomic<bool>  m_txMonitorEnabled{false};  // default off per plan §0 row 9
+    // The shared half of txMonitorBlockReady and txCheckMonitorBlockReady:
+    // convert to the mix rate and queue for the DSP thread.
+    void queueTxMonitorBlock(const float* samples, int frames);
     // Default 0.5f — mirrors the fixed coefficient used in Thetis audio.cs
     // for the aaudio mix path; NereusSDR exposes this as user-adjustable
     // volume (pre-code review §4.4). Not a port; AudioEngine is NereusSDR-native.
@@ -2414,16 +2440,13 @@ private:
 
     // Sub-Phase 9 Task 9.2a — per-channel VAX rx gain / mute and master
     // VAX tx gain. Main-thread writes via set*() setters, DSP-thread
-    // reads inside rxBlockReady for the RX path. One atomic per control
+    // reads inside rxBlockReady for the RX path and in pullVaxTxMicImpl
+    // for the TX path. One atomic per control
     // per channel; defaults are unity-gain and not-muted so a fresh
     // AudioEngine (or one that has never had a setter called) preserves
     // the pre-Sub-Phase-9 passthrough behavior exactly.
     std::array<std::atomic<float>, 4> m_vaxRxGain{{1.0f, 1.0f, 1.0f, 1.0f}};
     std::array<std::atomic<bool>,  4> m_vaxMuted{};
-    // TODO(phase3M): apply m_vaxTxGain in TX pull path. Storage-only in
-    // Sub-Phase 9 — the consumer that pulls from m_vaxTxBus / mic lives
-    // in Phase 3M (TxChannel). Kept here so the VaxApplet tx slider has
-    // a setter to bind to today.
     std::atomic<float> m_vaxTxGain{1.0f};
 
     // Flow-state FSM (sub-PR-2 B.4).

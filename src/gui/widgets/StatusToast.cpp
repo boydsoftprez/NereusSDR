@@ -14,6 +14,10 @@
 //              (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-26 A timeout of kUntilClosed starts no countdown. J.J. Boyd
 //              (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-26 The height is fixed to what the words and the button need.
+//              J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-26 A message without a button is as tall as in 2026.12.2 again.
+//              J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 //
 // no-port-check: NereusSDR-original
@@ -93,8 +97,11 @@ StatusToast::StatusToast(const QString& message,
     setFixedWidth(kToastWidth);
     // Height follows the wrapped text rather than a fixed value: the
     // messages range from "TX > Slice B" to a two-line auto-connect
-    // explanation, and a fixed height would clip the long ones.
+    // explanation, and one height for all would clip the long ones. This
+    // leaves a little room around them: it wraps the words narrower than
+    // the message ends up. Then fixed, as fitHeight says.
     adjustSize();
+    setFixedHeight(height());
 
     m_dismissTimer.setSingleShot(true);
     connect(&m_dismissTimer, &QTimer::timeout, this, &QWidget::close);
@@ -145,7 +152,29 @@ void StatusToast::setAction(const QString& label, std::function<void()> action)
         layout()->addWidget(m_actionButton);
     }
     m_actionButton->setText(label);
-    adjustSize();
+    // Added to a toast already up, it would count only at the next turn.
+    m_actionButton->show();
+    fitHeight();
+}
+
+void StatusToast::fitHeight()
+{
+    // Fixed, not only set: a window whose height is free can be resized from
+    // outside, and a toast then stands as a tall empty column.
+    if (!m_actionButton) { return; }
+    layout()->invalidate();
+    const int needed = layout()->totalHeightForWidth(kToastWidth);
+    if (needed <= 0 || (minimumHeight() == needed && maximumHeight() == needed)) { return; }
+    setFixedHeight(needed);
+    emit heightChanged();
+}
+
+bool StatusToast::event(QEvent* event)
+{
+    const bool handled = QWidget::event(event);
+    // The words, the button or a font changed.
+    if (event->type() == QEvent::LayoutRequest) { fitHeight(); }
+    return handled;
 }
 
 void StatusToast::mousePressEvent(QMouseEvent* event)

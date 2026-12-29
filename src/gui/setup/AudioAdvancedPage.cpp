@@ -104,6 +104,7 @@ static const char* kComboStyle =
     "  padding: 2px 6px;"
     "}"
     "QComboBox::drop-down { border: none; }"
+    "QComboBox::down-arrow { image: url(:/icons/spin-down.svg); width: 10px; height: 10px; }"
     "QComboBox QAbstractItemView { background: #152535; color: #c8d8e8; "
     "  selection-background-color: #1d3045; }";
 
