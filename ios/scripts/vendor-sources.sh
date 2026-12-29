@@ -189,7 +189,8 @@ archive="$cache_dir/$library-$commit.$archive_ext"
 if [ ! -f "$archive" ] || [ "$(sha256_of "$archive")" != "$sha256" ]; then
     rm -f "$archive"
     echo "Downloading $url" >&2
-    curl -sSLf -o "$archive.part" "$url"
+    # --retry alone does not try again after a dropped connection.
+    curl -sSLf --retry 4 --retry-all-errors -o "$archive.part" "$url"
     mv "$archive.part" "$archive"
 fi
 actual=$(sha256_of "$archive")
