@@ -87,6 +87,10 @@ public struct MediaFeatureGates: Sendable, Equatable {
     /// the Core tells a session `remoteTxVersion` only when its hello
     /// declared `remoteTx` 1 at minor 11.
     public var remoteTx: Bool
+    /// `txStatusVersion` in `start`, beside `remoteTxVersion`, and with it
+    /// the Core's transmit status on the "tx" data channel (the media
+    /// control document, "The transmit status").
+    public var txStatus: Bool
     /// The Core's transmit display on the transmitting pan while keyed:
     /// `txDisplayVersion` 1 or more.
     public var txDisplay: Bool
@@ -142,6 +146,7 @@ public struct MediaFeatureGates: Sendable, Equatable {
         peakHoldOnTx = displayExtras && capabilityVersion("displayExtrasVersion") >= 3
         noiseFloorFastAttack = displayExtras && capabilityVersion("displayExtrasVersion") >= 4
         remoteTx = media && agreedMinor >= Self.remoteTxMinor && capabilityVersion("remoteTxVersion") >= 1
+        txStatus = remoteTx && capabilityVersion("txStatusVersion") >= 1
         txDisplay = media && agreedMinor >= Self.txDisplayMinor && capabilityVersion("txDisplayVersion") >= 1
         txDisplaySettings = txDisplay && capabilityVersion("txDisplayVersion") >= 2
         displayDuplex = txDisplay && capabilityVersion("txDisplayVersion") >= 3

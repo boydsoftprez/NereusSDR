@@ -119,6 +119,32 @@ struct TransmitScreenTests {
         await model.disconnect()
     }
 
+    /// A press of either PTT while a stop is unconfirmed sends the stop,
+    /// never a key, even when the Core's answer crosses it.
+    @Test("an unconfirmed stop shows its words, a press sends the stop and never keys, and PTT comes back")
+    func unconfirmedStop() async throws {
+        let (model, station) = try await connected()
+        let transmit = model.main.transmit
+        transmit.tapPtt()
+        #expect(await settle(seconds: 30) { transmit.ptt.state.isKeyed })
+        station.refuseNext("tx.unkey", reason: "Not now.")
+        transmit.tapPtt()
+        #expect(await settle(seconds: 30) { transmit.ptt.state.stopUnconfirmed })
+        let reason = "Not now. " + PttController.checkingOffText
+        #expect(transmit.ptt.state == .checkingOff(reason: reason))
+        #expect(TxNoticeCard.content(ptt: transmit.ptt, heldNote: nil) == .refusal(TxRefusalInfo(reason: reason)))
+        #expect(PttButton.look(transmit.ptt) == .waiting)
+        transmit.tapPtt()
+        transmit.holdPtt()
+        #expect(!transmit.holding)
+        #expect(await settle(seconds: 30) { transmit.ptt.state == .idle })
+        await transmit.controller.settle()
+        #expect(transmit.ptt.state == .idle)
+        #expect(!station.keyed)
+        #expect(station.messages.compactMap(Self.invoke).filter { $0.verb == "tx.key" }.count == 3)
+        await model.disconnect()
+    }
+
     /// The Core's words for `noTransmitSlice` (link section 18.3).
     static let noTransmitSliceWords = "There is no slice to transmit on. Add a slice first."
 

@@ -895,11 +895,29 @@ final class TransmitModel: ObservableObject {
 
     /// The PTT, and the TX panel's MOX.
     func tapPtt() {
+        guard !stopsUnconfirmed() else {
+            return
+        }
         guard asksToKey() else {
             return
         }
         let controller = controller
         Task { await controller.tap(trigger: TransmitVerb.screenTrigger) }
+    }
+
+    /// While a stop is unconfirmed a press of the PTT sends it again. It
+    /// goes as a stop, never as the PTT's own toggle, so one that crosses
+    /// the Core's answer cannot key.
+    private func stopsUnconfirmed() -> Bool {
+        guard ptt.state.stopUnconfirmed else {
+            return false
+        }
+        heldNote = nil
+        let controller = controller
+        let owner = microphoneOwner
+        let authority = CommandSendPermit(parents: [localStopAuthority])
+        Task { await controller.stopAll(owner: owner, authority: authority) }
+        return true
     }
 
     /// The PTT's key under `keyGuard`'s conditions (the Driving page): it
@@ -998,6 +1016,9 @@ final class TransmitModel: ObservableObject {
         #if DEBUG
         keyObserver?("hold")
         #endif
+        guard !stopsUnconfirmed() else {
+            return
+        }
         guard offered else {
             heldNote = Self.noRemoteTransmitText
             return

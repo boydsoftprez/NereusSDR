@@ -30,6 +30,8 @@ import Testing
             case on(epoch: Int64, kind: PttController.KeyKind)
         }
 
+        /// The first command's id on the link; each next one's is one more.
+        static let firstCommandId: UInt32 = 420
         private(set) var sent: [Sent] = []
         private(set) var keepalives: [(sequence: Int64, epoch: Int64)] = []
         /// The radio, for this device: keyed or not, and by which kind.
@@ -40,6 +42,42 @@ import Testing
         private var holding = false
         /// Another device that holds transmit, by name, or nil.
         private(set) var otherHolder: String?
+        /// While set, the control connection is stalled: the Core still acts
+        /// on each command, but no answer comes back. Each command gives up
+        /// after 5 s on this clock, as the command client does.
+        private var stallClock: ManualLinkClock?
+        private var stalled: [Int: (answer: TransmitAnswer, waiting: CheckedContinuation<TransmitAnswer, Never>)] = [:]
+        private var nextStalled = 0
+
+        func stall(on clock: ManualLinkClock) {
+            stallClock = clock
+        }
+
+        /// The stall ends: every answer still waited for arrives.
+        func endStall() {
+            stallClock = nil
+            let all = stalled.sorted { $0.key < $1.key }
+            stalled = [:]
+            for (_, held) in all {
+                held.waiting.resume(returning: held.answer)
+            }
+        }
+
+        private func stalledAnswer(_ answer: TransmitAnswer, on clock: ManualLinkClock) async -> TransmitAnswer {
+            guard stallClock != nil else {
+                return answer
+            }
+            nextStalled += 1
+            let mine = nextStalled
+            return await withCheckedContinuation { waiting in
+                stalled[mine] = (answer, waiting)
+                _ = clock.schedule(after: .seconds(5)) { await self.giveUp(mine) }
+            }
+        }
+
+        private func giveUp(_ id: Int) {
+            stalled.removeValue(forKey: id)?.waiting.resume(returning: .noAnswer)
+        }
 
         /// The next commands are answered with these, and change nothing
         /// (the Core refused them, or gave no answer).
@@ -81,8 +119,14 @@ import Testing
 
         func send(_ verb: TransmitVerb, copies: Int) async -> TransmitPending {
             sent.append(Sent(verb: verb, copies: copies))
+            let id = Self.firstCommandId + UInt32(sent.count) - 1
             let answer = scripted.isEmpty ? act(verb) : scripted.removeFirst()
-            return TransmitPending { [self] in
+            if let stallClock {
+                return TransmitPending(commandId: id) { [self] in
+                    await self.stalledAnswer(answer, on: stallClock)
+                }
+            }
+            return TransmitPending(commandId: id) { [self] in
                 await self.waitIfHeld()
                 return answer
             }
@@ -224,6 +268,26 @@ import Testing
         func waitSent(_ count: Int) async {
             while await core.sent.count < count {
                 await Task.yield()
+            }
+        }
+
+        /// Moves the clock on in steps, letting what each step starts run.
+        func pass(seconds: Int) async {
+            for _ in 0..<(seconds * 10) {
+                await clock.advance(by: 100)
+                for _ in 0..<50 {
+                    await Task.yield()
+                }
+            }
+        }
+
+        /// How many commands that key the radio were sent.
+        var keysSent: Int {
+            get async {
+                await core.verbs.count { verb in
+                    if case .key = verb { return true }
+                    return false
+                }
             }
         }
 
@@ -613,16 +677,87 @@ import Testing
         await rig.core.script([.refused(refusal)])
         await rig.ptt.tap()
         await rig.ptt.settle()
-        if case .refused(let shown) = await rig.ptt.state {
-            #expect(shown.reason.contains(refusal.reason))
-            #expect(shown.reason.contains(PttController.unresolvedOffText))
-            #expect(shown.fix.isEmpty)
-        } else {
-            Issue.record("Unconfirmed off must ask for a reconnect")
-        }
+        #expect(await rig.ptt.state
+            == .checkingOff(reason: refusal.reason + " " + PttController.checkingOffText))
         let count = await rig.core.keepalives.count
         await rig.clock.advance(by: 500)
         #expect(await rig.core.keepalives.count == count)
+    }
+
+    // MARK: A stop the Core has not answered
+
+    /// The phone kept PTT locked for good after one unanswered stop. It
+    /// sends the stop again, 1 s after the last one failed, until the Core
+    /// answers it, and then PTT is ready.
+    @Test func aStopWithNoAnswerIsSentAgainUntilTheCoreAnswers() async {
+        let rig = Rig()
+        await rig.connected()
+        await rig.ptt.tap()
+        await rig.ptt.settle()
+        await rig.core.script([.noAnswer, .noAnswer])
+        await rig.ptt.tap()
+        await rig.ptt.settle()
+        #expect(await rig.core.keyed)
+        #expect(await rig.ptt.state != .idle)
+        await rig.clock.advance(by: 999)
+        await rig.ptt.settle()
+        #expect(await rig.core.sent.count == 2)
+        await rig.clock.advance(by: 1)
+        await rig.ptt.settle()
+        #expect(await rig.core.sent.count == 3)
+        #expect(await rig.ptt.state != .idle)
+        await rig.clock.advance(by: 1_000)
+        await rig.ptt.settle()
+        #expect(await rig.core.verbs == [.key(trigger: "screen"), .unkey(epoch: 1), .unkey(epoch: 1), .unkey(epoch: 1)])
+        #expect(await !rig.core.keyed)
+        #expect(await rig.ptt.state == .idle)
+        // Nothing more goes by itself, and the operator's next press keys.
+        await rig.clock.advance(by: 5_000)
+        #expect(await rig.core.sent.count == 4)
+        await rig.ptt.tap()
+        await rig.ptt.settle()
+        #expect(await rig.ptt.state.isKeyed)
+    }
+
+    /// A reconnect with a stop unanswered: the stop goes in the new session
+    /// at once and its answer unlocks PTT, with nothing for the operator to do.
+    @Test func aStopWithNoAnswerGoesAgainAtOnceInTheNewSession() async {
+        let rig = Rig()
+        await rig.connected()
+        await rig.ptt.tap()
+        await rig.ptt.settle()
+        await rig.core.script([.noAnswer])
+        await rig.ptt.tap()
+        await rig.ptt.settle()
+        await rig.ptt.linkChanged(up: false)
+        await rig.clock.advance(by: 10_000)
+        #expect(await rig.core.sent.count == 2, "nothing goes while the link is down")
+        await rig.ptt.linkChanged(up: true)
+        // What the old session left behind does not unlock PTT.
+        await rig.ptt.settle()
+        #expect(await rig.core.verbs == [.key(trigger: "screen"), .unkey(epoch: 1), .unkey(epoch: 1)])
+        #expect(await rig.ptt.state == .idle)
+        await rig.ptt.tap()
+        await rig.ptt.settle()
+        #expect(await rig.ptt.state.isKeyed)
+    }
+
+    /// One press, then 48 s in which no answer comes: the radio is keyed
+    /// once, the stop goes until it is answered, and PTT is ready after.
+    @Test func a48SecondStallSendsOneKeyAndPttComesBack() async {
+        let rig = Rig()
+        await rig.connected()
+        await rig.core.stall(on: rig.clock)
+        await rig.ptt.tap()
+        await rig.pass(seconds: 48)
+        #expect(await rig.keysSent == 1)
+        #expect(await rig.core.sent.count > 3, "the stop goes again")
+        #expect(await !rig.core.keyed)
+        #expect(await rig.ptt.state != .idle)
+        await rig.core.endStall()
+        await rig.pass(seconds: 7)
+        #expect(await rig.ptt.state == .idle)
+        #expect(await rig.keysSent == 1)
     }
 
     /// M2: a key with no answer while the link stays up is released.

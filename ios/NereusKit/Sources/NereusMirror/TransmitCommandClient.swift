@@ -57,7 +57,7 @@ public struct TransmitCommandClient: TransmitCommandSending {
         let started = await commands.start(verb.name, arguments: arguments, copies: copies,
                                            timeout: Self.answerTimeout, authority: authority)
         await started.sent()
-        return TransmitPending {
+        return TransmitPending(commandId: started.commandId) {
             do {
                 return Self.answer(try await started.result())
             } catch {

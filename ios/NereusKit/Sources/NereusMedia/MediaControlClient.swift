@@ -163,6 +163,13 @@ public actor MediaControlClient {
     /// media connection (Task 55).
     public nonisolated let uplink = MediaUplink()
     private nonisolated let eventSink: AsyncStream<MediaControlEvent>.Continuation
+    /// The Core's transmit status, from the media connection in use only:
+    /// never from one that has been replaced or has ended. The newest few
+    /// are kept, since each replaces the one before.
+    public nonisolated let transmitStatuses: AsyncStream<TransmitStatusReport>
+    private nonisolated let transmitStatusSink: AsyncStream<TransmitStatusReport>.Continuation
+    /// Counts the media connections as each comes into use.
+    private var connectionsUsed: UInt64 = 0
 
     private let send: Sender
     private var makePeer: PeerFactory
@@ -344,6 +351,8 @@ public actor MediaControlClient {
         var reportedMicrophoneLine = false
         var tasks: [Task<Void, Never>] = []
         var connected = false
+        /// Its place among the connections used, once it is in use.
+        var useNumber: UInt64 = 0
         var selectedRouteGeneration = 0
         /// When its `start` went out, on the client's millisecond clock.
         var startedAtMs: UInt64 = 0
@@ -413,6 +422,8 @@ public actor MediaControlClient {
         peerDeadline = connectDeadline
         mediaConnected = onMediaConnected
         (events, eventSink) = AsyncStream.makeStream(of: MediaControlEvent.self)
+        (transmitStatuses, transmitStatusSink) = AsyncStream.makeStream(
+            of: TransmitStatusReport.self, bufferingPolicy: .bufferingNewest(8))
     }
 
     /// A client that sends through `session`, whose redial schedule then
@@ -429,6 +440,7 @@ public actor MediaControlClient {
 
     deinit {
         eventSink.finish()
+        transmitStatusSink.finish()
     }
 
     /// The peers this client makes from its next media connection on, and
@@ -1003,6 +1015,7 @@ public actor MediaControlClient {
         started.startedAtMs = now()
         started.selectedRouteGeneration = routeGeneration
         media = started
+        numberConnection(started)
         deadline?.cancel()
         deadline = timers.schedule(after: peerDeadline) { [weak self] in
             await self?.deadlinePassed(connection: id)
@@ -1038,6 +1051,11 @@ public actor MediaControlClient {
                     await self?.microphoneLineClosed(connection: id)
                 }
             },
+            Task { [weak self] in
+                for await message in peer.transmitStatusMessages {
+                    await self?.transmitStatus(message, connection: id)
+                }
+            },
         ]
         var payload: [String: LinkJSON] = ["op": .string("start"), "connectionId": .string(id)]
         // A GUI whose Core advertised audioProfileVersion adds it (the media
@@ -1052,6 +1070,11 @@ public actor MediaControlClient {
             started.microphoneSsrc = microphone
             peer.enableMicrophoneLine(ssrc: microphone)
             payload["remoteTxVersion"] = .number(1)
+        }
+        // A client the Core told txStatusVersion adds it beside that, and
+        // the Core then sends its transmit status on the "tx" channel.
+        if gates.txStatus {
+            payload["txStatusVersion"] = .number(1)
         }
         // A client the Core told txDisplayVersion adds it: 3 to a Core
         // that sends 3, so its subscribes may carry `duplex`, else 1. Its
@@ -1189,6 +1212,21 @@ public actor MediaControlClient {
             eventSink.yield(.microphoneLifecycle(.init(owner: logicalOwner,
                                                        authority: microphoneEventAuthority, change: change)))
         }
+    }
+
+    private func numberConnection(_ used: Media) {
+        connectionsUsed += 1
+        used.useNumber = connectionsUsed
+    }
+
+    /// The Core's transmit status. The Core sends it on the connection in
+    /// use, the old one until a replacement takes over, so one from any
+    /// other connection is late and says nothing.
+    private func transmitStatus(_ message: Data, connection id: String) {
+        guard let media, media.id == id, let status = TransmitStatus(decoding: message) else {
+            return
+        }
+        transmitStatusSink.yield(TransmitStatusReport(connection: media.useNumber, status: status))
     }
 
     private func microphoneLineClosed(connection id: String) {
@@ -1385,6 +1423,11 @@ public actor MediaControlClient {
             Task { [weak self] in
                 for await _ in peer.microphoneLineClosed { await self?.microphoneLineClosed(connection: id) }
             },
+            Task { [weak self] in
+                for await message in peer.transmitStatusMessages {
+                    await self?.transmitStatus(message, connection: id)
+                }
+            },
         ]
         replacementDeadline = timers.schedule(after: deadline) { [weak self] in
             await self?.replacementTimedOut(id: id)
@@ -1470,6 +1513,7 @@ public actor MediaControlClient {
         cancelAudioNotReadyRetry()
         retireMicrophoneEvents()
         media = candidate
+        numberConnection(candidate)
         // The direct media ladder: the connection in use is now the new one,
         // and its silence is counted from here; a finished fallback waits
         // one window for media.

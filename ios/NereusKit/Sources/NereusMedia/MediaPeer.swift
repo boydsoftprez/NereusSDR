@@ -185,6 +185,7 @@ public final class MediaPeer: @unchecked Sendable {
         format == .l16 ? losslessAudioQueuePackets : opusAudioQueuePackets
     }
     public static let displayQueueMessages = 8
+    public static let transmitStatusQueueMessages = 8
     public static let displayQueueBytes = 256 * 1024
 
     public let configuration: Configuration
@@ -206,11 +207,15 @@ public final class MediaPeer: @unchecked Sendable {
     /// One element each time the Core closes the microphone line's track
     /// while the connection stays up (``microphoneClosedWhileUp``).
     public let microphoneLineClosed: AsyncStream<Void>
+    /// The Core's messages on the "tx" data channel, the newest
+    /// ``transmitStatusQueueMessages`` kept: each replaces the one before.
+    public let transmitStatusMessages: AsyncStream<Data>
 
     private let descriptionContinuation: AsyncStream<String>.Continuation
     private let candidateContinuation: AsyncStream<(candidate: String, mid: String)>.Continuation
     private let stateContinuation: AsyncStream<State>.Continuation
     private let microphoneClosedContinuation: AsyncStream<Void>.Continuation
+    private let transmitStatusContinuation: AsyncStream<Data>.Continuation
     let audioQueue: MediaReceiveQueue<RtpPacket>
     let displayQueue: MediaReceiveQueue<Data>
 
@@ -299,6 +304,8 @@ public final class MediaPeer: @unchecked Sendable {
             AsyncStream.makeStream(of: (candidate: String, mid: String).self)
         (state, stateContinuation) = AsyncStream.makeStream(of: State.self)
         (microphoneLineClosed, microphoneClosedContinuation) = AsyncStream.makeStream(of: Void.self)
+        (transmitStatusMessages, transmitStatusContinuation) = AsyncStream.makeStream(
+            of: Data.self, bufferingPolicy: .bufferingNewest(Self.transmitStatusQueueMessages))
         audioQueue = MediaReceiveQueue(maxCount: Self.losslessAudioQueuePackets)
         displayQueue = MediaReceiveQueue(maxCount: Self.displayQueueMessages,
                                          maxBytes: Self.displayQueueBytes,
@@ -904,7 +911,7 @@ public final class MediaPeer: @unchecked Sendable {
 
     private func receive(_ data: Data, on id: Int32) {
         enum Route {
-            case display, audio(expected: UInt32?), none
+            case display, audio(expected: UInt32?), transmitStatus, none
         }
         let route: Route = lock.withLock {
             if id == displayChannel {
@@ -913,6 +920,9 @@ public final class MediaPeer: @unchecked Sendable {
             if id == audioTrack {
                 return .audio(expected: expectedAudioSsrc)
             }
+            if id == txChannel {
+                return .transmitStatus
+            }
             return .none
         }
         switch route {
@@ -920,6 +930,8 @@ public final class MediaPeer: @unchecked Sendable {
             receiveDisplay(data)
         case .audio(let expected):
             receiveRtp(data, expected: expected)
+        case .transmitStatus:
+            receiveTransmitStatus(data)
         case .none:
             break
         }
@@ -933,6 +945,12 @@ public final class MediaPeer: @unchecked Sendable {
             return true
         }
         if accepted { displayQueue.push(data) }
+    }
+
+    /// Only a message of the status's length is kept; its reader checks the rest.
+    func receiveTransmitStatus(_ data: Data) {
+        guard data.count == TransmitStatus.bytes else { return }
+        transmitStatusContinuation.yield(data)
     }
 
     func receiveRtp(_ data: Data) {
@@ -998,6 +1016,7 @@ public final class MediaPeer: @unchecked Sendable {
         stateContinuation.yield(final)
         stateContinuation.finish()
         microphoneClosedContinuation.finish()
+        transmitStatusContinuation.finish()
         descriptionContinuation.finish()
         candidateContinuation.finish()
         audioQueue.finish()

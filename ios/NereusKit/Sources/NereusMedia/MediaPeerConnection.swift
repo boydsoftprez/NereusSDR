@@ -37,6 +37,8 @@ public protocol MediaPeerConnection: AnyObject, Sendable {
     /// while the connection stays up.
     var microphoneLineClosed: AsyncStream<Void> { get }
     var txChannelReady: Bool { get }
+    /// The Core's messages on the "tx" data channel (its transmit status).
+    var transmitStatusMessages: AsyncStream<Data> { get }
     func sendMicrophone(_ packet: RtpPacket) throws
     func sendTx(_ message: Data) throws
     func close()
@@ -64,6 +66,8 @@ public extension MediaPeerConnection {
     var microphoneLineClosed: AsyncStream<Void> { AsyncStream { $0.finish() } }
 
     var txChannelReady: Bool { false }
+
+    var transmitStatusMessages: AsyncStream<Data> { AsyncStream { $0.finish() } }
 
     func sendMicrophone(_ packet: RtpPacket) throws {
         throw MediaPeerError.microphoneNotReady

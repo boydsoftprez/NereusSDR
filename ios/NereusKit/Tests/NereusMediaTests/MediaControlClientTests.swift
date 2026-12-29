@@ -1820,6 +1820,70 @@ import Testing
         #expect(!rig.client.uplink.sendKeepalive(sequence: 4, epoch: 12))
     }
 
+    // MARK: The Core's transmit status
+
+    /// The start asks for the status only from a Core that offers it, and
+    /// only beside the microphone line.
+    @Test func theStartAsksForTheTransmitStatusOnlyWhereTheCoreOffersIt() async throws {
+        let offered = try Rig()
+        await offered.open(minor: 11, capabilities: ["remoteMediaVersion": 1, "remoteTxVersion": 1,
+                                                     "txStatusVersion": 1])
+        #expect(offered.recorder.sent("start").first?["txStatusVersion"] == 1)
+        #expect(offered.recorder.sent("start").first?["remoteTxVersion"] == 1)
+        for capabilities: [String: Int64] in [["remoteMediaVersion": 1, "remoteTxVersion": 1],
+                                              ["remoteMediaVersion": 1, "txStatusVersion": 1]] {
+            let rig = try Rig()
+            await rig.open(minor: 11, capabilities: capabilities)
+            let start = try #require(rig.recorder.sent("start").first)
+            #expect(start["txStatusVersion"] == nil)
+        }
+    }
+
+    /// Serial `serial`, command 420 accepted and answered, key epoch 7.
+    static func transmitStatus(serial: UInt8) -> Data {
+        Data([3, 1, 0, 0, 0, 0, 0, 0, 0, serial, 0x6d, 0x0a, 0x0b, 0x0c, 0x0d, 0, 0, 0, 7, 0, 0, 1, 0xa4])
+    }
+
+    /// The status comes with its connection's number: the old connection's
+    /// until a replacement takes over, then only the new one's, which counts
+    /// higher though its serials start again. A message that is not a status
+    /// is passed over.
+    @Test func theTransmitStatusIsTheConnectionInUses() async throws {
+        let rig = try Rig()
+        await rig.open(minor: 11, capabilities: DualReceiveTests.replaceFeatures.merging(
+            ["remoteTxVersion": 1, "txStatusVersion": 1]) { _, new in new })
+        let oldId = try await rig.connectionId
+        let old = try rig.peer
+        old.openMicrophoneLine()
+        try await rig.connect()
+        var statuses = rig.client.transmitStatuses.makeAsyncIterator()
+        old.receiveTransmitStatus(Data([1, 0, 0]))
+        old.receiveTransmitStatus(Self.transmitStatus(serial: 41))
+        let first = try #require(await statuses.next())
+        #expect(first.status.serial == 41)
+        #expect(first.status.commandId == 420)
+        #expect(first.status.keyEpoch == 7)
+
+        await rig.client.controlRouteDidMove(peerFactory: rig.recorder.peerFactory,
+                                             connectDeadline: .seconds(5), safeToReplace: { true })
+        let next = try #require(rig.recorder.peers.last)
+        let newId = try #require(MediaControlDecoder.string(rig.recorder.sent("replace").last?["connectionId"]))
+        next.openMicrophoneLine()
+        // Before the takeover the old connection still speaks for the Core.
+        old.receiveTransmitStatus(Self.transmitStatus(serial: 42))
+        let second = try #require(await statuses.next())
+        #expect(second.status.serial == 42)
+        #expect(second.connection == first.connection)
+        await rig.deliver(["op": "replace", "connectionId": .string(newId), "replaces": .string(oldId)])
+        #expect(await rig.client.connectionId == newId)
+        old.receiveTransmitStatus(Self.transmitStatus(serial: 43))
+        for _ in 0..<200 { await Task.yield() }
+        next.receiveTransmitStatus(Self.transmitStatus(serial: 1))
+        let third = try #require(await statuses.next())
+        #expect(third.status.serial == 1, "the replaced connection's late status is dropped")
+        #expect(third.connection > second.connection)
+    }
+
     /// M6: the Core closing the microphone line's track while the media
     /// connection stays up says the line is gone, so the phone stops
     /// counting on a microphone the Core no longer hears.

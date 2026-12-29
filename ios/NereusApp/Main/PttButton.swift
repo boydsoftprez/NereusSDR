@@ -211,9 +211,9 @@ struct PttButton: View {
 
     static func look(_ ptt: PttController.Snapshot) -> Look {
         switch ptt.state {
-        case .keyed, .ending:
+        case .keyed, .ending, .stillOnAir:
             return .keyed
-        case .keying, .unkeying, .waiting:
+        case .keying, .unkeying, .waiting, .checkingOff:
             return .waiting
         case .heldElsewhere(_, let onAir):
             return .elsewhere(onAir: onAir)
@@ -233,9 +233,11 @@ struct PttButton: View {
         switch ptt.state {
         case .keyed:
             return Words(label: ptt.keyKind == .tune || ptt.keyKind == .tunerTune ? "TUNE" : "TX", sub: clock)
+        case .stillOnAir:
+            return Words(label: "TX", sub: clock)
         case .ending:
             return Words(label: "TX", sub: "ending")
-        case .keying, .unkeying, .waiting:
+        case .keying, .unkeying, .waiting, .checkingOff:
             return Words(label: "PTT", sub: "Wait")
         case .heldElsewhere(let device, let onAir):
             return Words(label: onAir ? "TX" : "PTT", sub: device)

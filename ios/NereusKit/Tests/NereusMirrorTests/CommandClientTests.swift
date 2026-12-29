@@ -688,11 +688,7 @@ import Testing
         await ptt.update(olderState)
         await ptt.update(TransmitStateReport())
         #expect(sent.count == before)
-        if case .refused(let refusal) = await ptt.state {
-            #expect(refusal.reason.contains(PttController.unresolvedOffText))
-        } else {
-            Issue.record("Unconfirmed off must keep its reconnect reason visible")
-        }
+        #expect(await ptt.state == .checkingOff(reason: PttController.checkingOffText))
     }
 
     @Test(arguments: ["refused", "missing"])
@@ -737,19 +733,31 @@ import Testing
         await clock.advance(by: 600)
         #expect(media.taken.isEmpty)
         let before = sent.count
+        // A tap sends the stop again, and TUNE sends nothing.
         await ptt.tap()
         await ptt.setTune(true)
-        #expect(sent.count == before)
+        #expect(await sent.settle(untilCount: before + 3))
         await ptt.linkChanged(up: false)
         await ptt.linkChanged(up: true)
-        await ptt.tap()
-        #expect(sent.count == before)
+        // The new session sends the stop by itself, and nothing keys.
+        #expect(await sent.settle(untilCount: before + 6))
         await clock.advance(by: 300)
         #expect(media.taken.isEmpty)
+        #expect(sent.count == before + 6)
+        for message in sent.messages.dropFirst(before) {
+            guard case .commandInvoke(let invoke) = message else {
+                Issue.record("only commands go here")
+                continue
+            }
+            #expect(invoke.verb == "tx.unkey")
+        }
+        #expect(await ptt.state.stopUnconfirmed)
+        // Another Core's session starts with nothing unresolved.
         await ptt.logicalSessionChanged(2)
         await ptt.linkChanged(up: true)
         await ptt.tap()
-        #expect(await sent.settle(untilCount: before + 3))
+        #expect(await sent.settle(untilCount: before + 9))
+        #expect(try Self.lastInvoke(sent, Self.isOn).id > off.id)
     }
 
     @Test func olderAcceptedOffCannotRetireNewerCompensationOff() async throws {
@@ -781,9 +789,16 @@ import Testing
         await command.receive(Self.result(firstOff.verb, firstOff.id))
         await clock.advance(by: 300)
         #expect(media.taken.isEmpty)
+        for _ in 0..<50_000 {
+            if await ptt.state.stopUnconfirmed { break }
+            await Task.yield()
+        }
+        // A tap sends the newer stop again; the first one's answer ends both.
         await ptt.tap()
-        #expect(sent.count == 9)
+        #expect(await sent.settle(untilCount: 12))
+        let again = try Self.lastInvoke(sent) { Self.isOff($0) && $0.id > compensation.id }
         await command.receive(Self.result(compensation.verb, compensation.id))
+        await command.receive(Self.result(again.verb, again.id))
         await ptt.settle()
         #expect(await ptt.snapshot.microphoneWanted)
         await clock.advance(by: 100)

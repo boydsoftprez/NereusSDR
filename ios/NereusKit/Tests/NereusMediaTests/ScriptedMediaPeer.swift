@@ -15,6 +15,7 @@ final class ScriptedMediaPeer: MediaPeerConnection, @unchecked Sendable {
     let displayDatagrams: AsyncStream<Data>
     let state: AsyncStream<MediaPeer.State>
     let microphoneLineClosed: AsyncStream<Void>
+    let transmitStatusMessages: AsyncStream<Data>
 
     private let descriptionSink: AsyncStream<String>.Continuation
     private let candidateSink: AsyncStream<(candidate: String, mid: String)>.Continuation
@@ -22,6 +23,7 @@ final class ScriptedMediaPeer: MediaPeerConnection, @unchecked Sendable {
     private let displaySink: AsyncStream<Data>.Continuation
     private let stateSink: AsyncStream<MediaPeer.State>.Continuation
     private let microphoneClosedSink: AsyncStream<Void>.Continuation
+    private let transmitStatusSink: AsyncStream<Data>.Continuation
 
     // Everything below is read and written under `lock`.
     private let lock = NSLock()
@@ -48,6 +50,7 @@ final class ScriptedMediaPeer: MediaPeerConnection, @unchecked Sendable {
         (displayDatagrams, displaySink) = AsyncStream.makeStream(of: Data.self)
         (state, stateSink) = AsyncStream.makeStream(of: MediaPeer.State.self)
         (microphoneLineClosed, microphoneClosedSink) = AsyncStream.makeStream(of: Void.self)
+        (transmitStatusMessages, transmitStatusSink) = AsyncStream.makeStream(of: Data.self)
     }
 
     // MARK: What the client does
@@ -119,6 +122,7 @@ final class ScriptedMediaPeer: MediaPeerConnection, @unchecked Sendable {
         displaySink.finish()
         stateSink.finish()
         microphoneClosedSink.finish()
+        transmitStatusSink.finish()
     }
 
     var remoteDescriptions: [String] { lock.withLock { descriptions } }
@@ -158,6 +162,10 @@ final class ScriptedMediaPeer: MediaPeerConnection, @unchecked Sendable {
 
     func receiveAudio(_ packet: RtpPacket) {
         audioSink.yield(packet)
+    }
+
+    func receiveTransmitStatus(_ message: Data) {
+        transmitStatusSink.yield(message)
     }
 
     func receiveDisplay(_ datagram: Data) {

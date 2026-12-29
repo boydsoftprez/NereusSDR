@@ -9,6 +9,9 @@
 // 2026-12-28: The keepalive goes on when a beat falls while its CW authority
 //   is being replaced. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
 //   Code.
+// 2026-12-28: A stop with no answer is sent again until the Core answers it,
+//   and the Core's transmit status on the media connection is followed.
+//   J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 import Foundation
 import os
@@ -58,6 +61,17 @@ import os
 /// key this device had on when transmit was taken simply ends here. While
 /// transmit changes hands PTT waits.
 ///
+/// A stop with no answer: until the Core has answered a release, or its
+/// transmit status says the release was read and nothing of this device's
+/// is on, nothing keys. The release goes again ``stopRepeatInterval`` after
+/// the last one failed, one at a time, and at once in a new session, so PTT
+/// comes back by itself. Meanwhile a tap sends the release, and no key.
+///
+/// The transmit status (``TransmitStatus``) comes beside
+/// the control connection, which may be stalled. It can confirm a key still
+/// wanted, resolve a stop, or say this device's key is still on. It never
+/// makes a key wanted, and none coming says nothing.
+///
 /// The link: when it goes while a key is on, PTT says the Core stops
 /// transmitting on its own; when the session is back, PTT is idle and never
 /// keys by itself: the next key is the operator's next tap.
@@ -83,6 +97,26 @@ public actor PttController {
         case heldElsewhere(device: String, onAir: Bool)
         /// Transmit is changing hands: every key is refused until it settles.
         case waiting
+        /// Checking that the radio is off: a stop has had no answer, or the
+        /// Core could not confirm it. It goes again by itself; a tap sends
+        /// it at once and never keys. `reason` is the Core's own words, if
+        /// it gave any, then ``checkingOffText``.
+        case checkingOff(reason: String)
+        /// The radio is still on the air from this phone: a stop is
+        /// unresolved and the Core's transmit status says this phone's key
+        /// is on. A tap sends the stop.
+        case stillOnAir
+
+        /// A stop of this phone's is unresolved after it had time to work:
+        /// a tap sends it again, and nothing keys.
+        public var stopUnconfirmed: Bool {
+            switch self {
+            case .checkingOff, .stillOnAir:
+                return true
+            default:
+                return false
+            }
+        }
 
         /// Keyed, whenever it began.
         public var isKeyed: Bool {
@@ -130,9 +164,9 @@ public actor PttController {
         /// the keyed view shows and Disconnect is not offered.
         public var transmitting: Bool {
             switch state {
-            case .keying, .keyed, .unkeying, .ending:
+            case .keying, .keyed, .unkeying, .ending, .stillOnAir:
                 return true
-            case .idle, .refused, .linkLost, .heldElsewhere, .waiting:
+            case .idle, .refused, .linkLost, .heldElsewhere, .waiting, .checkingOff:
                 return false
             }
         }
@@ -189,7 +223,10 @@ public actor PttController {
     /// The words PTT shows when the link goes while a key is on (spec
     /// section 5.1 item 13).
     public static let linkLostText = "The Core stops transmitting on its own when the link goes."
-    public static let unresolvedOffText = "Transmit stop was not confirmed. Reconnect to this Core before transmitting again."
+    /// PTT's words while a stop is unresolved.
+    public static let checkingOffText = "Checking that the radio stopped. PTT comes back by itself."
+    /// How long after a stop failed it is sent again.
+    public static let stopRepeatInterval: Duration = .seconds(1)
 
     private static let logger = Logger(subsystem: "NereusSDR", category: "tx.ptt")
 
@@ -208,9 +245,46 @@ public actor PttController {
     /// sent in the next.
     private var session = 0
     private var logicalSessionOwner: UInt64?
-    private var nextOff = 0
-    private var unresolvedOffs: Set<Int> = []
-    private var failedOff = false
+
+    /// A stop the Core has not confirmed: until it is, nothing keys.
+    private struct UnresolvedStop {
+        let id: Int
+        let verb: TransmitVerb
+        let kind: KeyKind
+        /// The operator's release, not the end of a key nobody wants.
+        let isRelease: Bool
+        /// The command it first went as in this session: ids of different
+        /// sessions are never compared. A later command read is as good.
+        var commandId: UInt32?
+        /// How often it went, whether in this session, and how many of
+        /// those still wait for their answer.
+        var sends = 0
+        var sentInSession = false
+        var waiting = 0
+        var failed = false
+        /// The Core's words for refusing it.
+        var refusal: String?
+    }
+
+    private var nextStop = 0
+    private var unresolvedStops: [UnresolvedStop] = []
+    private var stopTimer: (any LinkTimer)?
+    /// The stop a status last resolved in this session: a key sent before
+    /// it has ended, however late that key's own answer comes.
+    private var stoppedThrough: UInt32?
+    /// The key on was confirmed by a status, and the control connection has
+    /// not answered it yet: a state report from there may still be about
+    /// the key before it, so only a status says that this one ended.
+    private var keyAheadOfAnswer = false
+    /// The newest key's command, with that key's generation.
+    private var keyCommand: (id: UInt32, generation: Int)?
+    /// The newest status taken: its media connection and serial.
+    private var statusConnection: UInt64 = 0
+    private var statusSerial: UInt64 = 0
+    /// Media connections up to this one belong to an earlier session.
+    private var statusFloor: UInt64 = 0
+    /// The newest status since the stop was asked for says this phone's key is on.
+    private var statusSaysOnAir = false
     /// Moves with each key and release, so a late answer to an earlier one
     /// changes nothing, and a key released before it went is never sent.
     private var generation = 0
@@ -311,6 +385,7 @@ public actor PttController {
         keepaliveTimer?.cancel()
         graceTimer?.cancel()
         carrierTimer?.cancel()
+        stopTimer?.cancel()
         snapshotSink.finish()
     }
 
@@ -324,8 +399,9 @@ public actor PttController {
 
     /// The PTT, or the TX panel's MOX: keys when nothing is keyed, releases
     /// this device's key (PTT, TUNE or two-tone) when it is on or on its
-    /// way, and sends nothing while another device holds transmit, transmit
-    /// changes hands or a release is on its way.
+    /// way, sends the stop again while one is unconfirmed, and sends nothing
+    /// while another device holds transmit, transmit changes hands or a
+    /// release has just gone.
     public func tap(trigger: String = TransmitVerb.screenTrigger) {
         guard linkUp else {
             return
@@ -335,6 +411,8 @@ public actor PttController {
             start(.ptt, trigger: trigger)
         case .keying, .keyed:
             release()
+        case .checkingOff, .stillOnAir:
+            sendStopsAgain()
         case .unkeying, .ending, .linkLost, .heldElsewhere, .waiting:
             break
         }
@@ -388,6 +466,8 @@ public actor PttController {
             if onAir {
                 release(authority: authority)
             }
+        case .checkingOff, .stillOnAir:
+            sendStopsAgain(authority: authority)
         case .unkeying, .ending, .linkLost, .heldElsewhere, .waiting:
             break
         }
@@ -442,11 +522,14 @@ public actor PttController {
     }
 
     /// Stop, on the TX pill, and the phone being locked: ends this
-    /// device's key, whatever kind it is.
+    /// device's key, whatever kind it is, and sends an unconfirmed stop
+    /// again. It never keys.
     public func stopAll() {
         switch snapshot.state {
         case .keying, .keyed:
             release()
+        case .checkingOff, .stillOnAir:
+            sendStopsAgain()
         default:
             break
         }
@@ -458,6 +541,8 @@ public actor PttController {
         switch snapshot.state {
         case .keying, .keyed:
             release(authority: authority)
+        case .checkingOff, .stillOnAir:
+            sendStopsAgain(authority: authority)
         default:
             break
         }
@@ -618,11 +703,9 @@ public actor PttController {
             dirty = true
         }
         if case .refused = snapshot.state {
-            if unresolvedOffs.isEmpty, !failedOff {
-                snapshot.state = .idle
-                followHolder(report)
-                dirty = true
-            }
+            snapshot.state = .idle
+            followHolder(report)
+            dirty = true
         }
         if dirty {
             changed()
@@ -652,22 +735,23 @@ public actor PttController {
         generation += 1
         graceTimer?.cancel()
         graceTimer = nil
+        beginStopSession()
         if up {
             sequence = 0
             snapshot.state = .idle
             snapshot.keyKind = nil
-            if !unresolvedOffs.isEmpty || failedOff {
-                snapshot.state = .refused(TxRefusalInfo(reason: Self.unresolvedOffText,
-                                                        code: "reconnectRequired"))
-            }
             // The snapshot's transmit state may already say who holds it.
             followHolder(report)
+            // A stop the last session left unanswered goes at once.
+            continueStops()
         } else {
             if snapshot.transmitting {
                 keyAtLinkLoss = keyEpoch ?? Self.unansweredEpoch
                 snapshot.state = .linkLost
             } else if case .linkLost = snapshot.state {
                 // Still lost.
+            } else if case .checkingOff = snapshot.state {
+                // Still checking: the stop goes when the link is back.
             } else {
                 snapshot.state = .idle
             }
@@ -705,8 +789,8 @@ public actor PttController {
         keepaliveToken += 1
         graceTimer?.cancel()
         graceTimer = nil
-        unresolvedOffs.removeAll()
-        failedOff = false
+        unresolvedStops.removeAll()
+        beginStopSession()
         snapshot.state = .idle
         snapshot.keyKind = nil
         keyEpoch = nil
@@ -735,7 +819,8 @@ public actor PttController {
         followKey(next)
         followHolder(next)
         if next.txEnding {
-            if releasedOwn, snapshot.state == .unkeying || snapshot.state == .idle, previous.keyed || next.keyed {
+            if releasedOwn, unresolvedStops.isEmpty, snapshot.state == .unkeying || snapshot.state == .idle,
+               previous.keyed || next.keyed {
                 snapshot.state = .ending
             }
         } else if snapshot.state == .ending {
@@ -743,6 +828,24 @@ public actor PttController {
             snapshot.keyKind = nil
         }
         changed()
+    }
+
+    /// The Core's transmit status, from the media connection in use. An
+    /// older one, or one from a connection that has been replaced or belongs
+    /// to an earlier session, changes nothing.
+    public func update(_ next: TransmitStatusReport) {
+        guard linkUp, next.connection > statusFloor,
+              next.connection > statusConnection
+                || (next.connection == statusConnection && next.status.serial > statusSerial) else {
+            return
+        }
+        statusConnection = next.connection
+        statusSerial = next.status.serial
+        if unresolvedStops.isEmpty {
+            confirmKey(next.status)
+        } else {
+            followStops(next.status)
+        }
     }
 
     /// Waits until every command sent so far has its answer (the tests).
@@ -795,8 +898,8 @@ public actor PttController {
             changed()
             return nil
         }
-        guard unresolvedOffs.isEmpty, !failedOff else {
-            snapshot.state = .refused(TxRefusalInfo(reason: Self.unresolvedOffText, code: "reconnectRequired"))
+        guard unresolvedStops.isEmpty else {
+            showUnresolvedStop()
             changed()
             return nil
         }
@@ -807,6 +910,8 @@ public actor PttController {
         snapshot.keyKind = kind
         snapshot.stop = nil
         keyEpoch = nil
+        keyCommand = nil
+        keyAheadOfAnswer = false
         sawKeyed = false
         earlyStop = nil
         releasedOwn = false
@@ -823,38 +928,43 @@ public actor PttController {
             verb = .tunerTune(on: true)
         }
         let keySession = session
-        return enqueue(verb, generation: mine, microphone: kind == .ptt, guardedBy: keyGuard) { controller, answer in
-            await controller.settleKey(answer, generation: mine, session: keySession, kind: kind)
+        return enqueue(verb, generation: mine, microphone: kind == .ptt, guardedBy: keyGuard) { controller, answer, command in
+            await controller.settleKey(answer, generation: mine, session: keySession, kind: kind, command: command)
         }
     }
 
     private func settleKey(_ answer: TransmitAnswer, generation mine: Int, session keySession: Int,
-                           kind: KeyKind) {
+                           kind: KeyKind, command: UInt32?) {
         guard keySession == session else { return }
         guard mine == generation, snapshot.state == .keying else {
+            if mine == generation, snapshot.state.isKeyed {
+                // The transmit status confirmed this key before its answer.
+                if case .accepted = answer {
+                    keyAheadOfAnswer = false
+                }
+                return
+            }
+            if kind != .tunerTune, let command, let stoppedThrough,
+               TransmitStatus.isCommand(stoppedThrough, atOrAfter: command) {
+                // The transmit status has said this key's stop was read and
+                // nothing is on. A stop now would only hold up the next key.
+                return
+            }
             // No longer wanted (released, stopped, taken or its link gone):
             // a key the Core took is released with its own epoch. A tuner
             // tune is ended with its own off: an unkey leaves a cycle that
             // waits for the amplifier to key later (RemoteKeying.cpp:654-668).
             if case .accepted(let epoch) = answer, linkUp {
-                enqueueOff(kind == .tunerTune ? .tunerTune(on: false) : .unkey(epoch: Self.answered(epoch)))
+                enqueueOff(kind == .tunerTune ? .tunerTune(on: false) : .unkey(epoch: Self.answered(epoch)),
+                           kind: kind)
             }
             return
         }
         switch answer {
         case .accepted(let epoch):
-            let epoch = Self.answered(epoch)
-            keyEpoch = epoch
-            if let stop = earlyStop, epoch <= stop.epoch {
-                // The Core stopped it before its answer came: it is over.
-                earlyStop = nil
-                end(notice: stop.notice)
-            } else {
-                earlyStop = nil
-                snapshot.state = .keyed(since: now())
-                if kind == .tunerTune {
-                    awaitCarrier(generation: mine)
-                }
+            keyAccepted(epoch: Self.answered(epoch))
+            if kind == .tunerTune, snapshot.state.isKeyed {
+                awaitCarrier(generation: mine)
             }
         case .refused(let refusal):
             snapshot.state = .refused(refusal)
@@ -865,24 +975,53 @@ public actor PttController {
         changed()
     }
 
+    /// The Core took the key still wanted, by its answer or its status.
+    private func keyAccepted(epoch: Int64) {
+        keyEpoch = epoch
+        let stop = earlyStop
+        earlyStop = nil
+        if let stop, epoch <= stop.epoch {
+            // The Core stopped it before its answer came: it is over.
+            end(notice: stop.notice)
+        } else {
+            snapshot.state = .keyed(since: now())
+        }
+    }
+
+    /// A status that says the key waiting for its answer is on the air.
+    /// Only a key still wanted is waiting: one released or stopped is not,
+    /// whatever the status says.
+    private func confirmKey(_ status: TransmitStatus) {
+        guard let keyCommand, keyCommand.generation == generation, status.commandId == keyCommand.id,
+              status.commandAnswered, status.commandAccepted else {
+            return
+        }
+        if keyAheadOfAnswer, snapshot.state.isKeyed, status.keyEpoch == 0 {
+            // The Core ended it: nothing is on, so nothing is sent.
+            end(notice: nil)
+            followHolder(report)
+            changed()
+        } else if snapshot.state == .keying, status.keyed, status.held, status.heldHere, status.keyEpoch != 0 {
+            keyAheadOfAnswer = true
+            keyAccepted(epoch: Int64(status.keyEpoch))
+            changed()
+        }
+    }
+
     @discardableResult
     private func release(authority: CommandSendPermit? = nil) -> Bool {
         guard !(authority?.isRevoked ?? false) else { return false }
         let kind = snapshot.keyKind ?? .ptt
         let epoch = keyEpoch ?? Self.unansweredEpoch
         generation += 1
-        let mine = generation
-        let off = registerOff()
+        let stop = registerStop(Self.offVerb(kind, epoch: epoch), kind: kind, isRelease: true)
         snapshot.state = .unkeying
         // The release ends the Core's watch on the key at once; so does
         // this device's keepalive for it.
         keyEpoch = nil
         earlyStop = nil
         changed()
-        let verb = Self.offVerb(kind, epoch: epoch)
-        enqueue(verb, generation: nil, microphone: false, authority: authority) { controller, answer in
-            await controller.settleRelease(answer, generation: mine, off: off)
-        }
+        sendStop(stop, authority: authority)
         return true
     }
 
@@ -901,45 +1040,7 @@ public actor PttController {
         }
     }
 
-    private func settleRelease(_ answer: TransmitAnswer, generation mine: Int, off: Int) {
-        finishOff(off, answer: answer)
-        guard mine == generation, snapshot.state == .unkeying else {
-            return
-        }
-        if Self.holdsNothing(answer) {
-            // Nothing of this device's was on and another device holds
-            // transmit: the release has nothing left to end.
-            snapshot.state = !unresolvedOffs.isEmpty || failedOff
-                ? .refused(TxRefusalInfo(reason: Self.unresolvedOffText, code: "reconnectRequired"))
-                : .idle
-            snapshot.keyKind = nil
-            followHolder(report)
-            changed()
-            return
-        }
-        switch answer {
-        case .accepted:
-            releasedOwn = true
-            snapshot.state = !unresolvedOffs.isEmpty || failedOff
-                ? .refused(TxRefusalInfo(reason: Self.unresolvedOffText, code: "reconnectRequired"))
-                : report.txEnding ? .ending : .idle
-            if snapshot.state == .idle {
-                snapshot.keyKind = nil
-            }
-            followHolder(report)
-        case .refused(let refusal):
-            snapshot.state = .refused(TxRefusalInfo(reason: refusal.reason + " " + Self.unresolvedOffText,
-                                                    code: "reconnectRequired"))
-            snapshot.keyKind = nil
-        case .noAnswer:
-            snapshot.state = .refused(TxRefusalInfo(reason: Self.unresolvedOffText,
-                                                    code: "reconnectRequired"))
-            snapshot.keyKind = nil
-        }
-        changed()
-    }
-
-    /// A key or release with no answer: the link may be going. After a
+    /// A key with no answer: the link may be going. After a
     /// moment with the link still up, the key is released and PTT is idle;
     /// if the link went meanwhile, PTT already says so.
     private func awaitLinkNews(generation mine: Int) {
@@ -954,7 +1055,7 @@ public actor PttController {
             return
         }
         switch snapshot.state {
-        case .keying, .unkeying:
+        case .keying:
             Self.logger.warning("A keying command had no answer from the Core; releasing it")
             generation += 1
             let kind = snapshot.keyKind ?? .ptt
@@ -962,7 +1063,7 @@ public actor PttController {
             snapshot.keyKind = nil
             keyEpoch = nil
             // Whatever the Core did with it, end it: nothing stays keyed unasked.
-            enqueueOff(Self.offVerb(kind, epoch: Self.unansweredEpoch))
+            enqueueOff(Self.offVerb(kind, epoch: Self.unansweredEpoch), kind: kind)
             followHolder(report)
             changed()
         default:
@@ -1013,11 +1114,13 @@ public actor PttController {
     /// its session still stands; after the microphone's start, both are
     /// checked again. Every verb goes only in the session it was queued in.
     /// A guarded key asks its guard last, and one that did not go is withdrawn.
+    /// `stop` is the unresolved stop the verb is for: one that could not go
+    /// in a session that still stands counts as unanswered.
     @discardableResult
     private func enqueue(_ verb: TransmitVerb, generation mine: Int?, microphone: Bool,
                          authority intentAuthority: CommandSendPermit? = nil,
-                         guardedBy keyGuard: PttKeyGuard? = nil,
-                         then settle: @escaping @Sendable (PttController, TransmitAnswer) async -> Void)
+                         guardedBy keyGuard: PttKeyGuard? = nil, stop: Int? = nil,
+                         then settle: @escaping @Sendable (PttController, TransmitAnswer, UInt32?) async -> Void)
         -> Task<TransmitPending?, Never> {
         let previous = sendTail
         let commands = commands
@@ -1054,21 +1157,38 @@ public actor PttController {
                 await self.withdraw(keyGuard)
                 return nil
             }
+            await self.noteSent(pending.commandId, generation: mine, stop: stop, session: queuedIn)
             return pending
         }
         sendTail = Task {
             _ = await step.value
         }
         run { [weak self] in
-            guard let pending = await step.value else {
+            let pending = await step.value
+            if pending == nil, stop == nil {
                 return
             }
-            let answer = await pending.answer()
+            let answer = await pending?.answer() ?? .noAnswer
             if let self, await self.session == queuedIn {
-                await settle(self, answer)
+                await settle(self, answer, pending?.commandId)
             }
         }
         return step
+    }
+
+    /// The command a key or a stop went as, which the transmit status names.
+    private func noteSent(_ command: UInt32?, generation mine: Int?, stop: Int?, session sentIn: Int) {
+        guard let command, sentIn == session else {
+            return
+        }
+        if let stop {
+            if let index = unresolvedStops.firstIndex(where: { $0.id == stop }),
+               unresolvedStops[index].commandId == nil {
+                unresolvedStops[index].commandId = command
+            }
+        } else if let mine, mine == generation {
+            keyCommand = (command, mine)
+        }
     }
 
     /// A guarded key that never went: the PTT is idle, or says who holds
@@ -1168,7 +1288,7 @@ public actor PttController {
     /// The radio went off the air after it was on for this device's key,
     /// with no release of this device's: the Core ended it.
     private func followKey(_ next: TransmitStateReport) {
-        guard snapshot.state.isKeyed else {
+        guard snapshot.state.isKeyed, !keyAheadOfAnswer else {
             return
         }
         if next.keyed {
@@ -1180,12 +1300,8 @@ public actor PttController {
 
     /// Transmit held elsewhere, changing hands, or free again.
     private func followHolder(_ next: TransmitStateReport) {
-        if !unresolvedOffs.isEmpty || failedOff {
-            if snapshot.state == .unkeying || !linkUp { return }
-            if case .refused(let refusal) = snapshot.state, refusal.code == "reconnectRequired" { return }
-            snapshot.state = .refused(TxRefusalInfo(reason: Self.unresolvedOffText,
-                                                    code: "reconnectRequired"))
-            snapshot.keyKind = nil
+        if !unresolvedStops.isEmpty {
+            showUnresolvedStop()
             return
         }
         if next.heldElsewhere {
@@ -1244,7 +1360,7 @@ public actor PttController {
     }
 
     private var microphoneWanted: Bool {
-        guard linkUp, unresolvedOffs.isEmpty, !failedOff else {
+        guard linkUp, unresolvedStops.isEmpty else {
             return false
         }
         switch snapshot.state {
@@ -1264,7 +1380,7 @@ public actor PttController {
     }
 
     private var keyKeepaliveWanted: Bool {
-        guard linkUp, unresolvedOffs.isEmpty, !failedOff else {
+        guard linkUp, unresolvedStops.isEmpty else {
             return false
         }
         switch snapshot.state {
@@ -1342,11 +1458,213 @@ public actor PttController {
         token == keepaliveToken && expected == session && cwRevision == remoteCwRevision && keepaliveWanted
     }
 
-    private func registerOff() -> Int {
-        nextOff += 1
-        unresolvedOffs.insert(nextOff)
+    // MARK: Stops the Core has not confirmed
+
+    private func registerStop(_ verb: TransmitVerb, kind: KeyKind, isRelease: Bool) -> Int {
+        nextStop += 1
+        unresolvedStops.append(UnresolvedStop(id: nextStop, verb: verb, kind: kind, isRelease: isRelease))
+        // Only a status that comes after the stop was asked for counts.
+        statusSaysOnAir = false
         refreshKeepalive()
-        return nextOff
+        return nextStop
+    }
+
+    /// Ends a key nobody wants.
+    private func enqueueOff(_ verb: TransmitVerb, kind: KeyKind) {
+        let stop = registerStop(verb, kind: kind, isRelease: false)
+        switch snapshot.state {
+        case .idle, .refused:
+            showUnresolvedStop()
+        default:
+            break
+        }
+        changed()
+        sendStop(stop)
+    }
+
+    /// Sends one unresolved stop, now. It only ever stops.
+    private func sendStop(_ id: Int, authority: CommandSendPermit? = nil) {
+        guard let index = unresolvedStops.firstIndex(where: { $0.id == id }) else {
+            return
+        }
+        stopTimer?.cancel()
+        stopTimer = nil
+        unresolvedStops[index].sends += 1
+        unresolvedStops[index].sentInSession = true
+        unresolvedStops[index].waiting += 1
+        enqueue(unresolvedStops[index].verb, generation: nil, microphone: false, authority: authority,
+                stop: id) { controller, answer, _ in
+            await controller.settleStop(id, answer: answer)
+        }
+    }
+
+    /// The operator asks for the stop while one is unconfirmed: it goes now,
+    /// whether or not one still waits for its answer.
+    private func sendStopsAgain(authority: CommandSendPermit? = nil) {
+        guard linkUp, !(authority?.isRevoked ?? false) else {
+            return
+        }
+        for stop in unresolvedStops {
+            sendStop(stop.id, authority: authority)
+        }
+    }
+
+    /// One at a time: a stop not sent in this session goes now, and one that
+    /// failed goes again ``stopRepeatInterval`` later, for as long as the
+    /// link is up.
+    private func continueStops() {
+        guard linkUp, stopTimer == nil, !unresolvedStops.isEmpty,
+              !unresolvedStops.contains(where: { $0.waiting > 0 }) else {
+            return
+        }
+        if let unsent = unresolvedStops.first(where: { !$0.sentInSession }) {
+            sendStop(unsent.id)
+            return
+        }
+        let scheduledIn = session
+        stopTimer = clock.schedule(after: Self.stopRepeatInterval) { [weak self] in
+            await self?.repeatStop(session: scheduledIn)
+        }
+    }
+
+    private func repeatStop(session scheduledIn: Int) {
+        guard scheduledIn == session else {
+            return
+        }
+        stopTimer = nil
+        guard linkUp, let next = unresolvedStops.min(by: { $0.sends < $1.sends }) else {
+            return
+        }
+        Self.logger.info("A stop had no answer from the Core; sending it again")
+        sendStop(next.id)
+    }
+
+    /// The link changed: what the last session sent, and its command ids and
+    /// status, say nothing in the next one.
+    private func beginStopSession() {
+        stopTimer?.cancel()
+        stopTimer = nil
+        stoppedThrough = nil
+        keyCommand = nil
+        statusFloor = statusConnection
+        statusSaysOnAir = false
+        for index in unresolvedStops.indices {
+            unresolvedStops[index].commandId = nil
+            unresolvedStops[index].sentInSession = false
+            unresolvedStops[index].waiting = 0
+            unresolvedStops[index].failed = true
+        }
+    }
+
+    private func settleStop(_ id: Int, answer: TransmitAnswer) {
+        guard let index = unresolvedStops.firstIndex(where: { $0.id == id }) else {
+            return
+        }
+        if case .accepted = answer {
+            resolveStop(id, accepted: true, tail: report.txEnding)
+        } else if Self.holdsNothing(answer) {
+            // Nothing of this device's was on and another device holds
+            // transmit: the release has nothing left to end.
+            resolveStop(id, accepted: false, tail: false)
+        } else {
+            unresolvedStops[index].waiting -= 1
+            unresolvedStops[index].failed = true
+            if case .refused(let refusal) = answer {
+                unresolvedStops[index].refusal = refusal.reason
+            }
+            if snapshot.state == .unkeying || snapshot.state.stopUnconfirmed {
+                showUnresolvedStop()
+            }
+            continueStops()
+        }
+        changed()
+    }
+
+    /// The Core has said this stop did its work. With none left PTT is
+    /// ready, or says who holds transmit; nothing is keyed.
+    private func resolveStop(_ id: Int, accepted: Bool, tail: Bool) {
+        guard let index = unresolvedStops.firstIndex(where: { $0.id == id }) else {
+            return
+        }
+        let stop = unresolvedStops.remove(at: index)
+        if stop.isRelease, accepted {
+            releasedOwn = true
+        }
+        let shown = snapshot.state == .unkeying || snapshot.state.stopUnconfirmed
+        guard unresolvedStops.isEmpty else {
+            if shown {
+                showUnresolvedStop()
+            }
+            continueStops()
+            return
+        }
+        stopTimer?.cancel()
+        stopTimer = nil
+        statusSaysOnAir = false
+        guard shown else {
+            return
+        }
+        if stop.isRelease, accepted, tail {
+            snapshot.state = .ending
+            snapshot.keyKind = stop.kind
+        } else {
+            snapshot.state = .idle
+            snapshot.keyKind = nil
+        }
+        followHolder(report)
+    }
+
+    /// A status while a stop is unresolved: it resolves the stops the Core
+    /// has read and answered with nothing of this device's left on, or says
+    /// whether this device's key is still on.
+    private func followStops(_ status: TransmitStatus) {
+        statusSaysOnAir = status.keyEpoch != 0
+        // As a command's answer resolves a stop: accepted, or refused with
+        // another device holding transmit. Any other refusal does not.
+        let ended = status.commandAnswered && status.keyEpoch == 0
+            && (status.commandAccepted || (status.held && !status.heldHere))
+        if ended {
+            for stop in unresolvedStops {
+                // The Core's status never names a tuner tune's commands, and
+                // its cycle may still be waiting to key: its own answer says.
+                guard stop.kind != .tunerTune, let command = stop.commandId,
+                      TransmitStatus.isCommand(status.commandId, atOrAfter: command) else {
+                    continue
+                }
+                if stoppedThrough.map({ TransmitStatus.isCommand(command, atOrAfter: $0) }) ?? true {
+                    stoppedThrough = command
+                }
+                resolveStop(stop.id, accepted: status.commandAccepted, tail: false)
+            }
+        }
+        switch snapshot.state {
+        case .keying, .keyed, .linkLost:
+            break
+        default:
+            showUnresolvedStop()
+        }
+        changed()
+    }
+
+    /// What PTT shows while a stop is unresolved. A release that has just
+    /// gone, and has not failed, is `.unkeying`.
+    private func showUnresolvedStop() {
+        guard linkUp, let first = unresolvedStops.first else {
+            return
+        }
+        if statusSaysOnAir {
+            snapshot.state = .stillOnAir
+            snapshot.keyKind = first.kind
+            return
+        }
+        if snapshot.state == .unkeying || snapshot.state == .stillOnAir,
+           unresolvedStops.contains(where: { $0.isRelease && !$0.failed }) {
+            snapshot.state = .unkeying
+            return
+        }
+        let words = unresolvedStops.compactMap(\.refusal).last
+        snapshot.state = .checkingOff(reason: [words, Self.checkingOffText].compactMap { $0 }.joined(separator: " "))
+        snapshot.keyKind = nil
     }
 
     /// The Core's refusal of a release from a device that does not hold
@@ -1363,32 +1681,6 @@ public actor PttController {
 
     /// The link document's code for that refusal (section 18.3).
     static let otherDeviceHoldsCode = "otherDeviceHolds"
-
-    private func finishOff(_ off: Int, answer: TransmitAnswer) {
-        guard unresolvedOffs.contains(off) else { return }
-        if case .accepted = answer {
-            unresolvedOffs.remove(off)
-        } else if Self.holdsNothing(answer) {
-            unresolvedOffs.remove(off)
-        } else {
-            failedOff = true
-        }
-        if unresolvedOffs.isEmpty, !failedOff,
-           case .refused(let refusal) = snapshot.state,
-           refusal.code == "reconnectRequired" {
-            snapshot.state = .idle
-            followHolder(report)
-        }
-        changed()
-    }
-
-    private func enqueueOff(_ verb: TransmitVerb) {
-        let off = registerOff()
-        changed()
-        enqueue(verb, generation: nil, microphone: false) { controller, answer in
-            await controller.finishOff(off, answer: answer)
-        }
-    }
 
     // MARK: Inside
 

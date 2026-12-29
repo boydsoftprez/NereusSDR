@@ -293,6 +293,7 @@ final class AppModel: ObservableObject {
     private var eventIntake: SessionEventIntake?
     private var roundTripPump: Task<Void, Never>?
     private var mediaPump: Task<Void, Never>?
+    private var transmitStatusPump: Task<Void, Never>?
     private var watches: Set<AnyCancellable> = []
     /// The last request for the band's sound, so each goes in order.
     private var audioRequest: Task<Void, Never>?
@@ -506,6 +507,15 @@ final class AppModel: ObservableObject {
                 if case .mediaState = delivered, let session = self.session {
                     await self.refreshCurrentPath(on: session)
                 }
+            }
+        }
+        // The Core's transmit status goes straight to the PTT, past the
+        // events above, which may wait on the screens.
+        let statuses = media.transmitStatuses
+        let ptt = main.transmit.controller
+        transmitStatusPump = Task {
+            for await status in statuses {
+                await ptt.update(status)
             }
         }
         // The band plays unless muted; the wish carries across connections and launches.
@@ -905,9 +915,9 @@ final class AppModel: ObservableObject {
             coreOnAir = true
         }
         switch tx.ptt.state {
-        case .keying, .keyed, .ending, .unkeying, .waiting, .linkLost:
+        case .keying, .keyed, .ending, .unkeying, .waiting, .linkLost, .stillOnAir:
             keyed = true
-        case .idle, .refused, .heldElsewhere:
+        case .idle, .refused, .heldElsewhere, .checkingOff:
             break
         }
         return MediaLadderState(keyed: keyed, voxArmed: voxArmed, coreOnAir: coreOnAir,
