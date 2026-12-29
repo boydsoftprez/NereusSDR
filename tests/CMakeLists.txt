@@ -4826,6 +4826,10 @@ target_compile_definitions(tst_setup_pages_fit_window PRIVATE NEREUS_BUILD_TESTS
 if(TEST tst_setup_pages_fit_window)
     set_tests_properties(tst_setup_pages_fit_window PROPERTIES TIMEOUT 300)
 endif()
+# Hosted Linux CI, 2026-12-29: past 300 s on two runs, still passing. Three
+# entries of the same binary; the limit is not raised.
+nereus_split_test(tst_setup_pages_fit_window ENV NEREUS_SETUP_PAGES_FIT_GROUP
+    GROUPS pages calibration)
 
 # R-SPK-21 Outputs, R-SPK-22, R-SPK-24 (radio speaker plan Task 9): Setup >
 # Audio > Outputs. Outputs leads Audio (Mixed) and no page shows the old
@@ -7080,6 +7084,10 @@ nereus_add_test(tst_pan_rate_follows_stream)
 # band at the zoom it had, local (Protocol 1 and 2) and on a Core.
 nereus_add_test(tst_band_change_while_keyed fakes/RemoteWindowHarness.cpp)
 target_compile_definitions(tst_band_change_while_keyed PRIVATE NEREUS_BUILD_TESTS)
+# Hosted Linux CI, 2026-12-29: past the 120 s limit on two runs, still
+# passing. Three entries of the same binary; the limit is not raised.
+nereus_split_test(tst_band_change_while_keyed ENV NEREUS_BAND_CHANGE_KEYED_GROUP
+    GROUPS local remote)
 
 # Issue 700: the Linux platform theme choice before QApplication: Cinnamon goes
 # through the desktop portal unless the user picked a theme.
@@ -10346,13 +10354,13 @@ nereus_add_test(tst_desktop_station_window)
 # HostingSliceActions::hasTakeBackForTest.
 target_compile_definitions(tst_desktop_station_window PRIVATE NEREUS_BUILD_TESTS)
 # Every case a hosting window of its own: 95 s by itself at load 18 to 28
-# and past the 120 s limit in a loaded run; ten entries of the same binary
+# and past the 120 s limit in a loaded run; eleven entries of the same binary
 # (the limit is not raised; groups in the test's main()). The layout entry
 # alone took 53 to 115 s on GitHub's Linux runner and ran past 120 s there
 # (PR 809, run 45056656010), so its wideband flag cases are an entry of
 # their own.
 nereus_split_test(tst_desktop_station_window
-    ENV NEREUS_DESKTOP_STATION_WINDOW_GROUP GROUPS host listen keying layout wideband
+    ENV NEREUS_DESKTOP_STATION_WINDOW_GROUP GROUPS host listen keying keying2 layout wideband
         placed select pending badges)
 nereus_add_test(tst_receive_layout_store)
 nereus_add_test(tst_receive_layout_hydration)

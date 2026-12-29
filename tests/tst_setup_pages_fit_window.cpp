@@ -47,6 +47,8 @@
 
 #include <algorithm>
 
+#include "TestFunctionGroups.h"
+
 #include <QtTest/QtTest>
 #include <QApplication>
 
@@ -1428,5 +1430,21 @@ private:
     QFont m_startFont;
 };
 
-QTEST_MAIN(TstSetupPagesFitWindow)
+int main(int argc, char** argv)
+{
+    QApplication app(argc, argv);
+    app.setAttribute(Qt::AA_Use96Dpi, true);
+    TstSetupPagesFitWindow test;
+    QTEST_SET_MAIN_SOURCE_PATH
+    // Hosted Linux CI, 2026-12-29: 216 s of ctest's 300 s on one run, and past
+    // it on the next two with every case still passing. The walk through every
+    // page and the Calibration tab's cases have an entry each
+    // (tests/CMakeLists.txt); any other function runs in the test's own.
+    const std::optional<QStringList> arguments = NereusSDR::TestFunctionGroups::arguments(
+        test.metaObject(), app.arguments(), "NEREUS_SETUP_PAGES_FIT_GROUP",
+        {{QStringLiteral("pages"), {QStringLiteral("every_page_fits")}},
+         {QStringLiteral("calibration"), {QStringLiteral("calibrationSettlesSideBySide"),
+                                   QStringLiteral("calibrationGroupsSitTogether")}}});
+    return arguments ? QTest::qExec(&test, *arguments) : 1;
+}
 #include "tst_setup_pages_fit_window.moc"
