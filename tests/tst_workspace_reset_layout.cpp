@@ -630,7 +630,7 @@ private slots:
                 problems.append(QStringLiteral("%1: %2 containers").arg(lost).arg(w.document().containers.size()));
             }
             if (entriesOf(w.main()) != first) {
-                problems.append(QStringLiteral("%1: the panel holds %2").arg(lost, entriesOf(w.main()).join(QStringLiteral(", "))));
+                problems.append(QStringLiteral("%1: the panel holds %2, not %3").arg(lost, entriesOf(w.main()).join(QStringLiteral(", ")), first.join(QStringLiteral(", "))));
             }
             if (!w.sMeterMissing().isEmpty()) {
                 problems.append(QStringLiteral("%1: %2").arg(lost, w.sMeterMissing()));
@@ -651,6 +651,17 @@ private slots:
         QVERIFY(w.edit([&](WorkspaceDocument&, ContainerDocument& main) { main.contents[vax].visible = false; }));
         QVERIFY(w.reset());
         QCOMPARE(entriesOf(w.main()), expected);
+
+        // A panel sent here from the logbook window stays, too. It was
+        // dropped, and then it was in neither window.
+        const int log = indexOfType(w.main(), QStringLiteral("logbook.log"));
+        QVERIFY(log >= 0);
+        const QString logId = w.main().contents[log].id;
+        expected[log] = QStringLiteral("logbook.log");
+        QVERIFY(w.edit([&](WorkspaceDocument&, ContainerDocument& main) { main.contents[log].visible = true; }));
+        QVERIFY(w.reset());
+        QCOMPARE(entriesOf(w.main()), expected);
+        QCOMPARE(w.main().contents[log].id, logId);
     }
 
     // The S-Meter has a check box with the other applets, in Containers >

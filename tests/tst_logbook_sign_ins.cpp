@@ -248,6 +248,38 @@ private slots:
         QVERIFY(!log.all().contains(kKey) && !log.all().contains(kOther));
     }
 
+    // Qt 6.8 sends a request again by itself when the connection ends
+    // without an answer. The service may have done what the first one asked.
+    void aChangeWithoutAnAnswerIsSentOnce_data()
+    {
+        QTest::addColumn<QByteArray>("verb");
+        QTest::addColumn<QByteArray>("body");
+        QTest::newRow("a new contact") << QByteArray("POST") << QByteArray("{\"call\":\"K1ABC\"}");
+        QTest::newRow("a correction") << QByteArray("PATCH") << QByteArray("{\"name\":\"Ann\"}");
+        QTest::newRow("a deletion") << QByteArray("DELETE") << QByteArray();
+    }
+    void aChangeWithoutAnAnswerIsSentOnce()
+    {
+        QFETCH(QByteArray, verb);
+        QFETCH(QByteArray, body);
+        FakeHttpService service;
+        service.answerRaw({}); // Takes the request and hangs up.
+        service.answer(200, "{}");
+        ServiceHttp http(5000, 1000);
+        const QNetworkRequest here{QUrl(service.address("/x"))};
+        const ServiceReply lost = send(http, here, verb, body);
+        QCOMPARE(lost.failure, ServiceReply::Failure::NoAnswer);
+        QCOMPARE(lost.status, 0);
+        QTest::qWait(50);
+        QCOMPARE(service.requests.size(), 1);
+        QCOMPARE(service.requests.first().verb, verb);
+        QCOMPARE(service.requests.first().body, body);
+        // The next one goes as ever.
+        QCOMPARE(send(http, here, verb, body).status, 200);
+        QCOMPARE(service.requests.size(), 2);
+        QCOMPARE(service.requests.last().body, body);
+    }
+
     void otherFailuresAndWholeAnswers()
     {
         const LogCapture log;

@@ -436,8 +436,15 @@ private slots:
         char byte[8];
         QCOMPARE(::read(master, byte, sizeof(byte)), -1);
         QVERIFY(input.control()->send(Command::Auto));
-        QTRY_COMPARE(::read(master, byte, sizeof(byte)), 4);
-        QCOMPARE(QByteArray(byte, 4).toHex(), QByteArray("7a610025"));
+        // QTRY_COMPARE reads its value again after it matched, and what was
+        // read is gone by then, so the bytes are kept here.
+        QByteArray sent;
+        const auto sentSoFar = [&] {
+            const auto count = ::read(master, byte, sizeof(byte));
+            if (count > 0) { sent.append(byte, count); }
+            return sent.toHex();
+        };
+        QTRY_COMPARE(sentSoFar(), QByteArray("7a610025"));
         input.stop();
         QCOMPARE(::read(master, byte, sizeof(byte)), -1);
         AppSettings::instance().remove(QStringLiteral("HfAuto/ControlPort"));

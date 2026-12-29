@@ -42,6 +42,8 @@
 //               membership, claims removal and active receive slice
 //               cases. J.J. Boyd (KG4VCF), with AI-assisted
 //               implementation via Anthropic Claude Code.
+//   2026-12-28: the transmit antenna is the transmit slice's band's.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest>
@@ -879,12 +881,15 @@ private slots:
         QCOMPARE(stationMoved.count(), 0);
         QCOMPARE(model.freedvWantedFrequencyHzForTest(), freedvBefore);
         QVERIFY(connection->calls.isEmpty());
-        // The next routing still follows the station-level slice's band
-        // (40 m, ANT2), never A's 20 m because of B.
+        // The next routing still receives on the station-level slice's band
+        // (40 m, ANT2), never A's 20 m because of B. The transmit antenna in
+        // it is the transmit slice's band's (2026-12-27: break-in CW goes out
+        // on it with no key-down message), and that is A's slice on 20 m.
+        QCOMPARE(model.txBoundSlice(), model.sliceById(0));
         alex.setRxOutOnTx(!alex.rxOutOnTx());
         QVERIFY(!connection->calls.isEmpty());
         QCOMPARE(connection->calls.last().trxAnt, 2);
-        QCOMPARE(connection->calls.last().txAnt, 2);
+        QCOMPARE(connection->calls.last().txAnt, 1);
 
         // A slice B has not joined: refused, nothing moves.
         QVERIFY(own->leave(kB, 0));

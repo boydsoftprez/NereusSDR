@@ -7,7 +7,7 @@ captures and live operating checks. Passing one does not establish the others.
 
 ## Current availability
 
-The 2026.12.2 manual covers the desktop and Core changes in the [upgrade checklist](https://nereussdr.com/guides/upgrading-to-2026.12.2.html). Check the [NereusSDR releases page](https://github.com/boydsoftprez/NereusSDR/releases) for published packages. The iPhone and iPad app updates separately through [TestFlight](https://testflight.apple.com/join/61K3p3xn). The public manual is at [nereussdr.com/manual/](https://nereussdr.com/manual/).
+The 2026.12.3 manual covers the desktop and Core changes in the [upgrade checklist](https://nereussdr.com/guides/upgrading-to-2026.12.3.html). Check the [NereusSDR releases page](https://github.com/boydsoftprez/NereusSDR/releases) for published packages. The iPhone and iPad app updates separately through [TestFlight](https://testflight.apple.com/join/61K3p3xn). The public manual is at [nereussdr.com/manual/](https://nereussdr.com/manual/).
 
 ### December 2026 checks
 

@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-28 - Reset Default Layout keeps the logbook's panels.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-28 - Nothing the closing window owns signals it once it is
 //                being destroyed (~MainWindow). J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
@@ -14739,7 +14741,8 @@ void MainWindow::resetDefaultLayout()
         ContainerDocument main; main.id=document.mainContainerId; main.name=tr("Main Panel"); main.layout=ContentLayout::VerticalStack;
         QVector<ContentEntry> retained;
         for (const auto& c : document.containers) { for (const auto& entry : c.contents) {
-            if (entry.typeId.startsWith("applet:")) { retained.append(entry); retained.last().returnLocation.reset(); }
+            // The logbook's panels are panels of the main window too.
+            if (entry.typeId.startsWith("applet:") || entry.typeId.startsWith("logbook.")) { retained.append(entry); retained.last().returnLocation.reset(); }
         } }
         // The applets come back in the first-launch order, each with the
         // entry it had (its id and settings). The S-Meter shows again: it
@@ -14748,7 +14751,7 @@ void MainWindow::resetDefaultLayout()
         // the shown or hidden state the Applets menu gave it.
         if (auto* registry=m_containerManager->contentRegistry()) {
             for (const auto& descriptor : registry->descriptors()) {
-                if (!descriptor.singleton) { continue; }
+                if (!descriptor.singleton && !descriptor.typeId.startsWith("logbook.")) { continue; }
                 ContentEntry entry;
                 bool found=false;
                 for (int i=0;i<retained.size();++i) {

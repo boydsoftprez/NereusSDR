@@ -30,6 +30,7 @@
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <algorithm>
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 #include "TestFunctionGroups.h"
@@ -358,17 +359,33 @@ private slots:
         return std::abs(value)>9999 ? QByteArray("O;") : code+(value<0 ? "-" : "+")+QByteArray::number(std::abs(value))+";";
     };
     for (int value : {-99999,-10000,-9999,9999,10000,99999}) {
+        // RIT and XIT stop at the slice's limit whoever sets them (2026-12-25).
+        const int offset=std::clamp(value,-SliceModel::kRitXitLimitHz,SliceModel::kRitXitLimitHz);
         model.sliceById(0)->setRitHz(value); model.sliceById(0)->setXitHz(value); model.sliceById(0)->setFilter(value,value+1); model.sliceById(2)->setFilter(value,value+1);
-        for (const QByteArray& code : {QByteArray("ZZRF"),QByteArray("ZZXF"),QByteArray("ZZFL"),QByteArray("ZZFS")}) {
+        for (const QByteArray& code : {QByteArray("ZZRF"),QByteArray("ZZXF")}) {
+            QCOMPARE(service.processFrame(id,code+';'),expectedFor(code,offset));
+        }
+        for (const QByteArray& code : {QByteArray("ZZFL"),QByteArray("ZZFS")}) {
             QCOMPARE(service.processFrame(id,code+';'),expectedFor(code,value));
         }
-        QCOMPARE(model.sliceById(0)->ritHz(),value); QCOMPARE(model.sliceById(0)->xitHz(),value); QCOMPARE(model.sliceById(0)->filterLow(),value); QCOMPARE(model.sliceById(2)->filterLow(),value);
+        QCOMPARE(model.sliceById(0)->ritHz(),offset); QCOMPARE(model.sliceById(0)->xitHz(),offset); QCOMPARE(model.sliceById(0)->filterLow(),value); QCOMPARE(model.sliceById(2)->filterLow(),value);
         model.sliceById(0)->setFilter(value-1,value); model.sliceById(2)->setFilter(value-1,value);
         for (const QByteArray& code : {QByteArray("ZZFH"),QByteArray("ZZFR")}) {
             QCOMPARE(service.processFrame(id,code+';'),expectedFor(code,value));
         }
         QCOMPARE(model.sliceById(0)->filterHigh(),value); QCOMPARE(model.sliceById(2)->filterHigh(),value);
     }
+ }
+ void offsetsPastTheLimitStopThereWithoutAnError() {
+    RadioModel model; slices(model); const quint64 id=start(model); CatService& service=*model.catService();
+    SliceModel* slice=model.sliceById(0); const int limit=SliceModel::kRitXitLimitHz;
+    slice->setRitHz(limit-5);
+    for (int step=0; step<2; ++step) { QCOMPARE(service.processFrame(id,"RU;"),QByteArray()); QCOMPARE(slice->ritHz(),limit); }
+    slice->setRitHz(5-limit);
+    for (int step=0; step<2; ++step) { QCOMPARE(service.processFrame(id,"RD;"),QByteArray()); QCOMPARE(slice->ritHz(),-limit); }
+    slice->setXitHz(limit);
+    QCOMPARE(service.processFrame(id,"ZZXU;"),QByteArray()); QCOMPARE(slice->xitHz(),limit);
+    QCOMPARE(service.processFrame(id,"RU99999;"),QByteArray()); QCOMPARE(slice->ritHz(),limit);
  }
  void filterRepliesFollowTheConstraint() {
     // A filter write the slice constrains still answers "": Thetis's ZZSF

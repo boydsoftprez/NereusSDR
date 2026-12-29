@@ -371,8 +371,16 @@ private slots:
     }
 
     // Who to ask is no use without the callsign: the country gives way.
+    void whoToAskShowsTheWholeCallsign_data()
+    {
+        QTest::addColumn<int>("hinting");
+        QTest::newRow("as the computer draws") << int(QFont::PreferDefaultHinting);
+        // Letters as wide as they were designed, not in whole pixels.
+        QTest::newRow("parts of a pixel") << int(QFont::PreferNoHinting);
+    }
     void whoToAskShowsTheWholeCallsign()
     {
+        QFETCH(int, hinting);
         const QColor tone = QColor(QLatin1String(LogbookLook::kCallColour));
         // The callsign's ink, column by column, from its first to its last. A
         // name cut short ends in dots, which stand low and have little of it.
@@ -411,6 +419,12 @@ private slots:
                 if (each->isVisible() && each->model()->rowCount() == 1) { list = each; }
             }
             QVERIFY(list);
+            // Without colored edges: where the computer draws those, the edges
+            // of the country's white letters have the callsign's hue.
+            QFont font = list->font();
+            font.setStyleStrategy(QFont::NoSubpixelAntialias);
+            font.setHintingPreference(QFont::HintingPreference(hinting));
+            list->setFont(font);
             for (const int wide : {420, 330, 260, 240, 200}) {
                 panel.resize(wide, 500);
                 QCoreApplication::processEvents();
