@@ -758,6 +758,8 @@ final class PttTapView: UIView {
         }
     }
     private var holdTimer: Timer?
+    /// When the finger landed, by the touch's own clock.
+    private var landed: TimeInterval = 0
     private var reader = PttTap()
 
     /// Where the touch stands (the tests).
@@ -777,7 +779,7 @@ final class PttTapView: UIView {
         guard let touch = touches.first else {
             return
         }
-        begin(at: touch.location(in: self))
+        begin(at: touch.location(in: self), time: touch.timestamp)
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -788,7 +790,7 @@ final class PttTapView: UIView {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        lift()
+        lift(time: touches.first?.timestamp ?? ProcessInfo.processInfo.systemUptime)
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -805,7 +807,8 @@ final class PttTapView: UIView {
     /// A finger landed at `point` (touchesBegan, and the tests). One in
     /// the square's corners, outside the circle, is swallowed: its lift
     /// taps nothing.
-    func begin(at point: CGPoint) {
+    func begin(at point: CGPoint, time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        landed = time
         guard enabled, round ? PttButton.inFace(point, of: bounds) : bounds.contains(point) else {
             reader.cancel()
             return
@@ -851,8 +854,13 @@ final class PttTapView: UIView {
         hold?.pressing(false)
     }
 
-    /// The finger lifted (touchesEnded, and the tests): a tap taps.
-    func lift() {
+    /// The finger lifted (touchesEnded, and the tests): a tap taps. The
+    /// touch's own times say how long it stayed: an app that was busy hears
+    /// of the lift before its timer runs, and a hold must never key as a tap.
+    func lift(time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        if let hold, time - landed >= hold.seconds {
+            holdIsWhole()
+        }
         endHold(hold)
         if reader.up() && enabled {
             tap()

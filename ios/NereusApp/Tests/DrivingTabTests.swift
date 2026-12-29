@@ -191,6 +191,14 @@ struct DrivingTabTests {
         view.lift()
         view.holdIsWhole()
         #expect(taps == 1 && switches == 1)
+        // A busy app hears of the lift before its timer runs: the touch's times tell a hold from a tap.
+        view.begin(at: middle, time: 100)
+        view.lift(time: 160)
+        #expect(taps == 1 && switches == 2)
+        view.begin(at: middle, time: 200)
+        view.lift(time: 259)
+        #expect(taps == 2 && switches == 2)
+        (taps, switches) = (1, 1)
         // Drifting on the button still holds; off it, the hold is over.
         view.begin(at: middle)
         view.move(to: CGPoint(x: 180, y: 40))
