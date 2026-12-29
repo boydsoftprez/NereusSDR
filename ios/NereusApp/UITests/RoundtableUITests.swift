@@ -623,16 +623,24 @@ final class RoundtableUITests: XCTestCase {
         app.descendants(matching: .any)["pttHoldLog"].label
     }
 
+    /// Looks each second until `condition` holds, a second from now first, as
+    /// XCTWaiter does: the sheet has come to rest by then. A look that has
+    /// begun is finished, and there are two at least: on a busy Mac one look
+    /// at a few elements can take as long as the whole wait, and XCTWaiter
+    /// cut it off unanswered.
     @MainActor
-    private func waitUntil(_ what: String, timeout: TimeInterval = 10, _ condition: @escaping @MainActor () -> Bool) {
-        let predicate = NSPredicate { _, _ in
-            if Thread.isMainThread {
-                return MainActor.assumeIsolated { condition() }
+    private func waitUntil(_ what: String, timeout: TimeInterval = 10, file: StaticString = #filePath, line: UInt = #line,
+                           _ condition: @MainActor () -> Bool) {
+        let deadline = Date().addingTimeInterval(timeout)
+        var looks = 0
+        repeat {
+            Thread.sleep(forTimeInterval: 1)
+            if condition() {
+                return
             }
-            return DispatchQueue.main.sync { MainActor.assumeIsolated { condition() } }
-        }
-        let expectation = XCTNSPredicateExpectation(predicate: predicate, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: timeout), .completed, what)
+            looks += 1
+        } while looks < 2 || Date() < deadline
+        XCTFail(what, file: file, line: line)
     }
 
     @MainActor
