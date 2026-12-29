@@ -69,17 +69,25 @@ out_of_time() {
     [ $(( $(date +%s) - started )) -ge "$timeout" ]
 }
 
-# The simulator's UDID and state, from simctl's JSON: "<udid> <state>".
+# The simulator's UDID and state, from simctl's JSON: "<udid> <state>". Of
+# several with the name, the one on the newest iOS, as sim-settle.sh takes it.
 device_line() {
     xcrun simctl list devices -j | python3 -c '
-import json, sys
+import json, re, sys
 name = sys.argv[1]
-for devices in json.load(sys.stdin)["devices"].values():
+found = []
+for runtime, devices in json.load(sys.stdin)["devices"].items():
+    version = re.search(r"\.iOS-([0-9-]+)$", runtime)
+    if version is None:
+        continue
     for device in devices:
         if device.get("name") == name and device.get("isAvailable", True):
-            print(device["udid"], device["state"])
-            sys.exit(0)
-sys.exit(1)
+            found.append(([int(part) for part in version.group(1).split("-")],
+                          device["udid"], device["state"]))
+if not found:
+    sys.exit(1)
+newest = max(found)
+print(newest[1], newest[2])
 ' "$name"
 }
 
