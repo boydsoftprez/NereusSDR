@@ -418,6 +418,9 @@ final class KeyedPttUITests: XCTestCase {
             return
         }
         done.tap()
+        // New contact and the Roundtable have a PTT of their own, which is
+        // there until the sheet has slid away: then only the band's is left.
+        XCTAssertTrue(waitUntil { app.buttons.matching(identifier: "ptt").count == 1 }, "The \(sheet) sheet did not close")
         let ptt = app.buttons["ptt"]
         XCTAssertTrue(waitUntil { ptt.exists && !ptt.isSelected }, "The PTT still reads keyed")
     }
