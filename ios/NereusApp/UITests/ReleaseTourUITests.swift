@@ -534,19 +534,36 @@ final class ReleaseTourUITests: XCTestCase {
     /// Taps the page's way back until there is none.
     @MainActor
     private func leave(_ app: XCUIApplication, _ back: () -> XCUIElement) {
+        let window = app.windows.firstMatch
         for _ in 0..<4 {
-            let button = back()
-            // Tapped by its place, read in one look that may find nothing: the
-            // page can still be on its way out when the button is seen, and be
-            // gone when XCTest looks again.
-            guard button.exists, button.isHittable, let frame = try? button.snapshot().frame else {
+            guard let frame = place(of: back(), in: window.frame) else {
                 return
             }
-            let window = app.windows.firstMatch
             window.coordinate(withNormalizedOffset: .zero)
                 .withOffset(CGVector(dx: frame.midX - window.frame.minX, dy: frame.midY - window.frame.minY)).tap()
             wait(0.7)
         }
+    }
+
+    /// Where a way back stands once it has stopped, or nil when there is none
+    /// to tap. The page can still be on its way out when the button is seen:
+    /// it then has no place on the screen, and XCTest fails the test when
+    /// asked whether such a button can be tapped. So each look may find
+    /// nothing, and that is asked only of a button that stands in the window.
+    @MainActor
+    private func place(of button: XCUIElement, in window: CGRect) -> CGRect? {
+        var last: CGRect?
+        for _ in 0..<10 {
+            guard button.exists, let frame = try? button.snapshot().frame else {
+                return nil
+            }
+            if frame == last, !frame.isEmpty, window.contains(CGPoint(x: frame.midX, y: frame.midY)) {
+                return button.isHittable ? frame : nil
+            }
+            last = frame
+            wait(0.3)
+        }
+        return nil
     }
 
     @MainActor
