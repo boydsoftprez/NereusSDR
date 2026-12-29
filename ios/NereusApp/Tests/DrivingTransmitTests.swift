@@ -974,8 +974,9 @@ struct DrivingTransmitTests {
         case checking, stillOnAir, chooseSlice, sliceRefused
     }
 
-    /// Each new state on the Panadapter, at the usual size, with large text
-    /// and on the smallest iPhone, and on the Driving page.
+    /// Each new state on the Panadapter, upright and sideways, on the usual
+    /// and the smallest iPhone, with large text on each, and on the Driving
+    /// page. The card with the button is whole on every one.
     @Test("pictures of each state", arguments: StallPicture.allCases)
     func pictures(_ picture: StallPicture) async throws {
         let rig = try await Rig()
@@ -999,18 +1000,32 @@ struct DrivingTransmitTests {
         let state = rig.transmit.ptt.state
         let screens = SeveralDevicesScreenTests()
         let small = CGSize(width: 375, height: 667)
-        try await screens.shoot("stall-\(picture)-main", model: rig.model)
-        try await screens.shoot("stall-\(picture)-main-large-type", model: rig.model, typeSize: .accessibility1)
-        try await screens.shoot("stall-\(picture)-main-small", model: rig.model, size: small)
-        try await screens.shoot("stall-\(picture)-main-small-large-type", model: rig.model, typeSize: .accessibility1, size: small)
-        try await screens.shoot("stall-\(picture)-main-sideways", model: rig.model, sideways: true)
-        for screen in DrivingScreen.all where ["402-upright", "small-upright-larger", "small-sideways-larger"].contains(screen.description) {
+        let card: NoticeCard? = switch picture {
+        case .checking, .stillOnAir: nil
+        case .chooseSlice: NoticeCard(words: SeveralDevicesScreenTests.firstKeyWords)
+        case .sliceRefused: NoticeCard(words: Self.sliceRefusal)
+        }
+        var upright = card
+        upright?.under = true
+        for (suffix, type) in [("", DynamicTypeSize.large), ("-large-type", .accessibility1)] {
+            try await screens.shoot("stall-\(picture)-main\(suffix)", model: rig.model, typeSize: type, card: upright)
+            try await screens.shoot("stall-\(picture)-main-small\(suffix)", model: rig.model, typeSize: type, size: small, card: upright)
+            try await screens.shoot("stall-\(picture)-main-sideways\(suffix)", model: rig.model, sideways: true, typeSize: type,
+                                    card: card)
+            // The smallest iPhone has no rounded edge to keep off.
+            try await screens.shoot("stall-\(picture)-main-small-sideways\(suffix)", model: rig.model, sideways: true,
+                                    typeSize: type, size: small, safeArea: .zero, card: card)
+        }
+        for screen in DrivingScreen.all where !screen.iPad {
             let window = try await DrivingWindow(rig, screen: screen)
             window.feed()
             await window.drawn()
             try window.write("stall-\(picture)-driving-\(screen)", folder: "stall")
             let ptt = try #require(window.element(DrivingPtt.identifier))
             #expect(window.safeFrame.insetBy(dx: -0.5, dy: -0.5).contains(ptt.accessibilityFrame))
+            if let card {
+                try window.expectWhole(card)
+            }
             await window.close()
         }
         #expect(rig.transmit.ptt.state == state, "the pictures are of another state")

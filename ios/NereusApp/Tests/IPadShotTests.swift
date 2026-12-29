@@ -588,12 +588,17 @@ struct IPadShotTests {
     /// SetupTypedEntryTests' search without its 20,000-node cap: two pans'
     /// bands hold more elements than one Setup page.
     static func element(_ id: String, in root: NSObject) -> NSObject? {
+        element(in: root) { SetupTypedEntryTests.identifier($0) == id }
+    }
+
+    /// The first element VoiceOver has under `root` that `matches`.
+    static func element(in root: NSObject, where matches: (NSObject) -> Bool) -> NSObject? {
         var queue: [NSObject] = [root]
         var next = 0
         while next < queue.count, next < 500_000 {
             let node = queue[next]
             next += 1
-            if SetupTypedEntryTests.identifier(node) == id {
+            if matches(node) {
                 return node
             }
             if let elements = node.accessibilityElements as? [NSObject] {

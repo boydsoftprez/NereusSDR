@@ -493,6 +493,13 @@ final class DrivingWindow {
         IPadShotTests.element(id, in: window)
     }
 
+    /// `card` is whole and inside the band view, so off the frequency, the meter and PTT.
+    func expectWhole(_ card: NoticeCard) throws {
+        let band = try #require(element("drivingBand")).accessibilityFrame
+        try card.expectWhole(in: window, area: band, clearOf: ["drivingFrequency", "drivingMeter", DrivingPtt.identifier],
+                             "driving-\(screen)")
+    }
+
     /// Views of `type` under the window.
     func views<View: UIView>(_ type: View.Type) -> [View] {
         var found: [View] = []

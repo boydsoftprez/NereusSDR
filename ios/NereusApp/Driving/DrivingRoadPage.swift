@@ -775,16 +775,18 @@ struct DrivingNotices: View {
         let note = driving.note ?? rowNote ?? rx.note ?? transmit.note
         VStack(spacing: 8) {
             // The page's slice in view, which its PTT keys, is the one the card names.
+            // It arranges itself for the band view's height; the others keep their own.
             TxNoticeCard(transmit: transmit, take: main.take, sliceInView: { slices.active })
             if let refusal, let devices = main.devices {
                 NoticeBanner(devices: devices, refusal: refusal, dismissRefusal: { slices.dismissRefusal() },
                              take: main.take)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if let note, note != refusal?.text, note != closed {
                 DrivingNoteCard(text: note) { closed = note }
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .fixedSize(horizontal: false, vertical: true)
         .onChange(of: note) { closed = nil }
     }
 }

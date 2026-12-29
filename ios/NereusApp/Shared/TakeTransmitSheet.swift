@@ -179,7 +179,9 @@ struct TakeTransmitSheet: View {
 /// Transmit on slice A, on the card of a key the Core refused until its
 /// slice is chosen: chooses that slice, taking transmit first where this
 /// phone does not hold it (``TransmitTakeModel/chooseKeySlice(_:chosen:)``).
-/// It never keys. Why it could not shows under it, and the card stays.
+/// It never keys. Why the Core refused it shows in the card's words
+/// (``TransmitOnSliceWords``), and the card stays; why there is no slice to
+/// choose shows under it.
 struct TransmitOnSliceButton: View {
     @ObservedObject var take: TransmitTakeModel
     /// The slice in view, on a page that has its own; nil for the pan last touched's.
@@ -232,7 +234,7 @@ struct TransmitOnSliceButton: View {
             .disabled(!live)
             .accessibilityHint(missing ?? "")
             .accessibilityIdentifier(Self.identifier)
-            if let why = refused ?? missing {
+            if let why = missing {
                 Text(why)
                     .font(.system(size: 13 * scale))
                     .foregroundStyle(ChromeColours.text)
@@ -242,11 +244,32 @@ struct TransmitOnSliceButton: View {
         }
     }
 
-    private var refused: String? {
-        if case .refused(let reason) = take.keySliceChoice {
-            return reason
+}
+
+/// The words over that button: that the slice must be chosen first, or in
+/// their place why the choice was refused.
+struct TransmitOnSliceWords: View {
+    @ObservedObject var take: TransmitTakeModel
+    let asking: Text
+    /// The refusal follows the text size, as the button does.
+    var large = false
+    @Environment(\.panelTextScale) private var textScale
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        Group {
+            if case .refused(let reason) = take.keySliceChoice {
+                Text(reason)
+                    .font(.system(size: 13 * (large ? max(textScale, textSize.isAccessibilitySize ? 1.5 : 1) : 1)))
+                    .foregroundStyle(ChromeColours.text)
+                    .accessibilityIdentifier(TransmitOnSliceButton.identifier + "Reason")
+            } else {
+                asking
+                    .font(.system(size: 13))
+            }
         }
-        return nil
+        .lineSpacing(2)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 

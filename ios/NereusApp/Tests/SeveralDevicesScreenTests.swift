@@ -1189,7 +1189,18 @@ struct SeveralDevicesScreenTests {
     @discardableResult
     func shoot(_ name: String, model: AppModel, scheme: ColorScheme = .dark, sideways: Bool = false,
                typeSize: DynamicTypeSize = .large, deviceSize: Bool = false, size given: CGSize? = nil, feed: Bool = true,
-               prepare: () -> Void = {}) async throws -> [CGFloat] {
+               safeArea: UIEdgeInsets = UIEdgeInsets(top: 0, left: 62, bottom: 21, right: 62),
+               card: NoticeCard? = nil, prepare: () -> Void = {}) async throws -> [CGFloat] {
+        // SwiftUI builds the elements the card is measured by only with accessibility on.
+        let accessibility = SetupTypedEntryTests.applicationAccessibility()
+        if card != nil {
+            SetupTypedEntryTests.setApplicationAccessibility(true)
+        }
+        defer {
+            if card != nil {
+                SetupTypedEntryTests.setApplicationAccessibility(accessibility)
+            }
+        }
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let screen = scene.screen.bounds.size
         let upright = deviceSize ? CGSize(width: min(screen.width, screen.height), height: max(screen.width, screen.height))
@@ -1203,7 +1214,7 @@ struct SeveralDevicesScreenTests {
         let root = ScreenRoot(model: model, sideways: sideways).preferredColorScheme(scheme).dynamicTypeSize(typeSize)
         let host = ShotHosting.host(root)
         if sideways {
-            host.additionalSafeAreaInsets = UIEdgeInsets(top: 0, left: 62, bottom: 21, right: 62)
+            host.additionalSafeAreaInsets = safeArea
         }
         host.view.frame = CGRect(origin: .zero, size: size)
         window.rootViewController = host
@@ -1231,6 +1242,14 @@ struct SeveralDevicesScreenTests {
             past = model.main.slices.flagRects.map { $0.maxY - layout.frequencyScale.minY }
             print("\(name): band \(view.bounds.size), scale strip at \(layout.frequencyScale.minY), flags reach \(past)")
         }
+        if let card {
+            // The band ends where the tab bar begins.
+            let view = try #require(ShotWait.bandView(for: band, in: window))
+            let inside = window.bounds.inset(by: host.view.safeAreaInsets)
+            let area = UIAccessibility.convertToScreenCoordinates(view.bounds, in: view)
+                .intersection(UIAccessibility.convertToScreenCoordinates(inside, in: window))
+            try card.expectWhole(in: window, area: area, clearOf: ["ptt"], "\(name)")
+        }
         // The Core's question is drawn in its own window, over this one.
         let image = ConfirmationWindows.draw(window)
         if let directory = ProcessInfo.processInfo.environment["NEREUS_MAIN_SHOTS"], !directory.isEmpty,
@@ -1240,6 +1259,45 @@ struct SeveralDevicesScreenTests {
             print("Wrote \(url.path)")
         }
         return past
+    }
+}
+
+/// The card over the band for this phone's transmit, by what VoiceOver has of it.
+@MainActor
+struct NoticeCard {
+    let words: String
+    var button = TransmitOnSliceButton.title("A")
+    /// The least height of its button.
+    var tap: CGFloat = 44
+    /// Whether there is height for the button under the words.
+    var under = false
+
+    /// All its words and its whole button lie in `area`, off each control of
+    /// `clearOf`. Frames are the screen's.
+    func expectWhole(in window: UIWindow, area: CGRect, clearOf others: [String], _ name: String) throws {
+        func frame(_ label: String) throws -> CGRect {
+            try #require(IPadShotTests.element(in: window) { $0.accessibilityLabel == label && !$0.accessibilityFrame.isEmpty },
+                         "\(name): no \"\(label)\"").accessibilityFrame
+        }
+        let words = try frame(words)
+        let button = try frame(button)
+        print("\(name): words \(words), button \(button), in \(area)")
+        let room = area.insetBy(dx: -0.5, dy: -0.5)
+        #expect(room.contains(words), "\(name): the words at \(words) leave \(area)")
+        #expect(room.contains(button), "\(name): the button at \(button) leaves \(area)")
+        #expect(words.height >= 13)
+        #expect(button.height >= tap - 0.5, "\(name): the button is \(button.height) high")
+        #expect(!words.intersects(button), "\(name): the button lies over the words")
+        if under {
+            #expect(button.minY > words.maxY, "\(name): the button is not under the words")
+        }
+        // The card's own edge is at least this far out.
+        let card = words.union(button).insetBy(dx: -12, dy: -6)
+        #expect(area.insetBy(dx: -12, dy: -0.5).contains(card), "\(name): the card at \(card) leaves \(area)")
+        for other in others {
+            let place = try #require(IPadShotTests.element(other, in: window), "\(name): no \(other)").accessibilityFrame
+            #expect(!place.insetBy(dx: 0.5, dy: 0.5).intersects(card), "\(name): the card at \(card) covers \(other) at \(place)")
+        }
     }
 }
 

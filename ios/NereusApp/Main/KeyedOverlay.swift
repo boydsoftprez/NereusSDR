@@ -12,6 +12,9 @@
 // 2026-12-28: the card says plainly that the phone is checking the radio
 //   stopped, and a key refused until its slice is chosen has a button that
 //   chooses it. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-28: the card stays whole above the tab bar and off PTT, with its
+//   button beside the words where the height is short. J.J. Boyd (KG4VCF),
+//   AI-assisted via Claude Code.
 
 import Foundation
 import NereusBand
@@ -113,8 +116,12 @@ struct KeyedOverlay: View {
             let usualTop = layout.waterfall.minY + (sideways ? 14 : 8)
             let height = panelHeight > 0 ? panelHeight : sideways ? 104 : 154
             let bottom = sideways ? proxy.size.height : PttButton.frame(bandSize: proxy.size, leadingInset: 0).minY - 8
-            let keyedTop = transmit.ptt.transmitting
-                ? Self.top(usual: usualTop, height: height, bandSize: proxy.size, sideways: sideways) : usualTop
+            let keyed = transmit.ptt.transmitting
+            // Alone, the notice card ends above the tab bar sideways, and above PTT upright.
+            let cardFoot = sideways ? proxy.size.height - 6 : bottom
+            let keyedTop = keyed
+                ? Self.top(usual: usualTop, height: height, bandSize: proxy.size, sideways: sideways)
+                : min(usualTop, max(0, cardFoot - height))
             let usual = Self.usualFrame(bandSize: proxy.size, waterfallTop: layout.waterfall.minY, sideways: sideways, avoid: avoid,
                                         movedPtt: movedPtt)
             let controls = DialLayer.controlFrames(kind: dialKind, waterfall: layout.waterfall, sideways: sideways,
@@ -148,6 +155,9 @@ struct KeyedOverlay: View {
             let frame = CGRect(x: place.leading + (place.alignLeading ? 10 : (region - width) / 2),
                                y: top, width: width, height: height - cut)
             let occupied = avoid + (transmit.ptt.transmitting ? [frame] : [])
+            let notice = TxNoticeCard(transmit: transmit, take: take)
+            // A card with a button keeps it inside the phone's rounded edge.
+            let trailing = !keyed && notice.offersButton ? max(place.trailing, trailingInset) : place.trailing
             VStack(spacing: 8) {
                 if transmit.ptt.transmitting {
                     gauges(reasonsHeight: reasonsFull - cut)
@@ -159,14 +169,16 @@ struct KeyedOverlay: View {
                         }
                         .transition(.opacity)
                 }
-                TxNoticeCard(transmit: transmit, take: take)
+                notice
                     .frame(maxWidth: sideways ? 546 : .infinity)
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panelHeight = $0 + cut }
+            // The room under the usual top, which the card arranges itself for.
+            .frame(height: keyed ? nil : max(0, cardFoot - usualTop), alignment: .top)
             .padding(.horizontal, 10)
             .frame(maxWidth: .infinity, alignment: place.alignLeading ? .leading : .center)
             .padding(.leading, place.leading)
-            .padding(.trailing, place.trailing)
+            .padding(.trailing, trailing)
             .offset(y: top)
             .onChange(of: occupied, initial: true) { _, frames in reportObstacles?(frames) }
             .onChange(of: transmit.ptt.transmitting ? top + height : -1, initial: true) { _, foot in
@@ -329,6 +341,7 @@ struct KeyedOverlay: View {
 /// or reason that offers taking transmit (`takeTransmit`) carries Take
 /// transmit, as one that offers the amplifier's operate carries Operate
 /// amp. A key refused until its slice is chosen carries Transmit on slice A.
+/// A button stands under the words, or beside them in less height than that takes.
 struct TxNoticeCard: View {
     @ObservedObject var transmit: TransmitModel
     /// Take transmit, for a refusal that offers it.
@@ -377,56 +390,116 @@ struct TxNoticeCard: View {
         }
     }
 
+    /// Whether the card has a button.
+    var offersButton: Bool {
+        Self.content(ptt: transmit.ptt, heldNote: transmit.heldNote).map(hasButton) ?? false
+    }
+
+    private func hasButton(_ content: Content) -> Bool {
+        offersAmp(content) || take != nil && (Self.offersTake(content, permission: transmit.permission) || Self.takeOver(content))
+    }
+
+    private func offersAmp(_ content: Content) -> Bool {
+        if case .refusal(let refusal) = content {
+            return refusal.fix == TxRefusalInfo.operateAmp && transmit.amp != nil
+        }
+        return false
+    }
+
+    /// Where the card's button stands: under the words, beside them, or under
+    /// them with less space around both, for a card too narrow for beside.
+    private enum Arrangement {
+        case under, beside, close
+    }
+
     @ViewBuilder
     private func card(_ content: Content) -> some View {
+        if hasButton(content) {
+            ViewThatFits(in: .vertical) {
+                arranged(content, .under)
+                arranged(content, .beside)
+                arranged(content, .close)
+                // Where none fits the last is taken: the lowest on a wide card.
+                arranged(content, .beside)
+            }
+        } else {
+            arranged(content, .under)
+        }
+    }
+
+    private func arranged(_ content: Content, _ arrangement: Arrangement) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Circle()
                 .fill(dot(content))
                 .frame(width: 10, height: 10)
                 .shadow(color: Self.takeOver(content) ? ChromeColours.noticeWarn.opacity(0.6) : .clear, radius: 3)
                 .padding(.top, 4)
-            VStack(alignment: .leading, spacing: 8) {
-                text(content)
-                    .font(.system(size: 13))
-                    .lineSpacing(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                if case .refusal(let refusal) = content, refusal.fix == TxRefusalInfo.operateAmp, transmit.amp != nil {
-                    Button {
-                        transmit.applyFix(refusal.fix)
-                    } label: {
-                        Text("Operate amp")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 12)
-                            .frame(height: 32)
-                            .background(ChromeColours.operateOn, in: RoundedRectangle(cornerRadius: WorkspacePalette.chipRadius))
-                            .overlay(RoundedRectangle(cornerRadius: WorkspacePalette.chipRadius)
-                                .strokeBorder(ChromeColours.operateOnBorder, lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("txFix")
+            if arrangement == .beside {
+                words(content)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 8) { buttons(content) }
+            } else {
+                VStack(alignment: .leading, spacing: arrangement == .close ? 6 : 8) {
+                    words(content, large: arrangement == .under)
+                    buttons(content)
                 }
-                if let take, Self.offersTake(content, permission: transmit.permission) {
-                    TakeTransmitButton(take: take, identifier: "txTakeTransmitFix") {
-                        transmit.dismissNotice()
-                    }
-                }
-                if let take, Self.takeOver(content) {
-                    TransmitOnSliceButton(take: take, sliceInView: sliceInView) { [weak transmit] in
-                        guard let transmit, BandSlicesModel.refusedForTransmitChoice(transmit.ptt) else {
-                            return
-                        }
-                        transmit.dismissNotice()
-                    }
-                }
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
         }
-        .padding(.vertical, 10)
+        // Its own height, however little it is offered: nothing in it is squeezed.
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.vertical, arrangement == .close ? 6 : 10)
         .padding(.horizontal, 12)
         .background(ChromeColours.notice, in: RoundedRectangle(cornerRadius: WorkspacePalette.panelRadius))
         .overlay(RoundedRectangle(cornerRadius: WorkspacePalette.panelRadius).strokeBorder(ChromeColours.panelEdge, lineWidth: 1))
         .contentShape(Rectangle())
+    }
+
+    /// What the card says. Why the slice could not be chosen stands in place
+    /// of the words that asked for it; `large` lets it follow the text size.
+    @ViewBuilder
+    private func words(_ content: Content, large: Bool = false) -> some View {
+        if let take, Self.takeOver(content) {
+            TransmitOnSliceWords(take: take, asking: text(content), large: large)
+        } else {
+            text(content)
+                .font(.system(size: 13))
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder
+    private func buttons(_ content: Content) -> some View {
+        if case .refusal(let refusal) = content, offersAmp(content) {
+            Button {
+                transmit.applyFix(refusal.fix)
+            } label: {
+                Text("Operate amp")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .frame(height: 32)
+                    .background(ChromeColours.operateOn, in: RoundedRectangle(cornerRadius: WorkspacePalette.chipRadius))
+                    .overlay(RoundedRectangle(cornerRadius: WorkspacePalette.chipRadius)
+                        .strokeBorder(ChromeColours.operateOnBorder, lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("txFix")
+        }
+        if let take, Self.offersTake(content, permission: transmit.permission) {
+            TakeTransmitButton(take: take, identifier: "txTakeTransmitFix") {
+                transmit.dismissNotice()
+            }
+        }
+        if let take, Self.takeOver(content) {
+            TransmitOnSliceButton(take: take, sliceInView: sliceInView) { [weak transmit] in
+                guard let transmit, BandSlicesModel.refusedForTransmitChoice(transmit.ptt) else {
+                    return
+                }
+                transmit.dismissNotice()
+            }
+        }
     }
 
     /// Whether the card offers Take transmit: a refusal whose fix is
