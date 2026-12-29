@@ -643,9 +643,12 @@ final class ReleaseTourUITests: XCTestCase {
                 continue
             }
             // The page's end: it is as near as it comes. A busy simulator can
-            // also miss a drag, so an element out of sight gets two more.
-            if abs(element.frame.minY - frame.minY) < 4 {
-                if element.isHittable {
+            // also miss a drag, so an element out of sight gets two more. Its
+            // place says whether it is in sight: XCTest called a line above the
+            // iPad's window hittable.
+            let now = element.frame
+            if abs(now.minY - frame.minY) < 4 {
+                if now.midY > window.minY, now.midY < window.maxY, element.isHittable {
                     standStill(element)
                     return
                 }
