@@ -9,6 +9,9 @@
 //   via Claude Code.
 // 2026-12-23: Station logbook plan Task 34, the gauges go beside the logging card on an iPad.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-28: the card says plainly that the phone is checking the radio
+//   stopped, and a key refused until its slice is chosen has a button that
+//   chooses it. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Foundation
 import NereusBand
@@ -321,10 +324,11 @@ struct KeyedOverlay: View {
 }
 
 /// One card on the band for the Core's word on this phone's transmit, the
-/// newest that applies: a refusal, the reason a tap sent nothing, a stop,
-/// or the lost link. A tap on it clears a refusal or a stop. A refusal
+/// newest that applies: a refusal, that the phone is checking the radio
+/// stopped, the reason a tap sent nothing, a stop, or the lost link. A tap on it clears a refusal or a stop. A refusal
 /// or reason that offers taking transmit (`takeTransmit`) carries Take
-/// transmit, as one that offers the amplifier's operate carries Operate amp.
+/// transmit, as one that offers the amplifier's operate carries Operate
+/// amp. A key refused until its slice is chosen carries Transmit on slice A.
 struct TxNoticeCard: View {
     @ObservedObject var transmit: TransmitModel
     /// Take transmit, for a refusal that offers it.
@@ -333,6 +337,8 @@ struct TxNoticeCard: View {
     /// What the card says.
     enum Content: Equatable {
         case refusal(TxRefusalInfo)
+        /// The Core has not said that the radio stopped.
+        case checking(String)
         case held(String)
         case stop(TransmitStopNotice)
         case linkLost
@@ -345,7 +351,7 @@ struct TxNoticeCard: View {
         // Why the transmission ended comes before the check that it did,
         // which PTT itself shows meanwhile.
         if case .checkingOff(let reason) = ptt.state, ptt.stop == nil {
-            return .refusal(TxRefusalInfo(reason: reason))
+            return .checking(reason)
         }
         if let heldNote, !heldNote.isEmpty {
             return .held(heldNote)
@@ -403,6 +409,14 @@ struct TxNoticeCard: View {
                         transmit.dismissNotice()
                     }
                 }
+                if let take, Self.takeOver(content) {
+                    TransmitOnSliceButton(take: take) { [weak transmit] in
+                        guard let transmit, BandSlicesModel.refusedForTransmitChoice(transmit.ptt) else {
+                            return
+                        }
+                        transmit.dismissNotice()
+                    }
+                }
             }
             Spacer(minLength: 0)
         }
@@ -422,7 +436,7 @@ struct TxNoticeCard: View {
             return refusal.fix == TxRefusalInfo.takeTransmit
         case .held:
             return permission?.fix == TxRefusalInfo.takeTransmit
-        case .stop, .linkLost:
+        case .checking, .stop, .linkLost:
             return false
         }
     }
@@ -443,7 +457,7 @@ struct TxNoticeCard: View {
         switch content {
         case .refusal, .held:
             return ChromeColours.gaugeRed
-        case .stop:
+        case .checking, .stop:
             return ChromeColours.noticeWarn
         case .linkLost:
             return ChromeColours.noticeInfo
@@ -456,6 +470,8 @@ struct TxNoticeCard: View {
             return Text(refusal.reason).foregroundColor(ChromeColours.text)
         case .refusal(let refusal):
             return Text(refusal.reason).foregroundColor(ChromeColours.refusalText)
+        case .checking(let words):
+            return Text(words).foregroundColor(ChromeColours.text)
         case .held(let words):
             return Text(words).foregroundColor(ChromeColours.refusalText)
         case .stop(let stop):

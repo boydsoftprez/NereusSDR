@@ -176,6 +176,74 @@ struct TakeTransmitSheet: View {
     }
 }
 
+/// Transmit on slice A, on the card of a key the Core refused until its
+/// slice is chosen: chooses that slice, taking transmit first where this
+/// phone does not hold it (``TransmitTakeModel/chooseKeySlice(_:chosen:)``).
+/// It never keys. Why it could not shows under it, and the card stays.
+struct TransmitOnSliceButton: View {
+    @ObservedObject var take: TransmitTakeModel
+    /// Runs once the Core accepted the slice: the card closes.
+    let chosen: () -> Void
+    @Environment(\.panelTextScale) private var textScale
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    static let identifier = "txTransmitOnSlice"
+
+    static func title(_ letter: String) -> String {
+        "Transmit on slice \(letter)"
+    }
+
+    /// Larger with the panel it is in, and at the accessibility text sizes.
+    private var scale: CGFloat { max(textScale, textSize.isAccessibilitySize ? 1.5 : 1) }
+
+    var body: some View {
+        let slice = take.keySlice
+        let live = slice != nil && take.choosesKeySlice
+        let look: WorkspaceLook = slice == nil ? .raised : .glass
+        VStack(alignment: .leading, spacing: 4) {
+            Button {
+                if let slice {
+                    take.chooseKeySlice(slice.id, chosen: chosen)
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    if take.keySliceChoice == .choosing {
+                        ProgressView().tint(workspaceForeground(look)).controlSize(.small)
+                    }
+                    Text(slice.map { Self.title($0.letter) } ?? "Transmit on slice")
+                        .fixedSize(horizontal: false, vertical: true)
+                        .multilineTextAlignment(.leading)
+                }
+                .font(.system(size: 13 * scale, weight: .bold))
+                .foregroundStyle(workspaceForeground(look))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 4)
+                .frame(minHeight: 44)
+                .background { WorkspaceFace(look) }
+                .opacity(slice == nil ? WorkspacePalette.disabledOpacity : 1)
+            }
+            .buttonStyle(.plain)
+            .disabled(!live)
+            .accessibilityHint(slice == nil ? TransmitTakeModel.noSliceText : "")
+            .accessibilityIdentifier(Self.identifier)
+            if let why {
+                Text(why)
+                    .font(.system(size: 13 * scale))
+                    .foregroundStyle(ChromeColours.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier(Self.identifier + "Reason")
+            }
+        }
+    }
+
+    private var why: String? {
+        if case .refused(let reason) = take.keySliceChoice {
+            return reason
+        }
+        return take.keySlice == nil ? TransmitTakeModel.noSliceText : nil
+    }
+}
+
 /// Take transmit, where the Core's refusal offers it (`takeTransmit`) and
 /// on the TX panel's holder line: the same take as a slice's TX button,
 /// asked first while another device holds transmit. Red while the holder

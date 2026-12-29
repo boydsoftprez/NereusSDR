@@ -308,11 +308,15 @@ struct DrivingPtt: View {
     @Environment(\.bandOnScreen) private var onScreen
 
     static let identifier = "drivingPtt"
-    static let noLinkText = "No link"
+    static let noLinkText = PttButton.noLinkText
 
     /// `letter` is the slice in view's, nil without one. `onAir`: on the air with no key of the PTT's.
     static func words(_ ptt: PttController.Snapshot, clock: String, moving: DrivingTransmit.Moving?, letter: String?,
                       linkUp: Bool, onAir: Bool = false) -> PttButton.Words {
+        // The Core has not said that the radio stopped: nothing older counts.
+        if case .checkingOff = ptt.state {
+            return PttButton.words(ptt, clock: clock)
+        }
         guard linkUp else {
             return PttButton.Words(label: "PTT", sub: noLinkText)
         }
@@ -335,7 +339,29 @@ struct DrivingPtt: View {
     }
 
     /// VOX or CW has this phone on the air, and the PTT has no key of its own.
-    private var onAir: Bool { linkUp && transmit.sendingHere && !transmit.ptt.transmitting }
+    private var onAir: Bool { linkUp && transmit.sendingHere && !transmit.ptt.transmitting && !checking }
+
+    /// The Core has not said that this phone's key is off.
+    private var checking: Bool { Self.checking(transmit.ptt) }
+
+    private static func checking(_ ptt: PttController.Snapshot) -> Bool {
+        if case .checkingOff = ptt.state {
+            return true
+        }
+        return false
+    }
+
+    /// A tap. While the phone waits for the Core's word that the radio
+    /// stopped it sends the stop again, and never begins a move to a key.
+    static func tap(_ driving: DrivingTransmit, _ transmit: TransmitModel) {
+        transmit.refresh()
+        guard checking(transmit.ptt), !transmit.sendingHere else {
+            driving.tap()
+            return
+        }
+        driving.cancel()
+        transmit.tapPtt()
+    }
 
     var body: some View {
         // The page stays alive behind the other tabs, and there this bar would
@@ -350,7 +376,8 @@ struct DrivingPtt: View {
     }
 
     private var bar: some View {
-        let look: PttButton.Look = onAir ? .keyed : linkUp && moving != nil ? .waiting : PttButton.look(transmit.ptt)
+        let look: PttButton.Look = onAir ? .keyed
+            : linkUp && moving != nil ? .waiting : PttButton.look(transmit.ptt)
         return TimelineView(.periodic(from: .now, by: 1)) { _ in
             let words = words
             VStack(spacing: 0) {
@@ -376,13 +403,13 @@ struct DrivingPtt: View {
             }
         }
         .overlay {
-            PttTapSurface(enabled: linkUp, round: false) { driving.tap() }
+            PttTapSurface(enabled: linkUp, round: false) { Self.tap(driving, transmit) }
         }
         .disabled(!linkUp)
         .opacity(allowed ? 1 : WorkspacePalette.disabledOpacity)
         .accessibilityRepresentation {
             Button("Push to talk, tap to key and tap again to unkey") {
-                driving.tap()
+                Self.tap(driving, transmit)
             }
             .disabled(!linkUp)
         }
@@ -392,7 +419,7 @@ struct DrivingPtt: View {
     }
 
     private var words: PttButton.Words {
-        let seconds = PttButton.keyedSeconds(since: onAir ? transmit.onAirSince : PttButton.keyedSince(transmit.ptt),
+        let seconds = PttButton.keyedSeconds(since: onAir ? transmit.onAirSince : PttButton.clockStart(transmit),
                                              fallback: Int(transmit.keyedForSeconds))
         return Self.words(transmit.ptt, clock: PttButton.clock(seconds: seconds), moving: moving,
                           letter: station.inView?.slice.letter, linkUp: linkUp, onAir: onAir)

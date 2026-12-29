@@ -10,6 +10,8 @@ struct AccessoryScreen<Chip: View>: View {
     @ObservedObject var model: AccessoriesModel
     /// Transmit, for the Tuner Genius's TUNE.
     let transmit: TransmitModel
+    /// Take transmit, for the Tuner Genius's notice card.
+    var take: TransmitTakeModel? = nil
     /// The rotor, for its page.
     let rotor: RotorModel
     let route: AccessoriesSection.Route
@@ -40,7 +42,7 @@ struct AccessoryScreen<Chip: View>: View {
         case .page(.powerGenius):
             PowerGeniusPage(model: model, coreName: coreName, open: open)
         case .page(.tunerGenius):
-            TunerGeniusPage(model: model, transmit: transmit, open: open)
+            TunerGeniusPage(model: model, transmit: transmit, take: take, open: open)
         case .page(.rfKit):
             Rf2ksPage(model: model, open: open)
         case .faults(let device):

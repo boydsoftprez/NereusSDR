@@ -72,6 +72,25 @@ Check the selected TX slice and the transmit permission/ownership indication. Wh
 the end of one transmission and receive, after a band change or after closing
 the transmit slice. Press again; a held PTT is tried again by itself.
 
+**You took this slice from another device. Choose it for transmit first with
+its TX button.** On the phone, tap **Transmit on slice A** in the notice (it
+names your own slice). It takes transmit if this phone does not have it, asking
+first if another device does, and chooses the slice. It does not transmit:
+press PTT when you are ready. The notice closes when the Core accepts, and says
+why if it does not.
+
+**PTT reads Checking on the phone.** The phone asked the radio to stop and has
+no answer yet, often because the cellular link stalled. The notice says
+**Checking that the radio stopped. PTT comes back by itself.** You do not need
+to close the app. A tap while it reads **Checking** sends the stop again and
+never transmits. If the link has stalled, the app gives up on it after about 10
+seconds and reconnects. If PTT is red with **TX** and a running clock instead,
+the Core says this phone is still on the air: tap it to stop.
+
+**PTT reads No link on the phone.** The link went while you were transmitting.
+The Core stops the radio by itself, and PTT is ready again once the phone has
+reconnected.
+
 ## Transmit audio or power is not what you expect
 
 - **A digital program makes less power.** Check the **TX** slider on the **VAX** applet. It sets the level of the audio you transmit from VAX.

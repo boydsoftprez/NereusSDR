@@ -5441,6 +5441,12 @@ separately (`MirrorView`, iPhone app plan Task 72), so a device that
 signs in never takes another device's pending changes with it. The desktop client collects its own writes on
 the same 50 ms period (`kDefaultWriteFlushMs`).
 
+While 64 KiB or more waits to go out on a device's link
+(`StationServer::kMirrorBacklogLimit`), that device's timed deltas wait. Each
+changed property is then sent once, with its value at that time, when the
+link catches up. Answers, results, pings and snapshots are sent as before, and
+other devices are not affected.
+
 ### 7.3 Property writes and property.result
 
 A client changes a `bidirectional` property with `property.write`: the
@@ -8990,6 +8996,31 @@ closed the connection.", `retryable` true. The
 round-trip time of a pong is recorded for diagnostics only; a slow pong is
 never a missed one.
 
+**Silence on the control data channel (the phone app).** Two missed 20 s
+heartbeats can take a minute to show that a cellular link has stalled, so on
+a ready session over the control data channel (section 20) the app also
+watches for silence. It looks every 500 ms. After 2 s with nothing arriving
+(`StationSession.silenceProbeInterval`) it sends one ping, and after 8 s more
+with still nothing (`silenceDeadline`) it ends the connection as lost and
+redials, at most 10.5 s after the last arrival.
+
+- Every message on the channel counts as an arrival: each chunk, whether or
+  not it completes a session message, and each ping and pong. A long message
+  still coming in, with the pong behind it, therefore keeps the link. Media
+  has its own connection and does not count.
+- While the watch runs it alone decides on the app's side: two missed pongs
+  do not end the link. The watch does not run before `snapshot.complete`,
+  over a WebSocket, or on the 2 s heartbeat of a relayed or tunnelled path,
+  where the two missed pongs rule stands.
+- A check that comes 1 s or more late means the app was suspended, and the
+  count starts over. The count also stands still while the Core has said it
+  is busy starting a plugin.
+- Nothing about a key is sent again because of it: a transmission this
+  device had on ends as on any lost link.
+
+The Core's own rule is the 20 s heartbeat on every path, and the wire is the
+same: the extra ping is an ordinary one.
+
 ### 12.2 The connect deadline
 
 The whole connect sequence must finish within 30 s
@@ -9191,6 +9222,12 @@ The desktop client redials on the schedule 1, 2, 5, 10, 30 and 60 s, then
 stays at 60 s (`kReconnectBackoffSteps` in `StationClient.cpp`), and starts
 the schedule over after a connection that reached `snapshot.complete` (and,
 with media, after the media connection is established).
+
+The phone app redials on the same schedule, with one difference: a
+connection it ended for silence (section 12.1) less than 30 s after it became
+ready does not start the schedule over. It goes on from where it stood
+before that connection, so a link that stalls again and again is not
+redialled every second.
 
 ## 13. Unknown message kinds
 
@@ -11161,10 +11198,11 @@ section 4) and the service could replay one:
 - The heartbeat (section 12.1) uses 5-byte messages: a ping is `0x10`
   followed by a 4-byte id (big-endian, the first 1, then one more each
   time), a pong `0x11` followed by the id of the ping it answers. The
-  transport answers a ping at once, as a WebSocket stack does; a pong for a
-  ping this end sent is the only evidence the link is alive, and the rules
-  of section 12.1 (a ping every 20 s, the link dead at a tick with 2
-  unanswered) are unchanged. A ping or pong may arrive between two chunks of
+  transport answers a ping at once, as a WebSocket stack does. For the
+  heartbeat a pong for a ping this end sent is the only evidence the link is
+  alive; for the silence watch any message that arrives is. The rules
+  of section 12.1 hold: a ping every 20 s, the link dead at a tick with 2
+  unanswered, and on the phone app's end the silence watch in its place. A ping or pong may arrive between two chunks of
   a message and leaves the message being joined as it is.
 - An end closes by closing the channel and its connection. As on a
   WebSocket, the reason a client acts on arrives first in `session.end` or

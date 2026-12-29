@@ -650,6 +650,54 @@ struct BandSlicesModelTests {
         #expect(outbox.messages.filter { if case .commandInvoke = $0 { return true }; return false }.count == 1)
     }
 
+    /// The `tx.setTxSlice` commands sent, each once.
+    private func choices(_ outbox: Outbox) -> [LinkMessage.CommandInvoke] {
+        outbox.messages.compactMap { message in
+            if case .commandInvoke(let invoke) = message, invoke.verb == BandSlicesModel.setTxSliceVerb {
+                return invoke
+            }
+            return nil
+        }
+    }
+
+    @Test("a lit TX badge on a slice this phone took sends the choice until the Core accepts it; settled, it sends nothing")
+    func litBadgeOnATakenSlice() async throws {
+        let (model, store, outbox, commands) = await makeSharedModel()
+        model.thisDeviceId = "me"
+        controller(store, "me", revision: 13)
+        model.tookControl(1, revision: 13)
+        store.apply(.delta(LinkMessage.Delta(key: "slice:1", properties: [
+            .init(ordinal: 12, name: "txSlice", value: .bool(true)),
+        ])))
+        #expect(await settle { model.entries.count == 2 && model.entries[1].slice.txSlice && model.entries[1].control == .here })
+        #expect(model.takenHere == [1] && model.choiceOwed(1) && !model.choiceOwed(0))
+
+        model.selectForTransmit(1)
+        // A second tap while the first waits for its answer sends nothing more.
+        model.selectForTransmit(1)
+        #expect(await settle { choices(outbox).count == 1 })
+        let first = try #require(choices(outbox).first)
+        #expect(first.args == [.init(name: "sliceId", value: .i64(1))])
+        // Refused, it is still owed.
+        await commands.receive(.commandResult(LinkMessage.CommandResult(
+            verb: first.verb, id: first.id, accepted: false, reason: "Not now.", affected: [])))
+        #expect(await settle { model.refusal?.text == "Not now." && !model.isChoosingTransmitSlice })
+        #expect(model.choiceOwed(1))
+        model.selectForTransmit(1)
+        #expect(await settle { choices(outbox).count == 2 })
+        let second = try #require(choices(outbox).last)
+        await commands.receive(.commandResult(LinkMessage.CommandResult(
+            verb: second.verb, id: second.id, accepted: true, reason: "", affected: ["slice:1"])))
+        #expect(await settle { model.takenHere.isEmpty && !model.isChoosingTransmitSlice })
+
+        // Settled: the badge sends nothing, and another slice's still does.
+        #expect(await settle { model.entries[1].slice.txSlice })
+        model.selectForTransmit(1)
+        model.selectForTransmit(0)
+        #expect(await settle { choices(outbox).count == 3 })
+        #expect(choices(outbox).last?.args == [.init(name: "sliceId", value: .i64(0))])
+    }
+
     @Test("a take the Core never answers shows the phone's no-answer words and the button comes back")
     func unansweredTake() async {
         let (model, _, _, commands) = await makeSharedModel()

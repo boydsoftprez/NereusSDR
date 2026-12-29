@@ -132,8 +132,9 @@ struct TransmitScreenTests {
         #expect(await settle(seconds: 30) { transmit.ptt.state.stopUnconfirmed })
         let reason = "Not now. " + PttController.checkingOffText
         #expect(transmit.ptt.state == .checkingOff(reason: reason))
-        #expect(TxNoticeCard.content(ptt: transmit.ptt, heldNote: nil) == .refusal(TxRefusalInfo(reason: reason)))
+        #expect(TxNoticeCard.content(ptt: transmit.ptt, heldNote: nil) == .checking(reason))
         #expect(PttButton.look(transmit.ptt) == .waiting)
+        #expect(PttButton.words(transmit.ptt, clock: "") == PttButton.Words(label: "PTT", sub: "Checking"))
         transmit.tapPtt()
         transmit.holdPtt()
         #expect(!transmit.holding)

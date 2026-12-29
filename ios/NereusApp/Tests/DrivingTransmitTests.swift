@@ -1,6 +1,7 @@
 // NereusSDR for iOS: the Driving page's PTT: it keys the slice in view or nothing
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 
+import Combine
 import Foundation
 import NereusBand
 import NereusKitTesting
@@ -9,7 +10,9 @@ import NereusMedia
 import NereusMirror
 import NereusModels
 @testable import NereusSDR
+import SwiftUI
 import Testing
+import UIKit
 
 /// R-IOS-02, R-IOS-66: the real app on a fake Core that lets this phone
 /// transmit, with slices A and B. Every case counts the keys the fake
@@ -754,6 +757,260 @@ struct DrivingTransmitTests {
         await rig.end()
     }
 
+    // MARK: The control connection stalls
+
+    /// Every word the three PTTs read, with how many connections had been
+    /// made by then.
+    @MainActor
+    private final class Words {
+        struct Read: Equatable {
+            let state: PttController.State
+            let subs: [String]
+            let connections: Int
+
+            var ready: Bool { subs.contains { $0.hasPrefix("Tap") || $0 == "Hold" } }
+        }
+
+        private(set) var reads: [Read] = []
+        private var watch: AnyCancellable?
+
+        init(_ rig: Rig) {
+            watch = rig.transmit.$ptt.dropFirst().sink { [weak self, weak rig] ptt in
+                guard let self, let rig else { return }
+                let driving = DrivingPtt.words(ptt, clock: "0:00", moving: nil, letter: "A", linkUp: true)
+                self.reads.append(Read(state: ptt.state, subs: [PttButton.words(ptt, clock: "0:00").sub,
+                                                                PttButton.holdWords(ptt, clock: "0:00").sub, driving.sub],
+                                       connections: rig.fake.connectionCount))
+            }
+        }
+    }
+
+    /// The stall of 48 s on a phone's cellular connection, whole: the app
+    /// notices the silence and signs in again well before the held answers come.
+    @Test("a press whose every answer is held 48 s: one key goes, PTT never reads Tap or Hold while unsure, and ends ready")
+    func answersHeld() async throws {
+        let rig = try await Rig()
+        await rig.settled()
+        let words = Words(rig)
+        rig.network.stall(noticed: true)
+        rig.transmit.holdPtt()
+        #expect(await Eventually.holds { rig.keys == 1 })
+        try await rig.backAfterSilence()
+        rig.transmit.releaseHeldPtt()
+        #expect(await Eventually.holds { rig.transmit.ptt.state == .idle })
+        // The answers held since the press come last of all.
+        await rig.network.deliverHeld()
+        await rig.expectKeys(1)
+        #expect(rig.transmit.ptt.state == .idle && !rig.fake.keyed && !rig.transmit.holding)
+        #expect(PttButton.words(rig.transmit.ptt, clock: "").sub == "Tap")
+        #expect(PttButton.holdWords(rig.transmit.ptt, clock: "").sub == "Hold")
+        let unsure = words.reads.prefix { $0.connections == 1 }
+        #expect(!unsure.isEmpty && unsure.allSatisfy { !$0.ready }, "\(words.reads)")
+        // Ready once and for all: never a moment before the Core's word.
+        let ready = words.reads.drop { !$0.ready }
+        #expect(!ready.isEmpty && ready.allSatisfy(\.ready), "\(words.reads)")
+        await rig.end()
+    }
+
+    @Test("Transmit on slice A takes transmit first, through the take's own question where another device holds it, and never keys")
+    func choosesTheSliceFromTheCard() async throws {
+        let rig = try await Rig(holder: "")
+        await rig.refusedForItsSlice()
+        let take = rig.model.main.take
+        #expect(take.keySlice?.letter == "A")
+        let before = rig.order
+
+        // Nobody holds transmit: the take goes at once, the slice after its answer.
+        var chosen = 0
+        take.chooseKeySlice(0) { chosen += 1 }
+        #expect(take.keySliceChoice == .choosing && take.asked == nil)
+        #expect(await rig.sent(TransmitTakeModel.takeVerb))
+        await rig.settled()
+        #expect(rig.order == before + [TransmitTakeModel.takeVerb])
+        try await rig.answer(TransmitTakeModel.takeVerb)
+        #expect(await rig.sent(BandSlicesModel.setTxSliceVerb))
+        try await rig.answer(BandSlicesModel.setTxSliceVerb)
+        #expect(await Eventually.holds { chosen == 1 && take.keySliceChoice == .idle })
+        #expect(rig.namedSlices == [0])
+
+        // The MacBook holds it: the question first; Cancel sends nothing.
+        await rig.hold(by: Self.macBookId, epoch: 2)
+        let asked = rig.order
+        take.chooseKeySlice(0) { chosen += 1 }
+        #expect(take.asked != nil)
+        take.cancel()
+        #expect(take.keySliceChoice == .idle && take.choosesKeySlice)
+        await rig.settled()
+        #expect(rig.order == asked)
+        // Confirmed, the take goes; refused, nothing is chosen.
+        take.chooseKeySlice(0) { chosen += 1 }
+        let refusing = Task { await take.confirm() }
+        #expect(await Eventually.holds { rig.count(TransmitTakeModel.takeVerb) == 2 })
+        try await rig.answer(TransmitTakeModel.takeVerb, refused: "The MacBook is transmitting.")
+        await refusing.value
+        #expect(take.answering == .refused("The MacBook is transmitting."))
+        take.close()
+        #expect(take.keySliceChoice == .idle)
+        // Confirmed and taken, the slice is chosen.
+        take.chooseKeySlice(0) { chosen += 1 }
+        let confirming = Task { await take.confirm() }
+        #expect(await Eventually.holds { rig.count(TransmitTakeModel.takeVerb) == 3 })
+        try await rig.answer(TransmitTakeModel.takeVerb)
+        await confirming.value
+        #expect(await Eventually.holds { rig.namedSlices == [0, 0] })
+        try await rig.answer(BandSlicesModel.setTxSliceVerb)
+        #expect(await Eventually.holds { chosen == 2 })
+        // Only the operator's press before all this keyed.
+        await rig.expectKeys(1)
+        #expect(!rig.fake.keyed)
+        await rig.end()
+    }
+
+    @Test("a stop with no answer: PTT reads Checking everywhere, and a tap on the page sends the stop, never a key")
+    func tapWhileChecking() async throws {
+        let rig = try await Rig()
+        await rig.checking()
+        let ptt = rig.transmit.ptt
+        let checking = PttButton.Words(label: "PTT", sub: "Checking")
+        #expect(PttButton.words(ptt, clock: "") == checking && PttButton.holdWords(ptt, clock: "") == checking)
+        #expect(PttButton.look(ptt) == .waiting && PttButton.pressStops(ptt) && !PttButton.holdKeyed(ptt))
+        // Nothing older on the page's PTT stands before it.
+        let moving = DrivingTransmit.Moving(sliceId: 1, letter: "B")
+        #expect(DrivingPtt.words(ptt, clock: "", moving: moving, letter: "A", linkUp: false, onAir: true) == checking)
+        #expect(TxNoticeCard.content(ptt: ptt, heldNote: nil) == .checking(PttController.checkingOffText))
+        let before = rig.unkeys
+        DrivingPtt.tap(rig.driving, rig.transmit)
+        #expect(await Eventually.holds { rig.unkeys > before })
+        #expect(rig.driving.moving == nil)
+        #expect(rig.keys == 1)
+
+        // A quick tap on the hold PTT, and VoiceOver's, send it too.
+        let again = rig.unkeys
+        PttButton.accessibilityActivate(rig.transmit, keyed: PttButton.pressStops(rig.transmit.ptt))
+        #expect(await Eventually.holds { rig.unkeys > again })
+        #expect(rig.keys == 1 && !rig.transmit.holding)
+        await rig.end()
+    }
+
+    @Test("the Core says the key is still on: PTT looks keyed with its clock, and a tap sends the stop")
+    func tapWhileStillOnAir() async throws {
+        let rig = try await Rig()
+        await rig.checking()
+        await rig.status(1, keyEpoch: 1)
+        #expect(await Eventually.holds { rig.transmit.ptt.state == .stillOnAir })
+        let ptt = rig.transmit.ptt
+        let keyed = PttButton.Words(label: "TX", sub: "0:09")
+        #expect(PttButton.words(ptt, clock: "0:09") == keyed && PttButton.holdWords(ptt, clock: "0:09") == keyed)
+        #expect(DrivingPtt.words(ptt, clock: "0:09", moving: nil, letter: "A", linkUp: true) == keyed)
+        #expect(PttButton.look(ptt) == .keyed && PttButton.pressStops(ptt))
+        let before = rig.unkeys
+        DrivingPtt.tap(rig.driving, rig.transmit)
+        #expect(await Eventually.holds { rig.unkeys > before })
+        #expect(rig.keys == 1)
+        await rig.end()
+    }
+
+    @Test("Checking is whole on every round PTT")
+    func checkingFits() {
+        let font = UIFont.monospacedDigitSystemFont(ofSize: PttButton.subPoints, weight: .semibold)
+        for sub in [PttButton.checkingText, PttButton.noLinkText] {
+            let width = (sub as NSString).size(withAttributes: [.font: font]).width
+            for diameter in [44, EntrySheet.pttDiameter, PttButton.holdDiameter, PttButton.diameter] {
+                let room = diameter - 2 * PttButton.subInset(diameter: diameter)
+                #expect(width * PttButton.subLeastScale <= room, "\(sub) needs \(width) at \(diameter)")
+            }
+        }
+    }
+
+    enum StallPicture: String, CaseIterable, Sendable {
+        case checking, stillOnAir, chooseSlice, sliceRefused
+    }
+
+    /// Each new state on the Panadapter, at the usual size, with large text
+    /// and on the smallest iPhone, and on the Driving page.
+    @Test("pictures of each state", arguments: StallPicture.allCases)
+    func pictures(_ picture: StallPicture) async throws {
+        let rig = try await Rig()
+        switch picture {
+        case .checking:
+            await rig.checking()
+        case .stillOnAir:
+            await rig.checking()
+            await rig.status(1, keyEpoch: 1)
+            #expect(await Eventually.holds { rig.transmit.ptt.state == .stillOnAir })
+        case .chooseSlice:
+            await rig.refusedForItsSlice()
+        case .sliceRefused:
+            await rig.refusedForItsSlice()
+            let take = rig.model.main.take
+            take.chooseKeySlice(0) { Issue.record("a refused slice was chosen") }
+            #expect(await rig.sent(BandSlicesModel.setTxSliceVerb))
+            try await rig.answer(BandSlicesModel.setTxSliceVerb, refused: Self.sliceRefusal)
+            #expect(await Eventually.holds { take.keySliceChoice == .refused(Self.sliceRefusal) })
+        }
+        let state = rig.transmit.ptt.state
+        let screens = SeveralDevicesScreenTests()
+        let small = CGSize(width: 375, height: 667)
+        try await screens.shoot("stall-\(picture)-main", model: rig.model)
+        try await screens.shoot("stall-\(picture)-main-large-type", model: rig.model, typeSize: .accessibility1)
+        try await screens.shoot("stall-\(picture)-main-small", model: rig.model, size: small)
+        try await screens.shoot("stall-\(picture)-main-small-large-type", model: rig.model, typeSize: .accessibility1, size: small)
+        try await screens.shoot("stall-\(picture)-main-sideways", model: rig.model, sideways: true)
+        for screen in DrivingScreen.all where ["402-upright", "small-upright-larger", "small-sideways-larger"].contains(screen.description) {
+            let window = try await DrivingWindow(rig, screen: screen)
+            window.feed()
+            await window.drawn()
+            try window.write("stall-\(picture)-driving-\(screen)", folder: "stall")
+            let ptt = try #require(window.element(DrivingPtt.identifier))
+            #expect(window.safeFrame.insetBy(dx: -0.5, dy: -0.5).contains(ptt.accessibilityFrame))
+            await window.close()
+        }
+        #expect(rig.transmit.ptt.state == state, "the pictures are of another state")
+        if picture == .checking {
+            try Self.writeRoundPtts(rig)
+        }
+        #expect(rig.keys == 1)
+        await rig.end()
+    }
+
+    static let sliceRefusal = "Slice A is still changing bands. Try again."
+
+    /// The round PTTs as each sheet draws them, side by side.
+    private static func writeRoundPtts(_ rig: Rig) throws {
+        let row = HStack(spacing: 24) {
+            PttButton(transmit: rig.transmit, linkUp: true)
+            PttButton(transmit: rig.transmit, linkUp: true, mode: .hold(diameter: EntrySheet.pttDiameter))
+            PttButton(transmit: rig.transmit, linkUp: true, mode: .hold(diameter: PttButton.holdDiameter))
+            PttButton(transmit: rig.transmit, linkUp: true, mode: .hold(diameter: 44))
+        }
+        .padding(24)
+        .background(ChromeColours.page)
+        let host = UIHostingController(rootView: row)
+        let size = host.sizeThatFits(in: CGSize(width: 500, height: 200))
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(origin: .zero, size: size)
+        window.windowLevel = .alert + 1
+        window.rootViewController = host
+        window.isHidden = false
+        window.layoutIfNeeded()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 3
+        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        guard let directory = ProcessInfo.processInfo.environment["NEREUS_DRIVING_SHOTS"], !directory.isEmpty else {
+            return
+        }
+        let folder = URL(fileURLWithPath: directory).appendingPathComponent("stall")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try image.pngData()?.write(to: folder.appendingPathComponent("stall-checking-round-ptts.png"))
+    }
+
     // MARK: Another device holds transmit
 
     @Test("another device holding: the question; Take transmit names the slice in view and keys nothing; the next tap keys")
@@ -1015,7 +1272,7 @@ struct DrivingTransmitTests {
         let clock = HandClock()
         let microphone = FakeMicrophone()
         /// While down, no connection opens, so a lost link stays lost.
-        private let network = TestNetwork()
+        let network = TestNetwork()
         private let suite: String
         private let pans: Int
         private let remoteTxVersion: Int64
@@ -1107,6 +1364,47 @@ struct DrivingTransmitTests {
                 self.station.controlled.count == 2 && self.transmit.ptt.state == .idle
                     && self.station.controlled.first { $0.slice.txSlice }?.id == inView
             })
+        }
+
+        /// The app gave up on a link that had gone silent and signed in
+        /// again by itself: the Core sends its state, transmit still held
+        /// here on slice A and nothing keyed.
+        func backAfterSilence() async throws {
+            #expect(await Eventually.holds { self.fake.connectionCount == 2 && self.fake.isLive })
+            try await fill(holder: DrivingTransmitTests.phoneId, onAir: 0)
+            await look(at: 0)
+        }
+
+        /// The Core's transmit status, as its media connection brings it.
+        func status(_ serial: UInt64, keyEpoch: UInt32) async {
+            var status = TransmitStatus()
+            status.serial = serial
+            status.keyed = keyEpoch != 0
+            status.held = true
+            status.heldHere = true
+            status.holderEpoch = 1
+            status.keyEpoch = keyEpoch
+            await transmit.controller.update(TransmitStatusReport(connection: 1, status: status))
+        }
+
+        /// PTT on the air whose stop the phone cannot confirm: from here on
+        /// nothing more comes from the Core, though what it is sent arrives.
+        func checking() async {
+            transmit.holdPtt()
+            #expect(await keyed())
+            network.stall()
+            transmit.releaseHeldPtt()
+            #expect(await Eventually.holds {
+                self.transmit.ptt.state == .checkingOff(reason: PttController.checkingOffText)
+            })
+        }
+
+        /// The Core refuses this phone's first key until its slice is chosen.
+        func refusedForItsSlice() async {
+            fake.refuseNext("tx.key", reason: SeveralDevicesScreenTests.firstKeyWords,
+                            code: BandSlicesModel.chooseTransmitSliceCode)
+            transmit.holdPtt()
+            #expect(await Eventually.holds { BandSlicesModel.refusedForTransmitChoice(self.transmit.ptt) })
         }
 
         /// The link drops and does not come back.
@@ -1345,10 +1643,27 @@ struct DrivingTransmitTests {
     }
 }
 
-/// A network that can go away: while it is down every connection fails to open.
+/// A network that can go away: while it is down every connection fails to
+/// open. The connections open now can also stall: what the phone sends still
+/// arrives, and nothing comes back until ``deliverHeld()``.
 final class TestNetwork: @unchecked Sendable {
     private let lock = NSLock()
     private var down = false
+    private var open: [Stalling] = []
+
+    /// Every connection open now stalls; one opened later does not. With
+    /// `noticed` it counts what arrives, as the control data channel does,
+    /// so the session notices the silence; else it does not, as a WebSocket.
+    func stall(noticed: Bool = false) {
+        lock.withLock { open }.forEach { $0.stall(noticed: noticed) }
+    }
+
+    /// What the stalled connections held arrives at last, in order.
+    func deliverHeld() async {
+        for connection in lock.withLock({ open }) {
+            await connection.deliverHeld()
+        }
+    }
 
     var isDown: Bool {
         get { lock.withLock { down } }
@@ -1356,7 +1671,78 @@ final class TestNetwork: @unchecked Sendable {
     }
 
     func guarding(_ factory: @escaping LinkTransportFactory) -> LinkTransportFactory {
-        { [self] endpoint, trust in isDown ? NoConnection() : factory(endpoint, trust) }
+        { [self] endpoint, trust in
+            guard !isDown else {
+                return NoConnection()
+            }
+            let connection = Stalling(inner: factory(endpoint, trust))
+            lock.withLock { open.append(connection) }
+            return connection
+        }
+    }
+
+    /// A connection that can hold back what arrives on it.
+    private final class Stalling: LinkTransport, @unchecked Sendable {
+        private let inner: any LinkTransport
+        private let lock = NSLock()
+        private var stalled = false
+        private var noticed = false
+        private var arrivals: UInt64 = 0
+        private var held: [LinkTransportEvent] = []
+        private var onEvent: (@Sendable (LinkTransportEvent) async -> Void)?
+        private let lifetime = UUID()
+
+        init(inner: any LinkTransport) {
+            self.inner = inner
+        }
+
+        func stall(noticed: Bool) {
+            lock.withLock {
+                stalled = true
+                self.noticed = noticed
+            }
+        }
+
+        func deliverHeld() async {
+            let (events, tell) = lock.withLock {
+                defer { held = [] }
+                return (held, onEvent)
+            }
+            for event in events {
+                await tell?(event)
+            }
+        }
+
+        func open(onEvent: @escaping @Sendable (LinkTransportEvent) async -> Void) async throws -> Data {
+            lock.withLock { self.onEvent = onEvent }
+            return try await inner.open { [weak self] event in
+                if self?.passes(event) != false {
+                    await onEvent(event)
+                }
+            }
+        }
+
+        private func passes(_ event: LinkTransportEvent) -> Bool {
+            lock.withLock {
+                if stalled {
+                    held.append(event)
+                    return false
+                }
+                arrivals += 1
+                return true
+            }
+        }
+
+        func send(_ text: String) -> Bool { inner.send(text) }
+        func ping() { inner.ping() }
+        func close() { inner.close() }
+
+        var trafficObservation: LinkTrafficObservation? {
+            lock.withLock {
+                LinkTrafficObservation(lifetime: lifetime, active: true, receivedPayloadBytes: 0, acceptedPayloadBytes: 0,
+                                       receivedFrames: noticed ? arrivals : nil)
+            }
+        }
     }
 
     private struct NoConnection: LinkTransport {

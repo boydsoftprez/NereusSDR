@@ -17,6 +17,8 @@ import SwiftUI
 struct TunerGeniusPage: View {
     @ObservedObject var model: AccessoriesModel
     @ObservedObject var transmit: TransmitModel
+    /// For a refused TUNE that the card has a button for.
+    var take: TransmitTakeModel? = nil
     let open: (AccessoriesSection.Route) -> Void
 
     var body: some View {
@@ -64,7 +66,7 @@ struct TunerGeniusPage: View {
                     AccessoryChrome.Note(text: "TUNE: " + reason)
                         .accessibilityIdentifier("tgxlTuneReason")
                 }
-                TxNoticeCard(transmit: transmit)
+                TxNoticeCard(transmit: transmit, take: take)
                 if let records = model.records,
                    let line = Self.recalledLine(tuner, memory: records.tuneMemory) {
                     AccessoryChrome.Note(text: line)

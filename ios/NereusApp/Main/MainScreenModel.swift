@@ -272,6 +272,7 @@ final class MainScreenModel: ObservableObject {
         rx.fx.transmit = transmit
         take = TransmitTakeModel(mirror: mirror, commands: commands, slices: slices, transmit: transmit,
                                  devices: devices, captureTakeSender: captureTakeSender)
+        take.openSlices = { [panStack] in panStack.openSlices }
         modes = ModesTabModel(store: mirror, slices: slices, catalogFeed: catalogFeed, commands: commands, rx: rx,
                               transmit: transmit)
         micLevel = LiveMicLevel(microphone: microphone, gain: modes.$micGainDb.eraseToAnyPublisher(),

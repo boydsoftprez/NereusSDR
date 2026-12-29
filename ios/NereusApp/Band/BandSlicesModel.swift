@@ -1150,7 +1150,8 @@ final class BandSlicesModel: ObservableObject {
     /// transmit). Nothing is sent for a slice another device controls.
     /// While another device holds transmit, or nobody does, the take comes
     /// first (``takeTransmitFirst``); otherwise nothing is sent for a slice
-    /// already the transmit slice. The Core's refusal shows over the band.
+    /// already the transmit slice, but for one this phone took and has not
+    /// named since (``choiceOwed(_:)``). The Core's refusal shows over the band.
     func selectForTransmit(_ sliceId: Int) {
         guard canSelectTransmitSlice,
               let entry = entries.first(where: { $0.id == sliceId }), !entry.listening else {
@@ -1159,11 +1160,28 @@ final class BandSlicesModel: ObservableObject {
         if takeTransmitFirst?(sliceId) == true {
             return
         }
-        guard !entry.slice.txSlice else {
-            return
+        if entry.slice.txSlice {
+            // The badge lights at the touch, so a second tap finds it lit
+            // with the first one's answer still to come.
+            guard choiceOwed(sliceId), !isChoosingTransmitSlice else {
+                return
+            }
         }
         sendTransmitSlice(sliceId)
     }
+
+    /// This phone took the slice, on this pan or another, and the Core has
+    /// not accepted it as the transmit slice since: a lit badge does not
+    /// say so, and the first key there waits for it.
+    func choiceOwed(_ sliceId: Int) -> Bool {
+        takenHere.contains(sliceId) || takenOnAnyPan?(sliceId) == true
+    }
+
+    /// ``takenHere`` of every open pan (``PanStackModel``).
+    var takenOnAnyPan: ((Int) -> Bool)?
+
+    /// A choice of transmit slice waits for its answer.
+    var isChoosingTransmitSlice: Bool { commandHolds.isSending(Self.setTxSliceVerb) }
 
     /// `tx.setTxSlice` for one of this phone's slices, after a take or
     /// from its TX button; nothing for a listened slice or one already the
@@ -1171,7 +1189,8 @@ final class BandSlicesModel: ObservableObject {
     /// control the mirror has not caught up with (``takenHere``), as the
     /// flag's TX badge sends it once its take of transmit is done.
     ///
-    /// `evenIfShown` sends it for a slice whose badge is already lit: the
+    /// `evenIfShown` sends it for a slice whose badge is already lit, as a
+    /// choice the Core still waits for (``choiceOwed(_:)``) always is: the
     /// Core refuses the first key on a slice this phone took until it is
     /// named, or keys another one in its place. `answered` runs once, after
     /// this model has taken the answer in; at once with `.notReached` when
@@ -1179,6 +1198,7 @@ final class BandSlicesModel: ObservableObject {
     /// this one. A late answer, after `.notReached`, is not told again.
     func sendTransmitSlice(_ sliceId: Int, taken: Bool = false, evenIfShown: Bool = false,
                            answered: ((TransmitSliceAnswer) -> Void)? = nil) {
+        let evenIfShown = evenIfShown || choiceOwed(sliceId)
         guard canSelectTransmitSlice, let commands,
               let entry = entries.first(where: { $0.id == sliceId }), evenIfShown || !entry.slice.txSlice,
               !entry.listening || (taken && takenHere.contains(sliceId)) else {

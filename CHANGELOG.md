@@ -135,6 +135,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
   have been tried only without a real radio.
 - **Moving the window between monitors** was tried with a program doing the
   move. Nobody has dragged it there by hand.
+- **The fix for a stalled phone link** has not been tried on a real cellular
+  connection with a radio.
 - **The new controls and the slider fix on the iPhone and iPad** have not been
   tried on a real phone or radio.
 - **Driving Mode** has had PTT tried on an iPhone, with a radio on a dummy
@@ -667,6 +669,10 @@ the time of writing nobody had tried them on the equipment they are meant for:
 
 ### Remote operation
 
+- **Fixed:** on a slow link, such as a phone on a weak cellular signal, the
+  Core kept adding old meter and status readings for the phone to work through
+  before it got the answer to a press. The phone now gets the current readings
+  once the link catches up. This needs an updated Core.
 - **Fixed:** a remote window could show an old value after a change made in
   that same window. **RF Power** and **Tune Power** kept the last band's
   values when you tuned to another band. The other slice kept its old transmit
@@ -765,6 +771,18 @@ an updated Core. With an older one they stay in place, grayed out, and say why.
   width, power, VOX and more. It is off until you turn on **Driving Mode** in
   **Setup > General > Navigation**. Thanks to Brian Sutton (W4KZO)
   ([#943](https://github.com/boydsoftprez/NereusSDR/pull/943)).
+- **Fixed:** after the link to the Core stalled, as cellular links can, **PTT**
+  could stop working until you closed the app. It now comes back by itself as
+  soon as the Core says the radio stopped, and nothing transmits until you
+  press again. Until then **PTT** reads **Checking**, or shows red with its
+  clock if the Core says you are still on the air. A tap then sends the stop.
+- **A stalled link reconnects in seconds.** When nothing arrives from the Core
+  for about 10 seconds on a remote access connection, the app reconnects by
+  itself. It could take up to a minute to notice.
+- **Transmit on slice A.** When the Core wants you to choose a slice for
+  transmit first, the notice now has a button that chooses it, named for your
+  slice. It does not transmit. The slice's **TX** button also works when it is
+  already lit but the Core still waits for your choice.
 - **Fixed:** on a busy phone or iPad, a quick drag on a slider could be lost,
   so RF Power or Tune could stay higher than where you let go. Sliders such as
   RF Power, Tune and AF Gain now end where you lift your finger.

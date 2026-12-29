@@ -78,6 +78,9 @@ final class TransmitTakeModel: ObservableObject {
     /// (MultiDeviceController::askTakeTransmit).
     static let changingHandsText = "Transmit is changing hands. Try again in a moment."
 
+    /// A choice of transmit slice from the card, with no slice to choose.
+    static let noSliceText = "This phone has no slice to transmit on."
+
     // Why Take transmit is greyed, in the phone's words.
     static let olderCoreText = "This Core can't hand transmit over from here. Updating the Core may help."
     static let notSharedText = "This Core isn't shared between devices, so there is no transmit to take over."
@@ -101,6 +104,24 @@ final class TransmitTakeModel: ObservableObject {
     /// The TX badge's take on a slice another device controls, while it is
     /// on its way; nil otherwise.
     @Published private(set) var badge: BadgeTake?
+
+    /// Transmit on slice A, the button of a key refused until its slice is
+    /// chosen: where the last tap on it has got to.
+    enum KeySliceChoice: Equatable {
+        case idle
+        /// The choice, or the take before it, waits for its answer.
+        case choosing
+        /// Not chosen: the Core's words, or the phone's when none came.
+        case refused(String)
+    }
+    @Published private(set) var keySliceChoice: KeySliceChoice = .idle
+    /// Moves on with each tap on that button and each reset: an answer to
+    /// an earlier one changes nothing.
+    private var keySliceSerial = 0
+    /// The take on its way began with that button.
+    private var keySliceTaking = false
+    /// The slices of each open pan; Pan 1's alone until the main screen says.
+    var openSlices: () -> [BandSlicesModel]
 
     private let mirror: MirrorStore
     private let commands: CommandClient?
@@ -154,6 +175,7 @@ final class TransmitTakeModel: ObservableObject {
         self.transmit = transmit
         self.devices = devices
         self.holderWait = holderWait
+        openSlices = { [slices] }
         mirror.$capabilities.sink { [weak self] _ in
             Task { @MainActor in self?.refresh() }
         }.store(in: &watches)
@@ -183,6 +205,19 @@ final class TransmitTakeModel: ObservableObject {
             MainActor.assumeIsolated {
                 self?.questionChanged(question)
             }
+        }.store(in: &watches)
+        // The button's words belong to the refusal they answer.
+        transmit.$ptt.map(BandSlicesModel.refusedForTransmitChoice).removeDuplicates().sink { [weak self] _ in
+            if case .refused = self?.keySliceChoice {
+                self?.keySliceChoice = .idle
+            }
+        }.store(in: &watches)
+        // Which slice that button names follows these.
+        slices.$entries.map { entries in
+            entries.map { KeySliceInput(id: $0.id, own: !$0.listening, lit: $0.slice.txSlice) }
+        }.removeDuplicates().sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &watches)
+        slices.$activeSliceId.removeDuplicates().sink { [weak self] _ in
+            self?.objectWillChange.send()
         }.store(in: &watches)
         // The slice's TX button takes transmit first where it must.
         slices.takeTransmitFirst = { [weak self] sliceId in
@@ -259,6 +294,105 @@ final class TransmitTakeModel: ObservableObject {
         questions += 1
         asked = Asked(id: questions, holder: shownHolder(report), epoch: report.holderEpoch, keyed: report.keyed)
         return true
+    }
+
+    // MARK: Transmit on slice A
+
+    /// What ``keySlice`` reads from each slice.
+    private struct KeySliceInput: Equatable {
+        let id: Int
+        let own: Bool
+        let lit: Bool
+    }
+
+    /// The slice the button of a refused first key names: this phone's
+    /// transmit slice where it holds transmit, else its active slice, the
+    /// one a key would land on; nil without a slice of its own.
+    var keySlice: (id: Int, letter: String)? {
+        let own = openSlices().flatMap(\.entries).filter { !$0.listening }
+        let lit = own.first { $0.slice.txSlice }
+        let active = own.first { mirror.object("slice:\($0.id)")?["active"] == .bool(true) }
+        let entry = transmit.report.heldHere ? lit ?? active : active ?? lit
+        return (entry ?? own.first).map { ($0.id, $0.slice.letter) }
+    }
+
+    /// That button takes a tap: nothing it asked for, no take and no
+    /// question about one waits for its answer.
+    var choosesKeySlice: Bool { keySliceChoice != .choosing && !inFlight && !questionUp }
+
+    /// A tap on Transmit on slice A: the slice becomes this phone's
+    /// transmit slice, with transmit taken first where this phone does not
+    /// hold it, by the TX button's own take and its own question. It never
+    /// keys. `chosen` runs once the Core accepted the slice.
+    func chooseKeySlice(_ sliceId: Int, chosen: @escaping () -> Void) {
+        guard choosesKeySlice else {
+            return
+        }
+        transmit.refresh()
+        keySliceSerial += 1
+        let serial = keySliceSerial
+        guard available, !transmit.report.heldHere else {
+            sendKeySlice(sliceId, serial: serial, chosen: chosen)
+            return
+        }
+        guard !transmit.report.holderTransferring else {
+            keySliceChoice = .refused(Self.changingHandsText)
+            return
+        }
+        keySliceChoice = .choosing
+        keySliceTaking = true
+        let started = begin(sliceId: nil) { [weak self] in
+            self?.sendKeySlice(sliceId, serial: serial, chosen: chosen)
+        }
+        if !started {
+            keySliceTakeEnded(nil)
+        }
+    }
+
+    private func sendKeySlice(_ sliceId: Int, serial: Int, chosen: @escaping () -> Void) {
+        guard serial == keySliceSerial else {
+            return
+        }
+        keySliceTaking = false
+        guard let shown = openSlices().first(where: { $0.entries.contains { $0.id == sliceId } }) else {
+            keySliceChoice = .refused(Self.noSliceText)
+            return
+        }
+        keySliceChoice = .choosing
+        let bannerBefore = shown.refusal?.id
+        shown.sendTransmitSlice(sliceId, taken: true, evenIfShown: true) { [weak self, weak shown] answer in
+            guard let self, serial == self.keySliceSerial else {
+                return
+            }
+            switch answer {
+            case .accepted:
+                self.keySliceChoice = .idle
+                chosen()
+                return
+            case .asked:
+                // The Core's own question carries it on.
+                self.keySliceChoice = .idle
+                return
+            case .refused(let reason):
+                self.keySliceChoice = .refused(reason)
+            case .notReached:
+                self.keySliceChoice = .refused(SeveralDevicesClient.noAnswerText)
+            }
+            // The card says it, while it is up, and the band not as well.
+            if BandSlicesModel.refusedForTransmitChoice(self.transmit.ptt), shown?.refusal?.id != bannerBefore {
+                shown?.dismissRefusal()
+            }
+        }
+    }
+
+    /// The take before the choice ended without transmit: `reason` where
+    /// the Core refused it, nil where it was let go or cancelled.
+    private func keySliceTakeEnded(_ reason: String?) {
+        guard keySliceTaking else {
+            return
+        }
+        keySliceTaking = false
+        keySliceChoice = reason.map { .refused($0) } ?? .idle
     }
 
     // MARK: The phone's own question
@@ -340,6 +474,10 @@ final class TransmitTakeModel: ObservableObject {
         inFlight = false
         forgetTake()
         endBadge()
+        keySliceSerial += 1
+        if keySliceChoice != .idle {
+            keySliceChoice = .idle
+        }
     }
 
     // MARK: The flag's TX badge (JJ's ruling of 2026-09-30)
@@ -648,6 +786,7 @@ final class TransmitTakeModel: ObservableObject {
         pendingGrant = nil
         takeCommandId = nil
         coreAsking = false
+        keySliceTakeEnded(nil)
         if let taking = badge, !taking.granted {
             endBadge()
         }
@@ -752,8 +891,15 @@ final class TransmitTakeModel: ObservableObject {
         if shown, asked != nil {
             answering = .refused(reason.isEmpty ? BandSlicesModel.refusedText : reason)
         } else {
-            forgetTake()
-            slices.showTakeRefusal(reason)
+            let words = reason.isEmpty ? BandSlicesModel.refusedText : reason
+            if keySliceTaking, BandSlicesModel.refusedForTransmitChoice(transmit.ptt) {
+                // The card with the button says it.
+                keySliceTakeEnded(words)
+                forgetTake()
+            } else {
+                forgetTake()
+                slices.showTakeRefusal(reason)
+            }
         }
     }
 

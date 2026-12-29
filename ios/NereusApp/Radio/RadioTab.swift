@@ -166,7 +166,7 @@ struct RadioView: View {
         let back = route.dropLast().last?.title ?? "Radio"
         switch route.last {
         case .accessory(let page)?:
-            AccessoryScreen(model: main.accessories, transmit: main.transmit, rotor: main.rotor, route: page, backTitle: back,
+            AccessoryScreen(model: main.accessories, transmit: main.transmit, take: main.take, rotor: main.rotor, route: page, backTitle: back,
                             coreName: core,
                             back: { route.removeLast() }, open: { route.append(.accessory($0)) }) {
                 LinkChip(link: link, core: core)

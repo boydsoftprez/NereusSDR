@@ -24,6 +24,9 @@
 // 2026-11-17: PR 808, JJ's call: sheets and panels over the band end above
 //   PTT (sheetClearance, \.pttClearance), so PTT stays and keys while they
 //   are open. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-28: while the phone cannot say whether the radio stopped, PTT
+//   reads Checking or keyed, never Tap or Hold, and a press sends the stop.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 import NereusLink
 import SwiftUI
 import UIKit
@@ -34,8 +37,10 @@ import UIKit
 /// clock under TX; while another device holds transmit it names that
 /// device ("Radio" after the radio's own PTT) in muted red, full red with a
 /// ring while that device is on the air; while transmit changes hands it
-/// waits with a turning ring. After a lost link it reads Tap again: nothing
-/// keys by itself.
+/// waits with a turning ring. While the phone waits for the Core's word that
+/// the radio stopped it reads Checking, and TX with the clock while the Core
+/// says the key is still on; a press then sends the stop. A link lost with
+/// the key on reads No link until the Core is back. Nothing keys by itself.
 ///
 /// While the Roundtable sheet is open (spec 11.3, U2) it is press and
 /// hold (``Mode/hold(diameter:)``): a dashed ring and "Hold", keyed only
@@ -111,7 +116,7 @@ struct PttButton: View {
         case .hold:
             face
                 .overlay {
-                    PttHoldSurface(enabled: linkUp, keyed: Self.holdKeyed(transmit.ptt)) { action in
+                    PttHoldSurface(enabled: linkUp, keyed: Self.pressStops(transmit.ptt)) { action in
                         Self.perform(action, on: transmit)
                         holdObserver?(action)
                     }
@@ -130,7 +135,7 @@ struct PttButton: View {
                     guard linkUp else {
                         return
                     }
-                    Self.accessibilityActivate(transmit, keyed: Self.holdKeyed(transmit.ptt))
+                    Self.accessibilityActivate(transmit, keyed: Self.pressStops(transmit.ptt))
                 }
                 .accessibilityIdentifier("ptt")
         }
@@ -154,6 +159,12 @@ struct PttButton: View {
     /// never inert while the key is still coming up.
     static func holdKeyed(_ ptt: PttController.Snapshot) -> Bool {
         ptt.transmitting
+    }
+
+    /// Whether a quick tap on the hold PTT sends the stop: this device's key
+    /// is on, or the Core has not said that it is off.
+    static func pressStops(_ ptt: PttController.Snapshot) -> Bool {
+        holdKeyed(ptt) || ptt.state.stopUnconfirmed
     }
 
     /// A point inside the round face of a PTT drawn in `bounds`. Only a
@@ -231,20 +242,27 @@ struct PttButton: View {
     /// The words for a snapshot, with the clock's text for a keyed one.
     static func words(_ ptt: PttController.Snapshot, clock: String) -> Words {
         switch ptt.state {
-        case .keyed:
+        case .keyed, .stillOnAir:
             return Words(label: ptt.keyKind == .tune || ptt.keyKind == .tunerTune ? "TUNE" : "TX", sub: clock)
-        case .stillOnAir:
-            return Words(label: "TX", sub: clock)
         case .ending:
             return Words(label: "TX", sub: "ending")
-        case .keying, .unkeying, .waiting, .checkingOff:
+        case .keying, .unkeying, .waiting:
             return Words(label: "PTT", sub: "Wait")
+        case .checkingOff:
+            return Words(label: "PTT", sub: checkingText)
         case .heldElsewhere(let device, let onAir):
             return Words(label: onAir ? "TX" : "PTT", sub: device)
-        case .idle, .refused, .linkLost:
+        case .linkLost:
+            return Words(label: "PTT", sub: noLinkText)
+        case .idle, .refused:
             return Words(label: "PTT", sub: "Tap")
         }
     }
+
+    /// Under PTT while the Core has not said that this device's key is off.
+    static let checkingText = "Checking"
+    /// Under PTT after a link lost with the key on, until the Core is back.
+    static let noLinkText = "No link"
 
     /// A transmission's clock: minutes and seconds.
     static func clock(seconds: Int) -> String {
@@ -257,7 +275,7 @@ struct PttButton: View {
     }
 
     private var spoken: String {
-        let words = words(clock: Self.clock(seconds: Int(transmit.keyedForSeconds)))
+        let words = words(clock: Self.clock(seconds: elapsedSeconds))
         return words.label + ", " + words.sub
     }
 
@@ -285,11 +303,11 @@ struct PttButton: View {
                         .tracking(1)
                         .foregroundStyle(labelColour)
                     Text(words.sub)
-                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        .font(.system(size: Self.subPoints, weight: .semibold).monospacedDigit())
                         .foregroundStyle(subColour)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                        .padding(.horizontal, 8)
+                        .minimumScaleFactor(Self.subLeastScale)
+                        .padding(.horizontal, Self.subInset(diameter: diameter))
                 }
             }
             .frame(width: diameter, height: diameter)
@@ -308,12 +326,28 @@ struct PttButton: View {
         }
     }
 
+    static let subPoints: CGFloat = 11
+    /// How far the small words may shrink before they are cut.
+    static let subLeastScale: CGFloat = 0.6
+
+    /// The small words' room to the circle's edge: less on a smaller button,
+    /// so "Checking" is whole on each of them.
+    static func subInset(diameter: CGFloat) -> CGFloat {
+        8 * min(1, diameter / Self.diameter)
+    }
+
     /// The hold PTT's dashed ring.
     static let holdDash: [CGFloat] = [5, 4]
 
     /// Seconds on the air: from the PTT's own key, else the Core's count.
     private var elapsedSeconds: Int {
-        Self.keyedSeconds(since: Self.keyedSince(transmit.ptt), fallback: Int(transmit.keyedForSeconds))
+        Self.keyedSeconds(since: Self.clockStart(transmit), fallback: Int(transmit.keyedForSeconds))
+    }
+
+    /// When the clock on PTT began: this device's key, or, while the Core
+    /// says that key is still on, when it came to the phone as on the air.
+    static func clockStart(_ transmit: TransmitModel) -> ContinuousClock.Instant? {
+        transmit.ptt.state == .stillOnAir ? transmit.onAirSince : keyedSince(transmit.ptt)
     }
 
     /// When this device's key went on, while it is on.

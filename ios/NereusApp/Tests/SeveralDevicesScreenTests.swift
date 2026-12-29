@@ -714,6 +714,57 @@ struct SeveralDevicesScreenTests {
         await model.disconnect()
     }
 
+    @Test("a key refused until its slice is chosen: the card's button takes transmit where it must and chooses the slice, and never keys")
+    func transmitOnSlice() async throws {
+        let (model, station, suite) = try await listening()
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let take = model.main.take
+        let transmit = model.main.transmit
+        let refusal = TxRefusalInfo(reason: Self.firstKeyWords, code: BandSlicesModel.chooseTransmitSliceCode)
+        #expect(TxNoticeCard.takeOver(.refusal(refusal)))
+        #expect(!TxNoticeCard.takeOver(.refusal(TxRefusalInfo(reason: "No."))))
+        #expect(TransmitOnSliceButton.title("A") == "Transmit on slice A")
+
+        station.refuseNext("tx.key", reason: Self.firstKeyWords, code: BandSlicesModel.chooseTransmitSliceCode)
+        transmit.tapPtt()
+        #expect(await settle(seconds: 30) { transmit.ptt.state == .refused(refusal) })
+        let keys = invokes(station, "tx.key").count
+        #expect(take.keySlice?.id == 0 && take.keySlice?.letter == "A")
+
+        // Refused: the reason is in the card, which stays, and not over the band too.
+        var closed = 0
+        var takes = 0
+        var choices = 0
+        func choose(accepted: Bool, reason: String = "") async throws {
+            take.chooseKeySlice(0) { closed += 1; transmit.dismissNotice() }
+            #expect(!take.choosesKeySlice)
+            // A second tap while the first waits sends nothing more.
+            take.chooseKeySlice(0) { closed += 100 }
+            if take.available, !transmit.report.heldHere {
+                takes += 1
+                try await answer(station, TransmitTakeModel.takeVerb, count: takes, accepted: true)
+            }
+            choices += 1
+            try await answer(station, BandSlicesModel.setTxSliceVerb, count: choices, accepted: accepted, reason: reason)
+        }
+        try await choose(accepted: false, reason: "Slice A is changing bands.")
+        #expect(await settle(seconds: 30) { take.keySliceChoice == .refused("Slice A is changing bands.") })
+        #expect(model.main.slices.refusal == nil)
+        #expect(closed == 0 && transmit.ptt.state == .refused(refusal))
+
+        // Accepted, the badge lit all along: sent all the same, and the card closes.
+        try await choose(accepted: true)
+        #expect(await settle(seconds: 30) { closed == 1 && !BandSlicesModel.refusedForTransmitChoice(transmit.ptt) })
+        #expect(take.keySliceChoice == .idle)
+        #expect(invokes(station, BandSlicesModel.setTxSliceVerb).allSatisfy {
+            $0.args == [LinkMessage.PropertyEntry(name: "sliceId", value: .i64(0))]
+        })
+        try await LinkBarrier.roundTrip(model.commands)
+        #expect(invokes(station, BandSlicesModel.setTxSliceVerb).count == 2)
+        #expect(invokes(station, "tx.key").count == keys && !station.keyed)
+        await model.disconnect()
+    }
+
     @Test("the device that lost a slice is told with Take back; a refusal while it transmits keeps the card, a final one closes it")
     func oldOwner() async throws {
         let (model, station, suite) = try await listening()
@@ -1127,12 +1178,12 @@ struct SeveralDevicesScreenTests {
     /// points (zero or less: clear of it).
     @discardableResult
     func shoot(_ name: String, model: AppModel, scheme: ColorScheme = .dark, sideways: Bool = false,
-               typeSize: DynamicTypeSize = .large, deviceSize: Bool = false, feed: Bool = true,
+               typeSize: DynamicTypeSize = .large, deviceSize: Bool = false, size given: CGSize? = nil, feed: Bool = true,
                prepare: () -> Void = {}) async throws -> [CGFloat] {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let screen = scene.screen.bounds.size
         let upright = deviceSize ? CGSize(width: min(screen.width, screen.height), height: max(screen.width, screen.height))
-            : CGSize(width: 402, height: 874)
+            : given ?? CGSize(width: 402, height: 874)
         let size = sideways ? CGSize(width: upright.height, height: upright.width) : upright
         let window = UIWindow(windowScene: scene)
         // Sideways, the window sits clear of the upright status bar and home

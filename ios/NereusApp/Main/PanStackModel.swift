@@ -216,7 +216,13 @@ final class PanStackModel: ObservableObject {
             }
             self.transmitSliceAccepted.send(sliceId)
         }
+        slices.takenOnAnyPan = { [weak self] sliceId in
+            self?.openSlices.contains { $0.takenHere.contains(sliceId) } ?? false
+        }
     }
+
+    /// The slices of each open pan, Pan 1's first.
+    var openSlices: [BandSlicesModel] { open.map { band(for: $0).slices } }
 
     /// Every open pan's band but Pan 1's.
     private var others: [PanBand] {
