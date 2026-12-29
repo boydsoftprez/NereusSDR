@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-29 - No suspended-receiver notice when only the transmitting
+//                slice is suspended.
+//                Brian Sutton, AI-assisted via Anthropic Claude Code.
 //   2026-12-28 - Reset Default Layout keeps the logbook's panels.
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-28 - Nothing the closing window owns signals it once it is
@@ -14362,10 +14365,11 @@ void MainWindow::buildUI()
     // a toast for that reason and must stay one.
     connect(m_radioModel, &RadioModel::streamsSuspended, this,
             [this](const QVector<int>& streams, const QString& reason) {
-        if (streams.isEmpty()) {
-            // Everything is back. Take the notice down rather than leaving a
-            // stale one on screen for its full timeout: on unkey the streams
-            // return in well under six seconds.
+        if (streams.isEmpty() || reason.isEmpty()) {
+            // Everything is back, or only the transmitting slice is suspended
+            // and there is nothing to report. Take the notice down rather
+            // than leaving a stale one on screen for its full timeout: on
+            // unkey the streams return in well under six seconds.
             if (m_suspendToast) { m_suspendToast->close(); }
             return;
         }

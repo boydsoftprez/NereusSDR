@@ -20,6 +20,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-29 - The PureSignal suspended-receiver notice leaves out the
+//                transmitting slice, and is empty when it is the only one.
+//                Brian Sutton, AI-assisted via Anthropic Claude Code.
 //   2026-12-28 - Closing a slice leaves the receive antenna alone while
 //                another open slice listens on it
 //                (settleReceiveAntennaAfterClose).
@@ -44294,11 +44297,22 @@ QString RadioModel::describeSuspendedStreams(const QVector<int>& streams) const
         return QString();
     }
 
+    const NereusSDR::CodecContext ctx = currentCodecContext();
+    const bool mox = ctx.mox;
+    const bool ps  = ctx.puresignalRun;
+    const bool div = ctx.diversity;
+
+    // The transmitting slice never receives while keyed, PureSignal or not
+    // (onMoxHardwareFlipped stops its channel), so naming it tells the
+    // operator nothing. Only the other slices went quiet unexpectedly.
+    const SliceModel* const transmitting = (ps && mox) ? txBoundSlice() : nullptr;
+
     // Slice letters, not stream numbers: the operator sees A/B/C/D on the
     // flags and the RX applet, never a stream index.
     QStringList letters;
     for (SliceModel* s : m_slices) {
         if (!s || !streams.contains(s->streamIndex())) { continue; }
+        if (s == transmitting) { continue; }
         letters.append(QString(QChar('A' + s->sliceIndex())));
     }
     letters.sort();
@@ -44310,11 +44324,6 @@ QString RadioModel::describeSuspendedStreams(const QVector<int>& streams) const
                             ? QStringLiteral("Slice %1 has").arg(letters.first())
                             : QStringLiteral("Slices %1 have").arg(letters.join(
                                   QStringLiteral(", ")));
-
-    const NereusSDR::CodecContext ctx = currentCodecContext();
-    const bool mox = ctx.mox;
-    const bool ps  = ctx.puresignalRun;
-    const bool div = ctx.diversity;
 
     if (ps && mox) {
         return QStringLiteral("%1 no receiver while PureSignal is transmitting "
