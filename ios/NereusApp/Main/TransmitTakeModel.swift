@@ -80,6 +80,8 @@ final class TransmitTakeModel: ObservableObject {
 
     /// A choice of transmit slice from the card, with no slice to choose.
     static let noSliceText = "This phone has no slice to transmit on."
+    /// The same choice, where the slice in view is another device's.
+    static let sliceInViewElsewhereText = "The slice in view is another device's."
 
     // Why Take transmit is greyed, in the phone's words.
     static let olderCoreText = "This Core can't hand transmit over from here. Updating the Core may help."
@@ -122,6 +124,9 @@ final class TransmitTakeModel: ObservableObject {
     private var keySliceTaking = false
     /// The slices of each open pan; Pan 1's alone until the main screen says.
     var openSlices: () -> [BandSlicesModel]
+    /// The slices of the pan last touched: its active slice is the one in view.
+    private var viewed: BandSlicesModel
+    private var viewWatches: Set<AnyCancellable> = []
 
     private let mirror: MirrorStore
     private let commands: CommandClient?
@@ -172,6 +177,7 @@ final class TransmitTakeModel: ObservableObject {
         self.commands = commands
         self.captureTakeSender = captureTakeSender
         self.slices = slices
+        viewed = slices
         self.transmit = transmit
         self.devices = devices
         self.holderWait = holderWait
@@ -212,13 +218,7 @@ final class TransmitTakeModel: ObservableObject {
                 self?.keySliceChoice = .idle
             }
         }.store(in: &watches)
-        // Which slice that button names follows these.
-        slices.$entries.map { entries in
-            entries.map { KeySliceInput(id: $0.id, own: !$0.listening, lit: $0.slice.txSlice) }
-        }.removeDuplicates().sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &watches)
-        slices.$activeSliceId.removeDuplicates().sink { [weak self] _ in
-            self?.objectWillChange.send()
-        }.store(in: &watches)
+        follow(slices)
         // The slice's TX button takes transmit first where it must.
         slices.takeTransmitFirst = { [weak self] sliceId in
             self?.transmitOn(sliceId: sliceId) ?? false
@@ -298,6 +298,20 @@ final class TransmitTakeModel: ObservableObject {
 
     // MARK: Transmit on slice A
 
+    /// The slice in view is `shown`'s active slice from now on: the slices
+    /// of the pan the operator last touched.
+    func follow(_ shown: BandSlicesModel) {
+        viewed = shown
+        viewWatches = []
+        // Which slice the button names follows these.
+        shown.$entries.map { entries in
+            entries.map { KeySliceInput(id: $0.id, own: !$0.listening, lit: $0.slice.txSlice) }
+        }.removeDuplicates().sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &viewWatches)
+        shown.$activeSliceId.removeDuplicates().sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }.store(in: &viewWatches)
+    }
+
     /// What ``keySlice`` reads from each slice.
     private struct KeySliceInput: Equatable {
         let id: Int
@@ -305,16 +319,34 @@ final class TransmitTakeModel: ObservableObject {
         let lit: Bool
     }
 
-    /// The slice the button of a refused first key names: this phone's
-    /// transmit slice where it holds transmit, else its active slice, the
-    /// one a key would land on; nil without a slice of its own.
-    var keySlice: (id: Int, letter: String)? {
-        let own = openSlices().flatMap(\.entries).filter { !$0.listening }
-        let lit = own.first { $0.slice.txSlice }
-        let active = own.first { mirror.object("slice:\($0.id)")?["active"] == .bool(true) }
-        let entry = transmit.report.heldHere ? lit ?? active : active ?? lit
-        return (entry ?? own.first).map { ($0.id, $0.slice.letter) }
+    /// The slice the button of a refused first key names, which is the one
+    /// the next key lands on once the Core has taken the choice: the slice
+    /// in view, whoever holds transmit and wherever the TX badge is lit.
+    var keySlice: (id: Int, letter: String)? { keySlice(inView: viewed.active) }
+
+    /// ``keySlice`` with `shown` in view, for a page with a view of its
+    /// own. It is what this phone shows, never the Core's `active` flag,
+    /// which lags while the link stalls. With no slice in view it is this
+    /// phone's lit transmit slice; nil while the one in view is another
+    /// device's, for no other slice may take its place.
+    func keySlice(inView shown: BandSlicesModel.Entry?) -> (id: Int, letter: String)? {
+        if let shown {
+            return shown.listening ? nil : (shown.id, shown.slice.letter)
+        }
+        return openSlices().lazy.flatMap(\.entries).first { !$0.listening && $0.slice.txSlice }
+            .map { ($0.id, $0.slice.letter) }
     }
+
+    /// Why that button names no slice, with `shown` in view; nil while it does.
+    func noKeySliceReason(inView shown: BandSlicesModel.Entry?) -> String? {
+        guard keySlice(inView: shown) == nil else {
+            return nil
+        }
+        return shown == nil ? Self.noSliceText : shown?.ownerLine ?? Self.sliceInViewElsewhereText
+    }
+
+    /// The slice in view on the pan last touched.
+    var sliceInView: BandSlicesModel.Entry? { viewed.active }
 
     /// That button takes a tap: nothing it asked for, no take and no
     /// question about one waits for its answer.

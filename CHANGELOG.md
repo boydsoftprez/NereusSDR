@@ -779,8 +779,8 @@ an updated Core. With an older one they stay in place, grayed out, and say why.
   for about 10 seconds on a remote access connection, the app reconnects by
   itself. It could take up to a minute to notice.
 - **Transmit on slice A.** When the Core wants you to choose a slice for
-  transmit first, the notice now has a button that chooses it, named for your
-  slice. It does not transmit. The slice's **TX** button also works when it is
+  transmit first, the notice now has a button that chooses it, named for the
+  slice you are looking at. It does not transmit. The slice's **TX** button also works when it is
   already lit but the Core still waits for your choice.
 - **Fixed:** on a busy phone or iPad, a quick drag on a slider could be lost,
   so RF Power or Tune could stay higher than where you let go. Sliders such as

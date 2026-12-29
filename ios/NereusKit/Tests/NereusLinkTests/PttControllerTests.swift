@@ -793,7 +793,8 @@ import Testing
         await rig.core.hold()
         await rig.ptt.tap()
         await rig.waitSent(1)
-        // Taken meanwhile: the PTT lets its key go without a release of its own.
+        // Taken meanwhile, as far as the PTT can tell: it lets the key go and
+        // sends its stop, for the report may be older than the key.
         var taken = TransmitStateReport()
         taken.held = true
         taken.holderShortName = "MacBook"
@@ -802,7 +803,8 @@ import Testing
         await rig.ptt.update(taken)
         await rig.core.release()
         await rig.ptt.settle()
-        #expect(await rig.core.verbs == [.key(trigger: "screen"), .unkey(epoch: 1)])
+        #expect(await rig.core.verbs == [.key(trigger: "screen"), .unkey(epoch: PttController.unansweredEpoch),
+                                         .unkey(epoch: 1)])
         #expect(await !rig.core.keyed)
         // The Core refused that release otherDeviceHolds: this device holds
         // nothing, so the PTT shows the holder, not a reconnect fence.

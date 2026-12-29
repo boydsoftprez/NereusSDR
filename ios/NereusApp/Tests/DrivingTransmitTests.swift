@@ -866,6 +866,53 @@ struct DrivingTransmitTests {
         await rig.end()
     }
 
+    @Test("the card names the slice in view, not the lit one, and the next press keys on it", arguments: [true, false])
+    func cardNamesTheSliceInView(holding: Bool) async throws {
+        let rig = try await Rig(holder: holding ? Self.phoneId : "", inView: 1)
+        await rig.refusedForItsSlice()
+        let take = rig.model.main.take
+        let named = try #require(take.keySlice)
+        #expect(named.id == 1 && named.letter == "B")
+        #expect(take.keySlice(inView: rig.station.inView)?.id == 1)
+        // With no slice in view, the lit transmit slice.
+        #expect(take.keySlice(inView: nil)?.id == 0)
+        var chosen = 0
+        take.chooseKeySlice(named.id) { chosen += 1 }
+        if !holding {
+            #expect(await rig.sent(TransmitTakeModel.takeVerb))
+            try await rig.answer(TransmitTakeModel.takeVerb)
+            await rig.hold(by: Self.phoneId)
+        }
+        #expect(await rig.sent(BandSlicesModel.setTxSliceVerb))
+        #expect(rig.namedSlices == [1])
+        // The button itself keys nothing: the one key is the refused press.
+        await rig.expectKeys(1)
+        try await rig.answer(BandSlicesModel.setTxSliceVerb)
+        #expect(await Eventually.holds { chosen == 1 })
+        rig.transmit.dismissNotice()
+        #expect(await Eventually.holds { rig.transmit.ptt.state == .idle })
+        await rig.expectKeys(1)
+        // The next press lands there, with nothing more to choose.
+        rig.driving.tap()
+        #expect(await rig.keyed())
+        await rig.expectKeys(2)
+        #expect(rig.namedSlices == [1])
+        await rig.end()
+    }
+
+    @Test("two pans: the card follows the pan he turned to at once, while the Core still marks the other slice active")
+    func cardFollowsThePhonesOwnView() async throws {
+        let rig = try await Rig(holder: "", inView: 1, onAir: 1, pans: 2)
+        let take = rig.model.main.take
+        #expect(take.keySlice?.id == 1)
+        rig.station.show(0)
+        #expect(await Eventually.holds { rig.station.inView?.id == 0 })
+        #expect(rig.model.mirror.object("slice:1")?["active"] == .bool(true))
+        #expect(take.keySlice?.id == 0 && take.keySlice?.letter == "A")
+        await rig.expectKeys(0)
+        await rig.end()
+    }
+
     @Test("a stop with no answer: PTT reads Checking everywhere, and a tap on the page sends the stop, never a key")
     func tapWhileChecking() async throws {
         let rig = try await Rig()
@@ -878,16 +925,14 @@ struct DrivingTransmitTests {
         let moving = DrivingTransmit.Moving(sliceId: 1, letter: "B")
         #expect(DrivingPtt.words(ptt, clock: "", moving: moving, letter: "A", linkUp: false, onAir: true) == checking)
         #expect(TxNoticeCard.content(ptt: ptt, heldNote: nil) == .checking(PttController.checkingOffText))
-        let before = rig.unkeys
-        DrivingPtt.tap(rig.driving, rig.transmit)
-        #expect(await Eventually.holds { rig.unkeys > before })
+        await rig.expectOwnStop { DrivingPtt.tap(rig.driving, rig.transmit) }
         #expect(rig.driving.moving == nil)
         #expect(rig.keys == 1)
 
         // A quick tap on the hold PTT, and VoiceOver's, send it too.
-        let again = rig.unkeys
-        PttButton.accessibilityActivate(rig.transmit, keyed: PttButton.pressStops(rig.transmit.ptt))
-        #expect(await Eventually.holds { rig.unkeys > again })
+        await rig.expectOwnStop {
+            PttButton.accessibilityActivate(rig.transmit, keyed: PttButton.pressStops(rig.transmit.ptt))
+        }
         #expect(rig.keys == 1 && !rig.transmit.holding)
         await rig.end()
     }
@@ -903,9 +948,7 @@ struct DrivingTransmitTests {
         #expect(PttButton.words(ptt, clock: "0:09") == keyed && PttButton.holdWords(ptt, clock: "0:09") == keyed)
         #expect(DrivingPtt.words(ptt, clock: "0:09", moving: nil, letter: "A", linkUp: true) == keyed)
         #expect(PttButton.look(ptt) == .keyed && PttButton.pressStops(ptt))
-        let before = rig.unkeys
-        DrivingPtt.tap(rig.driving, rig.transmit)
-        #expect(await Eventually.holds { rig.unkeys > before })
+        await rig.expectOwnStop { DrivingPtt.tap(rig.driving, rig.transmit) }
         #expect(rig.keys == 1)
         await rig.end()
     }
@@ -1397,6 +1440,21 @@ struct DrivingTransmitTests {
             #expect(await Eventually.holds {
                 self.transmit.ptt.state == .checkingOff(reason: PttController.checkingOffText)
             })
+        }
+
+        /// `press` itself sends a stop, apart from the app's own repeats.
+        /// The app repeats only once no stop waits for its answer, so right
+        /// after one of its repeats nothing but a press can send another
+        /// until that one's five seconds are over.
+        func expectOwnStop(_ press: () -> Void, sourceLocation: SourceLocation = #_sourceLocation) async {
+            let before = unkeys
+            #expect(await Eventually.holds { self.unkeys > before }, "the app's own repeat", sourceLocation: sourceLocation)
+            let repeated = ContinuousClock.now
+            let count = unkeys
+            press()
+            #expect(await Eventually.holds { self.unkeys > count }, sourceLocation: sourceLocation)
+            #expect(ContinuousClock.now - repeated < .seconds(4), "too late to tell the press from a repeat",
+                    sourceLocation: sourceLocation)
         }
 
         /// The Core refuses this phone's first key until its slice is chosen.

@@ -720,6 +720,7 @@ struct SeveralDevicesScreenTests {
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
         let take = model.main.take
         let transmit = model.main.transmit
+        let slices = model.main.slices
         let refusal = TxRefusalInfo(reason: Self.firstKeyWords, code: BandSlicesModel.chooseTransmitSliceCode)
         #expect(TxNoticeCard.takeOver(.refusal(refusal)))
         #expect(!TxNoticeCard.takeOver(.refusal(TxRefusalInfo(reason: "No."))))
@@ -729,6 +730,15 @@ struct SeveralDevicesScreenTests {
         transmit.tapPtt()
         #expect(await settle(seconds: 30) { transmit.ptt.state == .refused(refusal) })
         let keys = invokes(station, "tx.key").count
+        // Slice B is in view and the MacBook's: the button names no other in its place.
+        #expect(slices.activeSliceId == 1 && take.keySlice == nil)
+        let missing = take.noKeySliceReason(inView: take.sliceInView)
+        #expect(missing != nil && missing == slices.active?.ownerLine)
+        await station.deliver(BandFlagShotTests.slice(1, active: false))
+        await station.deliver(.delta(LinkMessage.Delta(key: "slice:0", properties: [
+            .init(name: "active", value: .bool(true)),
+        ])))
+        #expect(await settle(seconds: 30) { slices.activeSliceId == 0 })
         #expect(take.keySlice?.id == 0 && take.keySlice?.letter == "A")
 
         // Refused: the reason is in the card, which stays, and not over the band too.

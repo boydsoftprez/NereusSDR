@@ -333,6 +333,8 @@ struct TxNoticeCard: View {
     @ObservedObject var transmit: TransmitModel
     /// Take transmit, for a refusal that offers it.
     var take: TransmitTakeModel? = nil
+    /// The slice in view, on a page that has its own (``TransmitOnSliceButton``).
+    var sliceInView: (() -> BandSlicesModel.Entry?)? = nil
 
     /// What the card says.
     enum Content: Equatable {
@@ -410,7 +412,7 @@ struct TxNoticeCard: View {
                     }
                 }
                 if let take, Self.takeOver(content) {
-                    TransmitOnSliceButton(take: take) { [weak transmit] in
+                    TransmitOnSliceButton(take: take, sliceInView: sliceInView) { [weak transmit] in
                         guard let transmit, BandSlicesModel.refusedForTransmitChoice(transmit.ptt) else {
                             return
                         }

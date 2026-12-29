@@ -774,7 +774,8 @@ struct DrivingNotices: View {
         let refusal = slices.refusal
         let note = driving.note ?? rowNote ?? rx.note ?? transmit.note
         VStack(spacing: 8) {
-            TxNoticeCard(transmit: transmit, take: main.take)
+            // The page's slice in view, which its PTT keys, is the one the card names.
+            TxNoticeCard(transmit: transmit, take: main.take, sliceInView: { slices.active })
             if let refusal, let devices = main.devices {
                 NoticeBanner(devices: devices, refusal: refusal, dismissRefusal: { slices.dismissRefusal() },
                              take: main.take)

@@ -182,6 +182,8 @@ struct TakeTransmitSheet: View {
 /// It never keys. Why it could not shows under it, and the card stays.
 struct TransmitOnSliceButton: View {
     @ObservedObject var take: TransmitTakeModel
+    /// The slice in view, on a page that has its own; nil for the pan last touched's.
+    var sliceInView: (() -> BandSlicesModel.Entry?)? = nil
     /// Runs once the Core accepted the slice: the card closes.
     let chosen: () -> Void
     @Environment(\.panelTextScale) private var textScale
@@ -196,8 +198,12 @@ struct TransmitOnSliceButton: View {
     /// Larger with the panel it is in, and at the accessibility text sizes.
     private var scale: CGFloat { max(textScale, textSize.isAccessibilitySize ? 1.5 : 1) }
 
+    private var shown: BandSlicesModel.Entry? { sliceInView.map { $0() } ?? take.sliceInView }
+
     var body: some View {
-        let slice = take.keySlice
+        let shown = shown
+        let slice = take.keySlice(inView: shown)
+        let missing = take.noKeySliceReason(inView: shown)
         let live = slice != nil && take.choosesKeySlice
         let look: WorkspaceLook = slice == nil ? .raised : .glass
         VStack(alignment: .leading, spacing: 4) {
@@ -224,9 +230,9 @@ struct TransmitOnSliceButton: View {
             }
             .buttonStyle(.plain)
             .disabled(!live)
-            .accessibilityHint(slice == nil ? TransmitTakeModel.noSliceText : "")
+            .accessibilityHint(missing ?? "")
             .accessibilityIdentifier(Self.identifier)
-            if let why {
+            if let why = refused ?? missing {
                 Text(why)
                     .font(.system(size: 13 * scale))
                     .foregroundStyle(ChromeColours.text)
@@ -236,11 +242,11 @@ struct TransmitOnSliceButton: View {
         }
     }
 
-    private var why: String? {
+    private var refused: String? {
         if case .refused(let reason) = take.keySliceChoice {
             return reason
         }
-        return take.keySlice == nil ? TransmitTakeModel.noSliceText : nil
+        return nil
     }
 }
 

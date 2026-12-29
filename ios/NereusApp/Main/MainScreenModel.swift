@@ -412,8 +412,8 @@ final class MainScreenModel: ObservableObject {
         }
         displayOwner = self
         display.focusPan = { [weak self] in self?.displayEditScope = .pan(.first) }
-        // The RX panel, Modes, transmit's Match RX, the S-meter and the
-        // toolbar follow the pan last touched (R-IOS-59, DC9). Both publish
+        // The RX panel, Modes, transmit's Match RX, Transmit on slice A, the
+        // S-meter and the toolbar follow the pan last touched (R-IOS-59, DC9). Both publish
         // before they store; the pan's band is already in place by then.
         panStack.$lastTouched.sink { [weak self] pan in
             self?.follow(pan)
@@ -509,6 +509,7 @@ final class MainScreenModel: ObservableObject {
         flagControls.diversity?.follow(shown.slices)
         sMeter.follow(slices: shown.slices, band: shown.band, subscriber: shown.subscriber)
         transmit.receiveSlices = shown.pan == .first ? nil : shown.slices
+        take.follow(shown.slices)
         if toolbarPan != shown.pan {
             toolbarPan = shown.pan
         }

@@ -373,6 +373,7 @@ public:
     bool sendRtp(const QByteArray&) override { return started; }
     bool sendTx(const QByteArray& message) override
     {
+        ++*txAsked;
         if (!isReady() || refuseTx) {
             ++refusedTx;
             return false;
@@ -402,6 +403,9 @@ public:
         started = false;
         emit closed();
     }
+    // Every sendTx() call, taken or not; a test can keep it past this
+    // transport's own end.
+    std::shared_ptr<int> txAsked{std::make_shared<int>(0)};
     StartOptions options{Role::Offerer, 0};
     bool started{false};
     bool readyState{false};
@@ -1999,6 +2003,9 @@ void TestTxWorkerRemoteRing::aNewSessionAndAReplacedConnectionStartAgain()
 
     // Media moves to a new connection in the same session.
     const QPointer<MicTransport> old = s.transportA;
+    QVERIFY(!old.isNull());
+    const std::shared_ptr<int> askedOfOld = old->txAsked;
+    QVERIFY(*askedOfOld >= 3);
     QPointer<MicTransport> fresh;
     s.next = &fresh;
     s.appA->sendText(QJsonDocument(QJsonObject{
@@ -2014,10 +2021,12 @@ void TestTxWorkerRemoteRing::aNewSessionAndAReplacedConnectionStartAgain()
     QTRY_VERIFY(!fresh->tx.isEmpty());
     QCOMPARE(TxStatusMessage::decode(fresh->tx.constFirst())->serial, quint64(1));
     QCOMPARE(TxStatusMessage::decode(fresh->tx.constFirst())->commandId, 4401U);
-    // The one it replaced gets no more.
-    const qsizetype sentOld = old.isNull() ? 0 : old->tx.size();
+    // The one it replaced is still there, draining, and gets no more.
+    QVERIFY2(!old.isNull(), "the replaced connection was gone before it could be examined");
+    QVERIFY(old->isReady());
+    const int askedAtTakeover = *askedOfOld;
     QTRY_VERIFY(fresh->status().serial >= 2);
-    QVERIFY(old.isNull() || old->tx.size() == sentOld);
+    QCOMPARE(*askedOfOld, askedAtTakeover);
 
     // A new control session: no command yet, and serials from 1.
     s.appA = s.core.signIn(s.a, kTransmitter);

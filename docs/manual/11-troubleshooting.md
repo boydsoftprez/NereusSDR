@@ -74,7 +74,7 @@ the transmit slice. Press again; a held PTT is tried again by itself.
 
 **You took this slice from another device. Choose it for transmit first with
 its TX button.** On the phone, tap **Transmit on slice A** in the notice (it
-names your own slice). It takes transmit if this phone does not have it, asking
+names the slice you are looking at). It takes transmit if this phone does not have it, asking
 first if another device does, and chooses the slice. It does not transmit:
 press PTT when you are ready. The notice closes when the Core accepts, and says
 why if it does not.

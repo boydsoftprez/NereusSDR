@@ -481,12 +481,15 @@ import Testing
         await rig.ptt.tap()
         await rig.waitSent(2)
         await rig.ptt.update(Self.report(1, command: 420, keyEpoch: 1))
-        #expect(await rig.ptt.state == .stillOnAir)
+        #expect(await rig.ptt.state == .unkeying, "from before the Core read the release")
         #expect(await !rig.ptt.snapshot.keepaliveRunning)
+        #expect(await Self.repeatStatus(rig, from: 2, command: 421, keyEpoch: 1) {
+            await rig.ptt.state == .stillOnAir
+        })
         await rig.ptt.tap()
-        await rig.waitSent(3)
+        #expect(await Self.sent(3, by: rig))
         #expect(await rig.keysSent == 1)
-        #expect(await Self.repeatStatus(rig, from: 2, command: 421) { await rig.ptt.state == .idle })
+        #expect(await Self.repeatStatus(rig, from: 30_000, command: 421) { await rig.ptt.state == .idle })
         await rig.core.endStall()
         await rig.ptt.settle()
         #expect(await rig.ptt.state == .idle)
@@ -524,5 +527,301 @@ import Testing
         await rig.ptt.settle()
         #expect(await rig.ptt.state == .idle)
         #expect(await !rig.core.keyed)
+    }
+
+    // MARK: Which word is newer
+
+    /// A key a status confirmed (epoch 9) with the control connection still held up.
+    static func confirmedAheadOfItsAnswer() async -> Rig {
+        let rig = Rig()
+        await rig.connected()
+        await rig.core.stall(on: rig.clock)
+        await rig.ptt.tap()
+        #expect(await sent(1, by: rig))
+        #expect(await repeatStatus(rig, from: 1, command: 420, keyEpoch: 9) { await rig.ptt.state.isKeyed })
+        return rig
+    }
+
+    /// An end-of-over tail of this phone's, after its release was read.
+    static func tail(_ serial: UInt64, command: UInt32) -> TransmitStatusReport {
+        var next = report(serial, command: command)
+        next.status.keyed = true
+        next.status.endOfOverTail = true
+        next.status.held = true
+        next.status.heldHere = true
+        return next
+    }
+
+    /// "The MacBook holds transmit", written before this phone's key and
+    /// read after a status confirmed it: the key stays, and stays carried.
+    @Test func anOldHolderReportDoesNotHideAConfirmedKey() async {
+        let rig = await Self.confirmedAheadOfItsAnswer()
+        let keyed = await rig.ptt.state
+        await rig.ptt.update(PttControllerTests.heldByMacBook(onAir: false))
+        #expect(await rig.ptt.state == keyed)
+        #expect(await rig.ptt.snapshot.keepaliveRunning)
+        #expect(await rig.ptt.snapshot.microphoneWanted)
+        // The key's answer shows that report was older; it never comes back.
+        await rig.core.endStall()
+        await rig.ptt.settle()
+        await rig.pass(seconds: 2)
+        #expect(await rig.ptt.state == keyed)
+        #expect(await rig.core.verbs == [.key(trigger: "screen")])
+        // Transmit really taken: the Core's status ends the key here.
+        await rig.ptt.update(Self.report(30_000, command: 420, heldByOther: true))
+        #expect(await !rig.ptt.snapshot.transmitting)
+        #expect(await Self.sent(2, by: rig))
+        #expect(await rig.core.verbs == [.key(trigger: "screen"), .unkey(epoch: 9)])
+    }
+
+    /// The same report while the key still waits for its answer and no
+    /// status has come: the key is let go, and its stop goes with it.
+    @Test func aHolderReportWhileTheKeyWaitsSendsThatKeysStop() async {
+        let rig = Rig()
+        await rig.connected()
+        await rig.core.stall(on: rig.clock)
+        await rig.ptt.tap()
+        #expect(await Self.sent(1, by: rig))
+        await rig.ptt.update(PttControllerTests.heldByMacBook(onAir: false))
+        #expect(await rig.ptt.state.stopUnconfirmed)
+        #expect(await !rig.ptt.snapshot.keepaliveRunning)
+        // Until the Core has read the stop the key may well be on.
+        await rig.ptt.update(Self.report(1, command: 420, keyEpoch: 1))
+        #expect(await rig.ptt.state == .stillOnAir)
+        #expect(await Self.sent(2, by: rig))
+        #expect(await !rig.core.keyed)
+        #expect(await Self.repeatStatus(rig, from: 2, command: 421) {
+            await rig.ptt.state == .heldElsewhere(device: "MacBook", onAir: false)
+        })
+        await rig.core.endStall()
+        await rig.ptt.settle()
+        #expect(await rig.core.verbs == [.key(trigger: "screen"), .unkey(epoch: PttController.unansweredEpoch)])
+    }
+
+    /// The key's answer never came: state reports count again, but not
+    /// against a status that shows the key on.
+    @Test func afterTheAnswerTimesOutAReportEndsTheKeyOnlyWithoutACurrentStatus() async {
+        let rig = await Self.confirmedAheadOfItsAnswer()
+        await rig.pass(seconds: 7)
+        #expect(await rig.ptt.state.isKeyed)
+        await rig.ptt.update(Self.report(30_000, command: 420, keyEpoch: 9))
+        await rig.ptt.update(PttControllerTests.heldByMacBook(onAir: false))
+        #expect(await rig.ptt.state.isKeyed)
+        await rig.clock.advance(by: 500)
+        await rig.ptt.update(Self.report(30_001, command: 420, keyEpoch: 9))
+        await rig.clock.advance(by: 600)
+        #expect(await rig.ptt.state.isKeyed)
+        #expect(await rig.core.sent.count == 1)
+        // No status any more: the report stands, and the key's stop goes.
+        await rig.pass(seconds: 2)
+        #expect(await !rig.ptt.state.isKeyed)
+        #expect(await !rig.ptt.snapshot.keepaliveRunning)
+        #expect(await Self.sent(2, by: rig))
+        #expect(await rig.core.verbs.prefix(2) == [.key(trigger: "screen"), .unkey(epoch: 9)])
+        #expect(await rig.keysSent == 1)
+    }
+
+    /// The radio going off the air, in reports of an earlier key that come
+    /// after the wait for the answer: the status decides.
+    @Test func afterTheAnswerTimesOutAnOldOffTheAirReportDoesNotEndTheKey() async {
+        let rig = await Self.confirmedAheadOfItsAnswer()
+        await rig.pass(seconds: 7)
+        await rig.ptt.update(Self.report(30_000, command: 420, keyEpoch: 9))
+        var earlier = TransmitStateReport()
+        earlier.keyed = true
+        earlier.held = true
+        earlier.heldHere = true
+        await rig.ptt.update(earlier)
+        earlier.keyed = false
+        await rig.ptt.update(earlier)
+        #expect(await rig.ptt.state.isKeyed)
+        #expect(await rig.core.sent.count == 1)
+        await rig.ptt.update(Self.report(30_001, command: 420))
+        #expect(await !rig.ptt.state.isKeyed)
+        #expect(await Self.sent(2, by: rig))
+        #expect(await rig.keysSent == 1)
+    }
+
+    /// A release on its way: a status from before the Core read it does not
+    /// put PTT back on the air; one from after it, or its failing, does.
+    @Test func aStatusFromBeforeTheReleaseDoesNotFlicker() async {
+        let rig = await Self.keyedThenHeldUp()
+        await rig.ptt.tap()
+        #expect(await rig.ptt.state == .unkeying)
+        await rig.ptt.update(Self.report(1, command: 420, keyEpoch: 1))
+        #expect(await rig.ptt.state == .unkeying)
+        #expect(await Self.sent(2, by: rig))
+        await rig.ptt.update(Self.report(2, command: 420, keyEpoch: 1))
+        #expect(await rig.ptt.state == .unkeying)
+        #expect(await Self.repeatStatus(rig, from: 3, command: 421, keyEpoch: 1) {
+            await rig.ptt.state == .stillOnAir
+        })
+        #expect(await rig.keysSent == 1)
+    }
+
+    @Test func aReleaseThatFailedWhileTheStatusShowsTheKeyOnReadsStillOnAir() async {
+        let rig = await Self.keyedThenHeldUp()
+        await rig.ptt.tap()
+        #expect(await Self.sent(2, by: rig))
+        await rig.ptt.update(Self.report(1, command: 420, keyEpoch: 1))
+        #expect(await rig.ptt.state == .unkeying)
+        await rig.pass(seconds: 6)
+        #expect(await rig.ptt.state == .stillOnAir)
+        #expect(await Self.sent(3, by: rig))
+        #expect(await rig.keysSent == 1)
+    }
+
+    /// The end-of-over tail reads TX ending, not ready, until a status says
+    /// it is over. A report from before the release does not end it.
+    @Test func aTailInTheStatusReadsEndingUntilTheStatusSaysItIsOver() async {
+        let rig = await Self.keyedThenHeldUp()
+        await rig.ptt.tap()
+        #expect(await Self.sent(2, by: rig))
+        var serial: UInt64 = 1
+        while serial < 20_000, await rig.ptt.state == .unkeying {
+            await rig.ptt.update(Self.tail(serial, command: 421))
+            serial += 1
+            await Task.yield()
+        }
+        #expect(await rig.ptt.state == .ending)
+        #expect(await rig.ptt.snapshot.transmitting)
+        await rig.ptt.update(TransmitStateReport())
+        #expect(await rig.ptt.state == .ending)
+        await rig.ptt.tap()
+        #expect(await rig.core.sent.count == 2)
+        await rig.ptt.update(Self.report(30_000, command: 421))
+        #expect(await rig.ptt.state == .idle)
+        await rig.core.endStall()
+        await rig.ptt.settle()
+        #expect(await rig.ptt.state == .idle)
+        #expect(await rig.keysSent == 1)
+    }
+
+    /// With no more statuses, the control connection ends the tail once it
+    /// has answered the release.
+    @Test func aStateReportEndsTheTailOnceTheReleaseIsAnswered() async {
+        let rig = await Self.keyedThenHeldUp()
+        await rig.ptt.tap()
+        #expect(await Self.sent(2, by: rig))
+        var serial: UInt64 = 1
+        while serial < 20_000, await rig.ptt.state == .unkeying {
+            await rig.ptt.update(Self.tail(serial, command: 421))
+            serial += 1
+            await Task.yield()
+        }
+        await rig.core.endStall()
+        await rig.ptt.settle()
+        #expect(await rig.ptt.state == .ending)
+        await rig.ptt.update(TransmitStateReport())
+        #expect(await rig.ptt.state == .idle)
+
+        // The next over's tail comes from a report: a status from before
+        // that release, which has no tail, does not end it.
+        await rig.ptt.tap()
+        await rig.ptt.settle()
+        #expect(await rig.ptt.state.isKeyed)
+        var over = TransmitStateReport()
+        over.keyed = true
+        over.held = true
+        over.heldHere = true
+        await rig.ptt.update(over)
+        await rig.ptt.tap()
+        await rig.ptt.settle()
+        over.txEnding = true
+        await rig.ptt.update(over)
+        #expect(await rig.ptt.state == .ending)
+        await rig.ptt.update(Self.report(30_000, command: 422, keyEpoch: 2))
+        #expect(await rig.ptt.state == .ending)
+        await rig.ptt.update(TransmitStateReport())
+        #expect(await rig.ptt.state == .idle)
+        #expect(await rig.keysSent == 2)
+    }
+
+    // MARK: A key left on by a lost link
+
+    /// Keyed (epoch 1), and then the link down and up again.
+    static func reconnectedWhileKeyed() async -> Rig {
+        let rig = Rig()
+        await rig.connected()
+        await rig.ptt.tap()
+        await rig.ptt.settle()
+        await rig.ptt.linkChanged(up: false)
+        #expect(await rig.ptt.state == .linkLost)
+        await rig.ptt.linkChanged(up: true)
+        #expect(await rig.ptt.state == .idle)
+        #expect(await rig.core.sent.count == 1)
+        return rig
+    }
+
+    @Test func aKeyStillOnAfterAQuickReconnectGetsOneStop() async {
+        let rig = await Self.reconnectedWhileKeyed()
+        await rig.core.stall(on: rig.clock)
+        await rig.ptt.update(Self.report(1, connection: 2, command: 0, keyEpoch: 1, answered: false))
+        #expect(await rig.ptt.state == .stillOnAir)
+        #expect(await !rig.ptt.snapshot.keepaliveRunning)
+        #expect(await !rig.ptt.snapshot.microphoneWanted)
+        await rig.ptt.update(Self.report(2, connection: 2, command: 0, keyEpoch: 1, answered: false))
+        #expect(await Self.sent(2, by: rig))
+        #expect(await Self.repeatStatus(rig, from: 3, connection: 2, command: 421) {
+            await rig.ptt.state == .idle
+        })
+        await rig.core.endStall()
+        await rig.ptt.settle()
+        #expect(await rig.core.verbs == [.key(trigger: "screen"), .unkey(epoch: 1)])
+        #expect(await !rig.core.keyed)
+    }
+
+    /// The key's answer had not come when the link went, so its epoch is
+    /// the status's. A TUNE ends as TUNE does.
+    @Test func aKeyWithNoAnswerYetStillOnAfterAReconnectGetsItsStop() async {
+        let rig = Rig()
+        await rig.connected()
+        await rig.core.stall(on: rig.clock)
+        await rig.ptt.tap()
+        #expect(await Self.sent(1, by: rig))
+        await rig.ptt.linkChanged(up: false)
+        await rig.core.endStall()
+        await rig.ptt.linkChanged(up: true)
+        await rig.ptt.update(Self.report(1, connection: 2, command: 0, keyEpoch: 1, answered: false))
+        #expect(await Self.sent(2, by: rig))
+        await rig.ptt.settle()
+        #expect(await rig.core.verbs == [.key(trigger: "screen"), .unkey(epoch: 1)])
+        #expect(await rig.ptt.state == .idle)
+
+        let tune = Rig()
+        await tune.connected()
+        await tune.ptt.setTune(true)
+        await tune.ptt.settle()
+        await tune.ptt.linkChanged(up: false)
+        await tune.ptt.linkChanged(up: true)
+        await tune.ptt.update(Self.report(1, connection: 2, command: 0, keyEpoch: 1, answered: false))
+        #expect(await Self.sent(2, by: tune))
+        await tune.ptt.settle()
+        #expect(await tune.core.verbs == [.tune(on: true), .tune(on: false)])
+    }
+
+    /// Nothing on, or on under another epoch (this phone's VOX): no stop.
+    @Test func onlyTheKeyTheLinkTookGetsTheStop() async {
+        for epoch: UInt32 in [0, 2] {
+            let rig = await Self.reconnectedWhileKeyed()
+            await rig.ptt.update(Self.report(1, connection: 2, command: 0, keyEpoch: epoch, answered: false))
+            await rig.ptt.update(Self.report(2, connection: 2, command: 0, keyEpoch: epoch, answered: false))
+            await rig.pass(seconds: 2)
+            #expect(await rig.ptt.state == .idle)
+            #expect(await rig.core.sent.count == 1)
+        }
+    }
+
+    /// The operator presses again before any status: that press is wanted,
+    /// and nothing stops it.
+    @Test func aPressAfterTheReconnectIsNotStopped() async {
+        let rig = await Self.reconnectedWhileKeyed()
+        await rig.ptt.tap()
+        await rig.ptt.settle()
+        #expect(await rig.ptt.state.isKeyed)
+        await rig.ptt.update(Self.report(1, connection: 2, command: 421, keyEpoch: 1))
+        await rig.ptt.settle()
+        #expect(await rig.ptt.state.isKeyed)
+        #expect(await rig.core.verbs == [.key(trigger: "screen"), .key(trigger: "screen")])
     }
 }

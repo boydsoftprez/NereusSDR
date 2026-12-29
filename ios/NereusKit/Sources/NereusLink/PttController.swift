@@ -12,6 +12,9 @@
 // 2026-12-28: A stop with no answer is sent again until the Core answers it,
 //   and the Core's transmit status on the media connection is followed.
 //   J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-28: A state report never hides a key the Core's status shows on,
+//   and a key still on after a lost link gets its stop. J.J. Boyd (KG4VCF),
+//   AI-assisted via Anthropic Claude Code.
 
 import Foundation
 import os
@@ -71,6 +74,9 @@ import os
 /// the control connection, which may be stalled. It can confirm a key still
 /// wanted, end one the Core has ended, resolve a stop, or say this device's
 /// key is still on. It never makes a key wanted, and none coming says nothing.
+/// While it shows the key on, a state report cannot end that key here: the
+/// report may be older. A key let go here that the Core never answered gets
+/// a stop, and so does one a status still shows on after it was let go.
 ///
 /// The link: when it goes while a key is on, PTT says the Core stops
 /// transmitting on its own; when the session is back, PTT is idle and never
@@ -232,6 +238,9 @@ public actor PttController {
     public static let coreStoppedReason = "station"
     /// How long after a stop failed it is sent again.
     public static let stopRepeatInterval: Duration = .seconds(1)
+    /// How long a transmit status counts as current. The Core sends one
+    /// every 100 ms while the radio is keyed.
+    static let statusCurrentFor: Duration = .seconds(1)
 
     private static let logger = Logger(subsystem: "NereusSDR", category: "tx.ptt")
 
@@ -279,8 +288,19 @@ public actor PttController {
     private var stoppedThrough: UInt32?
     /// The key on was confirmed by a status, and the control connection has
     /// not answered it yet: a state report from there may still be about
-    /// the key before it, so only a status says that this one ended.
+    /// the key before it, so only a status says that this one ended. It
+    /// ends with the key's answer, or with the wait for one.
     private var keyAheadOfAnswer = false
+    /// The control connection accepted the newest key: a state report that
+    /// ends it is about it, so nothing need be sent.
+    private var keyAnswered = false
+    /// A key let go here with no stop sent for it, because the link went or
+    /// a state report ended it: a status that shows it on gets it one.
+    private var lostKey: (kind: KeyKind, epoch: Int64)?
+    /// The newest state report says the key on is over, but a status shows
+    /// it on or its answer is still to come: it is looked at again then.
+    private var reportHeld = false
+    private var reportTimer: (any LinkTimer)?
     /// A status has shown the newest key on the air.
     private var statusSawKey = false
     /// The epoch of a key a status ended, until the Core's own reason for
@@ -293,8 +313,17 @@ public actor PttController {
     private var statusSerial: UInt64 = 0
     /// Media connections up to this one belong to an earlier session.
     private var statusFloor: UInt64 = 0
-    /// The newest status since the stop was asked for says this phone's key is on.
-    private var statusSaysOnAir = false
+    /// What the newest status said: the epoch of this phone's key, 0 when
+    /// none was on, and the last command read. Cleared for a new key and,
+    /// as only a later status speaks for it, for a release.
+    private var statusKeyEpoch: UInt32 = 0
+    private var statusCommand: UInt32 = 0
+    private var statusAtMilliseconds: Int64 = 0
+    /// `.ending` came from a status, so a status without the tail ends it.
+    private var tailFromStatus = false
+    /// The stop that status resolved, while its answer is still to come: a
+    /// state report before that answer may be from before the tail.
+    private var tailStop: Int?
     /// Moves with each key and release, so a late answer to an earlier one
     /// changes nothing, and a key released before it went is never sent.
     private var generation = 0
@@ -396,6 +425,7 @@ public actor PttController {
         graceTimer?.cancel()
         carrierTimer?.cancel()
         stopTimer?.cancel()
+        reportTimer?.cancel()
         snapshotSink.finish()
     }
 
@@ -760,6 +790,13 @@ public actor PttController {
                 keyAtLinkLoss = ended
                 reasonAwaited = nil
             }
+            switch snapshot.state {
+            case .keying, .keyed:
+                // The Core may hold it a few seconds more.
+                lostKey = (snapshot.keyKind ?? .ptt, keyEpoch ?? Self.unansweredEpoch)
+            default:
+                break
+            }
             if snapshot.transmitting {
                 keyAtLinkLoss = keyEpoch ?? Self.unansweredEpoch
                 snapshot.state = .linkLost
@@ -805,6 +842,7 @@ public actor PttController {
         graceTimer?.cancel()
         graceTimer = nil
         unresolvedStops.removeAll()
+        lostKey = nil
         reasonAwaited = nil
         beginStopSession()
         snapshot.state = .idle
@@ -835,11 +873,13 @@ public actor PttController {
         followKey(next)
         followHolder(next)
         if next.txEnding {
+            tailStop = nil
             if releasedOwn, unresolvedStops.isEmpty, snapshot.state == .unkeying || snapshot.state == .idle,
                previous.keyed || next.keyed {
+                tailFromStatus = false
                 snapshot.state = .ending
             }
-        } else if snapshot.state == .ending {
+        } else if snapshot.state == .ending, tailStop == nil {
             snapshot.state = .idle
             snapshot.keyKind = nil
         }
@@ -857,12 +897,18 @@ public actor PttController {
         }
         statusConnection = next.connection
         statusSerial = next.status.serial
+        statusKeyEpoch = next.status.keyEpoch
+        statusCommand = next.status.commandId
+        statusAtMilliseconds = clock.nowMilliseconds
         endKey(next.status)
         if unresolvedStops.isEmpty {
             confirmKey(next.status)
+            stopLostKey(next.status)
+            endTail(next.status)
         } else {
             followStops(next.status)
         }
+        applyHeldReport()
     }
 
     /// Waits until every command sent so far has its answer (the tests).
@@ -929,7 +975,11 @@ public actor PttController {
         keyEpoch = nil
         keyCommand = nil
         keyAheadOfAnswer = false
+        keyAnswered = false
         statusSawKey = false
+        statusKeyEpoch = 0
+        lostKey = nil
+        dropHeldReport()
         reasonAwaited = nil
         sawKeyed = false
         earlyStop = nil
@@ -958,8 +1008,15 @@ public actor PttController {
         guard mine == generation, snapshot.state == .keying else {
             if mine == generation, snapshot.state.isKeyed {
                 // The transmit status confirmed this key before its answer.
+                // Whatever the answer, or with none, nothing older is on its
+                // way that a status showing the key on would not outweigh.
+                keyAheadOfAnswer = false
                 if case .accepted = answer {
-                    keyAheadOfAnswer = false
+                    keyAnswered = true
+                    // From before the answer, so not about this key.
+                    dropHeldReport()
+                } else {
+                    applyHeldReport()
                 }
                 return
             }
@@ -981,6 +1038,7 @@ public actor PttController {
         }
         switch answer {
         case .accepted(let epoch):
+            keyAnswered = true
             keyAccepted(epoch: Self.answered(epoch))
             if kind == .tunerTune, snapshot.state.isKeyed {
                 awaitCarrier(generation: mine)
@@ -1056,6 +1114,35 @@ public actor PttController {
         end(notice: TransmitStopNotice(reason: Self.coreStoppedReason, text: Self.coreStoppedText,
                                        serial: localStopSerial))
         enqueueOff(Self.offVerb(kind, epoch: epoch), kind: kind)
+    }
+
+    /// A status that shows a key on which was let go here with no stop: the
+    /// stop goes now, once. Without the key's own epoch only the first
+    /// status can speak for it, and any other epoch is another key (VOX).
+    private func stopLostKey(_ status: TransmitStatus) {
+        guard let lost = lostKey else {
+            return
+        }
+        lostKey = nil
+        guard status.keyEpoch != 0,
+              lost.epoch == Self.unansweredEpoch || lost.epoch == Int64(status.keyEpoch) else {
+            return
+        }
+        Self.logger.info("The Core's transmit status shows a key let go here still on; stopping it")
+        enqueueOff(Self.offVerb(lost.kind, epoch: Int64(status.keyEpoch)), kind: lost.kind)
+    }
+
+    /// The end-of-over tail a status told of is over.
+    private func endTail(_ status: TransmitStatus) {
+        guard snapshot.state == .ending, tailFromStatus, !status.endOfOverTail else {
+            return
+        }
+        tailFromStatus = false
+        tailStop = nil
+        snapshot.state = .idle
+        snapshot.keyKind = nil
+        followHolder(report)
+        changed()
     }
 
     @discardableResult
@@ -1353,7 +1440,79 @@ public actor PttController {
         if next.keyed {
             sawKeyed = true
         } else if sawKeyed {
-            end(notice: nil)
+            guard !statusShowsKey else {
+                holdReport()
+                return
+            }
+            leaveKey()
+        }
+    }
+
+    /// A current status shows the key on.
+    private var statusShowsKey: Bool {
+        guard let keyEpoch, statusKeyEpoch != 0, statusIsCurrent else {
+            return false
+        }
+        return keyEpoch == Self.unansweredEpoch || keyEpoch == Int64(statusKeyEpoch)
+    }
+
+    private var statusIsCurrent: Bool {
+        clock.nowMilliseconds - statusAtMilliseconds < Self.statusCurrentFor.components.seconds * 1000
+    }
+
+    /// The newest report would end the key on, and may be older than it.
+    /// The next status, the key's answer or the last status growing old
+    /// decides, so the key is never left on here for want of a status.
+    private func holdReport() {
+        reportHeld = true
+        guard reportTimer == nil else {
+            return
+        }
+        let mine = generation
+        reportTimer = clock.schedule(after: Self.statusCurrentFor) { [weak self] in
+            await self?.heldReportWaited(generation: mine)
+        }
+    }
+
+    private func heldReportWaited(generation mine: Int) {
+        guard mine == generation else {
+            return
+        }
+        reportTimer = nil
+        applyHeldReport()
+    }
+
+    /// Looks again at a report that was held; it may be held once more.
+    private func applyHeldReport() {
+        guard reportHeld else {
+            return
+        }
+        dropHeldReport()
+        guard snapshot.state.isKeyed else {
+            return
+        }
+        followKey(report)
+        followHolder(report)
+        changed()
+    }
+
+    private func dropHeldReport() {
+        reportHeld = false
+        reportTimer?.cancel()
+        reportTimer = nil
+    }
+
+    /// The control connection says this device's key is over. One it had
+    /// answered the Core has already unkeyed, so nothing is sent; for any
+    /// other its stop goes, since the report may be older than the key.
+    private func leaveKey() {
+        let kind = snapshot.keyKind ?? .ptt
+        let epoch = keyEpoch ?? Self.unansweredEpoch
+        end(notice: nil)
+        if keyAnswered {
+            lostKey = (kind, epoch)
+        } else {
+            enqueueOff(Self.offVerb(kind, epoch: epoch), kind: kind)
         }
     }
 
@@ -1365,13 +1524,16 @@ public actor PttController {
         }
         if next.heldElsewhere {
             switch snapshot.state {
+            case .keyed where keyAheadOfAnswer || statusShowsKey:
+                // Perhaps from before the key. If transmit was taken, a
+                // status says that the key ended (``endKey(_:)``).
+                holdReport()
+                return
             case .keying, .keyed:
-                // Taken from this device while its key was on: the Core has
-                // already unkeyed it, so nothing is sent.
-                generation += 1
-                keyEpoch = nil
-                earlyStop = nil
-                snapshot.keyKind = nil
+                leaveKey()
+                guard unresolvedStops.isEmpty else {
+                    return
+                }
             case .unkeying, .linkLost:
                 return
             default:
@@ -1522,8 +1684,10 @@ public actor PttController {
     private func registerStop(_ verb: TransmitVerb, kind: KeyKind, isRelease: Bool) -> Int {
         nextStop += 1
         unresolvedStops.append(UnresolvedStop(id: nextStop, verb: verb, kind: kind, isRelease: isRelease))
-        // Only a status that comes after the stop was asked for counts.
-        statusSaysOnAir = false
+        if isRelease || !statusIsCurrent {
+            // Only a status that comes after the stop was asked for counts.
+            statusKeyEpoch = 0
+        }
         refreshKeepalive()
         return nextStop
     }
@@ -1532,10 +1696,10 @@ public actor PttController {
     private func enqueueOff(_ verb: TransmitVerb, kind: KeyKind) {
         let stop = registerStop(verb, kind: kind, isRelease: false)
         switch snapshot.state {
-        case .idle, .refused:
-            showUnresolvedStop()
-        default:
+        case .keying, .keyed, .linkLost:
             break
+        default:
+            showUnresolvedStop()
         }
         changed()
         sendStop(stop)
@@ -1606,7 +1770,10 @@ public actor PttController {
         stoppedThrough = nil
         keyCommand = nil
         statusFloor = statusConnection
-        statusSaysOnAir = false
+        statusKeyEpoch = 0
+        tailFromStatus = false
+        tailStop = nil
+        dropHeldReport()
         for index in unresolvedStops.indices {
             unresolvedStops[index].commandId = nil
             unresolvedStops[index].sentInSession = false
@@ -1617,6 +1784,10 @@ public actor PttController {
 
     private func settleStop(_ id: Int, answer: TransmitAnswer) {
         guard let index = unresolvedStops.firstIndex(where: { $0.id == id }) else {
+            if tailStop == id {
+                // The control connection has caught up with the release.
+                tailStop = nil
+            }
             return
         }
         if case .accepted = answer {
@@ -1659,11 +1830,13 @@ public actor PttController {
         }
         stopTimer?.cancel()
         stopTimer = nil
-        statusSaysOnAir = false
+        statusKeyEpoch = 0
         guard shown else {
             return
         }
         if stop.isRelease, accepted, tail {
+            tailFromStatus = false
+            tailStop = nil
             snapshot.state = .ending
             snapshot.keyKind = stop.kind
         } else {
@@ -1677,7 +1850,6 @@ public actor PttController {
     /// has read and answered with nothing of this device's left on, or says
     /// whether this device's key is still on.
     private func followStops(_ status: TransmitStatus) {
-        statusSaysOnAir = status.keyEpoch != 0
         // As a command's answer resolves a stop: accepted, or refused with
         // another device holding transmit. Any other refusal does not.
         let ended = status.commandAnswered && status.keyEpoch == 0
@@ -1693,7 +1865,11 @@ public actor PttController {
                 if stoppedThrough.map({ TransmitStatus.isCommand(command, atOrAfter: $0) }) ?? true {
                     stoppedThrough = command
                 }
-                resolveStop(stop.id, accepted: status.commandAccepted, tail: false)
+                resolveStop(stop.id, accepted: status.commandAccepted, tail: status.endOfOverTail)
+                if snapshot.state == .ending {
+                    tailFromStatus = true
+                    tailStop = stop.waiting > 0 ? stop.id : nil
+                }
             }
         }
         switch snapshot.state {
@@ -1705,13 +1881,27 @@ public actor PttController {
         changed()
     }
 
+    /// A release has gone and not failed, and the newest status is from
+    /// before the Core read it: the key it shows on says nothing yet.
+    private var releaseStillOnItsWay: Bool {
+        unresolvedStops.contains { stop in
+            guard stop.isRelease, !stop.failed else {
+                return false
+            }
+            guard let command = stop.commandId else {
+                return true
+            }
+            return !TransmitStatus.isCommand(statusCommand, atOrAfter: command)
+        }
+    }
+
     /// What PTT shows while a stop is unresolved. A release that has just
     /// gone, and has not failed, is `.unkeying`.
     private func showUnresolvedStop() {
         guard linkUp, let first = unresolvedStops.first else {
             return
         }
-        if statusSaysOnAir {
+        if statusKeyEpoch != 0, !releaseStillOnItsWay {
             snapshot.state = .stillOnAir
             snapshot.keyKind = first.kind
             return
