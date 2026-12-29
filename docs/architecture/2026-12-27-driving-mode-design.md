@@ -170,6 +170,7 @@ Asked for by Brian (W4KZO), 2026-12-29: a long press turns PTT into a VOX on/off
 - **Switching never turns VOX on.** Going back to PTT turns it off, so the radio never keys by a voice while the button says PTT.
 - **A tap turns VOX on or off.** On goes through the table above, with its 2 second limit and its cancel rules, and arms VOX where PTT would key. It is also refused in CW and without this phone's microphone line, with the app's present words. Off always goes, and overtakes an arm still waiting for the microphone.
 - **On the air every press is a tap,** however long: as PTT it unkeys and leaves VOX as it was, as VOX's button it also turns VOX off. A hold does nothing there, nor while transmit moves, nor on a locked page.
+- **The button says so:** "Hold for VOX", or "Hold for PTT", in small type under its words, hidden while a hold does nothing (Brian, on trying it in the simulator).
 - **The face:** "VOX" with "Off · tap" on the plain button face; "On · slice A" in amber, naming the slice VOX keys, which another slice in view does not change; PTT's own red, waiting and other-device looks otherwise. Another device's VOX does not show as on here.
 - It is PTT when the app starts, and stays VOX's button through another tab, as the lock stays on. The Settings page's PTT is the same button.
 

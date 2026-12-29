@@ -321,6 +321,11 @@ struct DrivingPtt: View {
     private var driving: DrivingTransmit { model.transmit }
     private var moving: DrivingTransmit.Moving? { driving.moving }
 
+    /// What a hold does, in small type under the words.
+    static func holdText(voxButton: Bool) -> String {
+        voxButton ? "Hold for PTT" : "Hold for VOX"
+    }
+
     /// VOX's button. `slice` is the one VOX keys, nil while the Core has not said.
     static func voxWords(_ ptt: PttController.Snapshot, clock: String, moving: DrivingTransmit.Moving?, slice: String?,
                          linkUp: Bool, onAir: Bool = false, on: Bool, arming: Bool) -> PttButton.Words {
@@ -390,12 +395,11 @@ struct DrivingPtt: View {
             }, held: { model.switchPtt() }) : nil
         return TimelineView(.periodic(from: .now, by: 1)) { _ in
             let words = words
-            VStack(spacing: 0) {
-                Text(words.label)
-                    .font(.system(size: labelPoints, weight: .heavy))
-                    .tracking(labelPoints * 0.03)
-                Text(words.sub)
-                    .font(.system(size: subPoints, weight: .semibold).monospacedDigit())
+            // The hold's line has a row of its own where the button is tall enough.
+            ViewThatFits(in: .vertical) {
+                lines(words, label: labelPoints, holds: hold != nil)
+                lines(words, label: labelPoints * 0.8, holds: hold != nil)
+                shortLines(words, holds: hold != nil)
             }
             .lineLimit(1)
             .minimumScaleFactor(0.5)
@@ -436,7 +440,7 @@ struct DrivingPtt: View {
                 driving.tap()
             }
             .disabled(!linkUp)
-            // One action in place of the hold.
+            // One action in place of the hold, and of the line that tells of it.
             .accessibilityActions {
                 if hold != nil {
                     Button(driving.voxButton ? "Change to PTT" : "Change to VOX") {
@@ -448,6 +452,39 @@ struct DrivingPtt: View {
         .accessibilityValue(words.label + ", " + words.sub)
         .accessibilityAddTraits(look == .keyed || face == .voxOn ? .isSelected : [])
         .accessibilityIdentifier(Self.identifier)
+    }
+
+    private var holdText: String { Self.holdText(voxButton: driving.voxButton) }
+
+    private func lines(_ words: PttButton.Words, label points: CGFloat, holds: Bool) -> some View {
+        VStack(spacing: 0) {
+            labelText(words, points)
+            subText(words.sub)
+            // Its room stays when a hold does nothing, so the words above never move.
+            Text(holdText)
+                .font(.system(size: max(12, subPoints * 0.8), weight: .medium))
+                .padding(.top, 2)
+                .opacity(holds ? 0.85 : 0)
+        }
+        .padding(.vertical, 5)
+    }
+
+    private func shortLines(_ words: PttButton.Words, holds: Bool) -> some View {
+        VStack(spacing: 0) {
+            labelText(words, labelPoints)
+            subText(holds ? words.sub + " \u{B7} " + holdText : words.sub)
+        }
+    }
+
+    private func labelText(_ words: PttButton.Words, _ points: CGFloat) -> some View {
+        Text(words.label)
+            .font(.system(size: points, weight: .heavy))
+            .tracking(points * 0.03)
+    }
+
+    private func subText(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: subPoints, weight: .semibold).monospacedDigit())
     }
 
     /// How the button looks: PTT's own looks, which VOX's button has too

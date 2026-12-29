@@ -565,6 +565,7 @@ struct DrivingTabTests {
         #expect(words(moving) == "VOX, Moving to slice B")
         #expect(words(linkUp: false, on: true) == "VOX, No link")
         #expect(words(onAir: true, on: true) == "TX, 0:12")
+        #expect(DrivingPtt.holdText(voxButton: false) == "Hold for VOX" && DrivingPtt.holdText(voxButton: true) == "Hold for PTT")
     }
 
     @Test("VOX's button on both pages, off and on, by VoiceOver's action and a tap", .timeLimit(.minutes(2)),

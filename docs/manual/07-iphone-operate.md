@@ -92,6 +92,8 @@ VOX still keys the slice that has **TX**, which may not be the slice in view.
 
 #### Turn PTT into a VOX button
 
+The small line on the button, **Hold for VOX** or **Hold for PTT**, says what a hold does. It is gone while a hold does nothing.
+
 Hold **PTT** for 0.8 seconds. It fills while you hold it, bumps, and becomes a **VOX** button. Hold it again the same way to get **PTT** back. With VoiceOver, use the action **Change to VOX** or **Change to PTT**.
 
 | The button reads | Meaning |
