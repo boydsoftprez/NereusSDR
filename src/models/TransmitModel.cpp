@@ -2950,8 +2950,8 @@ void TransmitModel::loadFromSettings(const QString& mac)
     emit cfcSettingsReloaded();
 
     // ── CPDR (3M-3a-ii Batch 2) ───────────────────────────────────────────
-    // cpdrOn lives at hardware/<mac>/tx/cpdr/on — outside the per-profile
-    // namespace, per Thetis console.cs:36430 (global console state).
+    // The live cpdrOn is at hardware/<mac>/tx/cpdr/on; each TX profile holds
+    // its own as CompanderOn (MicProfileManager).
     setCpdrOn(s.value(pfx + QLatin1String("cpdr/on"),
                        QStringLiteral("False")).toString() == QLatin1String("True"));
     // CompanderLevel from database.cs:4580 [v2.10.3.13]: default 2 dB.
@@ -3297,7 +3297,7 @@ void TransmitModel::persistToSettings(const QString& mac) const
     }
     s.setValue(pfx + QLatin1String("CFCParaEQData"), m_cfcParaEqData);
 
-    // CPDR — cpdrOn outside profile namespace per Thetis console.cs:36430.
+    // CPDR — the live values; TX profiles hold their own copies.
     s.setValue(pfx + QLatin1String("cpdr/on"),
                m_cpdrOn ? QStringLiteral("True") : QStringLiteral("False"));
     s.setValue(pfx + QLatin1String("CompanderLevel"), QString::number(m_cpdrLevelDb));
@@ -4585,12 +4585,12 @@ void TransmitModel::setTunePowerByBandJson(const QString& json)
 // ── CFC / CPDR / CESSB / Phase Rotator (3M-3a-ii Batch 2) ─────────────────
 //
 // Defaults sourced from Thetis database.cs:4724-4768 [v2.10.3.13] (TXProfile
-// factory) except cpdrOn (console.cs:36430 — global console state).
+// factory) except cpdrOn (off, as WDSP TXA.c:253).
 //
 // All setters are idempotent (skip emit + persist on unchanged value) and
 // clamp to the appropriate Thetis Designer range.  Per-MAC AppSettings keys
-// match Thetis TXProfile column names exactly except cpdrOn which sits at
-// hardware/<mac>/tx/cpdr/on outside the per-profile namespace.
+// match Thetis TXProfile column names exactly except the live cpdrOn, at
+// hardware/<mac>/tx/cpdr/on (CompanderOn in a TX profile).
 
 // ── Phase Rotator ─────────────────────────────────────────────────────────
 
@@ -4839,8 +4839,9 @@ void TransmitModel::setCpdrOn(bool on)
     if (on == m_cpdrOn) { return; }
     // From Thetis console.cs:36430 [v2.10.3.13]:
     //   SetGeneralSetting(0, OtherButtonId.COMP, chkCPDR.Checked);
-    // CPDR is global console state — NOT in TXProfile.  Persisted under
-    // hardware/<mac>/tx/cpdr/on (outside the per-profile namespace).
+    // The live value persists under hardware/<mac>/tx/cpdr/on.  TX profiles
+    // save and restore it as CompanderOn (Thetis setup.cs:3629 and 9341
+    // [v2.10.3.15]).
     m_cpdrOn = on;
     persistOne(QStringLiteral("cpdr/on"),
                on ? QStringLiteral("True") : QStringLiteral("False"));

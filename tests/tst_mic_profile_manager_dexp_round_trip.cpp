@@ -98,8 +98,8 @@ private slots:
         // AntiVox_Source_VAX in 3M-3a-iv Option A refactor);
         // adding 11 DEXP keys brings it to 106, and later additions to 108.
         // The eight two-tone keys that left profiles on 2026-10-09 bring it
-        // to 100.
-        QCOMPARE(defs.size(), 100);
+        // to 100, and CompanderOn (2026-12-29) to 101.
+        QCOMPARE(defs.size(), 101);
     }
 
     // =========================================================================

@@ -391,6 +391,9 @@ void TxProfileSetupPage::wireDirtyTracking()
     connect(m_tx, &TransmitModel::monitorVolumeChanged,     this, markDirty);
     connect(m_tx, &TransmitModel::micSourceChanged,         this, markDirty);
     connect(m_tx, &TransmitModel::amCarrierLevelChanged,    this, markDirty);  // AM/SAM/DSB carrier
+    // PROC on/off. From Thetis setup.cs:3257 [v2.10.3.15]:
+    //   if (DB.ConvertFromDBVal<bool>(dr["CompanderOn"]) != console.CPDR) return true;
+    connect(m_tx, &TransmitModel::cpdrOnChanged,            this, markDirty);
 
     // Two-tone (7 properties + 1 enum).
     connect(m_tx, &TransmitModel::twoToneFreq1Changed,           this, markDirty);

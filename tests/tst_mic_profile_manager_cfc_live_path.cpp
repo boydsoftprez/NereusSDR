@@ -221,28 +221,24 @@ private slots:
                  QStringLiteral("7"));
     }
 
-    // cpdrOn is global console state, NOT in the profile bundle.
-    // Verify that toggling cpdrOn on the model does NOT cause a
-    // CompanderOn/cpdrOn key to leak into the bundle.
-    void capture_cpdrOn_isNotInBundle()
+    // PROC on/off is profile content. From Thetis setup.cs:3629 [v2.10.3.15]:
+    //   dr["CompanderOn"] = console.CPDR;
+    void capture_cpdrOn_singleKey()
     {
         TransmitModel tx;
         tx.loadFromSettings(kMacA);
-        tx.setCpdrLevelDb(4);
-
         MicProfileManager mgr;
         mgr.setMacAddress(kMacA);
         mgr.load();
-        QVERIFY(mgr.saveProfile(QStringLiteral("NoOn"), &tx));
-
         auto& s = AppSettings::instance();
-        // The standard CPDR key is present.
-        QCOMPARE(s.value(profileKey(kMacA, "NoOn", "CompanderLevel")).toString(),
-                 QStringLiteral("4"));
-        // No "CompanderOn" or "cpdrOn" or "CPDROn" flag bundled with the profile.
-        QVERIFY(!s.contains(profileKey(kMacA, "NoOn", "CompanderOn")));
-        QVERIFY(!s.contains(profileKey(kMacA, "NoOn", "cpdrOn")));
-        QVERIFY(!s.contains(profileKey(kMacA, "NoOn", "CPDROn")));
+        tx.setCpdrOn(true);
+        QVERIFY(mgr.saveProfile(QStringLiteral("ProcOn"), &tx));
+        QCOMPARE(s.value(profileKey(kMacA, "ProcOn", "CompanderOn")).toString(),
+                 QStringLiteral("True"));
+        tx.setCpdrOn(false);
+        QVERIFY(mgr.saveProfile(QStringLiteral("ProcOff"), &tx));
+        QCOMPARE(s.value(profileKey(kMacA, "ProcOff", "CompanderOn")).toString(),
+                 QStringLiteral("False"));
     }
 
     void capture_cessbOn_singleKey()
@@ -388,6 +384,73 @@ private slots:
         tx.setCpdrLevelDb(2);
         QVERIFY(mgr.setActiveProfile(QStringLiteral("CpdrApply"), &tx));
         QCOMPARE(tx.cpdrLevelDb(), 6);
+    }
+
+    // Each profile brings back its own PROC state, in both directions.
+    // From Thetis setup.cs:9341 [v2.10.3.15]:
+    //   console.CPDR = (bool)dr["CompanderOn"];
+    void apply_cpdrOn_singleKey()
+    {
+        TransmitModel tx;
+        tx.loadFromSettings(kMacA);
+        MicProfileManager mgr;
+        mgr.setMacAddress(kMacA);
+        mgr.load();
+        tx.setCpdrOn(true);
+        QVERIFY(mgr.saveProfile(QStringLiteral("ProcOn"), &tx));
+        tx.setCpdrOn(false);
+        QVERIFY(mgr.saveProfile(QStringLiteral("ProcOff"), &tx));
+
+        QVERIFY(mgr.setActiveProfile(QStringLiteral("ProcOn"), &tx));
+        QCOMPARE(tx.cpdrOn(), true);
+        QVERIFY(mgr.setActiveProfile(QStringLiteral("ProcOff"), &tx));
+        QCOMPARE(tx.cpdrOn(), false);
+        QVERIFY(mgr.setActiveProfile(QStringLiteral("D-104+CPDR"), &tx));
+        QCOMPARE(tx.cpdrOn(), true);
+        QVERIFY(mgr.setActiveProfile(QStringLiteral("D-104"), &tx));
+        QCOMPARE(tx.cpdrOn(), false);
+    }
+
+    // A profile saved before CompanderOn existed leaves PROC as it is.
+    void apply_withoutCompanderOn_leavesProcAsItIs()
+    {
+        TransmitModel tx;
+        tx.loadFromSettings(kMacA);
+        MicProfileManager mgr;
+        mgr.setMacAddress(kMacA);
+        mgr.load();
+        QVERIFY(mgr.saveProfile(QStringLiteral("Old"), &tx));
+        AppSettings::instance().remove(profileKey(kMacA, "Old", "CompanderOn"));
+        for (const bool on : {true, false}) {
+            tx.setCpdrOn(on);
+            QVERIFY(mgr.setActiveProfile(QStringLiteral("Old"), &tx));
+            QCOMPARE(tx.cpdrOn(), on);
+        }
+    }
+
+    // An imported file without CompanderOn leaves PROC as it is, also over a
+    // stored profile of the same name; a file with it sets PROC.
+    void import_companderOn()
+    {
+        TransmitModel tx;
+        tx.loadFromSettings(kMacA);
+        MicProfileManager mgr;
+        mgr.setMacAddress(kMacA);
+        mgr.load();
+        const QHash<QString, QVariant> old{{QStringLiteral("MicGain"), QStringLiteral("3")}};
+        for (const bool on : {true, false}) {
+            tx.setCpdrOn(on);
+            QVERIFY(mgr.importProfile(QStringLiteral("Shared"), old, &tx));
+            QCOMPARE(tx.cpdrOn(), on);
+        }
+        QHash<QString, QVariant> with = old;
+        with.insert(QStringLiteral("CompanderOn"), QStringLiteral("True"));
+        QVERIFY(mgr.importProfile(QStringLiteral("Shared"), with, &tx));
+        QCOMPARE(tx.cpdrOn(), true);
+        with.insert(QStringLiteral("CompanderOn"), QStringLiteral("maybe"));
+        QString reason;
+        QVERIFY(!mgr.importProfile(QStringLiteral("Shared"), with, &tx, &reason));
+        QCOMPARE(reason, QStringLiteral("The transmit profile's PROC setting is not on or off."));
     }
 
     void apply_cessbOn_singleKey()

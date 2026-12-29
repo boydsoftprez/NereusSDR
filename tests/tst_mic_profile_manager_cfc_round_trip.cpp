@@ -131,7 +131,8 @@ private slots:
 
         // CFC blob (1) — database.cs:4768.
         QVERIFY(defs.contains(QStringLiteral("CFCParaEQData")));
-        // CPDR (1) — database.cs:4580.
+        // CPDR (2) — database.cs:4583-4584 [v2.10.3.15].
+        QVERIFY(defs.contains(QStringLiteral("CompanderOn")));
         QVERIFY(defs.contains(QStringLiteral("CompanderLevel")));
         // CESSB (1) — database.cs:4689.
         QVERIFY(defs.contains(QStringLiteral("CESSB_On")));
@@ -147,8 +148,9 @@ private slots:
         // + 2 line_in_gain/user_dig_out (P1 full-parity Task 2.4)
         // + 11 DEXP envelope/ratios/look-ahead/SCF (3M-3a-iii Tasks 7-10)
         // + 1 EQUseLegacy (R-R3-49 parity Task 4) = 108, less the eight
-        // two-tone keys that left profiles on 2026-10-09 = 100 keys.
-        QCOMPARE(defs.size(), 100);
+        // two-tone keys that left profiles on 2026-10-09, + 1 CompanderOn
+        // (2026-12-29) = 101 keys.
+        QCOMPARE(defs.size(), 101);
     }
 
     // =========================================================================
@@ -264,6 +266,31 @@ private slots:
             const QString got = s.value(profileKey(kMacA, it.key(), "CompanderLevel")).toString();
             QCOMPARE(QString(it.key() + QStringLiteral("=") + got),
                      QString(it.key() + QStringLiteral("=") + it.value()));
+        }
+    }
+
+    // CompanderOn (PROC on/off) per factory profile. From Thetis
+    // database.cs:4816-9228 [v2.10.3.15]; ours differs only in "Default",
+    // which Thetis ships on (4583) and NereusSDR leaves off.
+    void factory_companderOn_perProfile()
+    {
+        MicProfileManager mgr;
+        mgr.setMacAddress(kMacA);
+        mgr.load();
+        const QSet<QString> on{
+            QStringLiteral("D-104+CPDR"),       // database.cs:6212
+            QStringLiteral("ESSB"),             // database.cs:6908
+            QStringLiteral("HC4-5+CPDR"),       // database.cs:7372
+            QStringLiteral("PR40+W2IHY+CPDR"),  // database.cs:7836
+            QStringLiteral("PR781+EQ+CPDR"),    // database.cs:8300
+        };
+        const QStringList names = mgr.profileNames();
+        QCOMPARE(names.size(), 22);
+        for (const QString& name : names) {
+            const QString got = AppSettings::instance()
+                .value(profileKey(kMacA, name, "CompanderOn")).toString();
+            QVERIFY2(got == (on.contains(name) ? QLatin1String("True") : QLatin1String("False")),
+                     qPrintable(name + QStringLiteral("=") + got));
         }
     }
 
