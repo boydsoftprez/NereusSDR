@@ -3,7 +3,14 @@
 
 /// Schedules each action on a task that sleeps on the continuous clock.
 public struct SystemLinkClock: LinkClock {
+    private static let origin = ContinuousClock.now
+
     public init() {}
+
+    public var sleepInclusiveMilliseconds: Int64 {
+        let parts = (ContinuousClock.now - Self.origin).components
+        return parts.seconds * 1_000 + parts.attoseconds / 1_000_000_000_000_000
+    }
 
     public func schedule(after delay: Duration, _ action: @escaping @Sendable () async -> Void) -> any LinkTimer {
         TaskTimer(task: Task {

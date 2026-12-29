@@ -992,6 +992,196 @@ import Testing
         #expect(await rig.session.state == .ready)
     }
 
+    // MARK: A silent control data channel
+
+    /// A session over the control data channel, whose far end can fall silent.
+    private struct ChannelRig {
+        let station = ScriptedDataChannelStation()
+        let clock = ManualLinkClock()
+        let session: StationSession
+
+        init() {
+            session = StationSession(trust: station.trust,
+                                     authenticator: TokenAuthenticator(token: "conformance-token"),
+                                     clock: clock, transport: station.factory)
+        }
+
+        /// Walks the newest connection from its hello to ready.
+        func signIn() async throws -> ScriptedDataChannel {
+            let channel = try #require(station.latest)
+            await channel.deliver(StationSessionTests.stationHello())
+            await channel.deliver(StationSessionTests.accepted)
+            await channel.deliver(.capabilities(LinkMessage.Capabilities(properties: [])))
+            await channel.deliver(.snapshotComplete)
+            #expect(await session.state == .ready)
+            return channel
+        }
+
+        func ready() async throws -> ScriptedDataChannel {
+            await session.connect()
+            return try await signIn()
+        }
+    }
+
+    /// One piece of a long message that is not complete yet.
+    private static let piece = Data([ControlChannelFraming.more, 0x20])
+
+    @Test func aSilentChannelIsPingedAfterTwoSecondsAndGivenUpEightLater() async throws {
+        #expect(StationSession.silenceProbeInterval == .milliseconds(2_000))
+        #expect(StationSession.silenceDeadline == .milliseconds(8_000))
+        let rig = ChannelRig()
+        let channel = try await rig.ready()
+        await rig.clock.advance(by: 1_999)
+        #expect(channel.pingCount == 0)
+        await rig.clock.advance(by: 1)
+        #expect(channel.pingCount == 1)
+        await rig.clock.advance(by: 7_999)
+        #expect(await rig.session.state == .ready)
+        #expect(channel.pingCount == 1)
+        await rig.clock.advance(by: 1)
+        #expect(await rig.session.state == .waitingToRetry(seconds: 1))
+        #expect(channel.isClosedByApp)
+    }
+
+    @Test func aFiveSecondSilenceKeepsTheLink() async throws {
+        let rig = ChannelRig()
+        let channel = try await rig.ready()
+        for _ in 0..<12 {
+            await rig.clock.advance(by: 5_000)
+            await channel.answerPings()
+            #expect(await rig.session.state == .ready)
+        }
+        #expect(rig.station.dialCount == 1)
+    }
+
+    /// Wherever the last arrival falls between two checks, a 48 s silence
+    /// ends the link once, within 11 s, and dials once.
+    @Test(arguments: [Int64(0), 1, 250, 499])
+    func aLongSilenceEndsWithinElevenSecondsAndRedialsOnce(offset: Int64) async throws {
+        let rig = ChannelRig()
+        let channel = try await rig.ready()
+        await rig.clock.advance(by: 1_000 + offset)
+        await channel.deliverFrames([Self.piece], events: 0)
+        await rig.clock.advance(by: 10_000 - 1)
+        #expect(await rig.session.state == .ready)
+        await rig.clock.advance(by: 1_001)
+        #expect(await rig.session.state != .ready)
+        #expect(channel.isClosedByApp)
+        // The new connection opens and waits for the Core's hello.
+        await rig.clock.advance(by: 27_000)
+        #expect(rig.station.dialCount == 2)
+    }
+
+    /// Pieces of one long message arrive with the pongs stuck behind them:
+    /// the link holds however long that takes.
+    @Test func piecesOfAnUnfinishedMessageKeepTheLink() async throws {
+        let rig = ChannelRig()
+        let channel = try await rig.ready()
+        for _ in 0..<15 {
+            await rig.clock.advance(by: 9_000)
+            #expect(await rig.session.state == .ready)
+            await channel.deliverFrames([Self.piece], events: 0)
+        }
+        #expect(channel.pingCount > StationSession.maxMissedPongs)
+        #expect(await rig.session.pingsAwaitingPong > StationSession.maxMissedPongs)
+        await rig.clock.advance(by: 11_000)
+        #expect(await rig.session.state != .ready)
+    }
+
+    /// The Core's own ping and any pong are arrivals too.
+    @Test func aPingFromTheCoreKeepsTheLink() async throws {
+        let rig = ChannelRig()
+        let channel = try await rig.ready()
+        for id in UInt32(1)...6 {
+            await rig.clock.advance(by: 9_000)
+            await channel.deliverFrames([ControlChannelFraming.ping(id: id)], events: 0)
+        }
+        #expect(await rig.session.state == .ready)
+        #expect(rig.station.dialCount == 1)
+    }
+
+    @Test func theTwoSecondHeartbeatRunsWithoutTheSilenceWatch() async throws {
+        let rig = ChannelRig()
+        let channel = try await rig.ready()
+        await rig.session.setAcceleratedHeartbeat(true)
+        #expect(rig.clock.pendingDueTimes == [2_000])
+        await rig.clock.advance(by: 4_000)
+        #expect(channel.pingCount == 2)
+        #expect(await rig.session.state == .ready)
+        await rig.clock.advance(by: 2_000)
+        #expect(await rig.session.state == .waitingToRetry(seconds: 1))
+    }
+
+    @Test func leavingTheTwoSecondHeartbeatStartsTheWatchAfresh() async throws {
+        let rig = ChannelRig()
+        let channel = try await rig.ready()
+        await rig.session.setAcceleratedHeartbeat(true)
+        await rig.clock.advance(by: 2_000)
+        await channel.answerPings()
+        await rig.session.setAcceleratedHeartbeat(false)
+        await rig.clock.advance(by: 9_999)
+        #expect(await rig.session.state == .ready)
+        await rig.clock.advance(by: 1)
+        #expect(await rig.session.state == .waitingToRetry(seconds: 1))
+    }
+
+    @Test func aWebSocketHasNoSilenceWatch() async throws {
+        let rig = Rig()
+        try await ready(rig)
+        #expect(rig.clock.pendingDueTimes == [20_000])
+        await rig.clock.advance(by: 59_999)
+        #expect(await rig.session.state == .ready)
+        #expect(try rig.transport.pingCount == 2)
+    }
+
+    @Test func aCoreStartingAPluginMayBeSilent() async throws {
+        let rig = ChannelRig()
+        _ = try await rig.ready()
+        await rig.session.setCoreBusy(true)
+        await rig.clock.advance(by: 60_000)
+        #expect(await rig.session.state == .ready)
+        await rig.session.setCoreBusy(false)
+        await rig.clock.advance(by: 9_999)
+        #expect(await rig.session.state == .ready)
+        await rig.clock.advance(by: 1)
+        #expect(await rig.session.state == .waitingToRetry(seconds: 1))
+    }
+
+    /// Suspended with a silence ping already out: the time asleep does not
+    /// count, and the count starts over at the first check after it.
+    @Test func theTimeSuspendedDoesNotCount() async throws {
+        let rig = ChannelRig()
+        let channel = try await rig.ready()
+        await rig.clock.advance(by: 9_000)
+        #expect(channel.pingCount == 1)
+        rig.clock.suspend(for: 300_000)
+        await rig.clock.advance(by: 9_999)
+        #expect(await rig.session.state == .ready)
+        await rig.clock.advance(by: 1)
+        #expect(await rig.session.state == .waitingToRetry(seconds: 1))
+        #expect(rig.station.dialCount == 1)
+    }
+
+    /// A link that stalls again each time soon after it came back waits
+    /// longer before each dial; one that had settled starts over at 1 s.
+    @Test func aLinkThatKeepsStallingBacksOff() async throws {
+        let rig = ChannelRig()
+        _ = try await rig.ready()
+        for wait in [1, 2, 5, 10] {
+            await rig.clock.advance(by: 10_000)
+            #expect(await rig.session.state == .waitingToRetry(seconds: wait))
+            await rig.clock.advance(by: Int64(wait) * 1_000)
+            _ = try await rig.signIn()
+        }
+        let settled = try #require(rig.station.latest)
+        await rig.clock.advance(by: 30_000) { await settled.answerPings() }
+        #expect(await rig.session.state == .ready)
+        await settled.deliverFrames([Self.piece], events: 0)
+        await rig.clock.advance(by: 11_000)
+        #expect(await rig.session.state == .waitingToRetry(seconds: 1))
+        #expect(rig.station.dialCount == 5)
+    }
+
     // MARK: What send refuses
 
     @Test func settingsWritesAndRemovalsHonorPermitAtTransportHandoff() async throws {

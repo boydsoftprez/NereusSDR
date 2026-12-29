@@ -994,6 +994,37 @@ import Testing
         #expect(rig.old.pingCount == 3)
     }
 
+    /// Moved from a WebSocket to a control data channel, the session starts
+    /// watching the new route for silence, counting from the move.
+    @Test func movingToADataChannelStartsItsSilenceWatch() async throws {
+        let rig = Rig()
+        try await rig.ready()
+        let digest = Data(repeating: 9, count: 32)
+        let channel = ScriptedDataChannel(presentedSHA256: digest)
+        let lease = PreauthenticatedTransport(channel)
+        let clock = rig.clock
+        let inspecting = Task { try await lease.inspect(clock: clock, deadline: .seconds(30)) }
+        for _ in 0..<10_000 where channel.trafficObservation?.active != true { await Task.yield() }
+        try #require(channel.trafficObservation?.active == true)
+        await channel.deliver(.hello(LinkMessage.Hello(
+            major: 1, minor: 11, settingsSchema: 0, peer: "nereusd", majors: [1],
+            identity: try rig.identity.claim(certificateSHA256: digest))))
+        _ = try await inspecting.value
+        await rig.clock.advance(by: 5_000)
+        let move = startMove(rig, lease)
+        #expect(await channel.waitForSent())
+        await rig.old.deliver(.pathSwitch)
+        #expect(await move.value)
+        await rig.clock.advance(by: 2_000)
+        #expect(channel.pingCount == 1)
+        #expect(rig.old.pingCount == 0)
+        await rig.clock.advance(by: 7_999)
+        #expect(await rig.session.state == .ready)
+        await rig.clock.advance(by: 1)
+        #expect(await rig.session.state == .waitingToRetry(seconds: 1))
+        #expect(channel.isClosedByApp)
+    }
+
     /// A Core starting a plugin cannot answer pings. It is waited for, for
     /// 90 s at most, and given up as before once it says it has finished.
     @Test func aCoreStartingAPluginIsNotGivenUp() async throws {

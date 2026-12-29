@@ -24,7 +24,10 @@ import os
 ///   answered at once, here, as a WebSocket stack answers one; a pong
 ///   answering a ping this end sent is the only thing reported as `.pong`,
 ///   and the session's rule (a ping every 20 s, the link dead at a tick
-///   with two unanswered) is unchanged.
+///   with two unanswered) is unchanged until the session is ready.
+/// - Everything that arrives is counted as it arrives
+///   (``LinkTrafficObservation/receivedFrames``), so a ready session can
+///   tell a silent channel from one still working through a long message.
 /// - The Core sends its `hello` the moment its end opens, which can be
 ///   before ``open(onEvent:)`` returns. Everything the channel receives is
 ///   passed on in order from the start, and the session holds what arrives
@@ -54,6 +57,7 @@ public final class DataChannelSessionTransport: SessionTransport, @unchecked Sen
     private let trafficLifetime = UUID()
     private var receivedPayloadBytes: UInt64 = 0
     private var acceptedPayloadBytes: UInt64 = 0
+    private var receivedFrames: UInt64 = 0
 
     /// `connect` makes the control connection when the session opens this
     /// transport; `maxInboundMessageBytes` is the inbound cap.
@@ -80,7 +84,8 @@ public final class DataChannelSessionTransport: SessionTransport, @unchecked Sen
         lock.withLock {
             LinkTrafficObservation(lifetime: trafficLifetime, active: !finished && channel != nil,
                                    receivedPayloadBytes: receivedPayloadBytes,
-                                   acceptedPayloadBytes: acceptedPayloadBytes)
+                                   acceptedPayloadBytes: acceptedPayloadBytes,
+                                   receivedFrames: receivedFrames)
         }
     }
     public var selectedRouteObservation: SelectedRouteObservation {
@@ -213,6 +218,7 @@ public final class DataChannelSessionTransport: SessionTransport, @unchecked Sen
             let result: ControlChannelReassembler.Result
             switch event {
             case .binary(let frame):
+                receivedFrames &+= 1
                 result = reassembler.feed(frame)
             case .text:
                 result = reassembler.textMessage()

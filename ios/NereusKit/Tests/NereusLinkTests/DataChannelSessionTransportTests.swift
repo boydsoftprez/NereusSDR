@@ -337,8 +337,8 @@ import Testing
         #expect(await rig.session.state == .authenticating)
     }
 
-    /// Readied over the data channel, the heartbeat keeps the session's
-    /// rule: answered pings keep it up; at a tick with two pings unanswered
+    /// On the 2 s heartbeat, the data channel keeps the session's rule:
+    /// answered pings keep it up; at a tick with two pings unanswered
     /// the link is lost, and a pong for a ping the app never sent does not
     /// keep it.
     @Test func theHeartbeatDeclaresTheLinkDeadAfterTwoMissedPongs() async throws {
@@ -352,17 +352,18 @@ import Testing
                                                                                  retryable: false))))
         await channel.deliver(LinkCodec.encode(.snapshotComplete))
         #expect(await rig.session.state == .ready)
+        await rig.session.setAcceleratedHeartbeat(true)
 
-        await rig.clock.advance(by: 60_000) { await channel.answerPings() }
+        await rig.clock.advance(by: 6_000) { await channel.answerPings() }
         #expect(await rig.session.state == .ready)
         #expect(channel.pingCount == 3)
 
-        await rig.clock.advance(by: 40_000)
+        await rig.clock.advance(by: 4_000)
         #expect(channel.pingCount == 5)
         #expect(await rig.session.state == .ready)
         // A pong the app never asked for.
         await channel.deliverFrames([ControlChannelFraming.pong(id: 999)], events: 0)
-        await rig.clock.advance(by: 20_000)
+        await rig.clock.advance(by: 2_000)
         #expect(await rig.session.state == .waitingToRetry(seconds: 1))
         #expect(channel.isClosedByApp)
     }

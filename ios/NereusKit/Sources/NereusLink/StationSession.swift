@@ -106,6 +106,24 @@ public actor StationSession {
     /// app need not wait out two 20 s heartbeat ticks to notice a path
     /// that went with the old network.
     public static let linkCheckDeadline: Duration = .milliseconds(5_000)
+    /// On a ready session over the control data channel, a ping goes out
+    /// once nothing has arrived for this long.
+    public static let silenceProbeInterval: Duration = .milliseconds(2_000)
+    /// With still nothing at all this long after that ping, the link is
+    /// lost. Any arrival counts, so a long message still coming in, with the
+    /// pong behind it, keeps the link.
+    public static let silenceDeadline: Duration = .milliseconds(8_000)
+    /// How often the session looks for arrivals. An arrival is noticed at
+    /// most this long after it came, which keeps the end of a silence within
+    /// 11 s of the last arrival.
+    static let silenceCheckInterval: Duration = .milliseconds(500)
+    /// A check this late means the app was suspended, not that the Core was
+    /// silent: the count starts again from that check.
+    static let silenceCheckLateLimit: Duration = .milliseconds(1_000)
+    /// A session that went silent sooner than this after it became ready
+    /// carries the redial schedule on instead of starting it over, so a link
+    /// that keeps stalling is not redialled in a tight loop.
+    static let silenceSettledAfter: Duration = .milliseconds(30_000)
 
     // Words the app shows when the app itself decided; the Core's own
     // reasons are passed on as sent.
@@ -159,6 +177,8 @@ public actor StationSession {
     /// Each native connect timer arm has its own identity. Cancellation does
     /// not stop an action that already left the timer queue for this actor.
     private var connectDeadlineArm = 0
+    /// Tells the running silence watch from a check of one it replaced.
+    private var silenceToken = 0
     private var attempt: Attempt?
     /// An explicit fixed-endpoint factory rank, used only for its route 0.
     private let diagnosticEndpointRank: Int?
@@ -225,6 +245,15 @@ public actor StationSession {
         var heartbeatToken = 0
         /// The check after a network change, until a pong answers it.
         var linkCheck: (any LinkTimer)?
+        /// The watch for a silent control data channel, while it runs.
+        var silence: SilenceWatch?
+        /// A silence ping is out and no pong has arrived since. Counted
+        /// apart from the heartbeat's, whose two missed pongs end the link.
+        var silencePingAwaitingPong = false
+        /// When the session became ready, and the redial schedule as it
+        /// stood before that.
+        var readyAtMs: Int64 = 0
+        var policyBeforeReady: ReconnectPolicy?
         var inbound: [String] = []
         var pumping = false
         /// The Core's latest capabilities in this connection offer media
@@ -239,6 +268,20 @@ public actor StationSession {
         /// Ready, and the redial schedule waits for the media connection
         /// before it starts over.
         var resetAwaitsMedia = false
+    }
+
+    /// What a ready session last saw arrive on its control data channel.
+    private struct SilenceWatch {
+        let token: Int
+        var timer: any LinkTimer
+        /// When the next check is due; one that runs much later than this
+        /// ran after a suspension.
+        var checkDueMs: Int64
+        var arrivals: UInt64
+        /// The check that last found something new.
+        var quietSinceMs: Int64
+        /// When this silence's one ping went out.
+        var pingSentAtMs: Int64?
     }
 
     private enum MovePhase: Equatable { case requesting, joined, committing }
@@ -481,6 +524,7 @@ public actor StationSession {
             current.heldDeadline?.cancel()
             current.heartbeat?.cancel()
             current.linkCheck?.cancel()
+            current.silence?.timer.cancel()
             current.transport.close()
             attempt = nil
         }
@@ -526,6 +570,7 @@ public actor StationSession {
         current.heartbeatToken += 1
         current.heartbeat = scheduleHeartbeat(current.generation, token: current.heartbeatToken)
         attempt = current
+        restartSilenceWatch()
     }
 
     // MARK: Moving a ready control session
@@ -785,6 +830,8 @@ public actor StationSession {
         diagnosticPingsAwaitingPong = 0
         diagnosticRoundTrip = nil
         attempt?.inbound.removeAll()
+        attempt?.silencePingAwaitingPong = false
+        restartSilenceWatch()
         move?.phase = .committing
         move?.timeout?.cancel()
         move?.timeout = nil
@@ -1231,6 +1278,7 @@ public actor StationSession {
         }
         attempt?.pingsAwaitingPong = 0
         attempt?.pingSentAt = nil
+        attempt?.silencePingAwaitingPong = false
         attempt?.linkCheck?.cancel()
         attempt?.linkCheck = nil
     }
@@ -1340,11 +1388,14 @@ public actor StationSession {
                 attempt?.deadline?.cancel()
                 attempt?.deadline = nil
                 attempt?.deadlineDueMs = nil
+                attempt?.readyAtMs = clock.sleepInclusiveMilliseconds
+                attempt?.policyBeforeReady = policy
                 if waitsForMedia && attempt?.mediaOffered == true {
                     attempt?.resetAwaitsMedia = true
                 } else {
                     policy.reset()
                 }
+                restartSilenceWatch()
                 setState(.ready)
             }
         default:
@@ -1551,21 +1602,103 @@ public actor StationSession {
             busyGrace -= acceleratedHeartbeat ? Self.acceleratedHeartbeatInterval : Self.heartbeatInterval
             current.pingsAwaitingPong = 0
         }
-        if current.pingsAwaitingPong >= Self.maxMissedPongs {
+        // While the silence watch runs it alone decides: a pong can be far
+        // behind other data that is still arriving.
+        if current.pingsAwaitingPong >= Self.maxMissedPongs, current.silence == nil {
             Self.logger.warning("The Core stopped answering pings")
             finish(gen, refusal: nil, retry: true)
             return
         }
-        // A pong cannot say which ping it answers, so only a lone one is timed.
-        current.pingSentAt = current.pingsAwaitingPong == 0 ? ContinuousClock.now : nil
-        diagnosticPing = diagnosticPingsAwaitingPong == 0
-            ? DiagnosticPing(attemptGeneration: gen, routeID: current.routeId, sentAt: ContinuousClock.now) : nil
-        diagnosticPingsAwaitingPong += 1
+        timePing(&current)
         current.pingsAwaitingPong += 1
         current.heartbeatToken += 1
         current.heartbeat = scheduleHeartbeat(gen, token: current.heartbeatToken)
         attempt = current
         current.transport.ping()
+    }
+
+    /// Notes a ping about to go out, for its round trip. A pong cannot say
+    /// which ping it answers, so only a lone one is timed.
+    private func timePing(_ current: inout Attempt) {
+        let alone = current.pingsAwaitingPong == 0 && !current.silencePingAwaitingPong
+        current.pingSentAt = alone ? ContinuousClock.now : nil
+        diagnosticPing = diagnosticPingsAwaitingPong == 0
+            ? DiagnosticPing(attemptGeneration: current.generation, routeID: current.routeId,
+                             sentAt: ContinuousClock.now) : nil
+        diagnosticPingsAwaitingPong += 1
+    }
+
+    /// Starts the watch for a silent channel over, or stops it where it does
+    /// not apply: before ready, over a WebSocket (which counts no arrivals)
+    /// and on the 2 s heartbeat, which notices as soon by itself.
+    private func restartSilenceWatch() {
+        attempt?.silence?.timer.cancel()
+        attempt?.silence = nil
+        silenceToken &+= 1
+        guard !acceleratedHeartbeat, let current = attempt, current.phase == .ready,
+              let arrivals = current.transport.trafficObservation?.receivedFrames else {
+            return
+        }
+        let now = clock.sleepInclusiveMilliseconds
+        attempt?.silence = SilenceWatch(token: silenceToken, timer: scheduleSilenceCheck(silenceToken),
+                                        checkDueMs: now + Self.milliseconds(Self.silenceCheckInterval),
+                                        arrivals: arrivals, quietSinceMs: now)
+    }
+
+    private func scheduleSilenceCheck(_ token: Int) -> any LinkTimer {
+        clock.schedule(after: Self.silenceCheckInterval) { [weak self] in
+            await self?.silenceCheckDue(token)
+        }
+    }
+
+    private func silenceCheckDue(_ token: Int) {
+        guard var current = attempt, var watch = current.silence, watch.token == token else {
+            return
+        }
+        let now = clock.sleepInclusiveMilliseconds
+        let arrivals = current.transport.trafficObservation?.receivedFrames ?? watch.arrivals
+        let wasSuspended = now - watch.checkDueMs >= Self.milliseconds(Self.silenceCheckLateLimit)
+        var pingNow = false
+        if arrivals != watch.arrivals || wasSuspended || busyGrace > .zero {
+            watch.arrivals = arrivals
+            watch.quietSinceMs = now
+            watch.pingSentAtMs = nil
+        } else if let sentAt = watch.pingSentAtMs {
+            if now - sentAt >= Self.milliseconds(Self.silenceDeadline) {
+                Self.logger.warning("Nothing arrived from the Core for too long; the link is lost")
+                silenceEnded(current, now: now)
+                return
+            }
+        } else if now - watch.quietSinceMs >= Self.milliseconds(Self.silenceProbeInterval) {
+            watch.pingSentAtMs = now
+            pingNow = true
+        }
+        watch.checkDueMs = now + Self.milliseconds(Self.silenceCheckInterval)
+        watch.timer = scheduleSilenceCheck(token)
+        if pingNow {
+            timePing(&current)
+            current.silencePingAwaitingPong = true
+        }
+        current.silence = watch
+        attempt = current
+        if pingNow {
+            current.transport.ping()
+        }
+    }
+
+    /// The link is lost, as any other lost link, except that one which had
+    /// only just come up does not start the redial schedule over.
+    private func silenceEnded(_ current: Attempt, now: Int64) {
+        if let before = current.policyBeforeReady,
+           now - current.readyAtMs < Self.milliseconds(Self.silenceSettledAfter) {
+            policy = before
+        }
+        finish(current.generation, refusal: nil, retry: true)
+    }
+
+    private static func milliseconds(_ duration: Duration) -> Int64 {
+        let parts = duration.components
+        return parts.seconds * 1_000 + parts.attoseconds / 1_000_000_000_000_000
     }
 
     /// A ping at once, outside the heartbeat's own ticks, with its own
@@ -1576,10 +1709,7 @@ public actor StationSession {
         }
         let gen = current.generation
         Self.logger.notice("The network changed; checking the link to the Core")
-        current.pingSentAt = current.pingsAwaitingPong == 0 ? ContinuousClock.now : nil
-        diagnosticPing = diagnosticPingsAwaitingPong == 0
-            ? DiagnosticPing(attemptGeneration: gen, routeID: current.routeId, sentAt: ContinuousClock.now) : nil
-        diagnosticPingsAwaitingPong += 1
+        timePing(&current)
         current.pingsAwaitingPong += 1
         current.linkCheck?.cancel()
         current.linkCheck = clock.schedule(after: Self.linkCheckDeadline) { [weak self] in
@@ -1616,6 +1746,7 @@ public actor StationSession {
         current.heldDeadline?.cancel()
         current.heartbeat?.cancel()
         current.linkCheck?.cancel()
+        current.silence?.timer.cancel()
         current.transport.close()
         attempt = nil
         diagnosticPing = nil

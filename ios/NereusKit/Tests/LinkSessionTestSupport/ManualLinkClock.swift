@@ -64,6 +64,12 @@ public final class ManualLinkClock: LinkClock, @unchecked Sendable {
         lock.withLock { nowMs = max(nowMs, target) }
     }
 
+    /// Time passes with nothing running, as while iOS holds the app
+    /// suspended; what fell due meanwhile runs, late, in the next `advance`.
+    public func suspend(for ms: Int64) {
+        lock.withLock { nowMs += ms }
+    }
+
     private func takeNext(until target: Int64) -> Entry? {
         lock.withLock { () -> Entry? in
             guard let index = entries.indices
