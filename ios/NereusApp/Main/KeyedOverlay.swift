@@ -342,7 +342,9 @@ struct TxNoticeCard: View {
         if case .refused(let refusal) = ptt.state {
             return .refusal(refusal)
         }
-        if case .checkingOff(let reason) = ptt.state {
+        // Why the transmission ended comes before the check that it did,
+        // which PTT itself shows meanwhile.
+        if case .checkingOff(let reason) = ptt.state, ptt.stop == nil {
             return .refusal(TxRefusalInfo(reason: reason))
         }
         if let heldNote, !heldNote.isEmpty {

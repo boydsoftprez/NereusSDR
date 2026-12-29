@@ -69,8 +69,8 @@ import os
 ///
 /// The transmit status (``TransmitStatus``) comes beside
 /// the control connection, which may be stalled. It can confirm a key still
-/// wanted, resolve a stop, or say this device's key is still on. It never
-/// makes a key wanted, and none coming says nothing.
+/// wanted, end one the Core has ended, resolve a stop, or say this device's
+/// key is still on. It never makes a key wanted, and none coming says nothing.
 ///
 /// The link: when it goes while a key is on, PTT says the Core stops
 /// transmitting on its own; when the session is back, PTT is idle and never
@@ -225,6 +225,11 @@ public actor PttController {
     public static let linkLostText = "The Core stops transmitting on its own when the link goes."
     /// PTT's words while a stop is unresolved.
     public static let checkingOffText = "Checking that the radio stopped. PTT comes back by itself."
+    /// The words for a key the Core ended before its own reason has come,
+    /// the Core's own for a stop without one (TransmitStateFacade.cpp, stationText).
+    public static let coreStoppedText = "The Core stopped transmitting."
+    /// The reason those words show under, the Core's own for such a stop.
+    public static let coreStoppedReason = "station"
     /// How long after a stop failed it is sent again.
     public static let stopRepeatInterval: Duration = .seconds(1)
 
@@ -276,6 +281,11 @@ public actor PttController {
     /// not answered it yet: a state report from there may still be about
     /// the key before it, so only a status says that this one ended.
     private var keyAheadOfAnswer = false
+    /// A status has shown the newest key on the air.
+    private var statusSawKey = false
+    /// The epoch of a key a status ended, until the Core's own reason for
+    /// it comes on the control connection.
+    private var reasonAwaited: Int64?
     /// The newest key's command, with that key's generation.
     private var keyCommand: (id: UInt32, generation: Int)?
     /// The newest status taken: its media connection and serial.
@@ -745,6 +755,11 @@ public actor PttController {
             // A stop the last session left unanswered goes at once.
             continueStops()
         } else {
+            if let ended = reasonAwaited {
+                // The next session's first state may bring its reason.
+                keyAtLinkLoss = ended
+                reasonAwaited = nil
+            }
             if snapshot.transmitting {
                 keyAtLinkLoss = keyEpoch ?? Self.unansweredEpoch
                 snapshot.state = .linkLost
@@ -790,6 +805,7 @@ public actor PttController {
         graceTimer?.cancel()
         graceTimer = nil
         unresolvedStops.removeAll()
+        reasonAwaited = nil
         beginStopSession()
         snapshot.state = .idle
         snapshot.keyKind = nil
@@ -841,6 +857,7 @@ public actor PttController {
         }
         statusConnection = next.connection
         statusSerial = next.status.serial
+        endKey(next.status)
         if unresolvedStops.isEmpty {
             confirmKey(next.status)
         } else {
@@ -912,6 +929,8 @@ public actor PttController {
         keyEpoch = nil
         keyCommand = nil
         keyAheadOfAnswer = false
+        statusSawKey = false
+        reasonAwaited = nil
         sawKeyed = false
         earlyStop = nil
         releasedOwn = false
@@ -992,20 +1011,51 @@ public actor PttController {
     /// Only a key still wanted is waiting: one released or stopped is not,
     /// whatever the status says.
     private func confirmKey(_ status: TransmitStatus) {
-        guard let keyCommand, keyCommand.generation == generation, status.commandId == keyCommand.id,
-              status.commandAnswered, status.commandAccepted else {
+        guard snapshot.state == .keying, let keyCommand, keyCommand.generation == generation,
+              status.commandId == keyCommand.id, status.commandAnswered, status.commandAccepted,
+              status.keyed, status.held, status.heldHere, status.keyEpoch != 0 else {
             return
         }
-        if keyAheadOfAnswer, snapshot.state.isKeyed, status.keyEpoch == 0 {
-            // The Core ended it: nothing is on, so nothing is sent.
-            end(notice: nil)
-            followHolder(report)
-            changed()
-        } else if snapshot.state == .keying, status.keyed, status.held, status.heldHere, status.keyEpoch != 0 {
-            keyAheadOfAnswer = true
-            keyAccepted(epoch: Int64(status.keyEpoch))
-            changed()
+        keyAheadOfAnswer = true
+        statusSawKey = true
+        keyAccepted(epoch: Int64(status.keyEpoch))
+        changed()
+    }
+
+    /// A status that says the key on has ended, however it was confirmed:
+    /// the Core read that key or a later command, has answered it, and has
+    /// nothing of this device's on. The key ends here, one stop goes for it,
+    /// and the Core's own words wait for its reason.
+    ///
+    /// The Core keys `tx.key` and TUNE before it answers them, so with that
+    /// key's own answer no epoch means it has ended. It answers two-tone
+    /// first and keys it after a settle, and a later command's status can
+    /// have been overtaken by the key's answer; a starting key looks the
+    /// same in both, so there a status must first have shown it on the air.
+    private func endKey(_ status: TransmitStatus) {
+        guard snapshot.state.isKeyed, let keyCommand, keyCommand.generation == generation,
+              status.commandAnswered, TransmitStatus.isCommand(status.commandId, atOrAfter: keyCommand.id) else {
+            return
         }
+        guard status.keyEpoch == 0 else {
+            statusSawKey = true
+            return
+        }
+        let kind = snapshot.keyKind ?? .ptt
+        let keysBeforeItsAnswer = (kind == .ptt || kind == .tune)
+            && status.commandId == keyCommand.id && status.commandAccepted
+        guard statusSawKey || keysBeforeItsAnswer else {
+            return
+        }
+        Self.logger.info("The Core's transmit status says this key has ended")
+        let epoch = keyEpoch ?? Self.unansweredEpoch
+        // The key's own answer, if it is still to come, needs no other stop.
+        stoppedThrough = keyCommand.id
+        reasonAwaited = epoch
+        localStopSerial -= 1
+        end(notice: TransmitStopNotice(reason: Self.coreStoppedReason, text: Self.coreStoppedText,
+                                       serial: localStopSerial))
+        enqueueOff(Self.offVerb(kind, epoch: epoch), kind: kind)
     }
 
     @discardableResult
@@ -1270,6 +1320,15 @@ public actor PttController {
             return
         }
         guard let last, next.stopSerial != last else {
+            return
+        }
+        if let ended = reasonAwaited, ended <= next.stopEpoch {
+            // The reason for the key a status ended takes the place of the
+            // words shown meanwhile.
+            reasonAwaited = nil
+            if !notice.text.isEmpty {
+                snapshot.stop = notice
+            }
             return
         }
         switch snapshot.state {

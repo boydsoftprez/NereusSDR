@@ -121,6 +121,17 @@ import Testing
         return rig
     }
 
+    /// Whether the Core has had `count` keying commands before long.
+    static func sent(_ count: Int, by rig: Rig) async -> Bool {
+        for _ in 0..<20_000 {
+            if await rig.core.sent.count >= count {
+                return true
+            }
+            await Task.yield()
+        }
+        return false
+    }
+
     /// Sends what the Core repeats, serials rising, until `done` holds.
     static func repeatStatus(_ rig: Rig, from serial: UInt64, connection: UInt64 = 1, command: UInt32,
                              keyEpoch: UInt32 = 0, until done: () async -> Bool) async -> Bool {
@@ -280,10 +291,162 @@ import Testing
         earlier.keyed = false
         await rig.ptt.update(earlier)
         #expect(await rig.ptt.state.isKeyed)
-        // The Core's status says when it did end; nothing is sent for it.
+        // The Core's status says when it did end, and one stop goes for it.
         await rig.ptt.update(Self.report(30_000, command: 420))
+        #expect(await rig.ptt.state.stopUnconfirmed)
+        #expect(await Self.sent(2, by: rig))
+        #expect(await rig.core.verbs == [.key(trigger: "screen"), .unkey(epoch: 9)])
+        // The key's own late answer sends no second stop, and the Core's
+        // answer to the first brings PTT back.
+        await rig.core.endStall()
+        await rig.ptt.settle()
+        #expect(await rig.core.sent.count == 2)
         #expect(await rig.ptt.state == .idle)
+    }
+
+    // MARK: The Core ends a key
+
+    /// A key on by its ordinary answer (command 420, epoch 1), and then the
+    /// control connection held up.
+    static func keyedThenHeldUp(_ kind: PttController.KeyKind = .ptt) async -> Rig {
+        let rig = Rig()
+        await rig.connected()
+        if kind == .twoTone {
+            await rig.ptt.setTwoTone(true)
+        } else {
+            await rig.ptt.tap()
+        }
+        await rig.ptt.settle()
+        #expect(await rig.ptt.state.isKeyed)
+        await rig.core.stall(on: rig.clock)
+        return rig
+    }
+
+    /// The Core stops an ordinary key while the control connection is held
+    /// up: the phone shows it off, sends one stop and no key, and shows the
+    /// Core's own reason, once, when it comes.
+    @Test func theCoreEndingAnOrdinaryKeyShowsAtOnceAndItsReasonLater() async {
+        let rig = await Self.keyedThenHeldUp()
+        await rig.ptt.update(Self.report(1, command: 420, keyEpoch: 1))
+        #expect(await rig.ptt.state.isKeyed)
+        await rig.ptt.update(Self.report(2, command: 420))
+        #expect(await rig.ptt.state == .checkingOff(reason: PttController.checkingOffText))
+        #expect(await !rig.ptt.snapshot.transmitting)
+        #expect(await !rig.ptt.snapshot.keepaliveRunning)
+        #expect(await !rig.ptt.snapshot.microphoneWanted)
+        #expect(await rig.ptt.snapshot.stop?.text == PttController.coreStoppedText)
+        #expect(await Self.sent(2, by: rig))
+        // Later ones like it change nothing, and the status resolves the stop.
+        await rig.ptt.update(Self.report(3, command: 420))
+        #expect(await rig.core.verbs == [.key(trigger: "screen"), .unkey(epoch: 1)])
+        #expect(await Self.repeatStatus(rig, from: 4, command: 421) { await rig.ptt.state == .idle })
+        #expect(await rig.ptt.snapshot.stop?.text == PttController.coreStoppedText)
+        await rig.core.endStall()
+        await rig.ptt.settle()
+        await rig.ptt.update(PttControllerTests.stop(serial: 1, epoch: 1))
+        #expect(await rig.ptt.snapshot.stop == TransmitStopNotice(
+            reason: "timeOut", text: PttControllerTests.stopText, serial: 1))
+        // Dismissed, the same stop does not come back.
+        await rig.ptt.dismissNotice()
+        await rig.ptt.update(PttControllerTests.stop(serial: 1, epoch: 1))
+        #expect(await rig.ptt.snapshot.stop == nil)
+        #expect(await rig.ptt.state == .idle)
+        #expect(await rig.core.sent.count == 2)
+        #expect(await rig.keysSent == 1)
+    }
+
+    /// The reason that comes first ends the key as ever: the status after it
+    /// adds no words and sends nothing.
+    @Test func aStatusAfterTheCoresReasonAddsNothing() async {
+        let rig = await Self.keyedThenHeldUp()
+        await rig.ptt.update(PttControllerTests.stop(serial: 1, epoch: 1))
+        await rig.ptt.update(Self.report(1, command: 420))
+        #expect(await rig.ptt.state == .idle)
+        #expect(await rig.ptt.snapshot.stop?.text == PttControllerTests.stopText)
         #expect(await rig.core.sent.count == 1)
+    }
+
+    /// The reason of an ended key that comes once the next key is on is the
+    /// old key's: it neither ends the new key nor shows.
+    @Test func aLateReasonDoesNotTouchTheNextKey() async {
+        let rig = await Self.keyedThenHeldUp()
+        await rig.core.endStall()
+        await rig.ptt.update(Self.report(1, command: 420))
+        await rig.ptt.settle()
+        await rig.ptt.tap()
+        await rig.ptt.settle()
+        #expect(await rig.ptt.state.isKeyed)
+        await rig.ptt.update(PttControllerTests.stop(serial: 1, epoch: 1))
+        #expect(await rig.ptt.state.isKeyed)
+        #expect(await rig.ptt.snapshot.stop == nil)
+    }
+
+    /// The link goes before the reason has come: the next session's first
+    /// state report brings it.
+    @Test func theReasonComesWithTheNextSessionWhenTheLinkGoes() async {
+        let rig = await Self.keyedThenHeldUp()
+        await rig.ptt.update(Self.report(1, command: 420))
+        #expect(await Self.sent(2, by: rig))
+        await rig.core.endStall()
+        await rig.ptt.linkChanged(up: false)
+        await rig.ptt.linkChanged(up: true)
+        await rig.ptt.update(PttControllerTests.stop(serial: 1, epoch: 1))
+        await rig.ptt.settle()
+        #expect(await rig.ptt.state == .idle)
+        #expect(await rig.ptt.snapshot.stop?.text == PttControllerTests.stopText)
+        #expect(await rig.keysSent == 1)
+    }
+
+    @Test func aStatusFromBeforeTheKeyOrAnotherConnectionDoesNotEndIt() async {
+        let rig = await Self.keyedThenHeldUp()
+        await rig.ptt.update(Self.report(10, connection: 2, command: 420, keyEpoch: 1))
+        await rig.ptt.update(Self.report(9, connection: 2, command: 420))
+        await rig.ptt.update(Self.report(10, connection: 2, command: 420))
+        await rig.ptt.update(Self.report(99, connection: 1, command: 420))
+        await rig.ptt.update(Self.report(11, connection: 2, command: 419))
+        await rig.ptt.update(Self.report(12, connection: 2, command: 0))
+        await rig.ptt.update(Self.report(13, connection: 2, command: 420, answered: false))
+        // Another device's end-of-over tail, before the Core read this key.
+        var tail = Self.report(14, connection: 2, command: 419, heldByOther: true)
+        tail.status.keyed = true
+        tail.status.endOfOverTail = true
+        await rig.ptt.update(tail)
+        #expect(await rig.ptt.state.isKeyed)
+        // And none at all for a while.
+        await rig.pass(seconds: 7)
+        #expect(await rig.ptt.state.isKeyed)
+        #expect(await rig.ptt.snapshot.stop == nil)
+        #expect(await rig.core.sent.count == 1)
+        // A later command of this session says it as well.
+        await rig.ptt.update(Self.report(15, connection: 2, command: 425))
+        #expect(await !rig.ptt.state.isKeyed)
+    }
+
+    /// The Core answers two-tone before it keys, so a status can say answered
+    /// and accepted with no key epoch while a good one is starting. It ends
+    /// only once a status has shown it on the air.
+    @Test func anEarlyStatusDoesNotDropATwoToneThatIsStarting() async {
+        let rig = await Self.keyedThenHeldUp(.twoTone)
+        await rig.ptt.update(Self.report(1, command: 420))
+        await rig.ptt.update(Self.report(2, command: 420))
+        #expect(await rig.ptt.state.isKeyed)
+        await rig.ptt.update(Self.report(3, command: 420, keyEpoch: 1))
+        #expect(await rig.ptt.state.isKeyed)
+        #expect(await rig.core.sent.count == 1)
+        await rig.ptt.update(Self.report(4, command: 420))
+        #expect(await !rig.ptt.state.isKeyed)
+        #expect(await Self.sent(2, by: rig))
+        #expect(await rig.core.verbs == [.twoTone(on: true), .twoTone(on: false)])
+    }
+
+    /// A voice key's or TUNE's epoch is there before the Core answers it, so
+    /// the first status after a gap can say that it has ended.
+    @Test func theFirstStatusHeardCanEndAnOrdinaryKey() async {
+        let rig = await Self.keyedThenHeldUp()
+        await rig.ptt.update(Self.report(50, command: 420))
+        #expect(await !rig.ptt.state.isKeyed)
+        #expect(await Self.sent(2, by: rig))
+        #expect(await rig.keysSent == 1)
     }
 
     @Test func onlyThatKeysStatusConfirmsIt() async {
