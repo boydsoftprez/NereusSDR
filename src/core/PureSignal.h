@@ -284,11 +284,19 @@ public:
     // Tighter window than IsFeedbackLevelOK (`<= 256`).  Used by Codex Fix
     // E's single-cal retry branch (PSForm.cs:692 [v2.10.3.13]) to decide
     // whether the converged FB landed in the calcc happy-path band; if not,
-    // retry up to 5 times before giving up.
-    bool isFeedbackLevelOKRange() const noexcept {
-        const int fb = m_feedbackLevel.load();
-        return fb > 128 && fb <= 181;
-    }
+    // retry up to 5 times before giving up.  An optional per-radio feedback
+    // target offset scales this window with the Auto-Attenuate target.
+    bool isFeedbackLevelOKRange() const noexcept;
+
+    // Optional Auto-Attenuate feedback-target offset.  Stock Thetis uses
+    // target 152.293 and the fixed 181/128/90 feedback thresholds (Richard
+    // Samphire MW0LGE / Thetis contributors).  The opt-in per-radio offset
+    // follows Yurij (EU2AV)'s Anvelina Pro 3 feedback-target experiment and
+    // scales the target by 10^(-dB/20) only when enabled; 0 dB is stock.
+    int feedbackTargetOffsetDb() const noexcept;
+    double feedbackTargetLevel() const noexcept;
+    double feedbackThresholdScale() const noexcept;
+    static double feedbackZoneScaleForOffset(int offsetDb) noexcept;
 
     // From Thetis PSForm.cs:1103-1105 [v2.10.3.13]:
     //   public static int CalibrationCount { get { return _info[5]; } }

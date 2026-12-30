@@ -42,6 +42,8 @@ void TestPs3SettingsPersistence::defaultsMatchPs3Contract()
     QCOMPARE(settings.requestedTxDelayNs(), 150.0);
     QCOMPARE(settings.hardwarePeakOverrideEnabled(), false);
     QCOMPARE(settings.hardwarePeakOverride(), 0.0);
+    QCOMPARE(settings.feedbackTargetOffsetOverrideEnabled(), false);
+    QCOMPARE(settings.feedbackTargetOffsetDb(), 0);
 }
 
 void TestPs3SettingsPersistence::allAcceptedValuesRoundTripPerRadio()
@@ -58,6 +60,8 @@ void TestPs3SettingsPersistence::allAcceptedValuesRoundTripPerRadio()
     requested.requestedTxDelayNs = 123456.5;
     requested.hardwarePeakOverrideEnabled = true;
     requested.hardwarePeakOverride = 0.4125;
+    requested.feedbackTargetOffsetOverrideEnabled = true;
+    requested.feedbackTargetOffsetDb = 7;
     QVERIFY(settings.apply(requested));
     QVERIFY(settings.save());
     auto& app = AppSettings::instance();
@@ -96,8 +100,17 @@ void TestPs3SettingsPersistence::invalidEditRejectsWholeCandidate()
     invalid.moxDelaySeconds = 1.1;
     QVERIFY(!settings.apply(invalid));
     QCOMPARE(rejected.count(), 2);
+    auto badOffset = accepted;
+    badOffset.feedbackTargetOffsetDb = 21;
+    QVERIFY(!settings.apply(badOffset));
+    QCOMPARE(rejected.count(), 3);
+    badOffset.feedbackTargetOffsetDb = -1;
+    QVERIFY(!settings.apply(badOffset));
+    QCOMPARE(rejected.count(), 4);
+
     auto atMaximum = accepted;
     atMaximum.moxDelaySeconds = 1.0;
+    atMaximum.feedbackTargetOffsetDb = 20;
     QVERIFY(settings.apply(atMaximum));
     QVERIFY(settings.apply(accepted));
 

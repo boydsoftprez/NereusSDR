@@ -219,6 +219,8 @@ private slots:
     void onAutoCalEnabledToggled(bool on);
     void onRunCalibrationProcessingToggled(bool on);
     void onHardwarePeakOverrideToggled(bool on);
+    void onFeedbackTargetOverrideToggled(bool on);
+    void onFeedbackTargetOffsetChanged(int v);
     void onLoopbackToggled(bool on);
     void onShow2ToneMeasurementsToggled(bool on);
 
@@ -300,6 +302,8 @@ private:
     QCheckBox* m_chkAutoCalEnabled{nullptr};
     QCheckBox* m_chkRunCalibrationProcessing{nullptr};
     QCheckBox* m_chkHardwarePeakOverride{nullptr};
+    QCheckBox* m_chkFeedbackTargetOverride{nullptr};
+    QSpinBox*  m_spinFeedbackTargetOffset{nullptr};
 
     // Timing
     QDoubleSpinBox* m_spinMoxDelay{nullptr}; // PSForm.designer.cs:344-373 udPSMoxDelay

@@ -168,6 +168,9 @@ public:
     void setFeedbackLevel(int level);     // 0..255
     void setInvertRedBlue(bool on);
     void setHideFeedback(bool on);
+    // Scale feedback zone thresholds with the effective feedback target
+    // (1.0 = stock 90/128/181 zones).
+    void setFeedbackZoneScale(double scale);
 
     // Atomic feedback/applied-state update. Calibration-count changes are
     // informational: they never suppress a fresh reading during collection.
@@ -247,6 +250,7 @@ private:
     bool m_invertRedBlue{false};
     bool m_hideFeedback{false};
     bool m_useSmallFonts{false};
+    double m_feedbackZoneScale{1.0};
 
 };
 
