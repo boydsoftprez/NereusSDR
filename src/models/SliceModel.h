@@ -377,6 +377,7 @@
 #include "core/WdspTypes.h"
 #include "core/dsp/NnrSettings.h"
 #include "core/dsp/RxLeveler.h"
+#include "core/dsp/RxNoiseFloor.h"
 
 #include <QByteArray>
 #include <QList>
@@ -1045,6 +1046,17 @@ public:
     /// each meter tick; a remote window reads the mirrored value.
     double rxLevelerGainDb() const { return m_rxLevelerGainDb; }
     void setRxLevelerGainDb(double dB);
+
+    // Receive noise-floor mode (receive only): look-ahead downward
+    // expander on the local RX audio plus the same floor shaping for the
+    // panadapter and S-meter. Plain C++ accessors rather than wire
+    // properties; saved per receiver with additive settings keys.
+    bool rxNoiseFloorEnabled() const { return m_rxNoiseFloorEnabled; }
+    void setRxNoiseFloorEnabled(bool on);
+    int rxNoiseFloorDepthDb() const { return m_rxNoiseFloorDepthDb; }
+    void setRxNoiseFloorDepthDb(int dB);
+    int rxNoiseFloorThresholdDb() const { return m_rxNoiseFloorThresholdDb; }
+    void setRxNoiseFloorThresholdDb(int dB);
 
     // ---- Tuning step ----
 
@@ -2017,6 +2029,9 @@ signals:
     void rxLevelerReleaseMsChanged(int ms);
     void rxLevelerMaxCutDbChanged(int dB);
     void rxLevelerGainDbChanged(double dB);
+    void rxNoiseFloorEnabledChanged(bool on);
+    void rxNoiseFloorDepthDbChanged(int dB);
+    void rxNoiseFloorThresholdDbChanged(int dB);
     void stepHzChanged(int hz);
     void afGainChanged(int gain);
     void rfGainChanged(int gain);
@@ -2257,6 +2272,10 @@ private:
     int m_rxLevelerReleaseMs{RxLeveler::kAutoReleaseMs};
     int m_rxLevelerMaxCutDb{RxLeveler::kAutoMaxCutDb};
     double m_rxLevelerGainDb{0.0};
+    // Receive noise-floor mode (receive only). Off by default.
+    bool m_rxNoiseFloorEnabled{false};
+    int m_rxNoiseFloorDepthDb{RxNoiseFloor::kDefaultDepthDb};
+    int m_rxNoiseFloorThresholdDb{RxNoiseFloor::kDefaultThresholdDb};
     // From Thetis console.cs:1984 [v2.10.3.15]: Thetis starts at tune_step_index = 2 (10 Hz).
     int     m_stepHz{100};               // kTuneStepList[5]; NereusSDR default kept pending maintainer review
     int     m_afGain{50};                // 0-100, maps to 0.0-1.0 volume

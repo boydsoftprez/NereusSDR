@@ -1156,6 +1156,7 @@ set(CORE_SOURCES
     src/core/mmio/SerialEndpointWorker.cpp
     src/core/RxChannel.cpp
     src/core/dsp/RxLeveler.cpp
+    src/core/dsp/RxNoiseFloor.cpp
     src/core/dsp/RxPassbandVoice.cpp
     src/core/dsp/RxStationGate.cpp
     src/core/TxChannel.cpp

@@ -10646,6 +10646,47 @@ void MainWindow::wireSpectrumSliceControls(SpectrumWidget* sw,
     }
     refreshStep();
 
+    // Receive noise-floor mode display follows this pan's slice. The audio
+    // gate itself runs in AudioEngine from RadioModel; this only passes the
+    // chosen depth/threshold to the panadapter trace shaping.
+    const auto refreshNoiseFloor = [this, sw, panId]() {
+        if (m_shuttingDown) { return; }
+        const SliceModel* slice = sliceForPan(panId);
+        sw->setRxNoiseFloorDisplay(
+            slice && slice->rxNoiseFloorEnabled(),
+            slice ? slice->rxNoiseFloorDepthDb() : 0,
+            slice ? slice->rxNoiseFloorThresholdDb() : 6);
+    };
+    const auto watchNoiseFloor = [this, sw, refreshNoiseFloor](int sliceId) {
+        if (m_shuttingDown || !m_radioModel) { return; }
+        if (SliceModel* slice = m_radioModel->sliceById(sliceId)) {
+            connect(slice, &SliceModel::rxNoiseFloorEnabledChanged, sw,
+                    [refreshNoiseFloor](bool) { refreshNoiseFloor(); });
+            connect(slice, &SliceModel::rxNoiseFloorDepthDbChanged, sw,
+                    [refreshNoiseFloor](int) { refreshNoiseFloor(); });
+            connect(slice, &SliceModel::rxNoiseFloorThresholdDbChanged, sw,
+                    [refreshNoiseFloor](int) { refreshNoiseFloor(); });
+        }
+        refreshNoiseFloor();
+    };
+    for (SliceModel* slice : m_radioModel->slices()) {
+        if (slice) { watchNoiseFloor(slice->sliceIndex()); }
+    }
+    connect(m_radioModel, &RadioModel::sliceAdded, sw, watchNoiseFloor);
+    connect(m_radioModel, &RadioModel::sliceRemoved, sw,
+            [refreshNoiseFloor](int) { refreshNoiseFloor(); });
+    connect(m_radioModel, &RadioModel::sliceStateRestored, sw,
+            [refreshNoiseFloor](int) { refreshNoiseFloor(); });
+    connect(m_radioModel, &RadioModel::activeSliceChanged, sw,
+            [refreshNoiseFloor](int) { refreshNoiseFloor(); });
+    connect(m_radioModel, &RadioModel::currentRadioChanged, sw,
+            [refreshNoiseFloor](const RadioInfo&) { refreshNoiseFloor(); });
+    if (PanadapterApplet* applet = m_panStack ? m_panStack->panadapter(panId) : nullptr) {
+        connect(applet, &PanadapterApplet::activeSliceChanged, sw,
+                [refreshNoiseFloor](const QString&, int) { refreshNoiseFloor(); });
+    }
+    refreshNoiseFloor();
+
     // Recording plan Task 24: rewind on this pan's waterfall, for the slice
     // it tunes (resolved on each use, as the handlers below are).
     if (sw->findChild<DsrRewindLink*>(QStringLiteral("DsrRewindLink"), Qt::FindDirectChildrenOnly) == nullptr) {

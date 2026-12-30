@@ -893,6 +893,52 @@ RxLevelerParams AudioEngine::sliceRxLeveler(int sliceId) const noexcept
     return p;
 }
 
+void AudioEngine::setSliceRxNoiseFloor(int sliceId,
+                                       const RxNoiseFloorParams& params) noexcept
+{
+    if (sliceId < 0 || sliceId >= kMaxSliceAudioViews) {
+        return;
+    }
+    m_sliceRxNoiseFloor[static_cast<size_t>(sliceId)].store(
+        params.pack(), std::memory_order_release);
+}
+
+double AudioEngine::sliceRxNoiseFloorGainDb(int sliceId) const noexcept
+{
+    if (sliceId < 0 || sliceId >= kMaxSliceAudioViews) {
+        return 0.0;
+    }
+    return m_rxNoiseFloors[static_cast<size_t>(sliceId)].gainDb();
+}
+
+RxNoiseFloorParams AudioEngine::sliceRxNoiseFloor(int sliceId) const noexcept
+{
+    if (sliceId < 0 || sliceId >= kMaxSliceAudioViews) {
+        return RxNoiseFloorParams{};
+    }
+    return RxNoiseFloorParams::unpack(
+        m_sliceRxNoiseFloor[static_cast<size_t>(sliceId)].load(std::memory_order_acquire));
+}
+
+void AudioEngine::seedSliceRxNoiseFloorBand(int sliceId, int band,
+                                            double floorDb) noexcept
+{
+    if (sliceId < 0 || sliceId >= kMaxSliceAudioViews) {
+        return;
+    }
+    m_rxNoiseFloors[static_cast<size_t>(sliceId)].seedBandFloorDb(band, floorDb);
+}
+
+bool AudioEngine::sliceRxNoiseFloorBandFloor(int sliceId, int band,
+                                             double& floorDb) const noexcept
+{
+    if (sliceId < 0 || sliceId >= kMaxSliceAudioViews) {
+        return false;
+    }
+    return m_rxNoiseFloors[static_cast<size_t>(sliceId)]
+        .savedBandFloorDb(band, floorDb);
+}
+
 #if defined(Q_OS_LINUX)
 void AudioEngine::rescanLinuxBackend()
 {
@@ -4600,6 +4646,7 @@ void AudioEngine::rxBlockReady(int sliceId, const float* samples, int frames)
         // slice transmits, keeping the hiss it learned (cheap: a few
         // stores, no lock).
         m_rxLevelers[static_cast<size_t>(sliceId)].resetForTransmit();
+        m_rxNoiseFloors[static_cast<size_t>(sliceId)].resetForTransmit();
         // Remote-window parity Task 32: nothing of this slice is queued,
         // but while no other slice is a barrier member its call drains the
         // mix, so MON (the transmit monitor, an opportunistic slot that
@@ -4652,22 +4699,39 @@ void AudioEngine::rxBlockReady(int sliceId, const float* samples, int frames)
         rxLeveler.startOver();      // the gain lets go at its rates, no step
         resetSeen = leveler.resetCount;
     }
+    RxNoiseFloorParams noiseFloor = RxNoiseFloorParams::unpack(
+        m_sliceRxNoiseFloor[static_cast<size_t>(sliceId)].load(std::memory_order_acquire));
+    RxNoiseFloor& rxNoiseFloor = m_rxNoiseFloors[static_cast<size_t>(sliceId)];
     // The scratch is sized off this thread with the mix scratch; a larger
-    // block is leveled and queued a scratch at a time.
+    // block is processed and queued a scratch at a time.
     const int chunkMax = std::min(m_mixScratchFrames.load(std::memory_order_seq_cst),
                                   static_cast<int>(m_rxLevelerScratch.size() / 2));
     const bool leveled = leveler.on && chunkMax > 0;
-    if (!leveled) {
+    const bool gated = noiseFloor.on && noiseFloor.depthDb > 0 && chunkMax > 0;
+    const bool processed = leveled || gated;
+    if (!processed) {
         rxLeveler.process(nullptr, 0, kMasterMixSampleRateHz, RxLevelerParams{});  // resets once
+        rxNoiseFloor.process(nullptr, 0, kMasterMixSampleRateHz, RxNoiseFloorParams{});
         m_masterMix.accumulate(sliceId, samples, frames, slice.muted,
                                toHeadphones, slice.afGain);
     } else {
+        if (!leveled) {
+            rxLeveler.process(nullptr, 0, kMasterMixSampleRateHz, RxLevelerParams{});
+        }
+        if (!gated) {
+            rxNoiseFloor.process(nullptr, 0, kMasterMixSampleRateHz, RxNoiseFloorParams{});
+        }
         for (int done = 0; done < frames;) {
             const int n = std::min(chunkMax, frames - done);
             float* copy = m_rxLevelerScratch.data();
             std::copy(samples + static_cast<std::ptrdiff_t>(done) * 2,
                       samples + static_cast<std::ptrdiff_t>(done + n) * 2, copy);
-            rxLeveler.process(copy, n, kMasterMixSampleRateHz, leveler);
+            if (leveled) {
+                rxLeveler.process(copy, n, kMasterMixSampleRateHz, leveler);
+            }
+            if (gated) {
+                rxNoiseFloor.process(copy, n, kMasterMixSampleRateHz, noiseFloor);
+            }
             m_masterMix.accumulate(sliceId, copy, n, slice.muted,
                                    toHeadphones, slice.afGain);
             m_antiVoxMix.accumulate(sliceId, copy, n, slice.muted,
@@ -4700,8 +4764,8 @@ void AudioEngine::rxBlockReady(int sliceId, const float* samples, int frames)
     // nothing, since its audio is not in the room either.
     //
     // Slice control plan Task 6: at the AF level, as the speakers hear it.
-    // (The leveled path above has queued anti-VOX with the leveled copy.)
-    if (!leveled) {
+    // (The leveled/gated path above has queued anti-VOX with its copy.)
+    if (!processed) {
         m_antiVoxMix.accumulate(sliceId, samples, frames, slice.muted,
                                 toHeadphones, slice.afGain);
     }

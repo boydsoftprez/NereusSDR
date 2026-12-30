@@ -122,6 +122,7 @@ mw0lge@grange-lane.co.uk
 // Richard Samphire can be reached by email at :  mw0lge@grange-lane.co.uk                    //
 //============================================================================================//
 
+#include <QHash>
 #include <QObject>
 #include <QPointer>
 #include <QTimer>
@@ -221,6 +222,18 @@ private:
 
     std::function<MeterSource()> m_sourceSelector;
     std::function<double(const SliceModel*)> m_maxBinSource;
+    // Per-slice-and-band quiet S-meter levels used by the receive noise-floor
+    // display shaping; persisted as additive RxNoiseFloor/ settings keys.
+    // Peak and average noise sit at different levels, so each source tracks
+    // its own floor. The band in the key keeps each band's learned baseline;
+    // the live floor still adapts within the band for time-of-day and
+    // band-opening changes.
+    QHash<qint64, double> m_meterPeakFloorDbm;
+    QHash<qint64, double> m_meterAverageFloorDbm;
+    QHash<int, int> m_meterLastBand;
+    QHash<int, double> m_meterLastBandwidthHz;
+    QHash<int, double> m_meterRelearnLeftSec;
+    QHash<qint64, qint64> m_meterLastPersistMs;
 };
 
 } // namespace NereusSDR

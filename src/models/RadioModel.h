@@ -5443,6 +5443,10 @@ public:
     // ADC it is on (sliceAdcIndex / adcForStream).
     double rxMeterOffsetDbForSlice(int sliceId) const;
     double rxMeterOffsetDbForStream(int stream) const;
+    // RxStationGate's verdict for a local receiver: a station shows above
+    // its quiet level. Used by RX Noise Floor floor tracking so a carrier
+    // is never learned as noise while a band noise rise is still followed.
+    bool rxStationPresent(int sliceId) const;
     // The meter cal term of the receive calibration: Setup's value
     // (RX1_MeterCalOffsetDb) or the radio's factory default.
     double rxMeterCalOffsetDb() const;
@@ -8962,6 +8966,10 @@ private:
     // from the tracks, which go with their slice: a reused id still moves on.
     QHash<int, int> m_rxLevelerResetCounts;
     QElapsedTimer m_rxLevelerClock;
+    // Receive Noise Floor per-band audio floors persisted as additive
+    // RxNoiseFloor/Slice<N>/Band<B>/AudioFloorDbfs settings keys.
+    QSet<int> m_rxNoiseFloorBandsSeeded;
+    QElapsedTimer m_rxNoiseFloorSaveClock;
     // RADE gaps (2026-09-30): the slices in RADE mode (bit n for id n), and
     // their hand-off to the DSP worker (RxDspWorker::setRadeModeSlices).
     // Main thread; called from publishSliceAudioView, on each slice's mode

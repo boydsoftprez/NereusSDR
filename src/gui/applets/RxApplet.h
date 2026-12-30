@@ -431,6 +431,7 @@ private:
     void pushStateToCopies();
     void showRxAntennaMenu(QPushButton* anchor);
     void showTxAntennaMenu(QPushButton* anchor);
+    void showNflPopup(const QPoint& globalPos);
     void wireAntennasSection(RxAntennasSection* section);
     void wireModeSection(RxModeSection* section);
     void selectModeFrom(QComboBox* combo);
@@ -556,6 +557,11 @@ private:
     // Control 14: Squelch
     QPushButton* m_sqlBtn      = nullptr;
     QSlider*     m_sqlSlider   = nullptr;
+
+    // Receive noise-floor mode (receive only): NFL toggle + lowering depth.
+    // Threshold is in Setup > DSP > AGC/ALC alongside the depth.
+    QPushButton* m_nflToggle    = nullptr;
+    QSpinBox*    m_nflDepthSpin = nullptr;
 
     // ATT/S-ATT row (between Squelch and AGC)
     QLabel*         m_attLabel{nullptr};

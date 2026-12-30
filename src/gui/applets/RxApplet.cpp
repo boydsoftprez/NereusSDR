@@ -264,6 +264,7 @@
 //============================================================================================//
 
 #include "RxApplet.h"
+#include "core/dsp/RxNoiseFloor.h"
 #include "RxControlSections.h"
 #include "gui/ScopedChildWidget.h"
 #include "gui/styles/RequestedStyleSheet.h"
@@ -293,6 +294,7 @@
 #include "gui/styles/PopupMenuStyle.h"
 #include "gui/widgets/AppIcon.h"
 #include "gui/widgets/FilterPassbandWidget.h"
+#include "gui/widgets/DspParamPopup.h"
 #include "gui/widgets/VfoWidget.h"  // VfoWidget::sliceColor — shared slice palette
 #include "models/PanadapterModel.h"
 #include "models/FilterPresetStore.h"
@@ -1169,6 +1171,53 @@ void RxApplet::buildUi()
         rightCol->addLayout(row);
     }
 
+    // Receive noise-floor mode (receive only). NFL toggles the look-ahead
+    // expander and the display floor shaping; the spin sets how far the
+    // noise floor is lowered. Threshold lives in Setup > DSP > AGC/ALC.
+    {
+        auto* row = new QHBoxLayout;
+        row->setSpacing(4);
+        m_nflToggle = greenToggle(QStringLiteral("NFL"), 52, 20);
+        m_nflToggle->setToolTip(QStringLiteral(
+            "RX Noise Floor (receive only): lowers the receive noise floor by the "
+            "selected depth and restores full audio when a signal is present. "
+            "Shows on the panadapter and S-meter too. Right-click for quick "
+            "depth/threshold settings."));
+        m_nflToggle->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(m_nflToggle, &QWidget::customContextMenuRequested, this,
+                [this](const QPoint& pos) {
+            showNflPopup(m_nflToggle->mapToGlobal(pos));
+        });
+        connect(m_nflToggle, &QPushButton::toggled, this, [this](bool on) {
+            if (m_updatingFromModel || !m_slice || isListening()) { return; }
+            m_slice->setRxNoiseFloorEnabled(on);
+        });
+        m_nflToggle->setEnabled(false);
+        row->addWidget(m_nflToggle);
+
+        m_nflDepthSpin = new QSpinBox(this);
+        m_nflDepthSpin->setRange(RxNoiseFloor::kDepthMinDb, RxNoiseFloor::kDepthMaxDb);
+        m_nflDepthSpin->setSingleStep(1);
+        m_nflDepthSpin->setSuffix(QStringLiteral(" dB"));
+        m_nflDepthSpin->setValue(RxNoiseFloor::kDefaultDepthDb);
+        m_nflDepthSpin->setFixedHeight(20);
+        m_nflDepthSpin->setToolTip(QStringLiteral(
+            "How far the receive noise floor is lowered while no signal is present."));
+        m_nflDepthSpin->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(m_nflDepthSpin, &QWidget::customContextMenuRequested, this,
+                [this](const QPoint& pos) {
+            showNflPopup(m_nflDepthSpin->mapToGlobal(pos));
+        });
+        connect(m_nflDepthSpin, QOverload<int>::of(&QSpinBox::valueChanged),
+                this, [this](int dB) {
+            if (m_updatingFromModel || !m_slice || isListening()) { return; }
+            m_slice->setRxNoiseFloorDepthDb(dB);
+        });
+        m_nflDepthSpin->setEnabled(false);
+        row->addWidget(m_nflDepthSpin, 1);
+        rightCol->addLayout(row);
+    }
+
     // NB controls intentionally absent from RxApplet per strict Thetis parity:
     // Thetis never puts NB controls on a per-slice applet. The valid Thetis
     // surfaces are (1) chkNB tri-state on the VFO flag, (2) Setup → DSP →
@@ -1801,6 +1850,7 @@ QList<QWidget*> RxApplet::listeningHeldControls() const
     QList<QWidget*> held{
         m_lockBtn, m_rxAntBtn, m_txAntBtn, m_modeCombo, m_stepDown, m_stepUp,
         m_filterPassband, m_panSlider, m_sqlBtn, m_sqlSlider,
+        m_nflToggle, m_nflDepthSpin,
         m_agcCombo, m_agcTSlider, m_agcAutoLabel,
         m_ritOnBtn, m_ritZero, m_ritMinus, m_ritPlus,
         m_xitOnBtn, m_xitZero, m_xitMinus, m_xitPlus,
@@ -2182,6 +2232,16 @@ void RxApplet::syncFromModel()
     if (!m_slice) { return; }
 
     m_updatingFromModel = true;
+    if (m_nflToggle) {
+        QSignalBlocker b(m_nflToggle);
+        m_nflToggle->setChecked(m_slice->rxNoiseFloorEnabled());
+        if (!isListening()) { m_nflToggle->setEnabled(true); }
+    }
+    if (m_nflDepthSpin) {
+        QSignalBlocker b(m_nflDepthSpin);
+        m_nflDepthSpin->setValue(m_slice->rxNoiseFloorDepthDb());
+        if (!isListening()) { m_nflDepthSpin->setEnabled(true); }
+    }
 
     // Mode combo
     syncModeChoice();
@@ -2325,6 +2385,19 @@ void RxApplet::connectSlice(SliceModel* s)
         QSignalBlocker bl(m_sqlSlider);
         m_sqlSlider->setValue(qRound(thresh));
         pushStateToCopies();
+    });
+    // Receive noise-floor mode controls stay in step with model changes.
+    connect(s, &SliceModel::rxNoiseFloorEnabledChanged, this, [this](bool on) {
+        if (m_nflToggle) {
+            QSignalBlocker bl(m_nflToggle);
+            m_nflToggle->setChecked(on);
+        }
+    });
+    connect(s, &SliceModel::rxNoiseFloorDepthDbChanged, this, [this](int dB) {
+        if (m_nflDepthSpin) {
+            QSignalBlocker bl(m_nflDepthSpin);
+            m_nflDepthSpin->setValue(dB);
+        }
     });
 
     // AGC-T slider model→UI sync (§B1 fix-up).
@@ -2682,6 +2755,51 @@ void RxApplet::populateAntennaButtons(Band band)
         m_slice->setRxAntenna(rxLabel);
     }
     pushStateToCopies();
+}
+
+void RxApplet::showNflPopup(const QPoint& globalPos)
+{
+    if (!m_slice || isListening()) { return; }
+    auto* popup = new DspParamPopup(this);
+    const QPointer<SliceModel> slice = m_slice;
+    const auto formatDb = [](int dB) {
+        return QString::number(dB) + QStringLiteral(" dB");
+    };
+
+    popup->addCheckbox(
+        QStringLiteral("Enable RX Noise Floor (receive only)"),
+        slice->rxNoiseFloorEnabled(),
+        [slice](bool on) {
+            if (slice) { slice->setRxNoiseFloorEnabled(on); }
+        });
+    popup->addSlider(
+        QStringLiteral("Lower noise floor"),
+        RxNoiseFloor::kDepthMinDb, RxNoiseFloor::kDepthMaxDb,
+        slice->rxNoiseFloorDepthDb(), formatDb,
+        [slice](int dB) {
+            if (slice) { slice->setRxNoiseFloorDepthDb(dB); }
+        },
+        QStringLiteral("How far the noise floor is lowered, on the audio, "
+                       "panadapter and S-meter."),
+        RxNoiseFloor::kDefaultDepthDb);
+    popup->addSlider(
+        QStringLiteral("Signal threshold"),
+        RxNoiseFloor::kThresholdMinDb, RxNoiseFloor::kThresholdMaxDb,
+        slice->rxNoiseFloorThresholdDb(), formatDb,
+        [slice](int dB) {
+            if (slice) { slice->setRxNoiseFloorThresholdDb(dB); }
+        },
+        QStringLiteral("How far above the tracked noise floor a signal must be "
+                       "to restore full audio and the true display level."),
+        RxNoiseFloor::kDefaultThresholdDb);
+
+    popup->finalize([this]() { emit openSetupRequested(); }, [slice]() {
+        if (!slice) { return; }
+        slice->setRxNoiseFloorEnabled(false);
+        slice->setRxNoiseFloorDepthDb(RxNoiseFloor::kDefaultDepthDb);
+        slice->setRxNoiseFloorThresholdDb(RxNoiseFloor::kDefaultThresholdDb);
+    });
+    popup->showAt(globalPos);
 }
 
 void RxApplet::showRxAntennaMenu(QPushButton* anchor)

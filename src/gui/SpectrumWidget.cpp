@@ -871,6 +871,7 @@
 #include "gui/SpectrumTraceFramePlan.h"
 #include "gui/SpectrumTraceRibbon.h"
 #include "core/ControlRanges.h"
+#include "core/dsp/RxNoiseFloor.h"
 #include "StyleConstants.h"
 #include "spectrum/WaterfallTicker.h"
 #include "widgets/VfoWidget.h"
@@ -2998,6 +2999,7 @@ void SpectrumWidget::updateSpectrumFromTxPixels(int receiverId,
         const float  b   = (*sourcePixels)[qBound(firstBin, i1, lastBin)];
         m_renderedPixels[x] = static_cast<float>(a + (b - a) * f);
     }
+    m_rxNoiseFloorRawPixels.clear();
 
     m_hasNewSpectrum = true;
     emit spectrumFrameRendered();
@@ -7576,7 +7578,156 @@ void SpectrumWidget::updateReducedSpectrumOverlays()
         }
     }
 #endif
+    // Receive noise-floor mode: shape the drawn trace/waterfall after the
+    // raw noise-floor follower has measured the frame. measurementPixels()
+    // (m_undentedPixels) stays raw, so the follower and Auto AGC keep
+    // their true reference while the operator sees the lowered floor and
+    // the true signal level above it.
+    if (m_rxNoiseFloorDisplay && m_rxNoiseFloorDepthDb > 0) {
+        m_rxNoiseFloorRawPixels = m_renderedPixels;
+        applyRxNoiseFloorDisplayTo(m_renderedPixels);
+        applyRxNoiseFloorDisplayTo(m_wfRenderedPixels);
+    } else {
+        m_rxNoiseFloorRawPixels.clear();
+    }
+}
 
+void SpectrumWidget::setRxNoiseFloorPersistenceEnabled(bool on)
+{
+    m_rxNoiseFloorPersistence = on;
+}
+
+void SpectrumWidget::setRxNoiseFloorDisplay(bool on, int depthDb, int thresholdDb)
+{
+    const int depth = std::clamp(depthDb, RxNoiseFloor::kDepthMinDb,
+                                 RxNoiseFloor::kDepthMaxDb);
+    const int threshold = std::clamp(thresholdDb, RxNoiseFloor::kThresholdMinDb,
+                                     RxNoiseFloor::kThresholdMaxDb);
+    if (m_rxNoiseFloorDisplay == on && m_rxNoiseFloorDepthDb == depth
+        && m_rxNoiseFloorThresholdDb == threshold) {
+        return;
+    }
+    m_rxNoiseFloorDisplay = on;
+    m_rxNoiseFloorDepthDb = depth;
+    m_rxNoiseFloorThresholdDb = threshold;
+    m_rxNoiseFloorRawPixels.clear();
+    for (auto& state : m_rxNoiseFloorPeakBands) {
+        state = RxNoiseFloorBandState{};
+    }
+    markOverlayDirty();
+    update();
+}
+
+void SpectrumWidget::applyRxNoiseFloorDisplayTo(QVector<float>& pixels) const
+{
+    if (!m_rxNoiseFloorDisplay || m_rxNoiseFloorDepthDb <= 0
+        || pixels.isEmpty()) {
+        return;
+    }
+    double floorDbm = -140.0;
+    if (m_noiseFloor.seeded()) {
+        floorDbm = static_cast<double>(m_noiseFloor.lerpAverage());
+    } else {
+        // First frame before the follower has seeded: estimate from the
+        // quiet fifth of this trace so the very first paint already looks
+        // right. Only runs once per pan.
+        QVector<float> sorted = pixels;
+        const qsizetype at = sorted.size() / 5;
+        std::nth_element(sorted.begin(), sorted.begin() + at, sorted.end());
+        floorDbm = static_cast<double>(sorted.at(at));
+    }
+    if (!std::isfinite(floorDbm) || floorDbm <= -300.0) {
+        return;
+    }
+    for (float& value : pixels) {
+        value = static_cast<float>(RxNoiseFloor::shapedDisplayDbm(
+            static_cast<double>(value), floorDbm,
+            m_rxNoiseFloorThresholdDb, m_rxNoiseFloorDepthDb));
+    }
+}
+
+int SpectrumWidget::rxNoiseFloorBandFor(double loHz, double hiHz) const
+{
+    const double hz = (std::isfinite(loHz) && std::isfinite(hiHz))
+        ? 0.5 * (loHz + hiHz) : m_vfoHz;
+    return std::clamp(static_cast<int>(NereusSDR::bandFromFrequency(hz)),
+                      RxNoiseFloor::kBandMin, RxNoiseFloor::kBandMax);
+}
+
+double SpectrumWidget::rxNoiseFloorShapedDbmForBand(double dbm, int band) const
+{
+    if (!m_rxNoiseFloorDisplay || m_rxNoiseFloorDepthDb <= 0
+        || !std::isfinite(dbm) || dbm <= -300.0) {
+        return dbm;
+    }
+    const int b = std::clamp(band, RxNoiseFloor::kBandMin,
+                             RxNoiseFloor::kBandMax);
+    RxNoiseFloorBandState& state = m_rxNoiseFloorPeakBands[static_cast<size_t>(b)];
+    const bool traceOk = m_noiseFloor.seeded()
+        && std::isfinite(m_noiseFloor.lerpAverage())
+        && m_noiseFloor.lerpAverage() > -300.0f;
+    const double traceDbm = traceOk
+        ? static_cast<double>(m_noiseFloor.lerpAverage()) : -200.0;
+    if (!state.floorSet || !std::isfinite(state.floorDbm)
+        || state.floorDbm <= -300.0) {
+        bool loaded = false;
+        if (m_rxNoiseFloorPersistence) {
+            auto& settings = AppSettings::instance();
+            const QString skey = QStringLiteral(
+                "RxNoiseFloor/Pan%1/Band%2/MaxBinFloorDbm")
+                .arg(m_panIndex).arg(b);
+            if (settings.contains(skey)) {
+                bool ok = false;
+                const double saved = settings.value(skey).toDouble(&ok);
+                if (ok && std::isfinite(saved)
+                    && saved > -300.0 && saved < 100.0) {
+                    state.floorDbm = saved;
+                    state.floorSet = true;
+                    loaded = true;
+                }
+            }
+        }
+        if (!loaded) {
+            state.floorDbm = dbm;
+            state.floorSet = true;
+        }
+        state.savedMs = QDateTime::currentMSecsSinceEpoch();
+    } else {
+        // A band-wide noise change (band opening, time of day) moves the
+        // panadapter follower. Shift this source's quiet floor by the same
+        // amount; a station in one channel does not move that follower much.
+        if (traceOk && state.traceFloorSet) {
+            const double delta = traceDbm - state.traceFloorDbm;
+            if (delta > 0.5) {
+                state.floorDbm += delta;
+            }
+        }
+        if (dbm < state.floorDbm) {
+            state.floorDbm += 0.3 * (dbm - state.floorDbm);
+        } else if (dbm < state.floorDbm + m_rxNoiseFloorThresholdDb + 3.0) {
+            state.floorDbm = std::min(
+                dbm, state.floorDbm
+                    + RxNoiseFloor::kNoiseRiseDbPerSec * 0.1);
+        }
+    }
+    if (traceOk) {
+        state.traceFloorDbm = traceDbm;
+        state.traceFloorSet = true;
+    }
+    if (m_rxNoiseFloorPersistence) {
+        const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+        if (nowMs - state.savedMs >= 3000) {
+            state.savedMs = nowMs;
+            auto& settings = AppSettings::instance();
+            const QString skey = QStringLiteral(
+                "RxNoiseFloor/Pan%1/Band%2/MaxBinFloorDbm")
+                .arg(m_panIndex).arg(b);
+            settings.setValue(skey, QString::number(state.floorDbm, 'f', 2));
+        }
+    }
+    return RxNoiseFloor::shapedDisplayDbm(
+        dbm, state.floorDbm,
+        m_rxNoiseFloorThresholdDb, m_rxNoiseFloorDepthDb);
 }
 
 // Feed new FFT frame -- single Thetis-faithful pipeline.
@@ -8085,6 +8236,15 @@ double SpectrumWidget::peakDbmInSlicePassband() const
 
 double SpectrumWidget::peakDbmInPassband(double loHz, double hiHz) const
 {
+    // Receive-only noise-floor display shaping applies to this measured
+    // passband peak too, so the Max Bin S-meter reading follows the same
+    // lowered floor and full-signal level as the trace.
+    return rxNoiseFloorShapedDbmForBand(rawPeakDbmInPassband(loHz, hiHz),
+                                        rxNoiseFloorBandFor(loHz, hiHz));
+}
+
+double SpectrumWidget::rawPeakDbmInPassband(double loHz, double hiHz) const
+{
     // Deliberate NereusSDR-specific divergence from the dent-in-place rule
     // (design section 8.3, decision recorded 2026-07-28): this feeds
     // WdspEngine's MaxBin detector and therefore the analog S-Meter. Thetis
@@ -8253,9 +8413,14 @@ void SpectrumWidget::applyVisualNotchDent(QVector<float>& pixels,
 
 const QVector<float>& SpectrumWidget::measurementPixels() const
 {
-    return (m_undentedPixels.size() == m_renderedPixels.size())
-               ? m_undentedPixels
-               : m_renderedPixels;
+    if (m_undentedPixels.size() == m_renderedPixels.size()) {
+        return m_undentedPixels;
+    }
+    if (m_rxNoiseFloorDisplay && m_rxNoiseFloorDepthDb > 0
+        && m_rxNoiseFloorRawPixels.size() == m_renderedPixels.size()) {
+        return m_rxNoiseFloorRawPixels;
+    }
+    return m_renderedPixels;
 }
 
 SpectrumWidget::SpectrumLayout SpectrumWidget::spectrumLayout() const
