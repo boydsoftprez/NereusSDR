@@ -1158,6 +1158,7 @@ set(CORE_SOURCES
     src/core/dsp/RxLeveler.cpp
     src/core/dsp/RxPassbandVoice.cpp
     src/core/dsp/RxStationGate.cpp
+    src/core/dsp/VoiceTxChain.cpp
     src/core/TxChannel.cpp
     src/models/RadeWaveformModel.cpp
     src/core/session/media/WaveformCodec.cpp

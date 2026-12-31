@@ -4242,8 +4242,8 @@ qint64 RxChannel::onModeChanged(DSPMode newMode)
 // NereusSDR display design. Integrate the signed rectangular passband at
 // each tap time, then apply the standard four-term Blackman-Harris window.
 // Do not call fir_bandpass here. Its impulse LRU also serves the RX lane,
-// and the settings lock does not guard list edits (third_party/wdsp/src/
-// fir.c:239-241,310-312 and impulse_cache.c:127-183).
+// so drawing would push the lane's own filters out of it (third_party/
+// wdsp/src/fir.c, fir_bandpass, and impulse_cache.c).
 // Fallback:  returns empty QVector when HAVE_WDSP or HAVE_FFTW3 absent.
 
 QVector<float> RxChannel::filterResponseMagnitudes(int nPoints) const

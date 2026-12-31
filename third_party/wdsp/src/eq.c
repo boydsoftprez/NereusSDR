@@ -106,6 +106,9 @@ warren@pratt.one
 // Modification history (NereusSDR):
 //   2026-12-20 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
 //   Integrated with TAPR WDSP 2.2.0 [@92e842f]. See WDSP-PROVENANCE.md.
+//   2026-12-31 - J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   SetTXAEQProfile's body moved unchanged into NereusSetProfile_eqp, which
+//   takes the EQP itself, for the EQ on a digital voice microphone.
 
 #include "comm.h"
 
@@ -885,15 +888,10 @@ void SetTXAEQMP (int channel, int mp)
 	return;
 }
 
-// NereusSDR (R-R3-49 group A fix wave): Q as Thetis's SetTXAEQProfile
-// takes it (dsp.cs:788, wdsp/eq.c:780-806 [v2.10.3.15]): Q[1..nfreqs] with
-// the profile, or null for none. A Q profile is built whatever the spline
-// settings, as Thetis builds it.
-PORT
-void SetTXAEQProfile (int channel, int nfreqs, double* F, double* G, double* Q)
+// NereusSDR 2026-12-31: the body of SetTXAEQProfile below, for an EQP that
+// belongs to no channel (src/core/dsp/VoiceTxChain.cpp).
+void NereusSetProfile_eqp (EQP a, int nfreqs, double* F, double* G, double* Q)
 {
-	if (!unit_open (channel, 1)) return;
-	EQP a = txa[channel].eqp.p;
 	if (nfreqs < 2 || nfreqs > a->max_freqs || F == 0 || G == 0)
 		return;
 	if (!eq_values_finite (nfreqs, F, G))
@@ -910,6 +908,18 @@ void SetTXAEQProfile (int channel, int nfreqs, double* F, double* G, double* Q)
 		setImpulse_fircore (a->p, a->impulse, 1);
 	}
 	LeaveCriticalSection (&a->csEQ);
+}
+
+// NereusSDR (R-R3-49 group A fix wave): Q as Thetis's SetTXAEQProfile
+// takes it (dsp.cs:788, wdsp/eq.c:780-806 [v2.10.3.15]): Q[1..nfreqs] with
+// the profile, or null for none. A Q profile is built whatever the spline
+// settings, as Thetis builds it.
+PORT
+void SetTXAEQProfile (int channel, int nfreqs, double* F, double* G, double* Q)
+{
+	if (!unit_open (channel, 1)) return;
+	EQP a = txa[channel].eqp.p;
+	NereusSetProfile_eqp (a, nfreqs, F, G, Q);
 }
 
 PORT

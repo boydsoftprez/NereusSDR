@@ -18,6 +18,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31 - create_eqp, destroy_eqp, flush_eqp, xeqp and
+//                 NereusSetProfile_eqp for VoiceTxChain. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - SetTXAPostGenPulse* declarations (6 functions) for pulsed
 //                 TUNE. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
@@ -1348,6 +1351,19 @@ void SetTXAEQProfile(int channel, int nfreqs, double* F, double* G, double* Q);
 void SetTXAEQCtfmode(int channel, int mode);
 // From Thetis wdsp/eq.c:819-828 [v2.10.3.13] — SetTXAEQWintype.
 void SetTXAEQWintype(int channel, int wintype);
+
+// An EQ of our own, outside any channel (third_party/wdsp/src/eq.h
+// [@92e842f]), for VoiceTxChain. `in` holds `size` complex samples and
+// `out` twice that (the filter's inverse FFT writes them all; the first
+// `size` are the result); both must outlive it. NereusSetProfile_eqp is
+// SetTXAEQProfile for it.
+struct _eqp;
+_eqp* create_eqp(int run, int size, int nc, int mp, double* in, double* out,
+                 int nfreqs, double* F, double* G, int ctfmode, int wintype, int samplerate);
+void destroy_eqp(_eqp* a);
+void flush_eqp(_eqp* a);
+void xeqp(_eqp* a);
+void NereusSetProfile_eqp(_eqp* a, int nfreqs, double* F, double* G, double* Q);
 // From Thetis wdsp/eq.c:859-883 [v2.10.3.13] — SetTXAGrphEQ10
 //   (10-band graphic EQ; txeq[0]=preamp dB, txeq[1..10]=band gains dB
 //    at fixed centers 32/63/125/250/500/1k/2k/4k/8k/16k Hz).

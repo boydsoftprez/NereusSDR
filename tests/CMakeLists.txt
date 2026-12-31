@@ -4277,6 +4277,14 @@ nereus_add_test(tst_tx_monitor_tap)
 # synthetic voice nets (tests/RxLevelerSynth.h); the measurement the Auto
 # values came from prints with NEREUS_RXL_MATRIX=1.
 nereus_add_test(tst_rx_leveler)
+# The voice ahead of a digital voice encoder (R-DV-08): gain, EQ and leveler
+# in order, the EQ against a real WDSP TX channel's, the leveler against
+# TxWorkerThread's on third_party/rade/voice.wav, EQ changes while audio runs.
+nereus_add_test(tst_voice_tx_chain)
+if(TEST tst_voice_tx_chain)
+    target_compile_definitions(tst_voice_tx_chain PRIVATE
+        NEREUS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+endif()
 # Leveler lane (2026-10-01): remote microphone audio (the phone's Opus, a
 # desktop remote window's Opus or L16, the local microphone) through the real
 # WDSP TX channel with the Leveler and PROC, offline; the measurement matrix

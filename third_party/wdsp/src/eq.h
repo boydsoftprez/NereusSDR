@@ -27,6 +27,8 @@ warren@pratt.one
 // Modification history (NereusSDR):
 //   2026-12-20 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
 //   Integrated with TAPR WDSP 2.2.0 [@92e842f]. See WDSP-PROVENANCE.md.
+//   2026-12-31 - J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   NereusSetProfile_eqp declared.
 
 #ifndef _eqp_h
 #define _eqp_h
@@ -87,6 +89,9 @@ extern void setSamplerate_eqp (EQP a, int rate);
 extern void setSize_eqp (EQP a, int size);
 
 extern int* getRunPtr_eqp (EQP a);
+
+// NereusSDR: SetTXAEQProfile for an EQP that belongs to no channel.
+extern void NereusSetProfile_eqp (EQP a, int nfreqs, double* F, double* G, double* Q);
 
 #endif
 
