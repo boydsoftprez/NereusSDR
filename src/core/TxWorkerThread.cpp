@@ -10,6 +10,11 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-31 - The voice on its way to the RADE encoder goes through
+//                 TxChannel::voiceChain (R-DV-08), which mutes it too.
+//                 setRadeMicGainDb and setRadeLeveler are gone, and
+//                 shapeVoiceForTransmitter covers a mode change while keyed.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - Microphone, recording and TCI blocks go through
 //                 TxChannel::pumpDexpGated, so the noise gate (DEXP) reaches
 //                 the transmitted audio. Bug found and first fixed by Joe
@@ -143,6 +148,7 @@
 #include "TxChannel.h"
 #include "audio/RealtimeAudioPriority.h"
 #include "audio/TxMicSource.h"
+#include "dsp/VoiceTxChain.h"
 #include "platform/ThreadPlacement.h"
 #include "recordings/OnAirSource.h"
 #include "session/media/RemoteMicReceiver.h"
@@ -179,6 +185,7 @@ TxWorkerThread::TxWorkerThread(QObject* parent)
     // floats) so the first warm-up ticks where r8brain may emit more
     // than its steady-state output count do not overflow.
     m_radeMicFloat.assign(static_cast<size_t>(kBlockFrames), 0.0f);
+    m_voiceBuf.assign(static_cast<size_t>(kBlockFrames), 0.0f);
     m_radeMic16k.assign(static_cast<size_t>(kBlockFrames), 0.0f);
     m_radeMicInt16.assign(static_cast<size_t>(kBlockFrames), 0);
 
@@ -272,25 +279,6 @@ void TxWorkerThread::setOnAirSource(OnAirSource* source)
 // run(). The mutex serialises against the worker thread's drain
 // inside dispatchOneBlock.
 // ---------------------------------------------------------------------------
-// ---------------------------------------------------------------------------
-// setRadeMicGainDb / setRadeLeveler — Phase 3R K-bench
-//
-// Cross-thread setters pushed from RadioModel as TransmitModel
-// properties change. Atomic stores; the worker reads with relaxed
-// load each dispatchOneBlock tick.
-// ---------------------------------------------------------------------------
-void TxWorkerThread::setRadeMicGainDb(int dB)
-{
-    m_radeMicGainDb.store(dB, std::memory_order_relaxed);
-}
-
-void TxWorkerThread::setRadeLeveler(bool on, int maxGainDb, int decayMs)
-{
-    m_radeLevelerOn.store(on,         std::memory_order_relaxed);
-    m_radeLevelerMaxGainDb.store(maxGainDb, std::memory_order_relaxed);
-    m_radeLevelerDecayMs.store(decayMs, std::memory_order_relaxed);
-}
-
 void TxWorkerThread::setRadeAudioBlock(const QByteArray& audio48k)
 {
     // BENCH DEBUG: one-shot first-receive log so we can verify the
@@ -601,6 +589,21 @@ void TxWorkerThread::run()
     qCInfo(lcTxWorker) << "run: worker thread loop exited";
 }
 
+void TxWorkerThread::shapeVoiceForTransmitter()
+{
+    if (m_txChannel->carriesEncodedSignal()) {
+        for (int i = 0; i < kBlockFrames; ++i) {
+            m_voiceBuf[static_cast<size_t>(i)] = static_cast<float>(m_in[static_cast<size_t>(2 * i)]);
+        }
+        m_txChannel->voiceChain()->process(m_voiceBuf.data(), kBlockFrames);
+        for (int i = 0; i < kBlockFrames; ++i) {
+            m_in[static_cast<size_t>(2 * i)] = static_cast<double>(m_voiceBuf[static_cast<size_t>(i)]);
+        }
+    } else if (m_txChannel->isMicMuted()) {
+        std::fill(m_in.begin(), m_in.end(), 0.0);
+    }
+}
+
 void TxWorkerThread::dispatchOneBlock(quint64 gate)
 {
     const quint64 rawToken = m_rawWaveform.bindingToken();
@@ -691,6 +694,7 @@ void TxWorkerThread::dispatchOneBlock(quint64 gate)
             m_in[static_cast<size_t>(2 * i + 1)] = 0.0;
         }
         m_txChannel->pumpDexpGated(m_in.data());
+        shapeVoiceForTransmitter();
         m_txChannel->driveOneTxBlockFromInterleaved(m_in.data());
         return;
     }
@@ -731,6 +735,7 @@ void TxWorkerThread::dispatchOneBlock(quint64 gate)
         // active source.  Go on to pumpDexpGated + driveOneTxBlock so
         // WDSP processes the TCI audio just like a normal mic block.
         m_txChannel->pumpDexpGated(m_in.data());
+        shapeVoiceForTransmitter();
         m_txChannel->driveOneTxBlockFromInterleaved(m_in.data());
         return;
     }
@@ -863,7 +868,7 @@ void TxWorkerThread::dispatchOneBlock(quint64 gate)
                 gate = capturing;
                 m_radeResampler.reset();
                 m_radeHpf.reset();
-                m_radeLevelerPeakEnv = 0.0f;
+                m_txChannel->voiceChain()->reset();
                 m_radeMicOwed = 0;
             }
         }
@@ -873,82 +878,18 @@ void TxWorkerThread::dispatchOneBlock(quint64 gate)
             flushRadeMic(m_radeGate.load());
         }
 
-        // ── Phase 3R K-bench: pre-RADE mic gain + leveler ──────────────
+        // ── R-DV-08: the operator's mic gain, EQ and leveler ───────────
         //
-        // Per K1 design + bench feedback: raw mic at typical line level
-        // is ~-30 dBFS, well below RADE's ~-9 dBFS sweet spot. Apply
-        // user mic gain (dB) + one-pole peak-tracking AGC (Lev_MaxGain
-        // dB ceiling, Lev_Decay ms release) here BEFORE handing audio
-        // to the RADE encoder. Mirrors freedv-gui's WebRTC-AGC -9 dBFS
-        // target pre-codec stage.
-        //
-        // Why not the WDSP TXA Leveler stage? It runs AFTER our RADE
-        // audio substitution (further down dispatchOneBlock), which
-        // means WDSP would level the RADE modem signal itself —
-        // destroying the modem's amplitude characteristics. The K1
-        // RADE profile must therefore disable WDSP TXA Leveler;
-        // NereusSDR-side leveling here is the substitute.
-        {
-            // Step A: apply linear mic gain (m_micGainDb dB -> linear).
-            const int gainDb = m_radeMicGainDb.load(std::memory_order_relaxed);
-            const float gainLin = std::pow(10.0f, gainDb / 20.0f);
-            if (std::abs(gainLin - 1.0f) > 1e-4f) {
-                for (int i = 0; i < kBlockFrames; ++i) {
-                    m_radeMicFloat[static_cast<size_t>(i)] *= gainLin;
-                }
-            }
-
-            // Step B: one-pole peak-tracking AGC.
-            // Target peak ~= -9 dBFS = 10^(-9/20) ≈ 0.3548.
-            // Attack: instant (peak goes up immediately so transients
-            //         don't clip mid-block).
-            // Release: per Lev_Decay ms (K1 default 100 ms).
-            // Max gain: per Lev_MaxGain dB (K1 default 15 dB).
-            if (m_radeLevelerOn.load(std::memory_order_relaxed)) {
-                constexpr float kTargetPeak = 0.3548f;  // -9 dBFS
-                const int decayMs = m_radeLevelerDecayMs.load(
-                    std::memory_order_relaxed);
-                const int maxGdb  = m_radeLevelerMaxGainDb.load(
-                    std::memory_order_relaxed);
-                const float blockTimeMs =
-                    1000.0f * kBlockFrames / 48000.0f;  // ~1.33 ms
-                const float release = std::exp(
-                    -blockTimeMs / std::max(1.0f,
-                                            static_cast<float>(decayMs)));
-
-                float blockPeak = 0.0f;
-                for (int i = 0; i < kBlockFrames; ++i) {
-                    const float a = std::abs(
-                        m_radeMicFloat[static_cast<size_t>(i)]);
-                    if (a > blockPeak) { blockPeak = a; }
-                }
-                if (blockPeak > m_radeLevelerPeakEnv) {
-                    m_radeLevelerPeakEnv = blockPeak;  // instant attack
-                } else {
-                    m_radeLevelerPeakEnv =
-                        m_radeLevelerPeakEnv * release
-                        + blockPeak * (1.0f - release);
-                }
-                if (m_radeLevelerPeakEnv > 1e-5f) {
-                    const float maxGainLin =
-                        std::pow(10.0f, maxGdb / 20.0f);
-                    const float desiredGain =
-                        kTargetPeak / m_radeLevelerPeakEnv;
-                    const float clampedGain =
-                        std::min(desiredGain, maxGainLin);
-                    if (std::abs(clampedGain - 1.0f) > 1e-4f) {
-                        for (int i = 0; i < kBlockFrames; ++i) {
-                            m_radeMicFloat[static_cast<size_t>(i)] *=
-                                clampedGain;
-                        }
-                    }
-                }
-            }
-        }
+        // On the voice, before the encoder: the transmitter's own stages
+        // run after the RADE audio substitution further down, where they
+        // would reshape the modem signal, so TxChannel holds them off in
+        // this mode. A muted microphone is silence from here on.
+        m_txChannel->voiceChain()->process(m_radeMicFloat.data(), kBlockFrames);
 
         // BENCH DEBUG: one-shot log to see what mic source RADE is
         // using and the peak amplitude of the first few blocks AFTER
-        // gain + leveler. Should be ~-9 dBFS (0.35) for steady speech.
+        // gain, EQ and leveler. Should be ~-9 dBFS (0.35) for steady
+        // speech.
         static int s_radeMicSourceLogged = 0;
         if (s_radeMicSourceLogged < 3) {
             float peak = 0.0f;
@@ -967,9 +908,7 @@ void TxWorkerThread::dispatchOneBlock(quint64 gate)
             qCInfo(lcTxWorker)
                 << "RADE mic block #" << (s_radeMicSourceLogged + 1)
                 << "source=" << src
-                << "peak(post-gain+lev)=" << peak
-                << "(gain=" << m_radeMicGainDb.load() << "dB lev="
-                << m_radeLevelerOn.load() << ")";
+                << "peak(post-gain+eq+lev)=" << peak;
             ++s_radeMicSourceLogged;
         }
 
@@ -1165,6 +1104,7 @@ void TxWorkerThread::dispatchOneBlock(quint64 gate)
         m_txChannel->pumpDexp(m_in.data());
     } else {
         m_txChannel->pumpDexpGated(m_in.data());
+        shapeVoiceForTransmitter();
     }
 
     // fexchange0 — mirrors cmaster.c:389 [v2.10.3.13]:

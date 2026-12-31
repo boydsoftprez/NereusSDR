@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31 - isDigitalVoiceDspMode(), by J.J. Boyd (KG4VCF), with
+//                 AI-assisted implementation via Anthropic Claude Code.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -220,6 +222,14 @@ constexpr bool isRadeLowerDspMode(DSPMode mode)
 constexpr bool isRadeDspMode(DSPMode mode)
 {
     return isRadeUpperDspMode(mode) || isRadeLowerDspMode(mode);
+}
+
+// The modes that send a digital voice encoder's signal: the operator's
+// settings act on the voice before the encoder, and the transmitter leaves
+// the signal alone.
+constexpr bool isDigitalVoiceDspMode(DSPMode mode)
+{
+    return isRadeDspMode(mode);
 }
 
 constexpr bool isRade2DspMode(DSPMode mode)

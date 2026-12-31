@@ -20,6 +20,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31 - The digital voice modes (R-DV-08): the microphone gain and
+//                leveler reach the RADE encoder through TxChannel, and the
+//                encoder's signal goes into the transmitter at its
+//                encodedDrive level. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-12-28 - Closing a slice leaves the receive antenna alone while
 //                another open slice listens on it
 //                (settleReceiveAntennaAfterClose).
@@ -2284,6 +2289,7 @@ mw0lge@grange-lane.co.uk
 #include "core/TxChannel.h"
 // 3M-1c TX pump architecture redesign — dedicated worker thread for
 // TX DSP pump (replaces D.1/E.1/L.4 chain).
+#include "core/EncodedDrive.h"
 #include "core/TxWorkerThread.h"
 #include "core/session/media/RemoteMicReceiver.h"
 // 3M-1b L.1: concrete mic-source strategy objects.
@@ -20902,8 +20908,8 @@ void RadioModel::wireRadeChannel(int sliceId, RadeChannel* channel,
     //   2. Upsample 24 -> 48 kHz mono float32 (mic-input rate).
     //   3. Push to TxWorkerThread::setRadeAudioBlock which
     //      substitutes for the live mic in dispatchOneBlock's
-    //      RADE branch. The WDSP TXA chain (with K1's RADE mic
-    //      profile bypassing speech processing) modulates to
+    //      RADE branch. The WDSP TXA chain (its speech processing
+    //      held off by TxChannel in this mode) modulates to
     //      proper SSB I/Q. sendTxIq runs via the normal WDSP
     //      path.
     //
@@ -20925,7 +20931,7 @@ void RadioModel::wireRadeChannel(int sliceId, RadeChannel* channel,
     // (tst_rade_channel_model_wiring) caught.
     {
         connect(channel, &RadeChannel::txModemReady, this,
-                [this](const QByteArray& iq) {
+                [this, channel](const QByteArray& iq) {
                     // One-shot first-fire tracer (off by default;
                     // enable with
                     //   QT_LOGGING_RULES="nereus.rade.debug=true").
@@ -20954,12 +20960,17 @@ void RadioModel::wireRadeChannel(int sliceId, RadeChannel* channel,
                     const float* stereo =
                         reinterpret_cast<const float*>(iq.constData());
 
-                    // Step 1: extract L channel as mono modem baseband.
+                    // Step 1: extract L channel as mono modem baseband, at
+                    // the level that fills the transmitter without
+                    // touching its limiter.
+                    const float drive = encodedDrive(
+                        channel->version() == RadeChannel::Version::V2
+                            ? DSPMode::RADE2_U : DSPMode::RADE_U);
                     m_radeTxMonoScratch.resize(
                         static_cast<size_t>(frames24k));
                     for (int i = 0; i < frames24k; ++i) {
                         m_radeTxMonoScratch[static_cast<size_t>(i)] =
-                            stereo[2 * i + 0];
+                            drive * stereo[2 * i + 0];
                     }
 
                     // Step 2: lazy-build the 24 -> 48 kHz upsampler
@@ -25216,58 +25227,6 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices, 
                 qCInfo(lcDsp) << "TX pump: TxWorkerThread started"
                               << "blockFrames=" << TxWorkerThread::kBlockFrames
                               << "(semaphore-wake, mic-frame-driven — 3M-1c v3)";
-
-                // ── Phase 3R K-bench: pre-RADE mic gain + leveler wiring ──
-                //
-                // Push the current TransmitModel state to the worker so
-                // the RADE branch can apply mic gain + leveler in real
-                // time. Subsequent property changes propagate via
-                // queued signal/slot.
-                if (m_txWorker) {
-                    TxWorkerThread* w = m_txWorker.get();
-                    w->setRadeMicGainDb(m_transmitModel.micGainDb());
-                    w->setRadeLeveler(m_transmitModel.txLevelerOn(),
-                                      m_transmitModel.txLevelerMaxGain(),
-                                      m_transmitModel.txLevelerDecay());
-                    qCInfo(lcDsp)
-                        << "RADE pre-encode init: micGain="
-                        << m_transmitModel.micGainDb() << "dB"
-                        << "lev_on=" << m_transmitModel.txLevelerOn()
-                        << "lev_max=" << m_transmitModel.txLevelerMaxGain()
-                        << "lev_decay=" << m_transmitModel.txLevelerDecay();
-                    // micGainDb has no Qt signal of its own; piggy-back on
-                    // the existing micPreampChanged signal which fires on
-                    // setMicPreamp(dB) and on profile loads. Lambda
-                    // forwards the dB value through to the worker.
-                    connect(&m_transmitModel, &TransmitModel::micPreampChanged,
-                            w, [w, this](int /*dB*/) {
-                                w->setRadeMicGainDb(
-                                    m_transmitModel.micGainDb());
-                            });
-                    connect(&m_transmitModel, &TransmitModel::txLevelerOnChanged,
-                            w, [w, this](bool /*on*/) {
-                                w->setRadeLeveler(
-                                    m_transmitModel.txLevelerOn(),
-                                    m_transmitModel.txLevelerMaxGain(),
-                                    m_transmitModel.txLevelerDecay());
-                            });
-                    connect(&m_transmitModel,
-                            &TransmitModel::txLevelerMaxGainChanged,
-                            w, [w, this](int /*dB*/) {
-                                w->setRadeLeveler(
-                                    m_transmitModel.txLevelerOn(),
-                                    m_transmitModel.txLevelerMaxGain(),
-                                    m_transmitModel.txLevelerDecay());
-                            });
-                    connect(&m_transmitModel,
-                            &TransmitModel::txLevelerDecayChanged,
-                            w, [w, this](int /*ms*/) {
-                                w->setRadeLeveler(
-                                    m_transmitModel.txLevelerOn(),
-                                    m_transmitModel.txLevelerMaxGain(),
-                                    m_transmitModel.txLevelerDecay());
-                            });
-                }
 
                 // ── Phase 3R K-bench: retroactive RADE wire-up ─────────
                 //

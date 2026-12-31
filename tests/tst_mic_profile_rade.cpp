@@ -8,11 +8,10 @@
 //
 // RADE is the NereusSDR-native digital voice mode driven by the
 // vendored RADE neural codec (third_party/rade), wired up in Phase
-// 3R Tasks I1-J4.  Because RADE bypasses the WDSP USB/LSB modulator,
-// most of the TXA chain (CFC / CESSB / Phase Rotator / ALC) is
-// inactive on the wire.  The "RADE" factory profile encodes that
-// bypass philosophy as a MicProfileManager preset so users get a
-// sensible TX-side baseline when they switch a slice into RADE mode.
+// 3R Tasks I1-J4.  In RADE the profile's mic gain, EQ and leveler act on
+// the voice before the encoder, and TxChannel holds the transmitter's own
+// processors off whatever the profile says (R-DV-08).  The "RADE" factory
+// profile is a sensible start for the voice: no EQ and a gentle leveler.
 //
 // Test surface:
 //   - radeProfileExistsInFactoryList:    "RADE" is seeded on first launch.
@@ -20,10 +19,15 @@
 //   - radeProfileHasLevelerOn:           Lev_On=True with conservative caps.
 //   - radeProfileHasAlcOff:              ALC_MaximumGain=0.
 //   - radeProfileHasCfcCessbPhRotOff:    All three TXA-chain stages off.
+//   - radeProfileShapesTheVoice:         its values reach the voice ahead of
+//                                        the encoder.
 //
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-31 — The profile's values reach the voice ahead of the encoder
+//                 (R-DV-08); the comments say so. J.J. Boyd (KG4VCF), with
+//                 AI-assisted implementation via Anthropic Claude Code.
 //   2026-05-11 — Phase 3R Task K1: initial test file. NereusSDR-native;
 //                 no Thetis upstream (RADE was not a Thetis mode).
 //                 J.J. Boyd (KG4VCF), with AI-assisted implementation
@@ -34,7 +38,13 @@
 
 #include "core/AppSettings.h"
 #include "core/MicProfileManager.h"
+#include "core/TxChannel.h"
+#include "core/dsp/VoiceTxChain.h"
+#include "models/RadioModel.h"
 #include "models/TransmitModel.h"
+
+#include <array>
+#include <cmath>
 
 using namespace NereusSDR;
 
@@ -69,10 +79,9 @@ private slots:
                  "RADE factory profile missing from first-launch seed");
     }
 
-    // RADE bypasses the WDSP USB/LSB modulator, so the 10-band TX EQ
-    // is irrelevant.  The preset disables the EQ stage and flattens
-    // all 10 bands to 0 dB so users do not get a surprise voicing
-    // when they switch a slice into RADE.
+    // The TX EQ shapes the voice ahead of the encoder.  The preset
+    // disables it and flattens all 10 bands to 0 dB so users do not get
+    // a surprise voicing when they switch a slice into RADE.
     void radeProfileHasEqDisabled()
     {
         MicProfileManager mgr;
@@ -109,9 +118,8 @@ private slots:
         QCOMPARE(tm.txLevelerDecay(), 300);
     }
 
-    // ALC is a TXA-chain stage that does not apply to RADE (the modem
-    // bypasses the USB/LSB modulator entirely).  ALC_MaximumGain=0
-    // disables the WDSP ALC envelope follower.
+    // ALC_MaximumGain=0 leaves the ALC able to limit and never to add
+    // gain, which is what TxChannel holds it at in RADE anyway.
     void radeProfileHasAlcOff()
     {
         MicProfileManager mgr;
@@ -124,9 +132,8 @@ private slots:
         QCOMPARE(tm.txAlcMaxGain(), 0);
     }
 
-    // CFC, CESSB, and Phase Rotator are all TXA-chain stages that
-    // RADE bypasses.  The preset turns each off so the radio sees a
-    // clean baseband stream from RadeChannel::txEncode.
+    // CFC, CESSB, and Phase Rotator are held off in RADE whatever the
+    // profile says.  The preset has each off for use in another mode.
     void radeProfileHasCfcCessbPhRotOff()
     {
         MicProfileManager mgr;
@@ -139,6 +146,33 @@ private slots:
         QCOMPARE(tm.cfcEnabled(), false);
         QCOMPARE(tm.cessbOn(), false);
         QCOMPARE(tm.phaseRotatorEnabled(), false);
+    }
+
+    // R-DV-08: loading the profile changes the voice ahead of the encoder,
+    // through the channel's setters.
+    void radeProfileShapesTheVoice()
+    {
+        TxChannel ch(1);
+        RadioModel model;
+        MicProfileManager mgr;
+        mgr.setMacAddress(kMacA);
+        mgr.load();
+        TransmitModel& tm = model.transmitModel();
+        tm.setMicMute(true);  // Thetis name: true = mic in use
+        model.wireTransmitChainForTest(&ch);
+        ch.setTxMode(DSPMode::RADE_U);
+        tm.setTxLevelerOn(false);
+        QVERIFY(mgr.setActiveProfile(QStringLiteral("RADE"), &tm));
+        QCoreApplication::processEvents();
+        QCOMPARE(ch.lastTxLevelerOnForTest(), true);
+
+        // Quiet speech gets the profile's 6 dB and no more.
+        std::array<float, 256> block{};  // the channel's own size
+        block.fill(0.001f);
+        ch.voiceChain()->process(block.data(), int(block.size()));
+        const double gain = ch.voiceChain()->levels().levelerGainDb;
+        QVERIFY2(std::abs(gain - 6.0) < 0.01, qPrintable(QString::number(gain)));
+        model.injectTxChannelForTest(nullptr);
     }
 };
 

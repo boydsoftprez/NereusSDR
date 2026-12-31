@@ -21,6 +21,8 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-31 - The voice chain ahead of the encoder (R-DV-08). J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-17 - Bound RADE mic capture and drain to one PTT interval.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-05-11  J.J. Boyd / KG4VCF  Phase 3R K-bench follow-up:
@@ -55,6 +57,9 @@
 #include "core/RadeChannel.h"
 #include "core/RadioConnection.h"
 #include "core/TxChannel.h"
+#include "core/dsp/VoiceTxChain.h"
+#include <array>
+#include <algorithm>
 #include "core/TxWorkerThread.h"
 #include "core/audio/TxMicSource.h"
 #include "core/session/media/RemoteMicReceiver.h"
@@ -452,6 +457,53 @@ private slots:
         QCOMPARE(conn.callCount.load(), kBlockCount);
 
         src.stop();
+    }
+
+    // R-DV-08: the voice goes to the encoder through the channel's voice
+    // chain, and an over starts with nothing of the one before it in the EQ.
+    void aNewOverStartsWithACleanVoiceChain()
+    {
+        MockConnection conn;
+        TxChannel ch(kChannelId, kBlockFrames, kBlockFrames);
+        ch.setConnection(&conn);
+        ch.setRunning(true);
+        ch.setTxMode(DSPMode::RADE_U);
+        ch.setMicPreamp(2.0);
+        ch.setTxEqProfile({32, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000},
+                          {0, 0, 0, 0, 0, 0, 6, 6, 6, 0, 0});
+        ch.setTxEqRunning(true);
+        TxWorkerThread w;
+        w.setTxChannel(&ch);
+        w.setCurrentTxPath(TxWorkerThread::TxPath::Rade);
+        QSignalSpy spy(&w, &TxWorkerThread::radeMicBlockReady);
+        const auto samples = [&spy] {
+            std::vector<qint16> out;
+            for (const auto& call : std::as_const(spy)) {
+                const QByteArray pcm = call.first().toByteArray();
+                const auto* v = reinterpret_cast<const qint16*>(pcm.constData());
+                out.insert(out.end(), v, v + pcm.size() / 2);
+            }
+            spy.clear();
+            return out;
+        };
+
+        std::array<float, kBlockFrames> mic{};
+        for (int i = 0; i < kBlockFrames; ++i) {
+            mic[static_cast<size_t>(i)] = 0.1f * std::sin(4.0f * 3.14159265f * float(i) / kBlockFrames);
+        }
+        w.setRadeMicKeyed(true);
+        for (int b = 0; b < 300; ++b) { w.dispatchBlockForTest(mic.data()); }
+        const std::vector<qint16> spoken = samples();
+        QVERIFY(std::any_of(spoken.begin(), spoken.end(), [](qint16 v) { return std::abs(v) > 3000; }));
+        QVERIFY(ch.voiceChain()->levels().micPeakDb > -20.0);
+
+        w.setRadeMicKeyed(false);
+        w.setRadeMicKeyed(true);
+        mic.fill(0.0f);
+        for (int b = 0; b < 300; ++b) { w.dispatchBlockForTest(mic.data()); }
+        const std::vector<qint16> silent = samples();
+        QVERIFY(!silent.empty());
+        QVERIFY(std::all_of(silent.begin(), silent.end(), [](qint16 v) { return v == 0; }));
     }
 
     // ── 3. With TxPath::Wdsp, dispatchOneBlock skips the RADE pump path

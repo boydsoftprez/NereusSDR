@@ -51,6 +51,7 @@ warren@pratt.one
 #include <bit>
 #include <cmath>
 #include <cstddef>
+#include <utility>
 
 namespace NereusSDR {
 
@@ -68,6 +69,10 @@ constexpr double kMeterTauAverageSec = 0.100;
 constexpr double kMeterTauPeakDecaySec = 0.100;
 constexpr double kMeterOffDb = -400.0;
 
+// One in use, one filling beside it, one waiting to be picked up, and one to
+// build the next change in.
+constexpr std::size_t kEqFilters = 4;
+
 bool allFinite(const std::vector<double>& values)
 {
     return std::all_of(values.begin(), values.end(),
@@ -80,8 +85,9 @@ bool allFinite(const std::vector<double>& values)
 // filter writes two blocks of complex samples there, the first of them the
 // result, so the buffer is as long as TXA.c's midbuff.
 struct VoiceTxChain::EqFilter {
-    EqFilter(int blockFrames, int coefficients)
+    EqFilter(int blockFrames, int coefficients, bool minimumPhase)
         : nc(coefficients)
+        , mp(minimumPhase)
         , frames(static_cast<std::size_t>(blockFrames))
         , buffer(4 * frames, 0.0)
     {
@@ -112,6 +118,7 @@ struct VoiceTxChain::EqFilter {
     _eqp* eqp{nullptr};
 #endif
     int nc;
+    bool mp;
     std::size_t frames;
     std::vector<double> buffer;
     EqFilter* nextRetired{nullptr};
@@ -132,7 +139,7 @@ VoiceTxChain::~VoiceTxChain()
     const std::unique_ptr<EqFilter> pending(m_eqPending.exchange(nullptr, std::memory_order_acquire));
     const std::unique_ptr<EqFilter> next(m_eqNext);
     const std::unique_ptr<EqFilter> active(m_eqActive);
-    freeRetiredEqs();
+    collectRetiredEqs();
 }
 
 // ── Setters' thread ─────────────────────────────────────────────────────────
@@ -243,38 +250,78 @@ void VoiceTxChain::eqSettingChanged()
     }
 }
 
+bool VoiceTxChain::canRunEq() const noexcept
+{
+    return m_blockFrames > 0 && std::has_single_bit(static_cast<unsigned>(m_blockFrames));
+}
+
+void VoiceTxChain::prepareEq()
+{
+#ifdef HAVE_WDSP
+    if (!canRunEq()) {
+        return;
+    }
+    while (m_eqSpare.size() < kEqFilters) {
+        m_eqSpare.push_back(makeEq());
+    }
+#endif
+}
+
+// A flat EQ, its FFTs planned, that holds no audio.
+std::unique_ptr<VoiceTxChain::EqFilter> VoiceTxChain::makeEq() const
+{
+    auto filter = std::make_unique<EqFilter>(m_blockFrames, m_eqNc, m_eqMp);
+#ifdef HAVE_WDSP
+    std::vector<double> f{0.0, 1000.0, 2000.0};
+    std::vector<double> g{0.0, 0.0, 0.0};
+    filter->eqp = create_eqp(1, m_blockFrames, m_eqNc, m_eqMp ? 1 : 0, filter->buffer.data(),
+                             filter->buffer.data(), static_cast<int>(f.size()) - 1, f.data(), g.data(),
+                             m_eqCtfmode, m_eqWintype, m_sampleRate);
+#endif
+    return filter;
+}
+
 void VoiceTxChain::rebuildEq()
 {
-    freeRetiredEqs();
+    collectRetiredEqs();
 #ifdef HAVE_WDSP
     if (m_eqF.empty()) {
         return;
     }
-    if (m_blockFrames <= 0 || !std::has_single_bit(static_cast<unsigned>(m_blockFrames))) {
+    if (!canRunEq()) {
         qCWarning(lcDsp) << "VoiceTxChain: no EQ for blocks of" << m_blockFrames;
         return;
     }
-    auto filter = std::make_unique<EqFilter>(m_blockFrames, m_eqNc);
-    const int points = static_cast<int>(m_eqF.size()) - 1;
-    filter->eqp = create_eqp(1, m_blockFrames, m_eqNc, m_eqMp ? 1 : 0, filter->buffer.data(),
-                             filter->buffer.data(), points, m_eqF.data(), m_eqG.data(),
-                             m_eqCtfmode, m_eqWintype, m_sampleRate);
-    if (!m_eqQ.empty()) {
-        // create_eqp takes no Q.
-        NereusSetProfile_eqp(filter->eqp, points, m_eqF.data(), m_eqG.data(), m_eqQ.data());
+    // Only a change of length or phase needs one of another make.
+    std::erase_if(m_eqSpare, [this](const std::unique_ptr<EqFilter>& spare) {
+        return spare->nc != m_eqNc || spare->mp != m_eqMp;
+    });
+    if (m_eqSpare.empty()) {
+        m_eqSpare.push_back(makeEq());
     }
+    std::unique_ptr<EqFilter> filter = std::move(m_eqSpare.back());
+    m_eqSpare.pop_back();
+    flush_eqp(filter->eqp);
+    NereusSetShape_eqp(filter->eqp, m_eqCtfmode, m_eqWintype);
+    NereusSetProfile_eqp(filter->eqp, static_cast<int>(m_eqF.size()) - 1, m_eqF.data(), m_eqG.data(),
+                         m_eqQ.empty() ? nullptr : m_eqQ.data());
     m_eqStale = false;
     // A filter process() has not picked up yet is superseded.
-    const std::unique_ptr<EqFilter> superseded(
+    std::unique_ptr<EqFilter> superseded(
         m_eqPending.exchange(filter.release(), std::memory_order_acq_rel));
+    if (superseded != nullptr) {
+        m_eqSpare.push_back(std::move(superseded));
+    }
 #endif
 }
 
-void VoiceTxChain::freeRetiredEqs()
+void VoiceTxChain::collectRetiredEqs()
 {
-    std::unique_ptr<EqFilter> filter(m_eqRetired.exchange(nullptr, std::memory_order_acquire));
-    while (filter != nullptr) {
-        filter.reset(filter->nextRetired);
+    EqFilter* retired = m_eqRetired.exchange(nullptr, std::memory_order_acquire);
+    while (retired != nullptr) {
+        EqFilter* const next = std::exchange(retired->nextRetired, nullptr);
+        m_eqSpare.emplace_back(retired);
+        retired = next;
     }
 }
 

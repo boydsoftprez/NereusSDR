@@ -3,6 +3,9 @@
 // Stage order and measurement points follow the vendored RXA.c and TXA.c.
 // Guard policy from Joe WD5Y's 5b8117fb2. Operator gains are never rewritten.
 // Modification history (NereusSDR):
+// 2026-12-31: The transmit levels come through TxChannel::txMeter, which in a
+// digital voice mode reads the voice. J.J. Boyd (KG4VCF), AI-assisted via
+// Anthropic Claude Code.
 // 2026-12-12: Reject invalid RX readings and isolate host checks and trims
 // across transmit handoffs. J.J. Boyd (KG4VCF) with OpenAI Codex.
 // 2026-12-12: Apply the selected RX EQ when a receiver starts or resumes.
@@ -688,7 +691,7 @@ void AudioTools::poll(int id, bool samples, bool meters, bool guard)
         if (meters && tx) {
             for (auto type : {TxMeterType::MicPeak, TxMeterType::EqPeak, TxMeterType::CfcPeak,
                               TxMeterType::CompPeak, TxMeterType::LevelerPeak, TxMeterType::AlcPeak}) {
-                levels.append(GetTXAMeter(channel, wdspTxaMeterIndex(type)));
+                levels.append(out->txMeter(type));
             }
         } else if (meters) {
             levels.resize(5);

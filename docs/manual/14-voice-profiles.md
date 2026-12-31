@@ -58,6 +58,25 @@ The same **VOX / DEXP** group has **Enable VOX**, which allows voice-activated k
 
 **Anti-VOX** is on the same Setup page. **Anti-VOX Enable** switches on its detector; **Gain (dB)** sets sensitivity, and **Tau (ms)** sets the smoothing time constant (1–500 ms). Anti-VOX references audio about to play through the configured output devices. Check the output route and listen at the usual station level before enabling it. Then confirm receiver audio alone does not key VOX and intended mic speech still does. If a remote window cannot change these settings, read the transmit-settings reason; the Core must offer the matching control version. Anti-VOX is not an RF feedback or transmit-inhibit control.
 
+### Shape your voice in the RADE modes
+
+In **RADE-U**, **RADE-L**, **RADE2-U** and **RADE2-L**, your voice is encoded
+before it is transmitted. Three controls act on your voice, before the encoder:
+
+- **Mic Gain**. A muted microphone sends silence to the encoder.
+- **TX EQ**, with the curve you set for the profile.
+- The **TX Leveler**, with its **Max Gain** and **Decay**.
+
+Everything else is left out, so nothing distorts the encoded signal: **PROC**,
+CESSB, **CFC**, the phase rotator and **DEXP** do nothing in these modes, and
+**TX ALC** can only hold a peak down, never add gain. Your settings are not
+changed. They are back in force as soon as you leave the mode, along with
+anything you changed while in it.
+
+The **MIC**, **EQ** and **Leveler** meters show your voice. **ALC** and the
+power meter show the transmitted signal, which has the same level however
+loudly you speak. Set your power with **RF Power**, not with **Mic Gain**.
+
 ## Set TX equalization
 
 ### Compare one EQ change

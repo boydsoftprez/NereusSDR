@@ -1364,6 +1364,8 @@ void destroy_eqp(_eqp* a);
 void flush_eqp(_eqp* a);
 void xeqp(_eqp* a);
 void NereusSetProfile_eqp(_eqp* a, int nfreqs, double* F, double* G, double* Q);
+// Builds nothing: NereusSetProfile_eqp follows.
+void NereusSetShape_eqp(_eqp* a, int ctfmode, int wintype);
 // From Thetis wdsp/eq.c:859-883 [v2.10.3.13] — SetTXAGrphEQ10
 //   (10-band graphic EQ; txeq[0]=preamp dB, txeq[1..10]=band gains dB
 //    at fixed centers 32/63/125/250/500/1k/2k/4k/8k/16k Hz).

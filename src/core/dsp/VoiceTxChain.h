@@ -20,7 +20,9 @@
 // levels() may be called from any thread. process() never allocates, never
 // frees and never waits: a changed EQ is built whole on the setters' thread
 // and handed over through an atomic pointer, and the old one goes back the
-// same way to be freed by the next setter call. WDSP's filter does take a
+// same way to be built again for a later change. Planning a filter's FFTs is
+// most of the work of making one, so prepareEq() makes all that a change can
+// need when the radio's transmitter is opened. WDSP's filter does take a
 // lock of its own as it runs; no other thread ever holds that lock, because
 // a filter that has been handed over is not touched again by the setters.
 //
@@ -74,6 +76,8 @@ public:
     void setEqMp(bool minimumPhase);
     void setEqCtfmode(int mode);
     void setEqWintype(int wintype);
+    // Plans the EQ's filters ahead of the first change (see above).
+    void prepareEq();
 
     void setLevelerOn(bool on);
     void setLevelerMaxGainDb(double dB);
@@ -101,7 +105,9 @@ private:
     // Setters' thread.
     void eqSettingChanged();
     void rebuildEq();
-    void freeRetiredEqs();
+    bool canRunEq() const noexcept;
+    std::unique_ptr<EqFilter> makeEq() const;
+    void collectRetiredEqs();
 
     // process() thread.
     void applyMicGain(float* mono, float gain) const noexcept;
@@ -133,6 +139,7 @@ private:
     int m_eqCtfmode{0};
     int m_eqWintype{2};
     bool m_eqStale{true};  // the settings changed since the last build
+    std::vector<std::unique_ptr<EqFilter>> m_eqSpare;  // in nobody's use
 
     // The handover. m_eqPending: setters to process(). m_eqRetired: a list
     // of finished filters, process() to setters.

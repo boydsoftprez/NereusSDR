@@ -1,5 +1,23 @@
 # Changelog
 
+## [Unreleased]
+
+### Before you transmit
+
+- **Check your drive in RADE after updating.** In RADE, mic gain, EQ and
+  leveler now shape your voice, and the transmitted signal is left alone.
+  The signal now goes out at one fixed level, close to full scale, so your
+  power may differ from before at the same **RF Power** setting.
+
+### Changed
+
+- **RADE:** mic gain, TX EQ and the leveler work on your voice before it is
+  encoded. The compressor, CESSB, CFC, the phase rotator and the ALC's gain no
+  longer touch the transmitted signal, and your settings for them come back
+  when you leave the mode.
+- **RADE:** the MIC, EQ and Leveler meters show your voice. ALC and power show
+  the transmitted signal.
+
 ## [2026.12.3] - 2026-12-28
 
 Update the desktop and Core together. See the

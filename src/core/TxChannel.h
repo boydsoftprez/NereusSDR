@@ -67,6 +67,11 @@ warren@wpratt.com
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31 - voiceChain() and carriesEncodedSignal(): in a digital voice
+//                 mode the operator's settings go to the voice before the
+//                 encoder and nothing in the transmitter reshapes the
+//                 encoded signal (R-DV-08). J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code.
 //   2026-12-25 - setTunePulse: pulsed TUNE (Thetis console.cs SetupTunePulse).
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - holdTunePulse: a pulsed TUNE goes steady. J.J. Boyd (KG4VCF),
@@ -417,6 +422,7 @@ namespace NereusSDR {
 class DspControlThread;
 class RadioConnection;
 class TxMicRouter;
+class VoiceTxChain;
 class WdspEngine;  // forward declaration for rebuild()
 
 // Per-transmitter WDSP channel wrapper.
@@ -740,10 +746,29 @@ public:
     // Every reason off. Never waits.
     void clearRfHolds() noexcept;
 
+    // R-DV-08: digital voice. The voice goes through voiceChain() on its way
+    // to the encoder, with the operator's microphone gain, EQ and leveler.
+    // While carriesEncodedSignal(), what enters the transmitter is the
+    // encoder's signal: the setters below still keep every value they are
+    // given (and give the voice its own), but the transmitter runs with
+    // panel gain 1.0, every processor off and an ALC that only limits.
+    // Leaving the mode puts the operator's values in force. voiceChain() is
+    // never null: its setters belong to this object's thread, its process()
+    // and reset() to the transmit worker.
+    VoiceTxChain* voiceChain() noexcept { return m_voiceChain.get(); }
+    bool carriesEncodedSignal() const noexcept
+    {
+        return m_carriesEncodedSignal.load(std::memory_order_acquire);
+    }
+    // The last setMicPreamp was 0.0: no voice may go out in any mode.
+    bool isMicMuted() const noexcept { return m_micMuted.load(std::memory_order_acquire); }
+
     // The last TXA meter reading for `meterType` (a WDSP txaMeterType index,
     // 0..16). With a lane, the value the lane last read (-400, WDSP's idle
     // value, before the first read), and a refresh is posted; without one,
     // GetTXAMeter at once. MeterPoller and the TCI TX sensors read this.
+    // In a digital voice mode the microphone, EQ and leveler readings are the
+    // voice's, ahead of the encoder.
     double txMeter(int meterType) const;
     // D14, R-R3-49: the same, for a NereusSDR meter, mapped to the WDSP
     // index it names (wdspTxaMeterIndex). Callers holding a TxMeterType use
@@ -2692,8 +2717,8 @@ public:
     int    txEqProfilePushCountForTest()      const noexcept { return m_txEqProfilePushCount; }
     int    lastTxEqNcForTest()                const noexcept { return m_txEqNcLast; }
     bool   lastTxEqMpForTest()                const noexcept { return m_txEqMpLast; }
-    int    lastTxEqCtfmodeForTest()           const noexcept { return m_txEqCtfmodeLast; }
-    int    lastTxEqWintypeForTest()           const noexcept { return m_txEqWintypeLast; }
+    int    lastTxEqCtfmodeForTest()           const noexcept { return m_txEqCtfmodeLast.value_or(0); }
+    int    lastTxEqWintypeForTest()           const noexcept { return m_txEqWintypeLast.value_or(0); }
     const std::vector<double>& lastTxCfcProfileFForTest() const noexcept { return m_txCfcProfileFLast; }
     const std::vector<double>& lastTxCfcProfileGForTest() const noexcept { return m_txCfcProfileGLast; }
     const std::vector<double>& lastTxCfcProfileEForTest() const noexcept { return m_txCfcProfileELast; }
@@ -3505,6 +3530,18 @@ private:
     void setGuardTrim(int stage, double db);
     double m_micPreampLast = std::numeric_limits<double>::quiet_NaN();
 
+    // R-DV-08 (see voiceChain()).
+    std::unique_ptr<VoiceTxChain> m_voiceChain;
+    std::atomic<bool> m_carriesEncodedSignal{false};
+    std::atomic<bool> m_micMuted{false};
+    // Gives WDSP every held setting again, after m_carriesEncodedSignal
+    // changed.
+    void applyTransmitterSettings();
+    // The one place each held setting is given to WDSP.
+    void pushLevelerRun();
+    void pushAlcMaxGain();
+    double voiceMeter(int wdspMeterType) const noexcept;
+
     // ── TX fixed-gain last-set value (issue #167 Phase 1 Agent 1C) ───────────
     //
     // Initialised to quiet_NaN so the first setTxFixedGain() call (any value,
@@ -3597,10 +3634,16 @@ private:
     bool    m_levelerOn        {false};
     double  m_levelerMaxGainDb {15.0};
     int     m_levelerDecayMs   {100};
+    // What the transmitter's leveler does outside a digital voice mode. On
+    // until setTxLevelerOn is called, as WdspEngine opens the channel.
+    bool    m_levelerRun       {true};
 
     // ALC carry (mirrors WDSP-wired setTxAlcMaxGainDb/DecayMs)
     double  m_alcMaxGainDb     {3.0};
     int     m_alcDecayMs       {10};
+    // The same for the ALC's gain and run flag, 0 dB and on when opened.
+    double  m_alcMaxGainRunDb  {0.0};
+    bool    m_alcRun           {true};
 
     // CFC carry (mirrors WDSP-wired setTxCfcRunning/PostEqRunning/PrecompDb/PrePeqDb)
 #ifdef NEREUS_BUILD_TESTS
@@ -3618,6 +3661,7 @@ private:
 
     // Phase rotator carry (mirrors WDSP-wired setTxPhrotCornerHz/Nstages/Reverse)
     bool    m_phaseRotatorOn      {false};
+    bool    m_amSqOn              {false};  // setStageRunning(AmSq)
     double  m_phaseRotatorFreqHz  {338.0};
     int     m_phaseRotatorStages  {8};
     bool    m_phaseRotatorReverse {false};
@@ -3640,8 +3684,9 @@ private:
     int     m_txEqProfilePushCount {0};
     int     m_txEqNcLast      {2048};
     bool    m_txEqMpLast      {false};
-    int     m_txEqCtfmodeLast {0};
-    int     m_txEqWintypeLast {0};
+    // Empty until set: WDSP's own defaults are then in force.
+    std::optional<int> m_txEqCtfmodeLast;
+    std::optional<int> m_txEqWintypeLast;
     std::vector<double> m_txCfcProfileFLast;
     std::vector<double> m_txCfcProfileGLast;
     std::vector<double> m_txCfcProfileELast;

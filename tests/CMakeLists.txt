@@ -329,11 +329,12 @@ function(nereus_add_test name)
     # FFTs the same way (SetAnalyzer's FFTW_PATIENT plans, TxAnalyzer.cpp):
     # tst_remote_tx_display_settings spent 4.8 s of its 9 s at rest there,
     # and passed its 120 s limit at load 342.
+    # R-DV-08: a test that runs the digital voice EQ plans its filter.
     if(TARGET nereus_test_fftw_wisdom AND NOT _nat_DEPENDENCY_ISOLATED)
         set(_wisdom_scan "${_extra_sources}")
         file(READ "${CMAKE_CURRENT_SOURCE_DIR}/${name}.cpp" _wisdom_text)
         string(APPEND _wisdom_scan "${_wisdom_text}")
-        if(_wisdom_scan MATCHES "setSynchronousInitForTest|m_synchronousWdspForTest|m_initialized = true|ConnectableRadioModel|OpenChannel\\(|TxAnalyzer")
+        if(_wisdom_scan MATCHES "setSynchronousInitForTest|m_synchronousWdspForTest|m_initialized = true|ConnectableRadioModel|OpenChannel\\(|TxAnalyzer|VoiceTxChain")
             target_sources(${name} PRIVATE $<TARGET_OBJECTS:nereus_test_fftw_wisdom>)
         endif()
     endif()
@@ -4284,6 +4285,16 @@ nereus_add_test(tst_voice_tx_chain)
 if(TEST tst_voice_tx_chain)
     target_compile_definitions(tst_voice_tx_chain PRIVATE
         NEREUS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+endif()
+# R-DV-08: in a digital voice mode the operator's settings act on the voice
+# before the encoder and never on the encoded signal, through the transmit
+# worker and a real WDSP TX channel, offline.
+nereus_add_test(tst_encoded_signal_untouched)
+target_compile_definitions(tst_encoded_signal_untouched PRIVATE
+    NEREUS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+# Two of its cases encode and transmit a minute of speech each.
+if(TEST tst_encoded_signal_untouched)
+    set_tests_properties(tst_encoded_signal_untouched PROPERTIES TIMEOUT 300)
 endif()
 # Leveler lane (2026-10-01): remote microphone audio (the phone's Opus, a
 # desktop remote window's Opus or L16, the local microphone) through the real

@@ -20,6 +20,8 @@
 //                AI-assisted via Anthropic Claude Code.
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31 - createTxChannel plans the voice chain's EQ (R-DV-08).
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The create_dexp comments say how the noise gate reaches the
 //                 transmitted audio. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
@@ -190,6 +192,7 @@ warren@wpratt.com
 #include "WdspEngine.h"
 #include <limits>
 #include "core/dsp/NnrSettings.h"
+#include "core/dsp/VoiceTxChain.h"
 #include "DspControlThread.h"
 #include "RxChannel.h"
 
@@ -1974,6 +1977,10 @@ TxChannel* WdspEngine::createTxChannel(int channelId,
                                       m_txLane, nullptr)
         : std::make_unique<TxChannel>(channelId, inputBufferSize, outputBufferSize, nullptr);
     TxChannel* raw = wrapper.get();
+
+    // R-DV-08: planned here, where the transmitter's own filters are, so an
+    // EQ slider in a digital voice mode never waits for it.
+    raw->voiceChain()->prepareEq();
 
     // Phase 3M-3a-iii Task 20: hand the wrapper a non-owning pointer to the
     // per-channel DEXP buffer so TxChannel::pumpDexp has a valid destination

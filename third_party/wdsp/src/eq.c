@@ -109,6 +109,7 @@ warren@pratt.one
 //   2026-12-31 - J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   SetTXAEQProfile's body moved unchanged into NereusSetProfile_eqp, which
 //   takes the EQP itself, for the EQ on a digital voice microphone.
+//   NereusSetShape_eqp sets the cutoff mode and window of such an EQP.
 
 #include "comm.h"
 
@@ -906,6 +907,20 @@ void NereusSetProfile_eqp (EQP a, int nfreqs, double* F, double* G, double* Q)
 		eq_impulse(a->peqimp, a->nc, a->nfreqs, a->F, a->G, a->samplerate,
 			1.0 / (2.0 * a->size), a->ctfmode, a->wintype, a->deg, a->impulse);
 		setImpulse_fircore (a->p, a->impulse, 1);
+	}
+	LeaveCriticalSection (&a->csEQ);
+}
+
+// NereusSDR 2026-12-31: the cutoff mode and window of an EQP that belongs to
+// no channel, without building its impulse: NereusSetProfile_eqp follows.
+void NereusSetShape_eqp (EQP a, int ctfmode, int wintype)
+{
+	EnterCriticalSection (&a->csEQ);
+	a->ctfmode = ctfmode;
+	if (a->wintype != wintype)
+	{
+		a->wintype = wintype;
+		setWintype_eqimp (a->peqimp, wintype);
 	}
 	LeaveCriticalSection (&a->csEQ);
 }
