@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31 - Spot Hub's HamDV tab follows what the Core can do. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-31 - Roundtable's inspector offers the talker's digital voice mode
 //                (roundtableVoiceSwitch, switchRoundtableVoice). J.J. Boyd
 //                (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -23145,6 +23147,7 @@ void MainWindow::refreshSpotHubAvailability()
         m_spotHubDialog->setStationSettingsAvailable(true, QString());
         m_spotHubDialog->setStationSourcesAvailable(true, QString());
         m_spotHubDialog->setStationFreedvAvailable(true, QString());
+        m_spotHubDialog->setStationHamdvAvailable(true, QString());
         m_spotHubDialog->setStationRoundtableAvailable(true, QString());
         return;
     }
@@ -23157,6 +23160,10 @@ void MainWindow::refreshSpotHubAvailability()
     const bool freedv = m_stationClient != nullptr && m_stationClient->stationFreedvAvailable();
     m_spotHubDialog->setStationFreedvAvailable(
         freedv, IStationLink::stationFreedvUnavailableReason());
+    // R-DV-14: so are the reports to the HamDV map.
+    m_spotHubDialog->setStationHamdvAvailable(
+        m_stationClient != nullptr && m_stationClient->stationHamdvAvailable(),
+        IStationLink::stationHamdvUnavailableReason());
     // Roundtable plan Task 12: Roundtable is the Core's.
     const bool roundtable = m_stationClient != nullptr && m_stationClient->roundtableAvailable();
     m_spotHubDialog->setStationRoundtableAvailable(

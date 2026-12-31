@@ -106,6 +106,19 @@ Once started, the Core connects while a radio is connected and a slice is in one
 
 If the connection is lost, the Core tries again after 5 seconds, then waits longer each time, up to a minute.
 
+### Use the HamDV tab
+
+On the desktop, open **Tools > Spot Hub** and select **HamDV**, after **FreeDV**. The tab shows the Core's connection, so a change made in one window shows in the others.
+
+1. Check **Identity** at the top. If it says **No identity set.**, enter your callsign and grid square on the **Settings** tab.
+2. Select **Start**. With no callsign or grid square it says **Enter your callsign and grid square in Spot Hub first.** and does not start.
+3. Read the state beside the button. **Waiting for a slice in NORA V2, PACE V1 or MONDRIAN** means HamDV is on and connects when a slice is in one of those modes. **Connected** means your station is on the map. If the connection fails, the reason shows here.
+4. Select **Stop** to end it.
+
+**Auto-Start** starts HamDV each time the Core starts. It is off to begin with and does not start HamDV now. To set your status message, type it in **Message** and select **Save** or press Return; save an empty box to clear it. **Sent to the map** lists the last 20 things sent, newest first, with their UTC times. **Open the map** opens `https://hamdv.rfcake.com/` in your browser.
+
+If the controls are grayed and the tab says **Update the Core to use HamDV.**, the Core you are connected to is older than this feature.
+
 ## Look up a callsign on QRZ
 
 The **QRZ** panel shows a station's record from QRZ.com. Show it with **Containers > Applets > QRZ**. It is on the desktop only.

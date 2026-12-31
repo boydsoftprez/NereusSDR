@@ -184,7 +184,7 @@ bool HamDvReporterClient::sendRxReport(const QString& callsign, const QString& w
                            {QStringLiteral("mode"), wireName},
                            {QStringLiteral("snr"), snrDb}}));
     const QString heard = callsign.isEmpty()
-        ? QStringLiteral("Heard %1, no callsign yet").arg(displayMode(wireName))
+        ? QStringLiteral("Heard %1, no callsign").arg(displayMode(wireName))
         : QStringLiteral("Heard %1 in %2").arg(callsign, displayMode(wireName));
     if (heard != m_lastHeard || now() - m_lastHeardMs > kHeardGapMs) {
         emit sent(QStringLiteral("%1, SNR %2 dB").arg(heard).arg(snrDb));

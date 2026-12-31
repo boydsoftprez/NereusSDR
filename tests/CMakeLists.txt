@@ -8167,12 +8167,12 @@ nereus_add_test(tst_spot_beam_turner)
 # Pins the contract that SpotHubDialog (the AetherSDR DxClusterDialog
 # port) constructs successfully when handed all 7 spot-ingest clients
 # + SpotModel + DxccColorProvider, that its top-level QTabWidget
-# exposes exactly 10 tabs (post-3J-2 NereusSDR-native Settings tab at
-# index 0 plus the 9 AetherSDR upstream tabs), that the tab labels
+# exposes exactly 11 tabs (post-3J-2 NereusSDR-native Settings tab at
+# index 0, the 9 AetherSDR upstream tabs and HamDV), that the tab labels
 # appear in the documented order, that each per-source tab carries the
 # uniform template (F2), and that the Spot List tab hosts the merged
 # 8-column table with band + source pill filters (F3). 21 tests total:
-#   F1 (3): dialogConstructs, hasTenTabs, tabOrderMatchesAetherSdr
+#   F1 (3): dialogConstructs, hasElevenTabs, tabOrderMatchesAetherSdr
 #   F2 (12): per-source tab content + everySourceTabHasUniformTemplate
 #   F3 (6): spotListTabHasTableView, spotListTabHasTwelveBandPills,
 #           spotListTabHasSevenSourcePills,
@@ -10991,6 +10991,12 @@ nereus_add_test(tst_hamdv_reporter
     fakes/LoopbackTransport.cpp
     EXTRA_LABELS session)
 target_compile_definitions(tst_hamdv_reporter PRIVATE NEREUS_BUILD_TESTS)
+# R-DV-14: the Spot Hub's HamDV tab over a Core here and a Core elsewhere, with
+# the same stand-in server. "Open the map" is caught, never opened.
+nereus_add_test(tst_spothub_hamdv_tab
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS session)
+target_compile_definitions(tst_spothub_hamdv_tab PRIVATE NEREUS_BUILD_TESTS)
 # Remote-window parity Task 22 / iPhone plan Task 25 (R-R3-49, R-IOS-18,
 # B6.4): the support bundle's ZIP, its 2 MiB cap and its secrets scan, and a
 # window's bundle with the Core's under core/. Temporary files only.

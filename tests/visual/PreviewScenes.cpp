@@ -11,6 +11,8 @@
 // transmit scene refuses to run if one exists).
 //
 // Modification history (NereusSDR):
+//   2026-12-31: Spot Hub's HamDV tab in every state (dialog-spot-hub-hamdv).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-31: The roundtable-voice-* scenes: the talker's mode on the card,
 //               the line, the flag and the windows, and the card's Switch
 //               button in every case. J.J. Boyd (KG4VCF), AI-assisted via
@@ -7978,6 +7980,85 @@ void appendRoundtableScenes(QVector<Scene>& scenes)
         hub.close();
         ctx.notes.append(QStringLiteral("a window's Roundtable posed live on 7.185 MHz with three "
                                         "muted stations; the tab is captured whole as well"));
+    }});
+
+    // R-DV-14: Spot Hub's HamDV tab in every state, as a window shows its
+    // Core's. The values are posed; nothing connects anywhere.
+    scenes.append({QStringLiteral("dialog-spot-hub-hamdv"), QStringLiteral("2v"), true,
+                   [](SceneContext& ctx) {
+        prepareForDialog(ctx);
+        SpotSourceHost host(nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+        host.setStationForwarder([](const QByteArray&, const QString&, const QString&, QString*) {
+            return true;
+        });
+        host.setHamdvForwarder([](const QByteArray&, const QVariantMap&, QString* reason) {
+            *reason = QStringLiteral("Enter your callsign and grid square in Spot Hub first.");
+            return false;
+        });
+        // With a Roundtable tab, as the window opens it: the widest tab row.
+        PosedRoundtable rt;
+        auto& settings = AppSettings::instance();
+        settings.setValue(QStringLiteral("User/Callsign"), QStringLiteral("W1AW"));
+        settings.setValue(QStringLiteral("User/GridSquare"), QStringLiteral("FN31"));
+        SpotHubDialog hub(nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+                          ctx.model->spotTableModel(), nullptr, ctx.window, &rt.model);
+        hub.setSourceHost(&host);
+        auto* tabs = hub.findChild<QTabWidget*>();
+        auto* page = hub.findChild<QWidget*>(QStringLiteral("hamdvTab"));
+        auto* start = hub.findChild<QPushButton*>(QStringLiteral("hamdvStartBtn"));
+        if (tabs == nullptr || page == nullptr || start == nullptr) {
+            ctx.failure = QStringLiteral("Spot Hub opened without its HamDV tab");
+            return;
+        }
+        tabs->setCurrentWidget(page);
+        hub.show();
+        const auto show = [&](const char* state, const QString& text, const char* image) {
+            host.applyStationValue("hamdvState", QString::fromLatin1(state));
+            host.applyStationValue("hamdvText", text);
+            pump(kTabSettleMs);
+            captureDialog(ctx, &hub, QStringLiteral("dialog-spot-hub-hamdv--") + QLatin1String(image));
+        };
+        const QString kStopped = QStringLiteral("Stopped");
+        show("off", kStopped, "stopped");
+
+        settings.remove(QStringLiteral("User/Callsign"));
+        settings.remove(QStringLiteral("User/GridSquare"));
+        start->click();
+        show("off", kStopped, "no-identity");
+        settings.setValue(QStringLiteral("User/Callsign"), QStringLiteral("W1AW"));
+        settings.setValue(QStringLiteral("User/GridSquare"), QStringLiteral("FN31"));
+
+        host.applyStationValue("hamdvMessage", QStringLiteral("Testing NORA V2"));
+        const QString kWaiting =
+            QStringLiteral("Waiting for a slice in NORA V2, PACE V1 or MONDRIAN");
+        show("waiting", kWaiting, "waiting");
+        show("connecting", QStringLiteral("Connecting"), "connecting");
+        host.applyStationValue("hamdvSentLog", QStringLiteral(
+            "[{\"utc\":\"2026-12-31T22:41:07Z\",\"text\":\"Heard W1TLK in NORA V2, SNR 5 dB\"},"
+            "{\"utc\":\"2026-12-31T22:40:58Z\",\"text\":\"NORA V2, receiving\"},"
+            "{\"utc\":\"2026-12-31T22:40:31Z\",\"text\":\"NORA V2, transmitting\"},"
+            "{\"utc\":\"2026-12-31T22:39:32Z\",\"text\":\"Message: Testing NORA V2\"},"
+            "{\"utc\":\"2026-12-31T22:39:32Z\",\"text\":\"NORA V2, receiving\"},"
+            "{\"utc\":\"2026-12-31T22:39:32Z\",\"text\":\"Frequency 14.225000 MHz, USB\"}]"));
+        show("connected", QStringLiteral("Connected"), "connected");
+        host.applyStationValue("hamdvAutoStart", true);
+        show("connected", QStringLiteral("Connected"), "auto-start");
+        const QString kLongReason = QStringLiteral(
+            "The HamDV map refused the connection: this server is closed for maintenance until "
+            "tomorrow morning, please come back after 12:00 UTC. Trying again in 40 s.");
+        show("error", kLongReason, "error");
+
+        const QSize usual = hub.size();
+        hub.resize(hub.minimumSizeHint().expandedTo(hub.minimumSize()));
+        ctx.notes.append(QStringLiteral("smallest size %1 x %2").arg(hub.width()).arg(hub.height()));
+        show("error", kLongReason, "smallest");
+        show("waiting", kWaiting, "smallest-waiting");
+        hub.resize(usual);
+
+        host.clearStationValues();
+        hub.setStationHamdvAvailable(false, IStationLink::stationHamdvUnavailableReason());
+        show("off", QString(), "older-core");
+        hub.close();
     }});
 
     // The first-run sheet, asking (switch off: Go live is the main button),

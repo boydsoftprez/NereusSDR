@@ -336,7 +336,7 @@ void TstRoundtableSpotHub::tabComesAfterPskReporterWithAModel()
     auto hub = makeHub(&w.model);
     auto* tabs = hub->findChild<QTabWidget*>();
     QVERIFY(tabs != nullptr);
-    QCOMPARE(tabs->count(), 11);
+    QCOMPARE(tabs->count(), 12);
     int psk = -1;
     for (int i = 0; i < tabs->count(); ++i) {
         if (tabs->tabText(i) == QLatin1String("PSK Reporter")) {
@@ -347,7 +347,7 @@ void TstRoundtableSpotHub::tabComesAfterPskReporterWithAModel()
     QCOMPARE(tabs->tabText(psk + 1), QStringLiteral("Roundtable"));
 
     auto without = makeHub(nullptr);
-    QCOMPARE(without->findChild<QTabWidget*>()->count(), 10);
+    QCOMPARE(without->findChild<QTabWidget*>()->count(), 11);
     QVERIFY(without->findChild<QWidget*>(QStringLiteral("roundtableTab")) == nullptr);
 }
 

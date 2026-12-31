@@ -236,6 +236,11 @@
 //                                    roundtableStopRequested /
 //                                    roundtableOpened signals.
 //                                    AI-assisted via Anthropic Claude Code.
+//   2026-12-31  J.J. Boyd / KG4VCF  The HamDV tab after FreeDV (R-DV-14):
+//                                    it shows and changes the Core's
+//                                    connection to the HamDV map;
+//                                    setStationHamdvAvailable.
+//                                    AI-assisted via Anthropic Claude Code.
 
 #pragma once
 
@@ -348,6 +353,9 @@ public:
     /// "Hide my station" are disabled with `reason` while the Core does not
     /// run FreeDV Reporter for this app.
     void setStationFreedvAvailable(bool available, const QString& reason);
+    /// R-DV-14: the HamDV tab's controls are disabled, with `reason` where
+    /// its state shows, while the Core does not report to the HamDV map.
+    void setStationHamdvAvailable(bool available, const QString& reason);
     /// Roundtable plan Task 12: the Roundtable tab's controls are disabled
     /// with `reason` while Roundtable cannot be reached (a window's Core
     /// does not offer it). The tab exists only when the constructor was
@@ -459,6 +467,8 @@ private:
     QString m_stationSourcesReason;
     bool m_stationFreedvAvailable{true};
     QString m_stationFreedvReason;
+    bool m_stationHamdvAvailable{true};
+    QString m_stationHamdvReason;
 
     // NereusSDR-native Settings tab (first position) for central
     // operator identity. Post-3J-2 UX fix.
@@ -471,6 +481,12 @@ private:
     void buildSpotCollectorTab(QTabWidget* tabs);
     void buildPotaTab(QTabWidget* tabs);
     void buildFreeDvTab(QTabWidget* tabs);
+    // R-DV-14. NereusSDR-original.
+    void buildHamdvTab(QTabWidget* tabs);
+    void refreshHamdv();
+    void refreshHamdvIdentity();
+    void saveHamdvMessage();
+    void onHamdvRefused(const QString& reason);
     void buildPskTab(QTabWidget* tabs);
     // Roundtable plan Task 12 (design 11.2 Spot Hub tab).
     void buildRoundtableTab(QTabWidget* tabs);
@@ -577,6 +593,25 @@ private:
     QPushButton*    m_freedvAutoStartBtn{nullptr};
     QLabel*         m_freedvStatusLabel{nullptr};
     QPlainTextEdit* m_freedvConsole{nullptr};
+
+    // HamDV tab (R-DV-14). Everything it shows is the Core's
+    // (SpotSourceHost); the dialog itself connects to nothing.
+    QWidget*        m_hamdvPage{nullptr};
+    QLabel*         m_hamdvIdentityLabel{nullptr};
+    QPushButton*    m_hamdvAutoStartBtn{nullptr};
+    QLabel*         m_hamdvStatusLabel{nullptr};
+    QPushButton*    m_hamdvStartBtn{nullptr};
+    QLineEdit*      m_hamdvMessageEdit{nullptr};
+    QLabel*         m_hamdvSavedLabel{nullptr};
+    QPushButton*    m_hamdvSaveBtn{nullptr};
+    QPlainTextEdit* m_hamdvSentLog{nullptr};
+    // Why the last request was refused, shown until the Core's own words
+    // move on from what they were then.
+    QString         m_hamdvRefusal;
+    QString         m_hamdvRefusedAt;
+    // The message Save sent, until the Core has it.
+    bool            m_hamdvSavePending{false};
+    QString         m_hamdvSaveText;
 
     // PSK Reporter tab (NereusSDR-native, no upstream).
     QLineEdit*      m_pskCallEdit{nullptr};
