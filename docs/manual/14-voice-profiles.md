@@ -58,7 +58,7 @@ The same **VOX / DEXP** group has **Enable VOX**, which allows voice-activated k
 
 **Anti-VOX** is on the same Setup page. **Anti-VOX Enable** switches on its detector; **Gain (dB)** sets sensitivity, and **Tau (ms)** sets the smoothing time constant (1–500 ms). Anti-VOX references audio about to play through the configured output devices. Check the output route and listen at the usual station level before enabling it. Then confirm receiver audio alone does not key VOX and intended mic speech still does. If a remote window cannot change these settings, read the transmit-settings reason; the Core must offer the matching control version. Anti-VOX is not an RF feedback or transmit-inhibit control.
 
-### Shape your voice in the RADE modes
+### Shape your voice in the digital voice modes
 
 In **RADE-U**, **RADE-L**, **RADE2-U**, **RADE2-L**, **NORA V2**, **PACE V1**
 and **MONDRIAN**, your voice is encoded

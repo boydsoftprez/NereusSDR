@@ -63,7 +63,7 @@ when you need a specific answer.
 | [12. Control reference](12-reference.md) | Look up controls, menu paths, shortcuts, and NereusSDR terminology. |
 | [13. Receiver DSP and filter setup](13-receiver-dsp.md) | Adjust AGC, blankers, noise-reduction methods/models, notches, filter presets and DSP options. |
 | [14. Voice processing and profiles](14-voice-profiles.md) | Configure microphone/TX profiles, EQ, compression, leveler, expander, VOX and modulation monitoring. |
-| [15. RADE and FreeDV operation](15-rade-freedv.md) | Receive and transmit RADE voice, interpret decode status, and use the FreeDV Reporter. |
+| [15. RADE and FreeDV operation](15-rade-freedv.md) | Receive and transmit RADE, NORA V2, PACE V1 and MONDRIAN voice, interpret decode status, and use the FreeDV Reporter. |
 | [16. Spots and reporters](16-spots-reporters.md) | Configure spot sources, filter and display results, tune from station lists, turn the beam to a spot, and read live Roundtable reports. |
 | [17. Hardware, antennas and calibration](17-hardware-antennas-calibration.md) | Set up antennas, OC outputs and USB band data, then check the calibration options for your radio. |
 | [18. PureSignal and diversity](18-puresignal-diversity.md) | Configure supported feedback calibration and two-ADC diversity, and check status/results. |
@@ -82,7 +82,7 @@ Use [shared operation](08-shared-core.md) when another device is already at the 
 
 Before voice transmission, use [transmit setup](05-transmit.md) and
 [voice profiles](14-voice-profiles.md). For a digital application, first verify
-[audio routing](09-tools.md); for RADE use [its operating procedure](15-rade-freedv.md).
+[audio routing](09-tools.md); for the digital voice modes use [their operating procedures](15-rade-freedv.md).
 Hardware and accessory setup have their own chapters because those changes
 affect the physical station and may affect other receivers or operators.
 

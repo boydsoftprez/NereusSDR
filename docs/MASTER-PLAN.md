@@ -1141,6 +1141,17 @@ merged to main (released in 2026.10.1), and the look is the default:
 container headers with an eye button, Arrange mode, docking on all four edges,
 pop-outs with a pin, and workspace profiles.
 
+### Digital voice modes
+**Goal:** Talk to stations in every mode of N4IP's HamDV program, and see which
+mode each Roundtable station is in.
+
+The [design](architecture/2026-12-30-digital-voice-modes-design.md) and
+[plan](architecture/2026-12-31-digital-voice-modes-plan.md) are built, not yet
+released, and await on-air checks: NORA V2, PACE V1 and MONDRIAN on the
+desktop, Core, iPhone and iPad, exact modes and a switch button in Roundtable,
+reporting to the HamDV map, and RADE's microphone processing moved ahead of the
+encoder.
+
 ### Phase 3L: Protocol 1 Support
 **Goal:** Add P1 support for Hermes Lite 2 and older ANAN radios.
 

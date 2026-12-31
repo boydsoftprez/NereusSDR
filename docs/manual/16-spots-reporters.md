@@ -93,7 +93,7 @@ For FreeDV station status, filtering, messages and QSY, use [Chapter 15](15-rade
 
 ## Report to the HamDV map
 
-HamDV is a public map of stations using NORA V2, PACE V1 and MONDRIAN, at `hamdv.rfcake.com`. The Core can report your station there. It is off until you start it, and your RADE slices are never sent to it.
+HamDV is a public map of stations using NORA V2, PACE V1 and MONDRIAN, at `hamdv.rfcake.com`. The Core can report your station there. It is off until you start it, and your RADE slices are never sent to it. Stations you hear in these three modes are not sent to FreeDV Reporter or PSK Reporter.
 
 The map is public. It shows your callsign, grid, frequency, message and who you hear, while a slice is in NORA V2, PACE V1 or MONDRIAN. The callsign and grid square are the ones in Spot Hub's **Settings**; without them it does not start.
 

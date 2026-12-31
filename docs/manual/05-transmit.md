@@ -293,7 +293,7 @@ transmitted.
 4. Press **MOX**. The button turns red while manual transmit is requested. Speak briefly and observe the mic/ALC, forward-power, and SWR indications that your radio provides.
 5. Press **MOX** again to unkey. Confirm the red state clears and receive audio returns. If the red state or transmit holder remains, do not close the window as a substitute for unkeying; inspect the active PTT state and Core indication.
 
-In the RADE modes, **Mic Gain**, **TX EQ** and the leveler shape your voice before it is encoded, and the **MIC**, **EQ** and **Leveler** meters show your voice. The encoded signal goes out at one fixed level: mic gain does not change your power, and **RF Power** is the only control that does. **ALC** and the power meter show the encoded signal. See [Shape your voice in the RADE modes](14-voice-profiles.md#shape-your-voice-in-the-rade-modes).
+In the RADE modes, **Mic Gain**, **TX EQ** and the leveler shape your voice before it is encoded, and the **MIC**, **EQ** and **Leveler** meters show your voice. The encoded signal goes out at one fixed level: mic gain does not change your power, and **RF Power** is the only control that does. **ALC** and the power meter show the encoded signal. See [Shape your voice in the digital voice modes](14-voice-profiles.md#shape-your-voice-in-the-digital-voice-modes).
 
 **NORA V2**, **PACE V1** and **MONDRIAN** treat your voice and your power the same way. A few more things to know about transmitting in them:
 

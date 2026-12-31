@@ -2,77 +2,104 @@
 
 ## [Unreleased]
 
-### Before you transmit
+### What's new
 
-- **Check your drive in RADE after updating.** In RADE, mic gain, EQ and
-  leveler now shape your voice, and the transmitted signal is left alone.
-  The signal now goes out at one fixed level, close to full scale, so your
-  power may differ from before at the same **RF Power** setting.
+- **Three digital voice modes: NORA V2, PACE V1 and MONDRIAN,** for receive
+  and transmit on the desktop and the Core, and on iPhone and iPad. Thanks to
+  Pieter Ibelings (N4IP) for NORA V2, PACE V1, MONDRIAN and the HamDV map.
+- **Roundtable shows each station's exact digital voice mode,** and a button
+  switches your slice to the talker's mode.
+- **Put your station on the public HamDV map** while you use one of the three
+  new modes.
+- **The logbook** logs contacts in the three new modes.
+
+### NORA V2, PACE V1 and MONDRIAN
+
+- The Core knows the three modes, their filters and where they may transmit. A
+  slice in one plays the station's voice and shows its signal and callsign.
+  Any number of slices can decode at once. After a restart, only the slice you
+  chose last starts by itself, as with RADE. The stations you hear in these
+  modes are not sent to FreeDV Reporter or PSK Reporter.
+- **Transmit:** your callsign and grid square from Spot Hub's Settings go out
+  with your voice. When you let go, the radio stays keyed until your last word
+  and the end of the transmission are out, for at most two seconds in PACE V1
+  and one second in the others. A key pressed before the mode is ready is
+  refused and says why.
+- **On the desktop,** choose them from the **Mode** menu, the flag's mode list
+  and the RX panel's list, right after RADE V2. New-slice defaults and the next
+  and previous mode keys offer them too. The flag shows the station's callsign,
+  lock, signal and offset, and both waveform meters work in these modes. On an
+  older Core they are grayed and say to update it.
+- **On iPhone and iPad,** choose them on the **Modes** page, from the flag's
+  mode button or on the Driving page. The flag shows the callsign or the mode's
+  name, lock, signal and offset, and says when the mode cannot send your
+  callsign or could not start. On an older Core they are grayed and say to
+  update it. This needs the app's next build. Until then the app shows and
+  chooses them without the row for the signal and callsign.
+
+### Roundtable
+
+- Your station shares whether it is in RADE V1, RADE V2, NORA V2, PACE V1 or
+  MONDRIAN, and all of them on one frequency and sideband share one group.
+  Older apps and servers keep working without the mode's name.
+- The mode follows each callsign on your line, in the details, on the flag, in
+  the Roundtable windows and on the website, and the details list everyone by
+  mode.
+- When the talker is in a mode your slice does not hear, **Tune slice A here**
+  becomes **Switch slice A to NORA V2** (or whichever mode it is).
+- The iPhone and iPad show the modes and have the same button, on your own
+  frequency too, with the reason under it while it is grayed. This needs the
+  app's next build.
+
+### HamDV map
+
+- The Core can report to the public map at hamdv.rfcake.com while a slice is
+  in NORA V2, PACE V1 or MONDRIAN: your callsign, grid square, frequency,
+  status message, when you transmit and who you hear. RADE stays with FreeDV
+  Reporter.
+- It is off until you start it, on the **HamDV** tab of the desktop's Spot Hub,
+  which also sets your message, lists what was sent and opens the map. On
+  iPhone and iPad it is under **Spot Hub > HamDV**, in the app's next build.
+
+### Logbook
+
+- A contact in NORA V2, PACE V1 or MONDRIAN is logged as digital voice, and an
+  empty comment is filled with the mode's name. You can change it before you
+  log the contact. On the iPhone and iPad the mode's name fills the note, in
+  the app's next build.
 
 ### Changed
 
-- **RADE:** mic gain, TX EQ and the leveler work on your voice before it is
-  encoded. The compressor, CESSB, CFC, the phase rotator and the ALC's gain no
-  longer touch the transmitted signal, and your settings for them come back
-  when you leave the mode.
-- **RADE:** the MIC, EQ and Leveler meters show your voice. ALC and power show
-  the transmitted signal.
-- **NORA V2, PACE V1 and MONDRIAN:** the Core now knows these digital voice
-  modes, their filters and where they may transmit. A slice in one plays the
-  station's voice and shows its signal and callsign. Any number of slices can
-  decode at once. After a restart, only the slice you chose last starts by
-  itself, as with RADE. The stations you hear in these modes are not sent to
-  FreeDV Reporter or PSK Reporter.
-- **NORA V2, PACE V1 and MONDRIAN on the HamDV map:** the Core can report to
-  the public map at hamdv.rfcake.com while a slice is in one of these modes:
-  your callsign, grid square, frequency, status message, when you transmit
-  and who you hear. It is off until you start it, on the **HamDV** tab of the
-  desktop's Spot Hub, which also sets your message, lists what was sent and
-  opens the map. On iPhone and iPad it is under **Spot Hub > HamDV**. RADE
-  stays with FreeDV Reporter.
-- **NORA V2, PACE V1 and MONDRIAN:** these modes transmit. Your callsign and
-  grid square from Spot Hub's Settings go out with your voice. When you let
-  go, the radio stays keyed until your last word and the end of the
-  transmission are out, for at most two seconds in PACE V1 and one second in
-  the others. A key pressed before the mode is ready is refused and says why.
-- **NORA V2, PACE V1 and MONDRIAN on the desktop:** choose them from the
-  **Mode** menu, the flag's mode list and the RX panel's list, right after
-  RADE V2. New-slice defaults and the next and previous mode keys offer them
-  too. The flag shows the station's callsign, lock, signal and offset, and
-  both waveform meters work in them. On an older Core they are grayed and say
-  to update it.
-- **NORA V2, PACE V1 and MONDRIAN in the logbook:** a contact is logged as
-  digital voice, and an empty comment is filled with the mode's name. You can
-  change it before you log the contact.
-- **Roundtable knows your exact digital voice mode.** Your station shares
-  whether it is in RADE V1, RADE V2, NORA V2, PACE V1 or MONDRIAN, and all of
-  them on one frequency and sideband share one group. Older apps and servers
-  keep working without the mode's name.
-- **See and match the other station's mode in Roundtable.** The mode follows
-  each callsign on your line, in the details, on the flag, in the Roundtable
-  windows and on the website, and the details list everyone by mode. When the
-  talker is in a mode your slice does not hear, **Tune slice A here** becomes
-  **Switch slice A to NORA V2** (or whichever mode it is). The iPhone and iPad
-  show the modes and have the same button, on your own frequency too, with the
-  reason under it while it is grayed. This needs the app's next build.
+- **RADE's microphone processing:** mic gain, TX EQ and the leveler work on
+  your voice before it is encoded. The compressor, CESSB, CFC, the phase
+  rotator and the ALC's gain no longer touch the transmitted signal, and your
+  settings for them come back when you leave the mode. The MIC, EQ and Leveler
+  meters show your voice. ALC and power show the transmitted signal.
 - **The RADE panel is now called Digital Voice** and serves all five modes. It
   stays where you put it. **Transmit** lists every mode, **Last RX** shows the
   callsign and grid square, and a line says when a mode cannot send your
   callsign or could not start.
-- **Next and previous mode keys** step through the RADE modes in the order
-  the lists show them: the USB ones first, then the LSB ones.
-- **TX panel:** the MOX button's tip in the digital voice modes no longer
-  says that the mode cannot transmit.
-- **Update your desktops with the Core.** A desktop from before these modes
-  keeps working with an updated Core, but shows a slice in one of them in the
-  mode it had before.
-- **NORA V2, PACE V1 and MONDRIAN on the iPhone and iPad:** choose them on the
-  **Modes** page, from the flag's mode button or on the Driving page. The flag
-  shows the callsign or the mode's name, lock, signal and offset, and says when
-  the mode cannot send your callsign or could not start. A contact logged from
-  the phone gets the mode's name as its note. On an older Core they are grayed
-  and say to update it. This needs the app's next build. Until then the app
-  shows and chooses them without the row for the signal and callsign.
+- **Next and previous mode keys** step through the RADE modes in the order the
+  lists show them: the USB ones first, then the LSB ones.
+- **TX panel:** the MOX button's tip in the digital voice modes no longer says
+  that the mode cannot transmit.
+
+### Fixed
+
+- Roundtable's window lists each frequency under its band instead of
+  **Other**.
+
+### Before you transmit
+
+- **Check your drive in RADE after updating.** In RADE, mic gain, EQ and
+  leveler now shape your voice, and the transmitted signal is left alone. The
+  signal now goes out at one fixed level, close to full scale, so your power
+  may differ from before at the same **RF Power** setting.
+
+### Update your desktops with the Core
+
+- A desktop from before these modes keeps working with an updated Core, but
+  shows a slice in one of them in the mode it had before.
 
 ## [2026.12.3] - 2026-12-28
 
