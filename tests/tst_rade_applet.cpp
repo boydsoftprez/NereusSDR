@@ -84,6 +84,7 @@ private slots:
     void theNewModesShowTheirOneReceiver();
     void transmitMovesBetweenEveryMode();
     void theStatusLineSaysWhatNeedsAttention();
+    void theReasonLinesUpWithTheRows();
     void anOlderCoreGraysTheNewTransmitEntries();
 };
 
@@ -507,6 +508,30 @@ void TestRadeApplet::theStatusLineSaysWhatNeedsAttention()
     QCOMPARE(p.status->text(), notice);
     p.slice->setDigitalVoiceNotice({});
     QCOMPARE(p.status->text(), QStringLiteral("RX follows TX"));
+}
+
+// In a mode that is not digital voice the panel is gray and says what it needs.
+void TestRadeApplet::theReasonLinesUpWithTheRows()
+{
+    RemotePanel p(DSPMode::USB, kAllNewModes);
+    p.applet->setUnavailableReason(
+        QStringLiteral("Choose a RADE, NORA V2, PACE V1 or MONDRIAN mode to use this panel."));
+    p.applet->resize(280, p.applet->sizeHint().height());
+    p.applet->show();
+    QVERIFY(QTest::qWaitForWindowExposed(p.applet.get()));
+    const auto leftOf = [&p](const QLabel* label) {
+        return label->mapTo(p.applet.get(), label->contentsRect().topLeft()).x();
+    };
+    const auto* reason = p.applet->findChild<QLabel*>(QStringLiteral("appletUnavailableReason"));
+    QVERIFY(reason && reason->isVisible());
+    const QLabel* row = nullptr;
+    for (const QLabel* label : p.applet->findChildren<QLabel*>()) {
+        if (label->text() == QStringLiteral("Profile")) { row = label; }
+    }
+    QVERIFY(row);
+    QCOMPARE(leftOf(reason), leftOf(row));
+    QVERIFY(leftOf(reason) > 0);
+    QVERIFY(reason->height() >= reason->heightForWidth(reason->width()));
 }
 
 void TestRadeApplet::anOlderCoreGraysTheNewTransmitEntries()

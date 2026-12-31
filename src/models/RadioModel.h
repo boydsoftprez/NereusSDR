@@ -5352,10 +5352,11 @@ public:
     // tune power) to the step being adjusted (setup.cs:24210-24222
     // [v2.10.3.15]). Max power and use-max: nothing more.
     void applyPaEditOnAir(PaProfileAction action, int step);
-    // R-R3-49 (parity Task 3): the RADE applet's Reset vocoder. Clears the
-    // RADE transmit vocoder of the active slice's RADE channel
-    // (RadeChannel::resetTx), as the local button does. Keys nothing.
-    // Refused while the radio is on the air and with no RADE channel.
+    // R-R3-49 (parity Task 3): the Digital Voice panel's Reset vocoder. Clears
+    // the transmit vocoder of the active slice's voice channel
+    // (DigitalVoiceChannel::resetTx), in RADE, NORA V2, PACE V1 or MONDRIAN, as
+    // the local button does. Keys nothing. Refused while the radio is on the
+    // air and while no such mode runs on that slice.
     bool resetRadeVocoderForStation(QString* reason, bool takenOnAir = false);
     // R-R3-49 (parity Task 3): scope the TX profile bank to a radio's MAC and
     // load it, as a connect does (empty: no radio), then publish the
