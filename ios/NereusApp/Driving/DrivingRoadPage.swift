@@ -70,9 +70,8 @@ struct DrivingRoadPage: View {
                 }
                 place(.ptt, frames) {
                     let large = measures.large
-                    DrivingPtt(driving: model.transmit, transmit: transmit, station: station,
-                               moving: model.transmit.moving, linkUp: linkUp, labelPoints: large ? 88 : 52,
-                               subPoints: large ? 28 : 20)
+                    DrivingPtt(model: model, transmit: transmit, station: station, linkUp: linkUp,
+                               labelPoints: large ? 88 : 52, subPoints: large ? 28 : 20)
                 }
                 // Over the band view and never over PTT.
                 place(.bandView, frames, alignment: .bottom) {

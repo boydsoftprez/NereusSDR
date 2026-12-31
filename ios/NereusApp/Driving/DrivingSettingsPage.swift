@@ -90,7 +90,7 @@ struct DrivingSettingsPage: View {
     }
 
     private func ptt(_ layout: DrivingSettingsLayout) -> some View {
-        DrivingPtt(driving: model.transmit, transmit: transmit, station: model.station, moving: model.transmit.moving,
+        DrivingPtt(model: model, transmit: transmit, station: model.station,
                    linkUp: app.connection == .connected, labelPoints: layout.pttPoints, subPoints: layout.pttSubPoints)
     }
 }

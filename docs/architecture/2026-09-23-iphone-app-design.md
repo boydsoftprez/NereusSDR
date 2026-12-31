@@ -1210,8 +1210,9 @@ Hardware evidence stays **pending** until a device or the bench shows it.
 | R-IOS-66 | PTT (DM9, section 8): every line of the table, the 2 second limit, and every cancel rule. A tap never keys a slice other than the one in view. | Software: each line against `FakeStation`, including a late answer, a refusal, a second tap, a slice change and a lost link while transmit moves, with no `tx.key` sent in any of them. Integration: a UI test of the whole-rectangle button and a swipe. Device: JJ's phone and radio into a dummy load, with two slices on different bands, and with another device holding transmit. |
 | R-IOS-67 | The Settings page (DM10, section 10.1): the ten rows in their order and sizes, with PR 943's behavior and the three fixes. | Software: PR 943's tests and the fixes' tests. Integration: pictures upright, sideways and on the iPad. |
 | R-IOS-68 | The lock (DM11, section 10.2): what it blocks and what it does not, the 0.8 s hold, and when it stays on. | Software: every control's state while locked. Integration: a UI test that pokes each blocked control, then keys and unkeys while locked. Device: poked in the mount, parked. |
+| R-IOS-69 | PTT as VOX's button (section 8.1): the hold, a tap on and off, VOX off on the way back, and no switch on the air or locked. | Software: each rule against `FakeStation`, with no `tx.key` sent and VOX written only by a tap or the way back. Integration: a UI test of the hold under a real finger. Device: a phone and radio into a dummy load. |
 
-In R-IOS-62 to R-IOS-68, section numbers and DM numbers are those of the
+In R-IOS-62 to R-IOS-69, section numbers and DM numbers are those of the
 [Driving Mode design](2026-12-27-driving-mode-design.md).
 
 ### 6.3 How this becomes a plan

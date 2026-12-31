@@ -162,6 +162,19 @@ Rules for the last two lines, where transmit may have to move before it keys:
 
 Transmit stays on that slice afterward. Leaving the Driving tab does not move it back.
 
+### 8.1 PTT as VOX's button
+
+Asked for by Brian (W4KZO), 2026-12-29: a long press turns PTT into a VOX on/off button, and another turns it back, "in a similar way to the lock button".
+
+- **The hold** is the lock's: 0.8 s, the button fills, a firm bump. The finger may drift on the button; off it, or lifted early, it has let go. A lift after a whole hold is not a tap.
+- **Switching never turns VOX on.** Going back to PTT turns it off, so the radio never keys by a voice while the button says PTT.
+- **A tap turns VOX on or off.** On goes through the table above, with its 2 second limit and its cancel rules, and arms VOX where PTT would key. It is also refused in CW and without this phone's microphone line, with the app's present words. Off always goes, and overtakes an arm still waiting for the microphone.
+- **On the air every press is a tap,** however long: as PTT it unkeys and leaves VOX as it was, as VOX's button it also turns VOX off. A hold does nothing there, nor while transmit moves, nor on a locked page.
+- **How long is a hold:** the touch's own times decide at the lift, not only a timer. An app that was busy heard of the lift before its timer ran, and a 1.2 s hold keyed as a tap (seen in the simulator).
+- **The button says so:** "Hold for VOX", or "Hold for PTT", in small type under its words, hidden while a hold does nothing (Brian, on trying it in the simulator).
+- **The face:** "VOX" with "Off · tap" on the plain button face; "On · slice A" in amber, naming the slice VOX keys, which another slice in view does not change; PTT's own red, waiting and other-device looks otherwise. Another device's VOX does not show as on here.
+- It is PTT when the app starts, and stays VOX's button through another tab, as the lock stays on. The Settings page's PTT is the same button.
+
 ## 9. Setup
 
 **The switch** is the first row of Setup, General, Navigation, under the heading "Driving":
@@ -290,6 +303,7 @@ Numbered after R-IOS-61 in the table of [2026-09-23-iphone-app-design.md](2026-0
 | R-IOS-66 | PTT (DM9, section 8): every line of the table, the 2 second limit, and every cancel rule. A tap never keys a slice other than the one in view. | Software: each line against `FakeStation`, including a late answer, a refusal, a second tap, a slice change and a lost link while transmit moves, with no `tx.key` sent in any of them. Integration: a UI test of the whole-rectangle button and a swipe. Device: JJ's phone and radio into a dummy load, with two slices on different bands, and with another device holding transmit. |
 | R-IOS-67 | The Settings page (DM10, section 10.1): the ten rows in their order and sizes, with PR 943's behavior and the three fixes. | Software: PR 943's tests and the fixes' tests. Integration: pictures upright, sideways and on the iPad. |
 | R-IOS-68 | The lock (DM11, section 10.2): what it blocks and what it does not, the 0.8 s hold, and when it stays on. | Software: every control's state while locked. Integration: a UI test that pokes each blocked control, then keys and unkeys while locked. Device: poked in the mount, parked. |
+| R-IOS-69 | PTT as VOX's button (section 8.1): the hold, a tap on and off, VOX off on the way back, and no switch on the air or locked. | Software: each rule against `FakeStation`, with no `tx.key` sent and VOX written only by a tap or the way back. Integration: a UI test of the hold under a real finger. Device: a phone and radio into a dummy load. |
 
 A build with the switch off is also compared with the build before it on JJ's phone: same tabs, same Panadapter.
 

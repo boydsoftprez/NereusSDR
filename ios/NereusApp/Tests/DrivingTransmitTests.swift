@@ -217,6 +217,176 @@ struct DrivingTransmitTests {
         await rig.end()
     }
 
+    // MARK: PTT turned into VOX
+
+    @Test("held, PTT becomes VOX's button and nothing is sent; one tap arms VOX on the slice in view, the next turns it off")
+    func voxButton() async throws {
+        let rig = try await Rig()
+        await rig.readyForVox()
+        #expect(rig.page.switchPtt() && rig.driving.voxButton && !rig.driving.voxOn)
+        await rig.settled()
+        #expect(rig.voxWrites.isEmpty && rig.order.isEmpty)
+
+        rig.driving.tap()
+        #expect(await rig.sent(BandSlicesModel.setTxSliceVerb))
+        await rig.settled()
+        #expect(rig.namedSlices == [0] && rig.voxWrites.isEmpty, "VOX armed before the Core took the slice")
+        try await rig.answer(BandSlicesModel.setTxSliceVerb)
+        await rig.answerVox(true)
+        #expect(await Eventually.holds { rig.transmit.vox && rig.transmit.ptt.voxArmed && rig.driving.voxOn })
+        #expect(rig.microphone.isRunning)
+
+        rig.driving.tap()
+        await rig.answerVox(false, after: 1)
+        #expect(await Eventually.holds { !rig.driving.voxOn && !rig.microphone.isRunning })
+        #expect(rig.driving.voxButton && rig.unkeys == 0)
+        await rig.expectKeys(0)
+        await rig.end()
+    }
+
+    @Test("VOX's button with B in view: transmit moves to B first; an answer past the limit arms nothing", arguments: [false, true])
+    func voxFollowsTheSliceInView(late: Bool) async throws {
+        let rig = try await Rig(inView: 1)
+        await rig.readyForVox()
+        rig.page.switchPtt()
+        rig.driving.tap()
+        #expect(rig.driving.moving?.letter == "B")
+        #expect(!rig.driving.maySwitchButton)
+        #expect(await rig.sent(BandSlicesModel.setTxSliceVerb))
+        #expect(rig.namedSlices == [1])
+        if late {
+            rig.clock.advance(by: .seconds(3))
+            #expect(await Eventually.holds { rig.driving.moving == nil })
+            #expect(rig.driving.note == "Transmit did not move to slice B. Tap VOX to try again.")
+            try await rig.answer(BandSlicesModel.setTxSliceVerb)
+            await rig.settled()
+            #expect(rig.voxWrites.isEmpty)
+        } else {
+            try await rig.answer(BandSlicesModel.setTxSliceVerb)
+            await rig.answerVox(true)
+            #expect(await Eventually.holds { rig.driving.voxOn })
+        }
+        await rig.expectKeys(0)
+        await rig.end()
+    }
+
+    @Test("held again, VOX's button is PTT with VOX off, and the next tap keys")
+    func backToPtt() async throws {
+        let rig = try await Rig()
+        await rig.readyForVox()
+        try await rig.nameInView()
+        rig.page.switchPtt()
+        rig.driving.tap()
+        await rig.answerVox(true)
+        #expect(await Eventually.holds { rig.driving.voxOn })
+        #expect(rig.page.switchPtt() && !rig.driving.voxButton)
+        await rig.answerVox(false, after: 1)
+        #expect(await Eventually.holds { !rig.transmit.vox && !rig.transmit.ptt.voxArmed })
+        try await rig.tapAndKey()
+        await rig.expectKeys(1)
+        await rig.end()
+    }
+
+    @Test("on the air by VOX, its button does not switch; a tap turns VOX off and takes the radio off the air")
+    func voxTapOnTheAir() async throws {
+        let rig = try await Rig()
+        await rig.readyForVox()
+        try await rig.nameInView()
+        rig.page.switchPtt()
+        rig.driving.tap()
+        await rig.answerVox(true)
+        #expect(await Eventually.holds { rig.driving.voxOn })
+        await rig.onAir(true)
+        #expect(!rig.page.maySwitchPtt && !rig.page.switchPtt() && rig.driving.voxButton)
+        rig.driving.tap()
+        await rig.answerVox(false, after: 1)
+        await rig.settled()
+        #expect(rig.unkeys == 1)
+        await rig.onAir(false)
+        #expect(await Eventually.holds { !rig.driving.voxOn })
+        await rig.expectKeys(0)
+        await rig.end()
+    }
+
+    @Test("VOX turned off while the microphone still starts: it never arms, and the microphone stops", arguments: [false, true])
+    func voxOffOvertakesTheArm(byHold: Bool) async throws {
+        let rig = try await Rig()
+        await rig.readyForVox()
+        try await rig.nameInView()
+        rig.page.switchPtt()
+        let gate = rig.holdMicrophone()
+        rig.driving.tap()
+        #expect(await Eventually.holds { gate.waiting > 0 })
+        #expect(rig.transmit.voxArming)
+        if byHold {
+            #expect(rig.page.switchPtt())
+        } else {
+            rig.driving.tap()
+        }
+        gate.open()
+        await rig.answerVox(false)
+        #expect(await Eventually.holds { !rig.transmit.voxOnOrArming && !rig.microphone.isRunning })
+        await rig.settled()
+        #expect(rig.voxWrites == [false])
+        await rig.expectKeys(0)
+        await rig.end()
+    }
+
+    @Test("no microphone line, or a CW slice in view: the reason shows and VOX does not arm", arguments: [false, true])
+    func voxReasons(cw: Bool) async throws {
+        let rig = try await Rig()
+        await rig.readyForVox()
+        if cw {
+            let id = try #require(rig.station.slices.catalog?.offeredModes.first { BandSlice.isCw(modeLabel: $0.label) }?.id)
+            await rig.fake.deliver(.delta(LinkMessage.Delta(key: "slice:0", properties: [
+                .init(name: "dspMode", value: .i64(Int64(id))),
+            ])))
+            #expect(await Eventually.holds { rig.station.inView.map { BandSlice.isCw(modeLabel: $0.modeLabel) } == true })
+        } else {
+            rig.transmit.microphoneLineChanged(false)
+        }
+        rig.page.switchPtt()
+        rig.driving.tap()
+        #expect(rig.driving.note == (cw ? TransmitModel.cwNotUsedText : TransmitModel.voxNeedsMicrophone))
+        await rig.expectKeys(0)
+        #expect(rig.voxWrites.isEmpty && rig.order.isEmpty)
+        await rig.end()
+    }
+
+    @Test("another device's VOX is not this button's: it shows off, and going back to PTT leaves it on")
+    func anothersVox() async throws {
+        let rig = try await Rig(holder: Self.macBookId)
+        await rig.readyForVox()
+        await rig.fake.deliver(.delta(LinkMessage.Delta(key: "transmit", properties: [
+            .init(ordinal: 97, name: "voxEnabled", value: .bool(true)),
+        ])))
+        #expect(await Eventually.holds { rig.transmit.vox })
+        rig.page.switchPtt()
+        #expect(!rig.driving.voxOn)
+        #expect(rig.page.switchPtt())
+        await rig.settled()
+        #expect(rig.voxWrites.isEmpty)
+        await rig.end()
+    }
+
+    @Test("locked, or on the air, PTT does not switch; each switch gives nothing to the Core")
+    func whenPttSwitches() async throws {
+        let rig = try await Rig()
+        rig.page.lock()
+        #expect(!rig.page.maySwitchPtt && !rig.page.switchPtt())
+        rig.page.unlock()
+        try await rig.tapAndKey()
+        #expect(!rig.page.maySwitchPtt && !rig.page.switchPtt())
+        await rig.unkey()
+        #expect(await Eventually.holds { rig.page.maySwitchPtt })
+        #expect(rig.page.switchPtt())
+        // The button stays VOX's through another tab.
+        rig.page.disappeared()
+        rig.page.appeared()
+        #expect(rig.driving.voxButton && !rig.voxWritten)
+        await rig.end()
+    }
+
     @Test("Stop while on the air by VOX: a key still waiting for the microphone never follows, and Stop never keys")
     func stopNeverKeys() async throws {
         let rig = try await Rig()
@@ -1159,6 +1329,40 @@ struct DrivingTransmitTests {
             await fake.deliver(TransmitScreenTests.txStateDelta([
                 .init(ordinal: 3, name: "txSliceId", value: .i64(Int64(sliceId))),
             ]))
+        }
+
+        /// The Core's transmit settings, with VOX off, and this phone's microphone line.
+        func readyForVox() async {
+            await TransmitScreenTests.fillTransmit(fake)
+            transmit.microphoneLineChanged(true)
+            #expect(await Eventually.holds { self.transmit.voxThresholdDb != nil && self.transmit.microphoneLine })
+        }
+
+        /// Every value of `voxEnabled` sent to the Core, in order.
+        var voxWrites: [Bool] { voxEntries.map(\.on) }
+
+        private var voxEntries: [(on: Bool, id: UInt32?)] {
+            fake.messages.compactMap {
+                guard case .propertyWrite(let write) = $0, write.key == TransmitModel.transmitKey,
+                      let entry = write.properties.first, entry.name == "voxEnabled", case .bool(let on) = entry.value else {
+                    return nil
+                }
+                return (on, write.writeId)
+            }
+        }
+
+        /// The Core accepts the write of VOX that follows the first `count`, which is `on`.
+        func answerVox(_ on: Bool, after count: Int = 0, sourceLocation: SourceLocation = #_sourceLocation) async {
+            #expect(await Eventually.holds { self.voxWrites.count > count }, "VOX was not written", sourceLocation: sourceLocation)
+            guard voxEntries.count > count, let id = voxEntries[count].id else {
+                return
+            }
+            #expect(voxEntries[count].on == on, sourceLocation: sourceLocation)
+            let entry = LinkMessage.PropertyEntry(ordinal: 97, name: "voxEnabled", value: .bool(on))
+            await fake.deliver(.propertyResult(LinkMessage.PropertyResult(key: TransmitModel.transmitKey, writeId: id, results: [
+                .init(property: "voxEnabled", accepted: true, reason: "", value: entry),
+            ])))
+            await fake.deliver(.delta(LinkMessage.Delta(key: TransmitModel.transmitKey, properties: [entry])))
         }
 
         /// The radio goes on the air for this phone, by no key of its PTT, or off it.

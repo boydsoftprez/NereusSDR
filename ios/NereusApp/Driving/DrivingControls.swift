@@ -294,21 +294,57 @@ struct DrivingLevelRow<Leading: View, Trailing: View>: View {
 /// (``DrivingTransmit``), with the band's PTT's words and looks, and its rule
 /// that a swipe never keys. Its second line names the slice a tap keys. It
 /// also looks keyed while VOX or CW has this phone on the air, as a tap ends that.
+///
+/// Held for ``DrivingModel/pttHold`` it becomes VOX's button, one tap on and
+/// the next off, and held again PTT. It fills while it is held, as "Hold to
+/// unlock" does.
 struct DrivingPtt: View {
-    let driving: DrivingTransmit
+    @ObservedObject var model: DrivingModel
     @ObservedObject var transmit: TransmitModel
     @ObservedObject var station: DrivingStation
-    /// The slice transmit is on its way to; the page's view tells it.
-    let moving: DrivingTransmit.Moving?
     /// The session is up: PTT can be used.
     let linkUp: Bool
     var labelPoints: CGFloat = 28
     var subPoints: CGFloat = 15
     /// Whether the Driving tab is the one showing (`tabShown`).
     @Environment(\.bandOnScreen) private var onScreen
+    /// A finger holds the button to switch it.
+    @State private var holding = false
 
     static let identifier = "drivingPtt"
     static let noLinkText = "No link"
+    private static let holdSeconds = Double(DrivingModel.pttHold.components.seconds)
+        + Double(DrivingModel.pttHold.components.attoseconds) / 1e18
+    /// The fill starts this late, so a tap shows none of it.
+    private static let fillDelay = 0.15
+
+    private var driving: DrivingTransmit { model.transmit }
+    private var moving: DrivingTransmit.Moving? { driving.moving }
+
+    /// What a hold does, in small type under the words.
+    static func holdText(voxButton: Bool) -> String {
+        voxButton ? "Hold for PTT" : "Hold for VOX"
+    }
+
+    /// VOX's button. `slice` is the one VOX keys, nil while the Core has not said.
+    static func voxWords(_ ptt: PttController.Snapshot, clock: String, moving: DrivingTransmit.Moving?, slice: String?,
+                         linkUp: Bool, onAir: Bool = false, on: Bool, arming: Bool) -> PttButton.Words {
+        let words = words(ptt, clock: clock, moving: moving, letter: nil, linkUp: linkUp, onAir: onAir)
+        guard words.label == "PTT" else {
+            // On the air, here or on another device.
+            return words
+        }
+        guard words.sub == "Tap" else {
+            return PttButton.Words(label: "VOX", sub: words.sub)
+        }
+        if arming {
+            return PttButton.Words(label: "VOX", sub: "Wait")
+        }
+        guard on else {
+            return PttButton.Words(label: "VOX", sub: "Off \u{B7} tap")
+        }
+        return PttButton.Words(label: "VOX", sub: slice.map { "On \u{B7} slice \($0)" } ?? "On")
+    }
 
     /// `letter` is the slice in view's, nil without one. `onAir`: on the air with no key of the PTT's.
     static func words(_ ptt: PttController.Snapshot, clock: String, moving: DrivingTransmit.Moving?, letter: String?,
@@ -351,61 +387,137 @@ struct DrivingPtt: View {
 
     private var bar: some View {
         let look: PttButton.Look = onAir ? .keyed : linkUp && moving != nil ? .waiting : PttButton.look(transmit.ptt)
+        let face: Face = look != .ready || !driving.voxButton ? .ptt(look) : driving.voxOn ? .voxOn : .voxOff
+        let hold = linkUp && model.maySwitchPtt
+            ? PttTapView.Hold(seconds: Self.holdSeconds, pressing: { now in
+                // It can end while SwiftUI updates the surface, where no state may change.
+                Task { @MainActor in holding = now }
+            }, held: { model.switchPtt() }) : nil
         return TimelineView(.periodic(from: .now, by: 1)) { _ in
             let words = words
-            VStack(spacing: 0) {
-                Text(words.label)
-                    .font(.system(size: labelPoints, weight: .heavy))
-                    .tracking(labelPoints * 0.03)
-                Text(words.sub)
-                    .font(.system(size: subPoints, weight: .semibold).monospacedDigit())
+            // The hold's line has a row of its own where the button is tall enough.
+            ViewThatFits(in: .vertical) {
+                lines(words, label: labelPoints, holds: hold != nil)
+                lines(words, label: labelPoints * 0.8, holds: hold != nil)
+                shortLines(words, holds: hold != nil)
             }
             .lineLimit(1)
             .minimumScaleFactor(0.5)
             .padding(.horizontal, 8)
-            .foregroundStyle(Self.text(look))
+            .foregroundStyle(Self.text(face))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background {
                 let shape = RoundedRectangle(cornerRadius: WorkspacePalette.panelRadius)
-                if look == .keyed {
-                    WorkspaceFace(.keyed, radius: WorkspacePalette.panelRadius)
-                } else {
-                    shape.fill(look == .ready ? ChromeColours.pttGround : ChromeColours.pttElsewhereGround)
-                        .overlay(shape.strokeBorder(Self.edge(look), lineWidth: 2))
+                ZStack {
+                    switch face {
+                    case .ptt(.keyed):
+                        WorkspaceFace(.keyed, radius: WorkspacePalette.panelRadius)
+                    case .ptt(let look):
+                        shape.fill(look == .ready ? ChromeColours.pttGround : ChromeColours.pttElsewhereGround)
+                            .overlay(shape.strokeBorder(Self.edge(look), lineWidth: 2))
+                    case .voxOn:
+                        WorkspaceFace(.litAmber, radius: WorkspacePalette.panelRadius)
+                    case .voxOff:
+                        WorkspaceFace(.raised, radius: WorkspacePalette.panelRadius)
+                    }
+                    Rectangle()
+                        .fill(Self.text(face).opacity(0.3))
+                        .scaleEffect(x: holding ? 1 : 0, anchor: .leading)
+                        .animation(holding ? .linear(duration: Self.holdSeconds - Self.fillDelay).delay(Self.fillDelay)
+                            : .linear(duration: 0.12), value: holding)
+                        .clipShape(shape)
                 }
             }
         }
         .overlay {
-            PttTapSurface(enabled: linkUp, round: false) { driving.tap() }
+            PttTapSurface(enabled: linkUp, round: false, hold: hold) { driving.tap() }
         }
         .disabled(!linkUp)
         .opacity(allowed ? 1 : WorkspacePalette.disabledOpacity)
         .accessibilityRepresentation {
-            Button("Push to talk, tap to key and tap again to unkey") {
+            Button(driving.voxButton ? "VOX, tap to turn it on and tap again to turn it off"
+                : "Push to talk, tap to key and tap again to unkey") {
                 driving.tap()
             }
             .disabled(!linkUp)
+            // One action in place of the hold, and of the line that tells of it.
+            .accessibilityActions {
+                if hold != nil {
+                    Button(driving.voxButton ? "Change to PTT" : "Change to VOX") {
+                        model.switchPtt()
+                    }
+                }
+            }
         }
         .accessibilityValue(words.label + ", " + words.sub)
-        .accessibilityAddTraits(look == .keyed ? .isSelected : [])
+        .accessibilityAddTraits(look == .keyed || face == .voxOn ? .isSelected : [])
         .accessibilityIdentifier(Self.identifier)
+    }
+
+    private var holdText: String { Self.holdText(voxButton: driving.voxButton) }
+
+    private func lines(_ words: PttButton.Words, label points: CGFloat, holds: Bool) -> some View {
+        VStack(spacing: 0) {
+            labelText(words, points)
+            subText(words.sub)
+            // Its room stays when a hold does nothing, so the words above never move.
+            Text(holdText)
+                .font(.system(size: max(12, subPoints * 0.8), weight: .medium))
+                .padding(.top, 2)
+                .opacity(holds ? 0.85 : 0)
+        }
+        .padding(.vertical, 5)
+    }
+
+    private func shortLines(_ words: PttButton.Words, holds: Bool) -> some View {
+        VStack(spacing: 0) {
+            labelText(words, labelPoints)
+            subText(holds ? words.sub + " \u{B7} " + holdText : words.sub)
+        }
+    }
+
+    private func labelText(_ words: PttButton.Words, _ points: CGFloat) -> some View {
+        Text(words.label)
+            .font(.system(size: points, weight: .heavy))
+            .tracking(points * 0.03)
+    }
+
+    private func subText(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: subPoints, weight: .semibold).monospacedDigit())
+    }
+
+    /// How the button looks: PTT's own looks, which VOX's button has too
+    /// whenever it is not simply on or off.
+    private enum Face: Equatable {
+        case ptt(PttButton.Look)
+        case voxOn, voxOff
     }
 
     private var words: PttButton.Words {
         let seconds = PttButton.keyedSeconds(since: onAir ? transmit.onAirSince : PttButton.keyedSince(transmit.ptt),
                                              fallback: Int(transmit.keyedForSeconds))
+        if driving.voxButton {
+            return Self.voxWords(transmit.ptt, clock: PttButton.clock(seconds: seconds), moving: moving,
+                                 slice: transmit.txSliceId.flatMap { $0 >= 0 ? BandSlice.letter(forIndex: $0) : nil },
+                                 linkUp: linkUp, onAir: onAir, on: driving.voxOn, arming: transmit.voxArming)
+        }
         return Self.words(transmit.ptt, clock: PttButton.clock(seconds: seconds), moving: moving,
                           letter: station.inView?.slice.letter, linkUp: linkUp, onAir: onAir)
     }
 
-    private static func text(_ look: PttButton.Look) -> Color {
-        switch look {
-        case .ready, .elsewhere(onAir: true):
+    private static func text(_ face: Face) -> Color {
+        switch face {
+        case .ptt(.ready), .ptt(.elsewhere(onAir: true)):
             return ChromeColours.pttText
-        case .keyed:
+        case .ptt(.keyed):
             return workspaceForeground(.keyed)
-        case .elsewhere, .waiting:
+        case .ptt(.elsewhere), .ptt(.waiting):
             return ChromeColours.pttElsewhereText
+        case .voxOn:
+            return workspaceForeground(.litAmber)
+        case .voxOff:
+            return ChromeColours.text
         }
     }
 

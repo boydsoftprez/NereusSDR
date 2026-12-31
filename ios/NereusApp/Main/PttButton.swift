@@ -701,18 +701,22 @@ struct PttTapSurface: UIViewRepresentable {
     let enabled: Bool
     /// Only the circle keys; false where the whole rectangle is the button (the Driving tab's).
     var round = true
+    /// The Driving tab's hold, which turns PTT into VOX and back; nil for none.
+    var hold: PttTapView.Hold?
     let tap: () -> Void
 
     func makeUIView(context: Context) -> PttTapView {
         let view = PttTapView()
         view.tap = tap
         view.round = round
+        view.hold = hold
         view.enabled = enabled
         return view
     }
 
     func updateUIView(_ view: PttTapView, context: Context) {
         view.tap = tap
+        view.hold = hold
         view.enabled = enabled
     }
 
@@ -733,6 +737,29 @@ final class PttTapView: UIView {
     }
     /// See ``PttTapSurface/round``.
     var round = true
+    /// A finger that stays on the button for `seconds`. It may drift there,
+    /// as on "Hold to unlock"; off the button it has let go.
+    struct Hold {
+        let seconds: TimeInterval
+        /// A hold began (true), or ended, whole or not (false).
+        let pressing: (Bool) -> Void
+        /// The hold is whole. True when it was taken: the lift is then no
+        /// tap. False leaves the touch as it was, so its lift still taps.
+        let held: () -> Bool
+    }
+
+    /// Nil: every touch is a tap or a swipe, however long it lasts. Taken
+    /// away under a finger, that finger's lift is a tap again.
+    var hold: Hold? {
+        didSet {
+            if hold == nil {
+                endHold(oldValue)
+            }
+        }
+    }
+    private var holdTimer: Timer?
+    /// When the finger landed, by the touch's own clock.
+    private var landed: TimeInterval = 0
     private var reader = PttTap()
 
     /// Where the touch stands (the tests).
@@ -752,7 +779,7 @@ final class PttTapView: UIView {
         guard let touch = touches.first else {
             return
         }
-        begin(at: touch.location(in: self))
+        begin(at: touch.location(in: self), time: touch.timestamp)
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -763,7 +790,7 @@ final class PttTapView: UIView {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        lift()
+        lift(time: touches.first?.timestamp ?? ProcessInfo.processInfo.systemUptime)
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -780,21 +807,61 @@ final class PttTapView: UIView {
     /// A finger landed at `point` (touchesBegan, and the tests). One in
     /// the square's corners, outside the circle, is swallowed: its lift
     /// taps nothing.
-    func begin(at point: CGPoint) {
+    func begin(at point: CGPoint, time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        landed = time
         guard enabled, round ? PttButton.inFace(point, of: bounds) : bounds.contains(point) else {
             reader.cancel()
             return
         }
         reader.down(at: point)
+        guard let hold else {
+            return
+        }
+        endHold(hold)
+        holdTimer = Timer.scheduledTimer(withTimeInterval: hold.seconds, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.holdIsWhole()
+            }
+        }
+        hold.pressing(true)
     }
 
     /// The finger moved to `point` (touchesMoved, and the tests).
     func move(to point: CGPoint) {
         reader.move(to: point)
+        if !bounds.contains(point) {
+            endHold(hold)
+        }
     }
 
-    /// The finger lifted (touchesEnded, and the tests): a tap taps.
-    func lift() {
+    /// The finger stayed long enough (the timer, and the tests).
+    func holdIsWhole() {
+        guard holdTimer != nil, let hold else {
+            return
+        }
+        endHold(hold)
+        if enabled, hold.held() {
+            reader.cancel()
+        }
+    }
+
+    private func endHold(_ hold: Hold?) {
+        guard holdTimer != nil else {
+            return
+        }
+        holdTimer?.invalidate()
+        holdTimer = nil
+        hold?.pressing(false)
+    }
+
+    /// The finger lifted (touchesEnded, and the tests): a tap taps. The
+    /// touch's own times say how long it stayed: an app that was busy hears
+    /// of the lift before its timer runs, and a hold must never key as a tap.
+    func lift(time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        if let hold, time - landed >= hold.seconds {
+            holdIsWhole()
+        }
+        endHold(hold)
         if reader.up() && enabled {
             tap()
         }
@@ -802,6 +869,7 @@ final class PttTapView: UIView {
 
     /// The touch ended without a tap, whatever ended it.
     func end() {
+        endHold(hold)
         reader.cancel()
     }
 }

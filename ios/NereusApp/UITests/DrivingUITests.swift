@@ -298,6 +298,36 @@ final class DrivingUITests: XCTestCase {
         XCTAssertEqual(keys(app), "tx.key,tx.unkey")
     }
 
+    /// Held, PTT becomes VOX's button and keys nothing; held again it is PTT,
+    /// and a tap keys. A long press while on the air takes the radio off it.
+    @MainActor
+    func testHoldingPttTurnsItIntoVoxAndBack() {
+        let app = launch()
+        app.otherElements["Sections"].buttons["Driving"].tap()
+        let ptt = app.buttons["drivingPtt"]
+        XCTAssertTrue(ptt.waitForExistence(timeout: 10))
+        func says(_ start: String) -> Bool { (ptt.value as? String)?.hasPrefix(start) == true }
+        XCTAssertTrue(waitUntil { says("PTT, Tap") }, "\(String(describing: ptt.value))")
+        let frame = ptt.frame
+        let finger = center(ptt)
+        finger.press(forDuration: 1.3)
+        XCTAssertTrue(waitUntil { says("VOX, Off") }, "a hold did not switch: \(String(describing: ptt.value))")
+        XCTAssertEqual(ptt.frame, frame)
+        keepPicture(of: app, "driving-vox-off")
+        // Slid off before it filled: nothing.
+        finger.press(forDuration: 0.1, thenDragTo: finger.withOffset(CGVector(dx: 0, dy: -frame.height)), withVelocity: .fast,
+                     thenHoldForDuration: 1.2)
+        XCTAssertTrue(says("VOX, Off"), "\(String(describing: ptt.value))")
+        finger.press(forDuration: 1.3)
+        XCTAssertTrue(waitUntil { says("PTT, Tap") }, "a second hold did not switch back: \(String(describing: ptt.value))")
+        XCTAssertEqual(keys(app), "none", "a hold keyed")
+        ptt.tap()
+        XCTAssertTrue(waitUntil { ptt.isSelected && self.keys(app) == "tx.key" }, "PTT did not key: \(keys(app))")
+        finger.press(forDuration: 1.3)
+        XCTAssertTrue(waitUntil { self.keys(app) == "tx.key,tx.unkey" && says("PTT, Tap") },
+                      "a long press on the air: \(keys(app)), \(String(describing: ptt.value))")
+    }
+
     /// Held, an arrow and a volume button repeat until the finger lifts. With
     /// no band picture the band view follows a drag by whole steps, and a tap
     /// on it does nothing.

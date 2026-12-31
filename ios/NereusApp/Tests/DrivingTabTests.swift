@@ -167,6 +167,69 @@ struct DrivingTabTests {
         }
     }
 
+    @Test("a hold: whole it switches and its lift is no tap; short, or slid off, it does not; refused, its lift taps")
+    func pttHold() {
+        let view = PttTapView(frame: CGRect(x: 0, y: 0, width: 300, height: 68))
+        view.round = false
+        var taps = 0
+        var switches = 0
+        var pressing: [Bool] = []
+        var takes = true
+        view.tap = { taps += 1 }
+        view.hold = PttTapView.Hold(seconds: 60, pressing: { pressing.append($0) }, held: {
+            switches += takes ? 1 : 0
+            return takes
+        })
+        let middle = CGPoint(x: 150, y: 34)
+        view.begin(at: middle)
+        view.holdIsWhole()
+        view.holdIsWhole()
+        view.lift()
+        #expect(taps == 0 && switches == 1 && pressing == [true, false])
+        // Short: a tap.
+        view.begin(at: middle)
+        view.lift()
+        view.holdIsWhole()
+        #expect(taps == 1 && switches == 1)
+        // A busy app hears of the lift before its timer runs: the touch's times tell a hold from a tap.
+        view.begin(at: middle, time: 100)
+        view.lift(time: 160)
+        #expect(taps == 1 && switches == 2)
+        view.begin(at: middle, time: 200)
+        view.lift(time: 259)
+        #expect(taps == 2 && switches == 2)
+        (taps, switches) = (1, 1)
+        // Drifting on the button still holds; off it, the hold is over.
+        view.begin(at: middle)
+        view.move(to: CGPoint(x: 180, y: 40))
+        view.holdIsWhole()
+        view.lift()
+        #expect(taps == 1 && switches == 2)
+        view.begin(at: middle)
+        view.move(to: CGPoint(x: 150, y: 80))
+        view.move(to: middle)
+        view.holdIsWhole()
+        view.lift()
+        #expect(taps == 1 && switches == 2)
+        // The system took the touch.
+        view.begin(at: middle)
+        view.end()
+        view.holdIsWhole()
+        #expect(taps == 1 && switches == 2)
+        // On the air there is no hold, and it may go under the finger: a long press still unkeys.
+        takes = false
+        view.begin(at: middle)
+        view.holdIsWhole()
+        view.lift()
+        #expect(taps == 2)
+        takes = true
+        view.begin(at: middle)
+        view.hold = nil
+        view.holdIsWhole()
+        view.lift()
+        #expect(taps == 3 && switches == 2 && pressing.last == false)
+    }
+
     // MARK: On a Core
 
     @Test("TX width moves only the high edge at the Core")
@@ -491,6 +554,62 @@ struct DrivingTabTests {
         #expect(sub(letter: nil) == "Tap")
         #expect(sub(moving) == "Moving to slice B")
         #expect(sub(moving, linkUp: false) == "No link")
+    }
+
+    @Test("VOX's button in words, in each state")
+    func voxWords() {
+        let ready = PttController.Snapshot()
+        let moving = DrivingTransmit.Moving(sliceId: 1, letter: "B")
+        func words(_ moving: DrivingTransmit.Moving? = nil, slice: String? = "A", linkUp: Bool = true, onAir: Bool = false,
+                   on: Bool = false, arming: Bool = false) -> String {
+            let words = DrivingPtt.voxWords(ready, clock: "0:12", moving: moving, slice: slice, linkUp: linkUp, onAir: onAir,
+                                            on: on, arming: arming)
+            return words.label + ", " + words.sub
+        }
+        #expect(words() == "VOX, Off \u{B7} tap")
+        #expect(words(on: true) == "VOX, On \u{B7} slice A")
+        #expect(words(slice: nil, on: true) == "VOX, On")
+        #expect(words(on: true, arming: true) == "VOX, Wait")
+        #expect(words(moving) == "VOX, Moving to slice B")
+        #expect(words(linkUp: false, on: true) == "VOX, No link")
+        #expect(words(onAir: true, on: true) == "TX, 0:12")
+        #expect(DrivingPtt.holdText(voxButton: false) == "Hold for VOX" && DrivingPtt.holdText(voxButton: true) == "Hold for PTT")
+    }
+
+    @Test("VOX's button on both pages, off and on, by VoiceOver's action and a tap", .timeLimit(.minutes(2)),
+          arguments: [DrivingModel.Page.road, .settings])
+    func voxButton(_ page: DrivingModel.Page) async throws {
+        let rig = try await Rig()
+        await rig.readyForVox()
+        try await rig.nameInView()
+        rig.page.open(page)
+        let window = try await DrivingWindow(rig, screen: Self.upright)
+        await window.drawn()
+        let frame = try #require(window.element("drivingPtt")).accessibilityFrame
+        let change = try #require(window.element("drivingPtt")?.accessibilityCustomActions?.first { $0.name == "Change to VOX" })
+        #expect(change.actionHandler?(change) == true)
+        await window.drawn()
+        #expect(rig.driving.voxButton)
+        #expect(window.element("drivingPtt")?.accessibilityValue == "VOX, Off \u{B7} tap")
+        #expect(window.element("drivingPtt")?.accessibilityFrame == frame)
+        try window.write("vox-off-\(page)")
+
+        let surface = try #require(window.views(PttTapView.self).first)
+        surface.begin(at: CGPoint(x: 20, y: 20))
+        surface.lift()
+        await rig.answerVox(true)
+        #expect(await Eventually.holds { rig.driving.voxOn && !rig.transmit.voxArming })
+        await window.drawn()
+        let ptt = try #require(window.element("drivingPtt"))
+        #expect(ptt.accessibilityValue == "VOX, On \u{B7} slice A" && ptt.accessibilityTraits.contains(.selected))
+        try window.write("vox-on-\(page)")
+        #expect(ptt.accessibilityCustomActions?.contains { $0.name == "Change to PTT" } == true)
+
+        rig.page.lock()
+        await window.drawn()
+        #expect(window.element("drivingPtt")?.accessibilityCustomActions?.isEmpty != false)
+        await window.close()
+        await rig.end()
     }
 
     @Test("a page behind another tab has no PTT for VoiceOver", .timeLimit(.minutes(2)))

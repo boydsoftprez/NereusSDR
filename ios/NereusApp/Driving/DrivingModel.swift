@@ -32,6 +32,8 @@ final class DrivingModel: ObservableObject {
     static let wheelIdle: Duration = .seconds(4)
     /// How long "Hold to unlock" is held; the view times it.
     static let unlockHold: Duration = .milliseconds(800)
+    /// How long PTT is held to become VOX's button, and to be PTT again: as long as the lock.
+    static let pttHold = unlockHold
     /// "New slice" waits this long for its slice to appear, and as long again for it to come into view.
     static let newSliceLimit: Duration = .seconds(5)
 
@@ -91,6 +93,8 @@ final class DrivingModel: ObservableObject {
             }
         }.store(in: &watches)
         transmit.$moving.removeDuplicates().dropFirst()
+            .sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &watches)
+        transmit.$voxButton.removeDuplicates().dropFirst()
             .sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &watches)
         // Every turn of the wheel, the finger's or a coast's.
         tuning.spinner.$angle.dropFirst().sink { [weak self] _ in self?.touchedWheel() }.store(in: &watches)
@@ -189,6 +193,23 @@ final class DrivingModel: ObservableObject {
         // Stop (``TransmitModel/stopAll()``) would leave VOX's key on.
         _ = radio.voiceMessageStop?()
         radio.unkeyPtt()
+    }
+
+    // MARK: PTT or VOX
+
+    /// Whether holding PTT switches it now. Locked, it stays as it is: a
+    /// long press is then a tap.
+    var maySwitchPtt: Bool { !locked && transmit.maySwitchButton }
+
+    /// PTT was held for ``pttHold``: it is VOX's button now, or PTT again,
+    /// with the lock's bump. False when it may not switch.
+    @discardableResult
+    func switchPtt() -> Bool {
+        guard !locked, transmit.switchButton() else {
+            return false
+        }
+        bump()
+        return true
     }
 
     // MARK: Picking a band, a mode, a slice or a step
