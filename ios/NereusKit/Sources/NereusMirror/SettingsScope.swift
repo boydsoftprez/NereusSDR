@@ -210,7 +210,9 @@ public enum SettingsScope: Sendable, Equatable {
     /// without regard to case.
     static func ownedByCoreCode(_ key: String) -> Bool {
         let lower = key.lowercased()
-        if lower.hasPrefix("dspassets/") || lower == "nr3modelpath" {
+        // MondrianModel: which MONDRIAN model the Core's computer can run, measured there.
+        if lower.hasPrefix("dspassets/") || lower == "nr3modelpath"
+            || lower == "mondrianmodel" || lower == "mondrianmodelversion" {
             return true
         }
         // Exact keys from isCoreOwnedIdentitySettingsKey and

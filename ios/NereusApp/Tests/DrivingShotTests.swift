@@ -5,6 +5,7 @@ import Foundation
 import NereusBand
 import NereusLink
 import NereusMedia
+import NereusModels
 @testable import NereusSDR
 import SwiftUI
 import Testing
@@ -125,8 +126,8 @@ struct DrivingShotTests {
     }
 
     enum Picker: String, CaseIterable, Sendable {
-        /// `modes` as most Cores offer them, `moreModes` with the two experimental ones.
-        case bands, modes, moreModes, steps, one, four, eight
+        /// `modes` with RADE2 off, `moreModes` with it on, `olderModes` on a Core from before NORA V2, PACE V1 and MONDRIAN.
+        case bands, modes, moreModes, olderModes, steps, one, four, eight
     }
 
     /// The band, mode, step and slice pages: every button large enough, and what does not fit is reached by scrolling.
@@ -143,7 +144,7 @@ struct DrivingShotTests {
         let count = switch picker {
         case .one: 1
         case .eight: 8
-        case .bands, .modes, .moreModes, .steps, .four: 4
+        case .bands, .modes, .moreModes, .olderModes, .steps, .four: 4
         }
         if count == 1 {
             await rig.fake.deliver(.objectDestroy(LinkMessage.ObjectDestroy(key: "slice:1", className: "SliceModel")))
@@ -161,9 +162,14 @@ struct DrivingShotTests {
         if picker == .modes {
             try await DrivingTabTests.catalogue(rig) { $0["radeV2Enabled"] = false }
         }
-        let offered = picker == .modes ? 14 : 16
+        if picker == .olderModes {
+            try await DrivingTabTests.catalogue(rig) { object in
+                object["modes"] = (object["modes"] as? [[String: Any]])?.filter { ($0["id"] as? Int ?? 0) < 16 }
+            }
+        }
+        let offered = picker == .modes ? 17 : picker == .olderModes ? 16 : 19
         #expect(await Eventually.holds { rig.station.slices.catalog?.offeredModes.count == offered })
-        let modes = picker == .modes || picker == .moreModes
+        let modes = [.modes, .moreModes, .olderModes].contains(picker)
         rig.page.open(modes ? .modes : picker == .bands ? .band : picker == .steps ? .steps : .slices)
         let window = try await DrivingWindow(rig, screen: screen)
         await window.drawn()
@@ -175,8 +181,14 @@ struct DrivingShotTests {
         switch picker {
         case .bands:
             ids = try #require(rig.station.slices.catalog?.bands).map { "drivingBandPick.\($0.label)" }
-        case .modes, .moreModes:
-            ids = try #require(rig.station.slices.catalog?.offeredModes).map { "drivingModePick.\($0.label)" }
+        case .modes, .moreModes, .olderModes:
+            let catalog = try #require(rig.station.slices.catalog)
+            ids = (catalog.offeredModes + catalog.missingVoiceModes).map { "drivingModePick.\($0.label)" }
+            for mode in catalog.missingVoiceModes {
+                let pick = try #require(window.element("drivingModePick.\(mode.label)"))
+                #expect(pick.accessibilityTraits.contains(.notEnabled))
+                #expect(pick.accessibilityHint == VoiceModeNames.needsCoreUpdate(modeId: mode.id))
+            }
         case .steps:
             ids = try #require(rig.station.slices.catalog?.tuneSteps).map { "drivingStepPick.\(Int($0.hz))" }
         case .one, .four, .eight:
@@ -189,9 +201,9 @@ struct DrivingShotTests {
         }
         let close = try #require(window.element("drivingPageClose")).accessibilityFrame
         #expect(safe.contains(close) && close.height >= 44)
-        // The bands, the modes and a few slices need no scrolling.
+        // The bands, the modes and a few slices need no scrolling; an older Core's words under the modes may take a small screen's last row.
         let scrolls = scroll.contentSize.height > scroll.bounds.height + 1
-        if picker == .bands || modes || picker == .one || (picker == .four && !screen.sideways) {
+        if picker == .bands || (modes && picker != .olderModes) || picker == .one || (picker == .four && !screen.sideways) {
             #expect(!scrolls, "\(picker) scrolls")
         }
         if screen.description == "small-upright-default", picker == .eight {
@@ -238,7 +250,7 @@ struct DrivingShotTests {
                 try window.write("road-\(state)-\(name)-\(screen)", folder: "modes")
             }
         }
-        let modes: [(id: Int64, name: String)] = [(0, "LSB"), (12, "RADE-U"), (14, "RADE2-U")]
+        let modes: [(id: Int64, name: String)] = [(0, "LSB"), (12, "RADE-U"), (14, "RADE2-U"), (18, "MONDRIAN")]
         func set(_ mode: (id: Int64, name: String)) async {
             await rig.fake.deliver(.delta(LinkMessage.Delta(key: "slice:0", properties: [
                 .init(ordinal: 2, name: "dspMode", value: .enumeration(mode.id)),
@@ -263,7 +275,7 @@ struct DrivingShotTests {
         await rig.loseLink()
         await window.drawn()
         #expect(await Eventually.holds { rig.linkLost })
-        try check("lost", "RADE2-U", ["drivingLock", "drivingSettings"])
+        try check("lost", "MONDRIAN", ["drivingLock", "drivingSettings"])
         await window.close()
         await rig.end()
     }

@@ -500,7 +500,9 @@ returns. With no signal when you open the app, tap **Open its logbook** under
 
 Frequency and mode follow the radio. Choose **Another radio** to type them. In a
 split, the frequency you listen on is saved too, when it is on the same band.
-RIT is not counted. In DIGU and DIGL, choose FT8, FT4, RTTY or PSK31.
+RIT is not counted. In DIGU and DIGL, choose FT8, FT4, RTTY or PSK31. In NORA V2,
+PACE V1 and MONDRIAN the contact is logged as digital voice, and **Note** is
+filled with the mode's name until you type your own.
 
 **PTT** beside **Log contact** works like the PTT **Hold** button elsewhere: it
 transmits.

@@ -94,8 +94,8 @@ final class BandSlicesModel: ObservableObject {
         var band: Int?
         /// The slice's mode (`dspMode`, the catalogue's `modes` id); nil while the Core says none.
         var mode: Int? = nil
-        /// What the flag's RADE row reads while the slice is in RADE-U or
-        /// RADE-L (spec section 5.1 item 4); nil in every other mode.
+        /// What the flag's RADE row reads while the slice is in a digital
+        /// voice mode (spec section 5.1 item 4); nil in every other mode.
         var rade: RadeReception? = nil
         /// Who controls the slice (R-IOS-42): this phone, or another device
         /// or nobody while this phone listens to it.
@@ -229,6 +229,8 @@ final class BandSlicesModel: ObservableObject {
     /// rade-flag-for-phone.md); an older Core leaves the row greyed.
     static let radeStatusCapability = "radeStatusVersion"
     static let radeStatusMinor: UInt16 = 11
+    /// The version from which a Core sends `digitalVoiceNotice`.
+    static let radeStatusNoticeVersion: Int64 = 4
     /// The capability under which a Core sends each RADE slice's
     /// `radeReason` (link document section 6.3, "The RADE reason"), to a
     /// phone that declared `radeReason` 1.
@@ -1542,7 +1544,7 @@ final class BandSlicesModel: ObservableObject {
         var nextRxlSlices = Set<Int>()
         var nextActive: Int?
         var anyActive: Int?
-        let radeStatus = sendsRadeStatus
+        let radeStatus = sendsRadeStatus ? store.capabilityVersion(Self.radeStatusCapability) : 0
         let radeReason = store.capabilityVersion(Self.radeReasonCapability) >= 1
         let access = SliceAccess.states(in: store)
         let devices = access.isEmpty ? [] : SeveralDevices.connectedDevices(in: store)
@@ -1758,26 +1760,30 @@ final class BandSlicesModel: ObservableObject {
         return object["rxLevelerGainDb"]?.number ?? 0
     }
 
-    /// The RADE row's readings from the slice's mirror, while it is in
-    /// RADE, read by name as the Core sends them: `snrDb` (a NaN is no
+    /// The RADE row's readings from the slice's mirror, while it is in RADE,
+    /// NORA V2, PACE V1 or MONDRIAN, read by name as the Core sends them: `snrDb` (a NaN is no
     /// reading) and `lastRadeRxCallsign`; and, from a Core that sends RADE
     /// status, `radeSynced` (missing reads not synced) and
     /// `radeFreqOffsetHz` (a NaN is no offset). The Core holds `snrDb` and
     /// the offset after sync is lost, so the row reads `radeSynced` to hide
     /// them. From an older Core both stay nil and the row greys. From a Core
     /// that sends `radeReasonVersion` 1, `radeReason` (empty is none) says
-    /// why the slice has no working decoder.
+    /// why the slice has no working decoder. From `radeStatusVersion` 4,
+    /// `digitalVoiceNotice` is what to know about sending in the mode.
     private static func radeReception(_ object: MirrorObject, modeLabel: String,
-                                      radeStatus: Bool, radeReason: Bool) -> RadeReception? {
+                                      radeStatus: Int64, radeReason: Bool) -> RadeReception? {
         guard RadeReception.modeLabels.contains(modeLabel) else {
             return nil
         }
         let snr = object["snrDb"]?.number.flatMap { $0.isNaN ? nil : $0 }
-        let synced = radeStatus ? (object["radeSynced"]?.flag ?? false) : nil
-        let offset = radeStatus ? object["radeFreqOffsetHz"]?.number.flatMap { $0.isNaN ? nil : $0 } : nil
+        let synced = radeStatus >= 1 ? (object["radeSynced"]?.flag ?? false) : nil
+        let offset = radeStatus >= 1 ? object["radeFreqOffsetHz"]?.number.flatMap { $0.isNaN ? nil : $0 } : nil
         let reason = radeReason ? object["radeReason"]?.text.flatMap { $0.isEmpty ? nil : $0 } : nil
+        let notice = radeStatus >= radeStatusNoticeVersion
+            ? object["digitalVoiceNotice"]?.text.flatMap { $0.isEmpty ? nil : $0 } : nil
         return RadeReception(callsign: object["lastRadeRxCallsign"]?.text ?? "", snrDb: snr, synced: synced,
-                             offsetHz: offset, reason: reason)
+                             offsetHz: offset, reason: reason, notice: notice,
+                             modeName: VoiceModeNames.display(label: modeLabel) ?? RadeReception.radeName)
     }
 
     /// Core RadioModel::rejoinCandidateStreams and receive-layout recovery

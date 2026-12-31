@@ -52,6 +52,8 @@ final class ModesTabModel: ObservableObject {
         let id: Int
         let label: String
         let lit: Bool
+        /// Why it cannot be chosen; nil when it can.
+        var reason: String? = nil
     }
 
     /// One antenna button, by the catalogue's label; `number` counts from 1
@@ -1192,7 +1194,11 @@ final class ModesTabModel: ObservableObject {
 
         // The mode and the filter's edges.
         let mode = Self.whole(sliceValue(Property.dspMode))
-        set(\.modes, (catalog?.offeredModes ?? []).map { Choice(id: $0.id, label: $0.label, lit: Int64($0.id) == mode) })
+        let offered = catalog?.offeredModes ?? []
+        set(\.modes, offered.map { Choice(id: $0.id, label: $0.label, lit: Int64($0.id) == mode) }
+            + (offered.isEmpty ? [] : catalog?.missingVoiceModes ?? []).map {
+                Choice(id: $0.id, label: $0.label, lit: false, reason: VoiceModeNames.needsCoreUpdate(modeId: $0.id))
+            })
         let label = mode.flatMap { catalog?.modeDescription(Int($0))?.label }
         set(\.modeLabel, label)
         set(\.filterLowHz, Self.whole(sliceValue(Property.filterLow)))

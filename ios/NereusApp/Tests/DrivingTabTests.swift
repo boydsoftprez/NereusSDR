@@ -943,13 +943,14 @@ struct DrivingTabTests {
         try await Self.press("drivingMode", window)
         #expect(rig.page.page == .modes && window.element("drivingPtt") == nil)
         let modes = try #require(rig.station.slices.catalog?.offeredModes)
-        try #require(modes.count == 16)
+        try #require(modes.count == 19)
         let frames = try modes.map { try #require(window.element("drivingModePick.\($0.label)"), "\($0.label)").accessibilityFrame }
         for (one, next) in zip(frames, frames.dropFirst()) {
             #expect(next.minY > one.minY || (next.minY == one.minY && next.minX > one.minX), "out of the Core's order")
         }
         #expect(try modes.filter { try Self.lit("drivingModePick.\($0.label)", window) }.map(\.label) == ["LSB"])
         #expect(window.element("drivingModePick.RADE2-U")?.accessibilityLabel == "RADE2-U (Experimental)")
+        #expect(window.element("drivingModePick.NORA2")?.accessibilityLabel == "NORA V2, experimental")
         try await Self.press("drivingModePick.USB", window)
         #expect(rig.page.page == .road)
         #expect(await Self.modeWrites(rig) == [Self.wrote(0, 1)])

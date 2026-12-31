@@ -10,7 +10,9 @@ import SwiftUI
 /// sync it greys, reading the callsign or "RADE" and the reason, wrapping.
 /// While the Core says the slice has no working RADE decoder the row reads
 /// the callsign or "RADE", the hollow dot and "off", and the Core's reason
-/// wraps under it, greyed (the desktop's tooltip). With large type the
+/// wraps under it, greyed (the desktop's tooltip). In NORA V2, PACE V1 and
+/// MONDRIAN the mode's name stands for "RADE", and the Core's notice wraps
+/// under the reading the same way. With large type the
 /// row grows and wraps, the callsign on its own line; the flag keeps its
 /// width. It is not a touch surface: a tap on it is a tap on the flag.
 struct RadeRowView: View {
@@ -64,45 +66,63 @@ struct RadeRowView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
                 .frame(minHeight: large ? nil : 14, alignment: .leading)
-                Text(reason)
-                    .font(.system(size: points, weight: .semibold))
-                    .foregroundStyle(BandColours.radeOff)
-                    .lineSpacing(large ? 2 : 1)
-                    .fixedSize(horizontal: false, vertical: true)
+                under(reason)
             }
             .padding(.bottom, 1)
         case .reading(let prefix, let dot, let value, let offset):
-            if large {
+            if let notice = reception.noticeShown {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(prefix)
-                        .fixedSize(horizontal: false, vertical: true)
-                    ViewThatFits(in: .horizontal) {
+                    reading(prefix, dot, value, offset)
+                    under(notice)
+                }
+                .padding(.bottom, 1)
+            } else {
+                reading(prefix, dot, value, offset)
+            }
+        }
+    }
+
+    /// The Core's sentence under the row, greyed.
+    private func under(_ words: String) -> some View {
+        Text(words)
+            .font(.system(size: points, weight: .semibold))
+            .foregroundStyle(BandColours.radeOff)
+            .lineSpacing(large ? 2 : 1)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder
+    private func reading(_ prefix: String, _ dot: RadeReception.Dot, _ value: String, _ offset: String?) -> some View {
+        if large {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(prefix)
+                    .fixedSize(horizontal: false, vertical: true)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        readings(dot: dot, value: value)
+                        offsetText(offset)
+                    }
+                    VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: 6) {
                             readings(dot: dot, value: value)
-                            offsetText(offset)
                         }
-                        VStack(alignment: .leading, spacing: 0) {
-                            HStack(spacing: 6) {
-                                readings(dot: dot, value: value)
-                            }
-                            offsetText(offset)
-                        }
+                        offsetText(offset)
                     }
                 }
-                .foregroundStyle(BandColours.radeRowText)
-                .padding(.top, 2)
-                .padding(.bottom, 3)
-            } else {
-                HStack(spacing: 4) {
-                    Text(prefix)
-                    readings(dot: dot, value: value)
-                    offsetText(offset)
-                }
-                .foregroundStyle(BandColours.radeRowText)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-                .frame(height: Self.height)
             }
+            .foregroundStyle(BandColours.radeRowText)
+            .padding(.top, 2)
+            .padding(.bottom, 3)
+        } else {
+            HStack(spacing: 4) {
+                Text(prefix)
+                readings(dot: dot, value: value)
+                offsetText(offset)
+            }
+            .foregroundStyle(BandColours.radeRowText)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .frame(height: Self.height)
         }
     }
 

@@ -58,6 +58,30 @@ struct EntrySheetTests {
         #expect(throws: EntryModel.Problem(text: "Enter a callsign.")) { try entry.fields() }
     }
 
+    @Test("NORA V2, PACE V1 and MONDRIAN are digital voice, and the note names the mode until one is typed",
+          arguments: [("NORA2", "NORA V2"), ("PACE", "PACE V1"), ("MONDRIAN", "MONDRIAN 1")])
+    func voiceModes(label: String, note: String) async throws {
+        let shack = try await LogbookShack(), dial = Dial(), entry = entry(shack, dial)
+        entry.call = "W1QRA"
+        dial.radio = EntryModel.Radio(hertz: 14_225_000, mode: label)
+        #expect(!entry.asksDataMode && entry.note == note)
+        var fields = try entry.fields()
+        #expect(fields["MODE"] == "DIGITALVOICE" && fields["SUBMODE"] == nil && fields["COMMENT"] == note)
+        #expect(fields["RST_SENT"] == "59")
+        // The field writes back what it shows: that is not typing.
+        entry.note = note
+        dial.radio = EntryModel.Radio(hertz: 14_250_000, mode: "USB")
+        #expect(entry.note.isEmpty)
+        #expect(try entry.fields()["COMMENT"] == nil)
+        // What is typed stays, and so does an emptied note.
+        dial.radio = EntryModel.Radio(hertz: 14_225_000, mode: label)
+        entry.note = "First one"
+        fields = try entry.fields()
+        #expect(fields["COMMENT"] == "First one")
+        entry.note = ""
+        #expect(try entry.fields()["COMMENT"] == nil)
+    }
+
     @Test("the frequency saved is the one transmitted on, XIT included, and the receive frequency is saved for a split on one band")
     func split() async throws {
         let shack = try await LogbookShack(), dial = Dial(), entry = entry(shack, dial)

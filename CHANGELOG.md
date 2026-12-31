@@ -47,8 +47,14 @@
   says that the mode cannot transmit.
 - **Update your desktops with the Core.** A desktop from before these modes
   keeps working with an updated Core, but shows a slice in one of them in the
-  mode it had before. The phone app shows and chooses them, without the row
-  for the signal and callsign.
+  mode it had before.
+- **NORA V2, PACE V1 and MONDRIAN on the iPhone and iPad:** choose them on the
+  **Modes** page, from the flag's mode button or on the Driving page. The flag
+  shows the callsign or the mode's name, lock, signal and offset, and says when
+  the mode cannot send your callsign or could not start. A contact logged from
+  the phone gets the mode's name as its note. On an older Core they are grayed
+  and say to update it. This needs the app's next build. Until then the app
+  shows and chooses them without the row for the signal and callsign.
 
 ## [2026.12.3] - 2026-12-28
 

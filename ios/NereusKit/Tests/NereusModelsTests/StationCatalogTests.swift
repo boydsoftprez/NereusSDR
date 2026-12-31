@@ -53,6 +53,29 @@ import Testing
         #expect(!catalog.offeredModes.contains { $0.id == 14 || $0.id == 15 })
     }
 
+    @Test("the digital voice modes' names, by id")
+    func voiceModeNames() {
+        let names = [12: "RADE V1", 13: "RADE V1", 14: "RADE V2", 15: "RADE V2", 16: "NORA V2", 17: "PACE V1", 18: "MONDRIAN"]
+        for id in 0...20 {
+            #expect(VoiceModeNames.display(modeId: id) == names[id], "\(id)")
+        }
+        #expect(VoiceModeNames.needsCoreUpdate(modeId: 16) == "Update the Core to use NORA V2.")
+        #expect(VoiceModeNames.needsCoreUpdate(modeId: 12) == nil)
+    }
+
+    @Test("a Core's own NORA2, PACE and MONDRIAN match the app's; a Core without them is missing all three")
+    func missingVoiceModes() throws {
+        var raw = try Self.object(try Self.catalogueJson(Self.fixtures[0]))
+        func parsed() throws -> StationCatalog {
+            let json = String(decoding: try JSONSerialization.data(withJSONObject: raw), as: UTF8.self)
+            return try #require(StationCatalog.parse(json: json))
+        }
+        #expect(try parsed().missingVoiceModes.isEmpty)
+        #expect(try parsed().offeredModes.suffix(3) == VoiceModeNames.neural[...])
+        raw["modes"] = (raw["modes"] as? [[String: Any]])?.filter { ($0["id"] as? Int ?? 0) < 16 }
+        #expect(try parsed().missingVoiceModes == VoiceModeNames.neural)
+    }
+
     @Test(arguments: fixtures)
     func eachCatalogueFixtureParsesToExactlyWhatItHolds(_ fixture: String) throws {
         let json = try Self.catalogueJson(fixture)

@@ -79,7 +79,8 @@ final class EntryModel {
     private var typedName: String?
     private var typedGrid: String?
     var reference = ""
-    var note = ""
+    /// Nil leaves the mode's name where the log has none for the mode (``modeNote``).
+    private var typedNote: String?
 
     /// The contact was made on a radio the Core does not run.
     private(set) var usesOther = false
@@ -173,7 +174,20 @@ final class EntryModel {
         case "AM", "SAM": "AM"
         case "DSB": "SSB"
         case "RADE-U", "RADE-L", "RADE2-U", "RADE2-L": "FREEDV"
+        // ADIF has no name for any of them: the note says which (``modeNote``).
+        case "NORA2", "PACE", "MONDRIAN": "DIGITALVOICE"
         default: nil
+        }
+    }
+
+    /// The note of a contact in a mode ADIF has no name for, as the desktop
+    /// writes it (ContactInProgress.cpp); empty in the others and on another radio.
+    private var modeNote: String {
+        switch usesOther ? nil : radio()?.mode.uppercased() {
+        case "NORA2": "NORA V2"
+        case "PACE": "PACE V1"
+        case "MONDRIAN": "MONDRIAN 1"
+        default: ""
         }
     }
 
@@ -277,6 +291,16 @@ final class EntryModel {
     var grid: String {
         get { typedGrid ?? LogText.grid(known(record?.grid)) }
         set { typedGrid = newValue }
+    }
+
+    var note: String {
+        get { typedNote ?? modeNote }
+        set {
+            // A field writes back what it shows; only a change is typed.
+            if newValue != note {
+                typedNote = newValue
+            }
+        }
     }
 
     /// What is shown came from QRZ and was not typed.
@@ -524,9 +548,8 @@ final class EntryModel {
     /// Ready for the next contact: the radio, and where it is logged from, stay.
     func clear() {
         call = ""
-        (typedSent, typedReceived, typedName, typedGrid) = (nil, nil, nil, nil)
+        (typedSent, typedReceived, typedName, typedGrid, typedNote) = (nil, nil, nil, nil, nil)
         reference = ""
-        note = ""
         station = nil
         problem = nil
         (passedOver, started) = (nil, nil)
@@ -537,7 +560,7 @@ final class EntryModel {
 
     /// Something is typed beside the callsign.
     private var hasDetails: Bool {
-        ![reference, note, typedSent ?? "", typedReceived ?? "", typedName ?? "", typedGrid ?? ""].allSatisfy(\.isEmpty)
+        ![reference, typedNote ?? "", typedSent ?? "", typedReceived ?? "", typedName ?? "", typedGrid ?? ""].allSatisfy(\.isEmpty)
     }
 
     func typing(_ on: Bool) {

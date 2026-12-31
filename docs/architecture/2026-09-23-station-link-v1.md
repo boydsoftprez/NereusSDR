@@ -862,8 +862,9 @@ last offset for each fresh SNR, since the Core sends the offset only when
 it moves. Version 3 adds alternate waveform hints, the detected mode and
 the choice of a receive policy. Version 4 adds the last station's grid
 square, the callsign notice and which MONDRIAN model runs, for NORA V2,
-PACE V1 and MONDRIAN. The desktop declares version 4. The phone can
-continue to request version 1.
+PACE V1 and MONDRIAN. The desktop and the phone declare version 4. The phone
+shows the callsign notice; it does not show the alternate waveform hints, the
+receive policy, the grid square or which MONDRIAN model runs.
 
 **`alexLpf` 1** (R-R3-46, R-R3-49): the client shows which Alex-1 low-pass
 filter the Core's radio is using, as the desktop's Alex-1 Filters tab

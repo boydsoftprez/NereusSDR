@@ -116,6 +116,8 @@
 /// receiver is locked on and the frequency offset. The Core then sends
 /// `radeStatusVersion` and, at 1, `radeSynced` and `radeFreqOffsetHz` on
 /// each slice; a Core that sends none leaves the row greyed with its reason.
+/// 4 brings what NORA V2, PACE V1 and MONDRIAN add, of which the row shows
+/// `digitalVoiceNotice`, such as a callsign that cannot be sent.
 ///
 /// `coreAddresses` 1: the app dials the Core at the addresses the Core
 /// itself reports (``CoreAddressList``), so a phone away from home reaches
@@ -327,7 +329,7 @@ public enum LinkFeatures {
                                             "vax": 1, "txEqCurve": 2,
                                             "diversityPattern": 1, "diversityControl": 1, "logCategoryList": 1, "radioModels": 1, "band2m": 1,
                                             CoreAddressList.featureName: 1,
-                                            "radeStatus": 1, "stationTciSettings": 1,
+                                            "radeStatus": 4, "stationTciSettings": 1,
                                             "txInhibitReason": 1, "alexLpf": 1, "mediaDirect": 1,
                                             "sliceAccess": 3, "cfcProfile": 1, "paProfiles": 1,
                                             "levelCalibration": 1, "adcAttenuators": 1, "rx2Attenuator": 1,

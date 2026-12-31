@@ -68,7 +68,7 @@ Nothing you do on this page changes the Panadapter's zoom, except opening a band
 ### Band, mode, volume and slices
 
 - **Band** opens one large button for each band the Core offers, with the current one lit. Another band opens that band. The lit one only closes the page.
-- **The mode button** opens **Mode**, with one large button for each mode the Core offers and the current one lit. Another mode changes the slice in view and closes the page. The lit one only closes the page. Changing mode does not move transmit. The button is grayed on a slice you only listen to. An asterisk marks an experimental mode.
+- **The mode button** opens **Mode**, with one large button for each mode the Core offers and the current one lit. Another mode changes the slice in view and closes the page. The lit one only closes the page. Changing mode does not move transmit. The button is grayed on a slice you only listen to. An asterisk marks an experimental mode. On an older Core, NORA2, PACE and MONDRIAN are grayed with a note to update the Core.
 - **Volume** moves the slice's AF gain by 5 a press and repeats while held. On a slice you only listen to, it moves your own listening level.
 - **Mute** silences this phone only. The button turns amber and reads **Muted, Tap to hear**. Volume up also unmutes; volume down does not.
 - **The slice button** opens **Switch slice**, with a large tile for each slice this phone controls, showing its letter, frequency, band and mode. Tap one to bring it into view. Switching slices does not move transmit.
@@ -130,6 +130,22 @@ Start on **Panadapter** with the desired band visible. Each owned slice has a co
 To choose what a flag's level shows, open the flag's **...** menu, tap **S-meter**, and pick **Peak**, **Average** or **Max Bin**. Peak is the default, as on the desktop; any other choice puts an **AV** or **MAX** tag beside the level. The choice is this device's S-meter **RX Mode**, so every flag follows it, and on an iPad the S-meter applet changes with it. It never changes a desktop window. **Max Bin** is disabled, with its reason, while this device is not drawing the slice's pan or the passband is outside the shown span.
 
 Tap/drag behavior is configurable under **Setup > General > Navigation > Touch**. **Drag a flag to tune** changes the flag/passband drag behavior; a drag on empty band pans the view. **Tap to tune on the band** tunes the active slice at a tapped frequency. **Double-tap action** selects **Tune**, **Center**, or **None**. **Snap tap-to-tune to step** rounds a tap to the nearest slice step when tap-to-tune or double-tap Tune is enabled. These settings apply to this phone.
+
+### Read a digital voice slice's flag
+
+While a slice is in **RADE**, **NORA2**, **PACE** or **MONDRIAN**, a row under
+the flag's level shows, from left to right:
+
+- the callsign of the last station received, or the mode's name until there is
+  one: **RADE**, **NORA V2**, **PACE V1** or **MONDRIAN**;
+- a dot, filled while the slice is locked to a station and yellow when the
+  signal is weak;
+- the signal to noise in dB, and how far off frequency the station is in Hz.
+
+**---** means that nothing is being received. The row reads **off** when the
+mode could not start, with the reason under it. In the three newer modes, a line
+can also say that the mode cannot send your callsign, for example "NORA V2 cannot
+send your callsign." Your voice still goes out.
 
 ## Read Roundtable reports without retuning
 
@@ -202,7 +218,7 @@ Tap **Modes** in the tab bar. It is a single vertically scrolling page, arranged
 
 | Section/control | What it does | How to confirm |
 |---|---|---|
-| **Mode** | Selects among modes the Core lists for this slice. **RADE2-U** and **RADE2-L** appear with an asterisk, and a note that they are experimental, when the Core offers them (the default on updated Cores) | Selected mode button is lit; filter presets below update for that mode |
+| **Mode** | Selects among modes the Core lists for this slice. **RADE2-U**, **RADE2-L**, **NORA2**, **PACE** and **MONDRIAN** have an asterisk, and a note says they are experimental. RADE2 appears when the Core offers it (the default on updated Cores). NORA2, PACE and MONDRIAN are always listed; an older Core shows them grayed with "Update the Core to use NORA V2." (or the mode's name). See [Use NORA V2, PACE V1 and MONDRIAN](15-rade-freedv.md#use-nora-v2-pace-v1-and-mondrian) | Selected mode button is lit; filter presets below update for that mode |
 | **Filter** presets and **Low/High** | Chooses a Core-listed filter or opens a number pad for an edge | Preset is lit; read both edges after the Core accepts the change |
 | **Front end** ATT / S-ATT / A-ATT | Chooses preamp/attenuator behavior; radio-provided preamp, step-attenuation range and antenna choices vary by Core/radio | Read selected button, dB value and antenna; unavailable hardware/features are omitted or explained |
 | **AGC** and **AGC-T** | Chooses the Core's AGC mode and threshold; **AUTO** enables automatic threshold control when offered | Lit AGC/AUTO and threshold readout; AUTO may show its selected threshold information |
