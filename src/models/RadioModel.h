@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31 - NORA V2, PACE V1 and MONDRIAN transmit: one encoder thread,
+//                sendEncodedAudio and refreshVoiceStation (R-DV-09). J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-28 - settleReceiveAntennaAfterClose().
 //   2026-12-27 - followFirstReceiverAntenna().
 //                J.J. Boyd (KG4VCF), AI-assisted via
@@ -1333,6 +1336,7 @@ class RadeWaveformModel;
 class RadeChannel;
 class DigitalVoiceChannel;
 class NeuralVoiceChannel;
+class VoiceEncodeWorker;
 class MondrianModelChoice;
 
 // Phase 3R K-bench forward decl: Resampler is used by RadioModel to
@@ -4204,8 +4208,8 @@ public:
     bool transmitReleaseInProgress() const;
     // Whether an unkey now may send the RADE end-of-over tail: the Core's
     // own release (not after one of its stops, the RF gate still open), not
-    // TUNE or two-tone, and the TX-bound slice in RADE. The tail also needs
-    // the slice's running RADE channel and the TX worker.
+    // TUNE or two-tone, and the TX-bound slice in RADE, NORA V2, PACE V1 or
+    // MONDRIAN. The tail also needs the slice's running voice channel and the TX worker.
     bool radeEndOfOverTailPermitted() const;
 
     // R-R3-49 (parity Task 1): the Core's one on-the-air refusal. True,
@@ -6100,6 +6104,8 @@ public:
         return txFrequencyForSlice(s);
     }
     void installBandPlanMoxCheckForTest() { installBandPlanMoxCheck(); }
+    // Null until a slice was in NORA V2, PACE V1 or MONDRIAN.
+    const VoiceEncodeWorker* voiceEncoderForTest() const { return m_voiceEncoder.get(); }
     // Issue #182 — invoke the mic_ptt_disabled wiring helper directly so
     // tst_radio_model_mic_ptt_wire can verify the signal/slot bind + prime
     // path without spinning up the full wireConnectionSignals pipeline.
@@ -9094,6 +9100,10 @@ private:
     void retireRouteWithChannel(int sliceId, DigitalVoiceChannel* channel, quint64 serial);
     void wireNeuralVoiceChannel(int sliceId, NeuralVoiceChannel* channel, SliceModel* slice);
     void openVoiceModel(NeuralVoiceChannel* channel);
+    // The station's callsign and grid square, to each of those channels.
+    void refreshVoiceStation();
+    // An encoder's output, at its mode's level, to the TX worker.
+    void sendEncodedAudio(const QByteArray& iq, NereusSDR::DSPMode mode);
     void onNeuralVoiceStation(SliceModel* slice, const QString& callsign, const QString& grid);
     // Whether this station is transmitting, to the FreeDV Reporter.
     void reportFreedvTransmit(bool active);
@@ -9867,6 +9877,8 @@ private:
     int m_radeStartHolds{0};
     // Which MONDRIAN model this computer can run; made when first needed.
     std::unique_ptr<MondrianModelChoice> m_mondrianChoice;
+    // The one encoder thread of NORA V2, PACE V1 and MONDRIAN.
+    std::shared_ptr<VoiceEncodeWorker> m_voiceEncoder;
     // By slice id: the other MONDRIAN file, for when the chosen one does not
     // open.
     QHash<int, QString> m_voiceModelFallbacks;
@@ -10458,6 +10470,7 @@ private:
     // to avoid per-call allocations.  Both are sized once on first use.
     std::unique_ptr<Resampler> m_radeTxResampler;
     int                        m_radeTxResamplerHwRate{0};
+    bool                       m_radeTxResamplerWide{false};
     std::vector<float>         m_radeTxMonoScratch;
     std::vector<float>         m_radeTxIqScratch;
 

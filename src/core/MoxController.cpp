@@ -25,6 +25,9 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-31: setEndOfOverTailLimitMs (R-DV-09) and the refusal of a voice
+//               mode with no encoder yet (R-DV-10). J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 //   2026-12-27: reportDropped, keyDropped. J.J. Boyd (KG4VCF), AI-assisted
 //               via Anthropic Claude Code.
 //   2026-12-27: setBandDriveSettle: a key right after a band change has the
@@ -374,6 +377,15 @@ void MoxController::setTxDrainTimeoutMsForTest(int ms)
 void MoxController::setEndOfOverTailMaxMsForTest(int ms)
 {
     m_endOfOverTailTimer.setInterval(ms);
+    m_endOfOverTailLimitForTest = true;
+}
+
+void MoxController::setEndOfOverTailLimitMs(int ms)
+{
+    // QTimer::setInterval would start a running timer again.
+    if (!m_waitingForEndOfOverTail && !m_endOfOverTailLimitForTest) {
+        m_endOfOverTailTimer.setInterval(ms);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -987,6 +999,10 @@ TxRefusal MoxController::refusalForCheck(const safety::BandPlanGuard::MoxCheckRe
     // Slice control plan Task 7: a Core with no slice.
     if (result.refusalCode == TxRefusals::kNoTransmitSlice) {
         return TxRefusals::noTransmitSlice();
+    }
+    // NORA V2, PACE V1 or MONDRIAN has no encoder yet.
+    if (result.refusalCode == TxRefusals::kVoiceModeNotReady) {
+        return TxRefusals::voiceModeNotReady(result.reason);
     }
     return TxRefusals::bandPlan(result.reason);
 }
@@ -1738,7 +1754,7 @@ void MoxController::setMoxImpl(bool on)
         // Thetis `if (space_mox_delay > 0)` guard).
         //
         // RADE end-of-over callsigns: an operator's release first sends the
-        // end-of-over tail (at most kEndOfOverTailMaxMs), with the hardware
+        // end-of-over tail (at most its bound), with the hardware
         // still keyed, and phase 1 follows it. Never under TX inhibit, the
         // PA trip or receive-only: those unkeys stop transmit at once.
         if (m_cwKeying) {

@@ -10220,6 +10220,8 @@ sentence. A client shows the sentence as sent and may offer the fix.
 | `notReady` | Put the transmit slice in CW to use the radio's keyer. (a CW key while the transmit slice is not in CWL or CWU) | |
 | `notReady` | Switch the slice to CW to send. (`cw.send`, `cw.memory` or `cw.key` while the transmit slice is not in CWL or CWU, section 18.10) | |
 | `notReady` | The Core is changing its radio. Try again when it has finished. (a CW key while the Core changes its radio) | |
+| `notReady` | <mode> is still starting. (a key while the transmit slice is in NORA V2, PACE V1 or MONDRIAN and its model is not open yet; TUNE and two-tone are not refused) | |
+| `notReady` | <mode> could not start. Its model file is missing or damaged. (the same key once the model did not open: the slice's `radeReason`, whatever it says) | |
 | `notReady` | There is nothing to send. (`cw.send` with empty text); Memory <n> is empty. (`cw.memory` of an empty memory); There is no memory <n>. (`cw.memory` outside 1 to 8) | |
 | `notReady` | Update this app to send CW through this Core. (a cw.* verb from a peer that did not declare `remoteCw` 1) | |
 | `otherDeviceHolds` | <holder> has the transmitter. Take it to stop the transmission. (`tx.unkey`, or TUNE or two-tone off, from a device that does not hold transmit) | `takeTransmit` |

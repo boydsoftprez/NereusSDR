@@ -372,7 +372,7 @@ private slots:
 
         RadeChannel ch;
         w.setRadeChannel(&ch);
-        QCOMPARE(w.radeChannelForTest(), &ch);
+        QCOMPARE(w.radeChannelForTest(), static_cast<DigitalVoiceChannel*>(&ch));
 
         w.setRadeChannel(nullptr);
         QVERIFY(w.radeChannelForTest() == nullptr);

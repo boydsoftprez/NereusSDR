@@ -6,23 +6,24 @@
 // Modification history (NereusSDR):
 //   2026-12-31  J.J. Boyd (KG4VCF)  Created (R-DV-04 to R-DV-07). AI-assisted
 //                 implementation via Anthropic Claude Code.
+//   2026-12-31  J.J. Boyd (KG4VCF)  Encodes on the Core's one encoder thread
+//                 (VoiceEncodeWorker), short converters, an over that ends
+//                 while the next begins. AI-assisted implementation via
+//                 Anthropic Claude Code.
 // =================================================================
 
 #include "core/voice/NeuralVoiceChannel.h"
 
 #include "core/RadeRxWorker.h"
 #include "core/Resampler.h"
+#include "core/voice/VoiceEncodeWorker.h"
 
-#include <QCoreApplication>
 #include <QLoggingCategory>
 #include <QMetaObject>
 #include <QPointer>
-#include <QThread>
-#include <QThreadPool>
 
 #include <algorithm>
 #include <cmath>
-#include <condition_variable>
 #include <cstdint>
 #include <deque>
 #include <mutex>
@@ -40,11 +41,6 @@ constexpr int kAudioRate = 24000;
 constexpr int kStereoFrameBytes = 2 * int(sizeof(float));
 // The most samples given to a resampler at once.
 constexpr int kResamplerMaxBlock = 16384;
-
-// The libraries put up to about 90 kB on the stack in one call. A second
-// thread has 512 kB by default on macOS and 8 MB on Linux; the same on every
-// platform here.
-constexpr unsigned kThreadStackBytes = 2u * 1024u * 1024u;
 
 // When a signal is found, the decoder hands over the speech it had stored,
 // up to seconds of it. Of more than 500 ms only the last 300 ms is played.
@@ -67,29 +63,10 @@ constexpr int kLogEverySamples8k = 10 * VoiceCodec::kModemRate;
 // The most microphone audio that waits for the encoder, one second.
 constexpr qsizetype kTxQueueMaxBytes = VoiceCodec::kSpeechRate * qsizetype(sizeof(int16_t));
 
-// One thread, so that models are opened one at a time. It also waits for the
-// threads of closed channels to end. The application owns it and, on its way
-// out, waits for what it is doing. Main thread only.
-QThreadPool* backgroundPool()
-{
-    static QPointer<QThreadPool> pool;
-    if (!pool && QCoreApplication::instance() != nullptr) {
-        pool = new QThreadPool(QCoreApplication::instance());
-        pool->setMaxThreadCount(1);
-        pool->setStackSize(kThreadStackBytes);
-        pool->setObjectName(QStringLiteral("VoiceOpen"));
-    }
-    return pool;
-}
-
-void runInBackground(std::function<void()> job)
-{
-    if (QThreadPool* pool = backgroundPool()) {
-        pool->start(std::move(job));
-    } else {
-        job();  // no application, so no event loop to hold up
-    }
-}
+// Silence after the end of an over. The transmitter holds back about 65 ms of
+// the signal, and the radio unkeys once this has gone in: without it the last
+// of the end marker would be cut.
+constexpr int kSilenceAfterEnd8k = VoiceCodec::kModemRate * 80 / 1000;
 
 #ifdef NEREUS_BUILD_TESTS
 std::mutex s_openerMutex;
@@ -237,6 +214,9 @@ struct NeuralVoiceChannel::Engine {
             codec = std::move(fresh);
             rxFresh = true;
             encodingOver = 0;
+            overOpen = false;
+            idCallsign.clear();
+            idGrid.clear();
         }
         return codec != nullptr;
     }
@@ -270,21 +250,28 @@ struct NeuralVoiceChannel::Engine {
         QByteArray speech;  // empty: the end of the over
     };
     std::mutex txMutex;  // the queue; held only to move items
-    std::condition_variable txWake;
     std::deque<TxItem> txItems;
     qsizetype txWaitingBytes{0};
     QString txCallsign;
     QString txGrid;
-    bool txStop{false};
-    // The over being sent. An item, or encoded audio, of an earlier one is
-    // dropped.
+    // The over that takes speech now.
     std::atomic<quint64> txOver{1};
+    // The first over that is still to be sent: txOver, or the one before while
+    // that is ending. An item, or encoded audio, of an earlier one is dropped.
+    std::atomic<quint64> txFirstOver{1};
     // Encoder thread, under codecMutex.
     quint64 encodingOver{0};
-    Resampler modemUp{VoiceCodec::kModemRate, kAudioRate, kResamplerMaxBlock};
+    bool overOpen{false};  // encodingOver has not ended
+    // What the codec was last given.
+    QString idCallsign;
+    QString idGrid;
+    Resampler modemUp{VoiceCodec::kModemRate, kAudioRate, kResamplerMaxBlock,
+                      Resampler::kWideTransitionPercent};
 
-    void encodeLoop();
+    void encodeNext();
     QByteArray encodeItem(const TxItem& item);
+    void applyTxId();
+    void checkTxId();
 };
 
 // ── Receive, on the decoder thread ──────────────────────────────────────────
@@ -463,24 +450,19 @@ QByteArray NeuralVoiceChannel::Engine::encodeItem(const TxItem& item)
         return {};
     }
     if (encodingOver != item.over) {
-        QString callsign;
-        QString grid;
-        {
-            std::lock_guard<std::mutex> txLock(txMutex);
-            callsign = txCallsign;
-            grid = txGrid;
-        }
-        if (!codec->setTxId(callsign, grid)) {
-            qCInfo(lcVoiceChannel) << "this callsign cannot be sent in this mode:" << callsign;
-        }
+        applyTxId();
         codec->resetTx();
         modemUp.clear();
         encodingOver = item.over;
+        overOpen = true;
     }
 
     std::vector<float> modem8k;
     if (item.speech.isEmpty()) {
         codec->encodeEnd(modem8k);
+        overOpen = false;
+        applyTxId();  // one set during the over
+        modem8k.resize(modem8k.size() + size_t(kSilenceAfterEnd8k), 0.0f);
         QByteArray out = toStereo24k(modemUp, modem8k.data(), modem8k.size());
         out.append(flushStereo24k(modemUp));
         return out;
@@ -499,31 +481,61 @@ QByteArray NeuralVoiceChannel::Engine::encodeItem(const TxItem& item)
     return out;
 }
 
-void NeuralVoiceChannel::Engine::encodeLoop()
+// codecMutex held. Between overs only: the libraries send the callsign in
+// parts, and a new one would start in the middle.
+void NeuralVoiceChannel::Engine::applyTxId()
 {
-    for (;;) {
-        TxItem item;
-        {
-            std::unique_lock<std::mutex> lock(txMutex);
-            txWake.wait(lock, [this] { return txStop || !txItems.empty(); });
-            if (txStop) {
-                return;
-            }
-            item = std::move(txItems.front());
-            txItems.pop_front();
-            txWaitingBytes -= item.speech.size();
+    QString callsign;
+    QString grid;
+    {
+        std::lock_guard<std::mutex> lock(txMutex);
+        callsign = txCallsign;
+        grid = txGrid;
+    }
+    if (callsign == idCallsign && grid == idGrid) {
+        return;
+    }
+    idCallsign = callsign;
+    idGrid = grid;
+    const bool canSend = codec->setTxId(callsign, grid);
+    if (!canSend) {
+        qCInfo(lcVoiceChannel) << "this callsign cannot be sent in this mode:" << callsign;
+    }
+    post([canSend](NeuralVoiceChannel* target) { emit target->txIdChecked(canSend); });
+}
+
+void NeuralVoiceChannel::Engine::checkTxId()
+{
+    std::lock_guard<std::mutex> lock(codecMutex);
+    if (haveCodec() && (!overOpen || encodingOver < txFirstOver.load())) {
+        applyTxId();
+    }
+}
+
+// One item of the queue. There is a job for each; one that was dropped since
+// leaves its job nothing to do.
+void NeuralVoiceChannel::Engine::encodeNext()
+{
+    TxItem item;
+    {
+        std::lock_guard<std::mutex> lock(txMutex);
+        if (txItems.empty()) {
+            return;
         }
-        if (item.over != txOver.load()) {
-            continue;
-        }
-        const bool isEnd = item.speech.isEmpty();
-        const QByteArray modem = encodeItem(item);
-        // The end is reported even without a codec: the radio waits for it.
-        if (isEnd || !modem.isEmpty()) {
-            post([modem, over = item.over, isEnd](NeuralVoiceChannel* target) {
-                target->deliverModem(modem, over, isEnd);
-            });
-        }
+        item = std::move(txItems.front());
+        txItems.pop_front();
+        txWaitingBytes -= item.speech.size();
+    }
+    if (item.over < txFirstOver.load()) {
+        return;
+    }
+    const bool isEnd = item.speech.isEmpty();
+    const QByteArray modem = encodeItem(item);
+    // The end is reported even without a codec: the radio waits for it.
+    if (isEnd || !modem.isEmpty()) {
+        post([modem, over = item.over, isEnd](NeuralVoiceChannel* target) {
+            target->deliverModem(modem, over, isEnd);
+        });
     }
 }
 
@@ -546,7 +558,7 @@ NeuralVoiceChannel::~NeuralVoiceChannel()
     m_active = false;
     m_synced = false;  // stopRxWorker() has nothing to report now
     stopRxWorker();
-    retireTxThread();
+    dropTxAudio();
 }
 
 void NeuralVoiceChannel::cancelOpening()
@@ -561,7 +573,7 @@ void NeuralVoiceChannel::openAsync(const QString& modelPath)
 {
     cancelOpening();
     m_openingCancelled = std::make_shared<std::atomic<bool>>(false);
-    runInBackground([engine = m_engine, cancelled = m_openingCancelled, mode = m_mode, modelPath] {
+    runInVoiceBackground([engine = m_engine, cancelled = m_openingCancelled, mode = m_mode, modelPath] {
         if (cancelled->load()) {
             return;  // closed, or asked for another file, while waiting
         }
@@ -583,6 +595,7 @@ void NeuralVoiceChannel::openAsync(const QString& modelPath)
             const QPointer<NeuralVoiceChannel> alive(target);
             target->resetRx();  // a model replaced during an over starts over
             if (alive) {
+                target->checkTxId();
                 emit target->opened();
             }
         });
@@ -608,7 +621,7 @@ void NeuralVoiceChannel::startRxWorker()
     m_rxWorker->bridge()->setReceiveRevision(m_engine->rxRevision.load());
     m_rxWorker->setGated(rxGated());
     m_rxWorker->start(QStringLiteral("VoiceRx%1").arg(channelId()), channelId(),
-                      kThreadStackBytes);
+                      kVoiceThreadStackBytes);
 }
 
 void NeuralVoiceChannel::stopRxWorker()
@@ -620,7 +633,7 @@ void NeuralVoiceChannel::stopRxWorker()
     m_rxWorker->requestStop();
     std::shared_ptr<RadeRxWorker> worker = std::move(m_rxWorker);
     resetRx();
-    runInBackground([worker = std::move(worker)] { worker->stop(); });
+    runInVoiceBackground([worker = std::move(worker)] { worker->stop(); });
 }
 
 void NeuralVoiceChannel::setRxGated(bool gated)
@@ -683,9 +696,34 @@ void NeuralVoiceChannel::deliver(const RxReport& report, quint32 revision)
 
 void NeuralVoiceChannel::setTxId(const QString& callsign, const QString& grid)
 {
-    std::lock_guard<std::mutex> lock(m_engine->txMutex);
-    m_engine->txCallsign = callsign.trimmed().toUpper();
-    m_engine->txGrid = grid.trimmed().toUpper();
+    {
+        std::lock_guard<std::mutex> lock(m_engine->txMutex);
+        m_engine->txCallsign = callsign.trimmed().toUpper();
+        m_engine->txGrid = grid.trimmed().toUpper();
+    }
+    checkTxId();
+}
+
+// Whether a callsign can be sent is the library's to say, on the encoder's
+// thread.
+void NeuralVoiceChannel::checkTxId()
+{
+    if (isActive()) {
+        encoder().post([engine = m_engine] { engine->checkTxId(); });
+    }
+}
+
+void NeuralVoiceChannel::setEncoder(std::shared_ptr<VoiceEncodeWorker> encoder)
+{
+    m_encoder = std::move(encoder);
+}
+
+VoiceEncodeWorker& NeuralVoiceChannel::encoder()
+{
+    if (!m_encoder) {
+        m_encoder = std::make_shared<VoiceEncodeWorker>();
+    }
+    return *m_encoder;
 }
 
 void NeuralVoiceChannel::txEncode(const QByteArray& speechSamples)
@@ -710,12 +748,6 @@ bool NeuralVoiceChannel::queueEndOfOver(const QString& callsign, std::function<v
 
 void NeuralVoiceChannel::queueForEncoder(const QByteArray& speech)
 {
-    if (!m_txThread) {
-        m_txThread.reset(QThread::create([engine = m_engine] { engine->encodeLoop(); }));
-        m_txThread->setObjectName(QStringLiteral("VoiceTx%1").arg(channelId()));
-        m_txThread->setStackSize(kThreadStackBytes);
-        m_txThread->start();
-    }
     {
         std::lock_guard<std::mutex> lock(m_engine->txMutex);
         if (m_engine->txWaitingBytes + speech.size() > kTxQueueMaxBytes) {
@@ -725,16 +757,23 @@ void NeuralVoiceChannel::queueForEncoder(const QByteArray& speech)
         m_engine->txItems.push_back({m_engine->txOver.load(), speech});
         m_engine->txWaitingBytes += speech.size();
     }
-    m_engine->txWake.notify_one();
+    encoder().post([engine = m_engine] { engine->encodeNext(); });
 }
 
 void NeuralVoiceChannel::deliverModem(const QByteArray& modem, quint64 over, bool isEnd)
 {
-    if (over != m_engine->txOver.load()) {
+    if (over < m_engine->txFirstOver.load()) {
         return;  // that over was dropped
     }
     const QPointer<NeuralVoiceChannel> self(this);
     if (!modem.isEmpty()) {
+        if (over != m_txOverHeard) {
+            m_txOverHeard = over;
+            emit txOverStarted();
+        }
+        if (!self) {
+            return;
+        }
         emit txModemReady(modem);
     }
     if (self && isEnd && over == m_engine->txOver.load()) {
@@ -750,28 +789,24 @@ void NeuralVoiceChannel::dropTxAudio()
     m_endOfOverQueued = false;
     m_endOfOverSent = {};
     std::lock_guard<std::mutex> lock(m_engine->txMutex);
-    m_engine->txOver.fetch_add(1);
+    m_engine->txFirstOver.store(m_engine->txOver.fetch_add(1) + 1);
     m_engine->txItems.clear();
     m_engine->txWaitingBytes = 0;
+}
+
+void NeuralVoiceChannel::startNextOver()
+{
+    if (!m_endOfOverQueued) {
+        queueForEncoder({});  // keyed again before the last word was in
+    }
+    m_endOfOverQueued = false;
+    m_endOfOverSent = {};
+    m_engine->txOver.fetch_add(1);
 }
 
 void NeuralVoiceChannel::resetTx()
 {
     dropTxAudio();
-}
-
-void NeuralVoiceChannel::retireTxThread()
-{
-    if (!m_txThread) {
-        return;
-    }
-    {
-        std::lock_guard<std::mutex> lock(m_engine->txMutex);
-        m_engine->txStop = true;
-        m_engine->txItems.clear();
-    }
-    m_engine->txWake.notify_all();
-    runInBackground([thread = std::move(m_txThread)] { thread->wait(); });
 }
 
 #ifdef NEREUS_BUILD_TESTS

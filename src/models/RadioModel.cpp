@@ -20,6 +20,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31 - NORA V2, PACE V1 and MONDRIAN transmit (R-DV-05, R-DV-08 to
+//                R-DV-10): they take RADE's way to the transmitter and its end
+//                of an over, with one encoder thread for the Core, and a key
+//                before the encoder is ready is refused. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-31 - NORA V2, PACE V1 and MONDRIAN receive on a slice (R-DV-04,
 //                R-DV-06, R-DV-10): RADE's receive route carries any digital
 //                voice decoder, and nothing they hear goes to the FreeDV
@@ -2380,6 +2385,7 @@ mw0lge@grange-lane.co.uk
 #include "core/RadeV2Feature.h"
 #include "core/voice/MondrianModelChoice.h"
 #include "core/voice/NeuralVoiceChannel.h"
+#include "core/voice/VoiceEncodeWorker.h"
 #include "RadeWaveformModel.h"
 
 // Phase 3R K-bench: Resampler used to upsample RADE's 24 kHz baseband
@@ -3923,11 +3929,17 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     // Task 33: a new key lifts stopTransmitNow's hold. Direct, so the hold
     // is gone before this key's own hardwareFlipped(true) is queued.
     connect(m_moxController, &MoxController::txAboutToBegin,
-            this, [this]() { m_transmitStopHold = false; });
+            this, [this]() {
+                m_transmitStopHold = false;
+                const SliceModel* const slice = txBoundSlice();
+                m_moxController->setEndOfOverTailLimitMs(
+                    endOfOverLimitMs(slice != nullptr ? slice->dspMode() : DSPMode::USB));
+                refreshVoiceStation();
+            });
 
     // RADE end-of-over callsigns: an operator's release in RADE sends
     // FreeDV's end-of-over frame before the TX→RX walk (at most
-    // MoxController::kEndOfOverTailMaxMs). The Core's stops never wait for
+    // endOfOverLimitMs of its mode, set above). The Core's stops never wait for
     // it (stopTransmitNow aborts it).
     m_moxController->setEndOfOverTail([this]() { return startRadeEndOfOverTail(); });
 
@@ -10978,8 +10990,7 @@ void RadioModel::wireTxWorkerRade(TxWorkerThread* worker)
                 const SliceModel* const txSlice = txBoundSlice();
                 const DSPMode mode = txSlice ? txSlice->dspMode() : DSPMode::USB;
                 // Every digital voice mode sends only what its encoder made,
-                // never the microphone. NORA2, PACE and MONDRIAN have no
-                // encoder yet, so a key press in them sends silence.
+                // never the microphone.
                 const bool encoded = isDigitalVoiceDspMode(mode);
                 worker->setCurrentTxPath(encoded ? TxWorkerThread::TxPath::Rade
                                                  : TxWorkerThread::TxPath::Wdsp);
@@ -11076,8 +11087,7 @@ bool RadioModel::radeEndOfOverTailPermitted() const
     if (txSlice == nullptr) {
         return false;
     }
-    const DSPMode mode = txSlice->dspMode();
-    return isRadeDspMode(mode);
+    return isDigitalVoiceDspMode(txSlice->dspMode());
 }
 
 bool RadioModel::startRadeEndOfOverTail()
@@ -11086,12 +11096,12 @@ bool RadioModel::startRadeEndOfOverTail()
         return false;
     }
     SliceModel* const txSlice = txBoundSlice();
-    RadeChannel* const channel = m_wdspEngine->radeChannel(txSlice->sliceIndex());
+    DigitalVoiceChannel* const channel = m_wdspEngine->voiceChannel(txSlice->sliceIndex());
     if (channel == nullptr || !channel->isActive()) {
         return false;
     }
     // With no admitted mic block the existing synchronous path still
-    // applies. Otherwise the same one-second watchdog covers both drains.
+    // applies. Otherwise the same watchdog covers both drains.
     return m_txWorker->radeMicDraining() || queueRadeEndOfOver();
 }
 
@@ -11100,7 +11110,8 @@ bool RadioModel::queueRadeEndOfOver()
     if (!radeEndOfOverTailPermitted() || !m_wdspEngine) {
         return false;
     }
-    RadeChannel* const channel = m_wdspEngine->radeChannel(txBoundSlice()->sliceIndex());
+    DigitalVoiceChannel* const channel =
+        m_wdspEngine->voiceChannel(txBoundSlice()->sliceIndex());
     if (!channel || channel != m_txWorker->radeMicTarget() || !channel->isActive()) {
         return false;
     }
@@ -11124,6 +11135,9 @@ bool RadioModel::queueRadeEndOfOver()
     // the operator's start (or the launch auto-start) until the operator
     // stops it, which is every reporter state but Off. A connection error
     // or a lost connection leaves it on, as the client keeps retrying.
+    //
+    // NORA V2, PACE V1 and MONDRIAN do not use this: they send the station
+    // of refreshVoiceStation() during the over, reporting on or off.
     const bool reporting = m_spotSourceHost
         && m_spotSourceHost->freedvReporterState() != SpotSourceHost::kOff;
     const QString callsign = reporting ? SpotSourceHost::freedvCallsign() : QString();
@@ -11179,7 +11193,8 @@ void RadioModel::dropRadeTxAudio()
     m_radeTxResamplerHwRate = 0;
     if (m_wdspEngine != nullptr) {
         if (SliceModel* const txSlice = txBoundSlice()) {
-            if (RadeChannel* const channel = m_wdspEngine->radeChannel(txSlice->sliceIndex())) {
+            if (DigitalVoiceChannel* const channel =
+                    m_wdspEngine->voiceChannel(txSlice->sliceIndex())) {
                 channel->dropTxAudio();
             }
         }
@@ -11234,9 +11249,11 @@ void RadioModel::onEndOfOverTailChanged(bool active)
         }
         if (m_wdspEngine != nullptr) {
             if (SliceModel* const txSlice = txBoundSlice()) {
-                if (RadeChannel* const channel =
-                        m_wdspEngine->radeChannel(txSlice->sliceIndex())) {
-                    if (channel->endOfOverQueued() || rekeyed) {
+                if (DigitalVoiceChannel* const channel =
+                        m_wdspEngine->voiceChannel(txSlice->sliceIndex())) {
+                    if (rekeyed) {
+                        channel->startNextOver();
+                    } else if (channel->endOfOverQueued()) {
                         channel->dropTxAudio();
                     }
                 }
@@ -20580,7 +20597,7 @@ void RadioModel::refreshRadeTxSelection(bool keyed)
 {
     synchronizeWaveformEndpoints();
     SliceModel* const bound = txBoundSlice();
-    RadeChannel* txChannel = nullptr;
+    DigitalVoiceChannel* txChannel = nullptr;
     for (auto it = m_radeRxRoutes.cbegin(); it != m_radeRxRoutes.cend(); ++it) {
         DigitalVoiceChannel* const channel = it->channel;
         if (channel == nullptr) {
@@ -20594,9 +20611,7 @@ void RadioModel::refreshRadeTxSelection(bool keyed)
         // The transmitting slice hears its own modem; it does not decode it.
         channel->setRxGated(selected && keyed);
         if (selected) {
-            // Null for NORA V2, PACE V1 and MONDRIAN: the worker encodes RADE
-            // only, and sends silence for them.
-            txChannel = rade;
+            txChannel = channel;
         }
     }
     if (m_txWorker) {
@@ -20905,60 +20920,7 @@ void RadioModel::wireRadeChannel(int sliceId, RadeChannel* channel,
                             << "bytes=" << iq.size();
                         ++s_radeTxModemFirstLogged;
                     }
-                    if (!m_txWorker) {
-                        return;
-                    }
-                    constexpr int kBytesPerStereoFrame =
-                        2 * static_cast<int>(sizeof(float));
-                    const int bytes = iq.size();
-                    if (bytes <= 0
-                        || (bytes % kBytesPerStereoFrame) != 0) {
-                        return;
-                    }
-                    const int frames24k = bytes / kBytesPerStereoFrame;
-                    const float* stereo =
-                        reinterpret_cast<const float*>(iq.constData());
-
-                    // Step 1: extract L channel as mono modem baseband, at
-                    // the level that fills the transmitter without
-                    // touching its limiter.
-                    const float drive = encodedDrive(
-                        channel->version() == RadeChannel::Version::V2
-                            ? DSPMode::RADE2_U : DSPMode::RADE_U);
-                    m_radeTxMonoScratch.resize(
-                        static_cast<size_t>(frames24k));
-                    for (int i = 0; i < frames24k; ++i) {
-                        m_radeTxMonoScratch[static_cast<size_t>(i)] =
-                            drive * stereo[2 * i + 0];
-                    }
-
-                    // Step 2: lazy-build the 24 -> 48 kHz upsampler
-                    // (TxWorkerThread's WDSP TXA chain runs at 48 kHz
-                    // mic rate; m_radeTxResampler now feeds mic-input
-                    // not the radio wire).
-                    if (m_radeTxResampler == nullptr
-                        || m_radeTxResamplerHwRate != 48000) {
-                        m_radeTxResampler = std::make_unique<Resampler>(
-                            24000.0, 48000.0,
-                            /*maxBlockSamples=*/4096);
-                        m_radeTxResamplerHwRate = 48000;
-                    }
-
-                    QByteArray upsampled = m_radeTxResampler->process(
-                        m_radeTxMonoScratch.data(), frames24k);
-                    if (upsampled.isEmpty()) {
-                        return;  // resampler warm-up
-                    }
-
-                    // Step 3: hand off to the worker. Default Qt::
-                    // AutoConnection resolves to QueuedConnection (the
-                    // worker thread differs from this main thread);
-                    // setRadeAudioBlock copies under its own mutex.
-                    QMetaObject::invokeMethod(
-                        m_txWorker.get(),
-                        "setRadeAudioBlock",
-                        Qt::QueuedConnection,
-                        Q_ARG(QByteArray, upsampled));
+                    sendEncodedAudio(iq, channel->dspMode());
                 });
     }
 
@@ -21137,6 +21099,54 @@ void RadioModel::retireRouteWithChannel(int sliceId, DigitalVoiceChannel* channe
             });
 }
 
+// An encoder's signal, 24 kHz stereo, on its way to the TX worker.
+void RadioModel::sendEncodedAudio(const QByteArray& iq, DSPMode mode)
+{
+    if (!m_txWorker) {
+        return;
+    }
+    constexpr int kBytesPerStereoFrame = 2 * static_cast<int>(sizeof(float));
+    const int bytes = iq.size();
+    if (bytes <= 0 || (bytes % kBytesPerStereoFrame) != 0) {
+        return;
+    }
+    const int frames24k = bytes / kBytesPerStereoFrame;
+    const float* stereo = reinterpret_cast<const float*>(iq.constData());
+
+    // Step 1: extract L channel as mono modem baseband, at the level that
+    // fills the transmitter without touching its limiter.
+    const float drive = encodedDrive(mode);
+    m_radeTxMonoScratch.resize(static_cast<size_t>(frames24k));
+    for (int i = 0; i < frames24k; ++i) {
+        m_radeTxMonoScratch[static_cast<size_t>(i)] = drive * stereo[2 * i + 0];
+    }
+
+    // Step 2: lazy-build the 24 -> 48 kHz upsampler (TxWorkerThread's WDSP
+    // TXA chain runs at 48 kHz mic rate; m_radeTxResampler now feeds
+    // mic-input not the radio wire). NORA V2, PACE V1 and MONDRIAN have less
+    // time to spare as an over ends, so theirs holds back 9 ms in place of
+    // 71; their signals end below 2.9 kHz, far under the wider band edge.
+    const bool wide = isNeuralVoiceDspMode(mode);
+    if (m_radeTxResampler == nullptr || m_radeTxResamplerHwRate != 48000
+        || m_radeTxResamplerWide != wide) {
+        m_radeTxResampler = std::make_unique<Resampler>(
+            24000.0, 48000.0, /*maxBlockSamples=*/4096,
+            wide ? Resampler::kWideTransitionPercent : Resampler::kTransitionPercent);
+        m_radeTxResamplerHwRate = 48000;
+        m_radeTxResamplerWide = wide;
+    }
+
+    QByteArray upsampled = m_radeTxResampler->process(m_radeTxMonoScratch.data(), frames24k);
+    if (upsampled.isEmpty()) {
+        return;  // resampler warm-up
+    }
+
+    // Step 3: hand off to the worker, in the order it was encoded;
+    // setRadeAudioBlock copies under its own mutex.
+    QMetaObject::invokeMethod(m_txWorker.get(), "setRadeAudioBlock", Qt::QueuedConnection,
+                              Q_ARG(QByteArray, upsampled));
+}
+
 // ── NORA V2, PACE V1 and MONDRIAN on a slice ────────────────────────────────
 //
 // NereusSDR-original. Their decoders take RADE's receive route: the DSP
@@ -21170,6 +21180,29 @@ void RadioModel::wireNeuralVoiceChannel(int sliceId, NeuralVoiceChannel* channel
         return;
     }
     connectVoiceReports(sliceId, channel, slice);
+    if (!m_voiceEncoder) {
+        m_voiceEncoder = std::make_shared<VoiceEncodeWorker>();
+    }
+    channel->setEncoder(m_voiceEncoder);
+    // The steps of an encoder are 120 ms long. One may take up to this much
+    // longer than the first without a gap in the signal.
+    static constexpr int kEncoderSpareFrames48k = 48000 * 60 / 1000;
+    connect(channel, &DigitalVoiceChannel::txOverStarted, this, [this]() {
+        if (m_txWorker) {
+            QMetaObject::invokeMethod(m_txWorker.get(), "beginEncodedOver", Qt::QueuedConnection,
+                                      Q_ARG(int, kEncoderSpareFrames48k));
+        }
+    });
+    connect(channel, &DigitalVoiceChannel::txModemReady, this,
+            [this, channel](const QByteArray& iq) { sendEncodedAudio(iq, channel->dspMode()); });
+    connect(channel, &NeuralVoiceChannel::txIdChecked, slice,
+            [slice, name = digitalVoiceDisplayName(channel->dspMode())](bool canSend) {
+                slice->setDigitalVoiceNotice(
+                    canSend ? QString()
+                            : QStringLiteral("%1 cannot send your callsign.").arg(name));
+            });
+    connect(channel, &QObject::destroyed, slice, [slice]() { slice->setDigitalVoiceNotice({}); });
+    channel->setTxId(SpotSourceHost::freedvCallsign(), SpotSourceHost::freedvGridSquare());
     connect(channel, &NeuralVoiceChannel::opened, this,
             [this]() { synchronizeWaveformEndpoints(); });
     connect(channel, &NeuralVoiceChannel::openFailed, this, [this, sliceId, channel]() {
@@ -21192,6 +21225,19 @@ void RadioModel::wireNeuralVoiceChannel(int sliceId, NeuralVoiceChannel* channel
     // the channel starts over by itself (setRxGated).
     connect(slice, &SliceModel::frequencyChanged, channel, [channel]() { channel->resetRx(); });
     retireRouteWithChannel(sliceId, channel, serial);
+}
+
+// The callsign and grid square of Spot Hub's Settings, whether or not anything
+// is reported.
+void RadioModel::refreshVoiceStation()
+{
+    const QString callsign = SpotSourceHost::freedvCallsign();
+    const QString grid = SpotSourceHost::freedvGridSquare();
+    for (const RadeRxRoute& route : std::as_const(m_radeRxRoutes)) {
+        if (auto* const channel = qobject_cast<NeuralVoiceChannel*>(route.channel.data())) {
+            channel->setTxId(callsign, grid);
+        }
+    }
 }
 
 void RadioModel::openVoiceModel(NeuralVoiceChannel* channel)
@@ -28121,6 +28167,22 @@ void RadioModel::installBandPlanMoxCheck()
             return stillBeingSet();
         }
 
+        // NORA V2, PACE V1 and MONDRIAN need a moment to open their model, and
+        // one that is missing or damaged never opens. Until the encoder is
+        // there nothing keys, and nothing waits: the operator presses again.
+        // TUNE and two-tone do not use it.
+        const SliceModel* const txSlice = txBoundSlice();
+        if (txSlice != nullptr && isNeuralVoiceDspMode(txSlice->dspMode())
+            && !voiceModeReady(txSlice->sliceIndex()) && !generatedKeyInFlight()) {
+            const QString why = txSlice->radeReason();
+            const TxRefusal starting =
+                TxRefusals::voiceModeStarting(digitalVoiceDisplayName(txSlice->dspMode()));
+            safety::BandPlanGuard::MoxCheckResult refused{
+                false, why.isEmpty() ? starting.text : why, /*notQueued=*/true};
+            refused.refusalCode = TxRefusals::kVoiceModeNotReady;
+            return refused;
+        }
+
         // R-R3-36: PC-microphone keying waits for a ready microphone.
         // Refused here, before any RF effect (this callback runs ahead of
         // the safety effects and the state walk in MoxController::setMox),
@@ -33527,6 +33589,10 @@ void RadioModel::materializePendingBandSettings(int sliceId)
 
 void RadioModel::onSettingsKeyWritten(const QString& key)
 {
+    // What SpotSourceHost's freedvCallsign() and freedvGridSquare() read.
+    if (key.endsWith(QStringLiteral("Callsign")) || key.endsWith(QStringLiteral("GridSquare"))) {
+        QMetaObject::invokeMethod(this, &RadioModel::refreshVoiceStation, Qt::QueuedConnection);
+    }
     // The hold is this model's thread's alone. Slice keys are written on
     // it (the proxy applies remote writes there); a write from any other
     // thread is left alone rather than racing the hold.

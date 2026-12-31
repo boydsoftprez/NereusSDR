@@ -60,7 +60,8 @@ The same **VOX / DEXP** group has **Enable VOX**, which allows voice-activated k
 
 ### Shape your voice in the RADE modes
 
-In **RADE-U**, **RADE-L**, **RADE2-U** and **RADE2-L**, your voice is encoded
+In **RADE-U**, **RADE-L**, **RADE2-U**, **RADE2-L**, **NORA V2**, **PACE V1**
+and **MONDRIAN**, your voice is encoded
 before it is transmitted. Three controls act on your voice, before the encoder:
 
 - **Mic Gain**. A muted microphone sends silence to the encoder.

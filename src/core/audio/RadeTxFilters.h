@@ -25,6 +25,8 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-31 - RadeTx48to16 takes the width of its band edge (R-DV-09).
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-17 - Bound RADE mic capture and drain to one PTT interval.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-05-11  J.J. Boyd / KG4VCF  Phase 3R Task K3. Initial
@@ -108,7 +110,9 @@ private:
 // ─────────────────────────────────────────────────────────────────────
 class RadeTx48to16 {
 public:
-    RadeTx48to16();
+    // `transitionPercent`: as Resampler's. RADE's 2 holds back 149 ms of the
+    // voice; 10, which passes it up to 7.2 kHz, 17 ms.
+    explicit RadeTx48to16(double transitionPercent = 2.0);
     ~RadeTx48to16();
     void reset();
     int inputLatency() const;

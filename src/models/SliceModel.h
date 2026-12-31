@@ -13,6 +13,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31 - digitalVoiceNotice (R-DV-10). J.J. Boyd (KG4VCF), AI-assisted
+//                via Anthropic Claude Code.
 //   2026-12-25 - The automatic notch's Taps, Delay, Gain, Leak and Position
 //                (issue 785). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                Claude Code.
@@ -1953,6 +1955,12 @@ public:
     // apps, which need a new link version for it.
     QString lastDigitalVoiceGrid() const { return m_lastDigitalVoiceGrid; }
 
+    // What the operator should know about sending in NORA V2, PACE V1 or
+    // MONDRIAN: "NORA V2 cannot send your callsign." when that is so, empty
+    // otherwise. Read only: the Core's RadioModel sets it. Not a Q_PROPERTY
+    // yet, as above.
+    QString digitalVoiceNotice() const { return m_digitalVoiceNotice; }
+
 public slots:
     // Phase 3P-I-a T13 — refresh cached antenna values from AlexController
     // for the given band. Called by RadioModel on
@@ -2183,6 +2191,7 @@ signals:
     // ── 2026-05-11 bench: RADE speaker callsign ──
     void lastRadeRxCallsignChanged(const QString& callsign);
     void lastDigitalVoiceGridChanged(const QString& grid);
+    void digitalVoiceNoticeChanged(const QString& notice);
 
 private:
     friend class RadioModel;
@@ -2498,6 +2507,8 @@ private:
     QString m_lastRadeRxCallsign;
     QString m_lastDigitalVoiceGrid;
     void setLastDigitalVoiceGrid(const QString& grid);
+    QString m_digitalVoiceNotice;
+    void setDigitalVoiceNotice(const QString& notice);
 
     // ── 2026-05-12 bench: RADE idle-clear timer ──────────────────────
     //

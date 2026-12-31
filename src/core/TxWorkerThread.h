@@ -10,6 +10,10 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-31 - NORA V2, PACE V1 and MONDRIAN take the RADE path (R-DV-09):
+//                 their own microphone converter, a longer queue and
+//                 beginEncodedOver. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-31 - The voice on its way to the RADE encoder goes through
 //                 TxChannel::voiceChain (R-DV-08). setRadeMicGainDb and
 //                 setRadeLeveler are gone. J.J. Boyd (KG4VCF), AI-assisted
@@ -74,7 +78,7 @@ namespace NereusSDR {
 
 class AudioEngine;
 class OnAirSource;
-class RadeChannel;
+class DigitalVoiceChannel;
 class RemoteMicFeed;
 class TxChannel;
 class TxMicSource;
@@ -173,7 +177,8 @@ public:
     /// no-op (the worker drops the block); this is the correct
     /// behaviour during the brief window between RadeChannel destroy
     /// and the matching path-flip back to Wdsp.
-    void setRadeChannel(RadeChannel* channel);
+    /// Also takes the channel of NORA V2, PACE V1 or MONDRIAN.
+    void setRadeChannel(DigitalVoiceChannel* channel);
 
     /// iPhone app plan Task 36 (R-IOS-13): the remote device's microphone
     /// (RadioModel's RemoteMicFeed, which outlives this worker). Pulled on
@@ -217,7 +222,7 @@ public:
     void releaseRadeMic();
     bool radeMicDraining() const;
     quint64 radeMicGeneration() const { return m_radeGate.load() & ~kPhaseMask; }
-    RadeChannel* radeMicTarget() const { return m_radeChannel.load(); }
+    DigitalVoiceChannel* radeMicTarget() const { return m_radeChannel.load(); }
 
 #ifdef NEREUS_BUILD_TESTS
     /// Test seam — drive one pump tick synchronously without standing up
@@ -237,11 +242,14 @@ public:
     /// RADE end-of-over callsigns test seam: the RADE audio queued for the
     /// dispatch (48 kHz mono samples).
     int radeAudioQueuedSamplesForTest();
+    /// Blocks sent with encoded audio missing, after an over that
+    /// beginEncodedOver() started began to play and before its end.
+    int encodedGapsForTest() const { return m_encodedGaps.load(); }
 
     /// Phase 3R K-bench test seam — observe the active RADE channel
     /// pointer without exposing the production member.  Tests verify
     /// setRadeChannel round-trip + null-clear via this accessor.
-    RadeChannel* radeChannelForTest() const;
+    DigitalVoiceChannel* radeChannelForTest() const;
 
     /// Task 36 test seam: dispatch one block from `radioMic` (kBlockFrames
     /// mono samples) as run() would after draining the mic source, without
@@ -328,6 +336,12 @@ public slots:
     // stop, or a new key, during the tail).
     void armRadeAudioDrainedNotice();
     void clearRadeAudio();
+
+    // The next setRadeAudioBlock is the first of an over whose encoder works
+    // in long steps (NORA V2, PACE V1, MONDRIAN). What is queued plays out
+    // first. Then `waitFrames` more pass, in silence, once the first audio
+    // is here, so that a step which comes a little late leaves no gap.
+    void beginEncodedOver(int waitFrames);
 
     // ── Anti-VOX slots (3M-3a-iv) ────────────────────────────────────────
     //
@@ -460,7 +474,9 @@ private:
     // auto-resolves correctly because TxWorkerThread itself remains
     // on the main thread — only m_txChannel is moveToThread'd into
     // the worker; see RadioModel.cpp:3570 [3M-1c v3]).
-    std::atomic<RadeChannel*> m_radeChannel{nullptr};
+    std::atomic<DigitalVoiceChannel*> m_radeChannel{nullptr};
+    // It is one of NORA V2, PACE V1 and MONDRIAN.
+    std::atomic<bool> m_neuralVoice{false};
 
     // Phase 3R K-bench: DSP helpers for the RADE TX pump.  Owned per-
     // worker so their stateful internals (biquad z1/z2, r8brain
@@ -471,6 +487,12 @@ private:
     // — both are acceptable artefacts on TX onset.
     RadeTxHpf80     m_radeHpf;
     RadeTx48to16    m_radeResampler;
+    // The same for NORA V2, PACE V1 and MONDRIAN, whose end of over has less
+    // time to spare: it holds back 17 ms of the voice in place of 149. What
+    // it loses is above 7.2 kHz.
+    RadeTx48to16    m_voiceResampler{10.0};
+    // The one of the over in hand. Worker thread, chosen as an over begins.
+    RadeTx48to16*   m_micResampler{&m_radeResampler};
 
     // Scratch buffers for the RADE branch.  Sized once in the ctor.
     // m_radeMicFloat: 64 mono floats drained from m_in's I channel.
@@ -497,6 +519,13 @@ private:
     // m_radeAudioOverride empties (under m_radeAudioOverrideMutex).
     bool        m_radeDrainNoticeArmed{false};
     quint64     m_radeDrainGeneration{0};
+    // beginEncodedOver, under the same mutex: an over waits to be played,
+    // this much of the one before is still queued, this long is still to pass.
+    bool        m_encodedOverWaits{false};
+    qsizetype   m_bytesBeforeOver{0};
+    int         m_encodedWaitFrames{0};
+    bool        m_encodedOverPlays{false};
+    std::atomic<int> m_encodedGaps{0};
 
     // Worker-thread scratch — interleaved I/Q double buffer drained from
     // m_micSource each tick.  Sized 2 * kBlockFrames doubles.

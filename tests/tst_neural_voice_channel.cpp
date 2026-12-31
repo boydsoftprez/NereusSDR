@@ -669,8 +669,8 @@ private slots:
         QVERIFY(channel.queueEndOfOver(QString(), onSent));
         channel.txEncode(voice);  // the over is ending: not taken
         QTRY_COMPARE(ends, 1);
-        // 400 ms of voice and the 500 ms end, all of both.
-        QVERIFY2(std::abs(int(sentAtEnd) - 21600) < 50, qPrintable(QString::number(sentAtEnd)));
+        // 400 ms of voice, the 500 ms end and 80 ms of silence, all of them.
+        QVERIFY2(std::abs(int(sentAtEnd) - 23520) < 50, qPrintable(QString::number(sentAtEnd)));
         const auto voicePart = std::count_if(sent.begin(), sent.end(), [](float sample) {
             return std::abs(sample - 0.25f) < 0.01f;
         });
@@ -693,7 +693,7 @@ private slots:
         channel.txEncode(voice);
         QVERIFY(channel.queueEndOfOver(QString(), onSent));
         QTRY_COMPARE(ends, 2);
-        QVERIFY2(std::abs(int(sent.size()) - 16800) < 50, qPrintable(QString::number(sent.size())));
+        QVERIFY2(std::abs(int(sent.size()) - 18720) < 50, qPrintable(QString::number(sent.size())));
         QCOMPARE(channel.txDrops(), quint64(0));
     }
 

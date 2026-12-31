@@ -683,6 +683,8 @@ void SliceModel::applyRadeModeChange(DSPMode oldMode, DSPMode newMode)
     if (oldRadeState) {
         setLastDigitalVoiceGrid({});
         if (!currentMode()) { return; }
+        setDigitalVoiceNotice({});
+        if (!currentMode()) { return; }
     }
     // The same two cases end the old decoder (it is destroyed below),
     // and the VFO flag drops its sync dot (VfoWidget::setRadeActive):
@@ -5220,6 +5222,15 @@ void SliceModel::setLastDigitalVoiceGrid(const QString& grid)
     }
     m_lastDigitalVoiceGrid = grid;
     emit lastDigitalVoiceGridChanged(grid);
+}
+
+void SliceModel::setDigitalVoiceNotice(const QString& notice)
+{
+    if (m_digitalVoiceNotice == notice) {
+        return;
+    }
+    m_digitalVoiceNotice = notice;
+    emit digitalVoiceNoticeChanged(notice);
 }
 
 void SliceModel::loadFromSettings()

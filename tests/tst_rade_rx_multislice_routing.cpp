@@ -944,7 +944,7 @@ private slots:
         QVERIFY(rig.radio.txSliceArbiter()->requestHandoff(rig.c));
         QVERIFY(radeC->txSelected());
         QVERIFY(!radeA->txSelected() && !radeB->txSelected());
-        QCOMPARE(worker->radeChannelForTest(), radeC);
+        QCOMPARE(worker->radeChannelForTest(), static_cast<DigitalVoiceChannel*>(radeC));
 
         QByteArray speech16k(16000 * int(sizeof(int16_t)), '\0');
         worker->setRadeMicKeyed(true);

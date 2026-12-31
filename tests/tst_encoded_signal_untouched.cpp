@@ -25,8 +25,9 @@
 //   tuneAndTwoToneAreAsInUsb           made after the held stages.
 //   theEncodedSignalSitsJustUnderTheLimiter  a minute of speech and the end
 //                                 of the over through the real encoder.
-//   aKeyPressWithNoEncoderSendsSilence  NORA V2, PACE V1 and MONDRIAN before
-//                                 they have one: never the microphone.
+//   aKeyPressWithNoEncoderSendsSilence  NORA V2, PACE V1 and MONDRIAN whose
+//                                 model does not open, keyed past the check
+//                                 that refuses it: never the microphone.
 //
 // Modification history (NereusSDR):
 //   2026-12-31 - Created by J.J. Boyd (KG4VCF), with AI-assisted
@@ -48,6 +49,8 @@
 #include "core/audio/TxMicSource.h"
 #include "core/dsp/VoiceTxChain.h"
 #include "core/session/media/RemoteMicReceiver.h"
+#include "core/voice/NeuralVoiceChannel.h"
+#include "core/voice/VoiceEncodeWorker.h"
 #include "core/wdsp_api.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
@@ -343,8 +346,19 @@ class TestEncodedSignalUntouched : public QObject {
     };
 
 private slots:
-    void init() { AppSettings::instance().clear(); }
-    void cleanup() { AppSettings::instance().clear(); }
+    void init()
+    {
+        AppSettings::instance().clear();
+        // The full MONDRIAN model, without measuring this computer.
+        AppSettings::instance().setValue(QStringLiteral("MondrianModel"), QStringLiteral("Full"));
+        AppSettings::instance().setValue(QStringLiteral("MondrianModelVersion"),
+                                         QStringLiteral(NEREUSSDR_VERSION));
+    }
+    void cleanup()
+    {
+        NeuralVoiceChannel::setOpenerForTest({});
+        AppSettings::instance().clear();
+    }
 
     void mutedMicIsSilentToTheEncoder_data()
     {
@@ -662,6 +676,9 @@ private slots:
         QTest::addColumn<DSPMode>("mode");
         QTest::newRow("RADE V1") << DSPMode::RADE_U;
         QTest::newRow("RADE V2") << DSPMode::RADE2_U;
+        QTest::newRow("NORA V2") << DSPMode::NORA2;
+        QTest::newRow("PACE V1") << DSPMode::PACE;
+        QTest::newRow("MONDRIAN") << DSPMode::MONDRIAN;
     }
 
     // RadioModel's own path from the encoder to the transmitter, with a
@@ -700,6 +717,11 @@ private slots:
         bandpassFor(*t.tx, mode);
         t.tx->setTxAlcMaxGainDb(3.0);
         QVERIFY(t.tx->carriesEncodedSignal());
+        const VoiceEncodeWorker* const encoder = model.voiceEncoderForTest();
+        QCOMPARE(encoder != nullptr, isNeuralVoiceDspMode(mode));
+        if (encoder != nullptr) {
+            QTRY_VERIFY_WITH_TIMEOUT(model.voiceModeReady(model.activeSlice()->sliceIndex()), 30000);
+        }
 
         const std::vector<float> voice = speech(60, 0.3f);
         model.moxController()->setMox(true);
@@ -712,6 +734,12 @@ private slots:
             microphone.inbound(samples, kBlock);
             worker->tickForTest();
             QCoreApplication::processEvents();
+            if (encoder != nullptr) {
+                // The encoder keeps up, whatever this computer's load.
+                while (!encoder->idleForTest()) { QThread::yieldCurrentThread(); }
+                QCoreApplication::processEvents();
+                QCoreApplication::processEvents();
+            }
             const double gain = t.tx->txMeter(TxMeterType::AlcGain);
             if (gain > -300.0) {  // -400 before the first reading
                 lowestAlcGain = std::min(lowestAlcGain, gain);
@@ -724,7 +752,7 @@ private slots:
         model.moxController()->setMox(false);
         QVERIFY(model.endOfOverTailActive());
         const std::size_t released = t.connection.sent.size();
-        for (int i = 0; i < 2 * kBlocksPerSecond && model.endOfOverTailActive(); ++i) { block(silence.data()); }
+        for (int i = 0; i < 3 * kBlocksPerSecond && model.endOfOverTailActive(); ++i) { block(silence.data()); }
         QVERIFY(!model.endOfOverTailActive());
         const double most = peak(t.connection.sent);
         qInfo() << "envelope peak: speaking" << speaking << "from the release on"
@@ -746,6 +774,8 @@ private slots:
     void aKeyPressWithNoEncoderSendsSilence()
     {
         QFETCH(DSPMode, mode);
+        NeuralVoiceChannel::setOpenerForTest(
+            [](DSPMode, const QString&) { return std::unique_ptr<VoiceCodec>(); });
         Transmitter t;
         AudioEngine audio;
         TxMicSource microphone;

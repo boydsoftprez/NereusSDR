@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31: voiceModeStarting and voiceModeNotReady (R-DV-10). J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-09-25: original implementation for NereusSDR by J.J. Boyd
 //               (KG4VCF), iPhone app plan Task 34 (R-IOS-13), with
 //               AI-assisted implementation via Anthropic Claude Code.
@@ -68,6 +70,16 @@ TxRefusal notReady()
 TxRefusal pluginStarting()
 {
     return make(kNotReady, QStringLiteral("A plugin is starting. Transmit again when it has finished."));
+}
+
+TxRefusal voiceModeStarting(const QString& modeName)
+{
+    return voiceModeNotReady(QStringLiteral("%1 is still starting.").arg(modeName));
+}
+
+TxRefusal voiceModeNotReady(const QString& reason)
+{
+    return make(kNotReady, reason);
 }
 
 TxRefusal appCannotTransmit()

@@ -11,6 +11,9 @@
 // NORA V2, PACE V1 or MONDRIAN.
 //
 // Modification history (NereusSDR):
+//   2026-12-31  J.J. Boyd (KG4VCF)  endOfOverQueued, startNextOver and
+//                 txOverStarted (R-DV-09). AI-assisted implementation via
+//                 Anthropic Claude Code.
 //   2026-12-31  J.J. Boyd (KG4VCF)  Taken out of RadeChannel, unchanged, for
 //                 the channel of NORA V2, PACE V1 and MONDRIAN (R-DV-04).
 //                 AI-assisted implementation via Anthropic Claude Code.
@@ -93,6 +96,12 @@ public:
     // that has not gone out, with its `onSent`. False, and nothing is sent,
     // when the channel is not active.
     virtual bool queueEndOfOver(const QString& callsign, std::function<void()> onSent = {}) = 0;
+    // queueEndOfOver() was called for the over in hand.
+    virtual bool endOfOverQueued() const = 0;
+    // The operator keyed again while the over was ending: take speech for a
+    // new one. RADE's end is encoded by then; what is left in the encoder is
+    // dropped.
+    virtual void startNextOver() { dropTxAudio(); }
 
     // The decoded speech, for the waveform displays.
     WaveformPublisher* speechWaveformPublisher() { return &m_speechWaveform; }
@@ -120,6 +129,10 @@ signals:
     // Encoded signal, 24 kHz stereo float32, ready for the TX I/Q output
     // stage.
     void txModemReady(const QByteArray& iq);
+
+    // The next txModemReady() is the first of an over. Emitted by NORA V2,
+    // PACE V1 and MONDRIAN.
+    void txOverStarted();
 
     // The decoder found or lost a signal. Emitted on every change.
     void syncChanged(bool synced);

@@ -38,6 +38,8 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-31: setEndOfOverTailLimitMs (R-DV-09). J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 //   2026-12-27: keyDropped. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //               Claude Code.
 //   2026-12-27: reportDropped: why a key already on was ended. J.J. Boyd
@@ -735,7 +737,8 @@ public:
                            int keyUpMs, int pttOutMs, int breakInMs);
     // FOR TESTING ONLY: the drain wait's bound (kTxDrainTimeoutMs).
     void setTxDrainTimeoutMsForTest(int ms);
-    // FOR TESTING ONLY: the end-of-over tail's bound (kEndOfOverTailMaxMs).
+    // FOR TESTING ONLY: the end-of-over tail's bound (kEndOfOverTailMaxMs),
+    // which setEndOfOverTailLimitMs then leaves alone.
     void setEndOfOverTailMaxMsForTest(int ms);
     // FOR TESTING ONLY: stops the TX to RX walk's phase timers without
     // advancing it, so the walk stalls in its current state.
@@ -746,7 +749,7 @@ public:
     // An operator's release (setMox(false) while nothing blocks transmit)
     // asks the installed function whether a tail goes out first. It returns
     // true when it started one: the walk then keeps the radio keyed, in
-    // TxToRxInFlight, until onEndOfOverTailDone() or kEndOfOverTailMaxMs,
+    // TxToRxInFlight, until onEndOfOverTailDone() or the bound,
     // and only then emits txAboutToEnd and txDrainRequested. It is never
     // asked for a key (the tail keys nothing), for an unkey while TX
     // inhibit, the PA trip or receive-only holds, or when the release did
@@ -756,6 +759,10 @@ public:
     // end-of-over frame and 200 ms of silence).
     using EndOfOverTailFn = std::function<bool()>;
     void setEndOfOverTail(EndOfOverTailFn fn);
+    // The bound for the overs from now on (endOfOverLimitMs in
+    // EncodedDrive.h); kEndOfOverTailMaxMs until it is called. RadioModel
+    // calls it as an over begins. A tail in hand keeps its own.
+    void setEndOfOverTailLimitMs(int ms);
     void onEndOfOverTailDone();
     void abortEndOfOverTail();
     bool isEndOfOverTailActive() const noexcept { return m_waitingForEndOfOverTail; }
@@ -2037,7 +2044,7 @@ private:
     QTimer m_pttOutDelayTimer;  // 20 ms — TX→RX: HW settle before WDSP RX on; drives TxToRxFlush
     QTimer m_breakInDelayTimer; // 300 ms; never started (CW transmit D1)
     QTimer m_txDrainTimeoutTimer; // 100 ms: Task 33, bound on the TX→RX drain wait
-    QTimer m_endOfOverTailTimer;  // 1000 ms: bound on an end-of-over tail
+    QTimer m_endOfOverTailTimer;  // bound on an end-of-over tail, 1000 or 2000 ms
     QTimer m_sendRingPollTimer;     // 1 ms, repeating: G-05, looks at the send ring
     QTimer m_sendRingCeilingTimer;  // the ring's length: G-05, bound on that wait
 
@@ -2054,6 +2061,7 @@ private:
     // waits for one now.
     EndOfOverTailFn m_endOfOverTail;
     bool m_waitingForEndOfOverTail{false};
+    bool m_endOfOverTailLimitForTest{false};
 
     // Task 33: StopAllTx's latch (Thetis _stop_all_tx), as the sources it
     // waits on (kRefused* bits). A bit clears when its source is no longer

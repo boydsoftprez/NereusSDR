@@ -1194,6 +1194,7 @@ set(CORE_SOURCES
     src/core/voice/DigitalVoiceChannel.cpp
     src/core/voice/MondrianModelChoice.cpp
     src/core/voice/NeuralVoiceChannel.cpp
+    src/core/voice/VoiceEncodeWorker.cpp
     src/core/voice/VoiceCodec.cpp
     src/core/RadeText.cpp
     # RADE end-of-over callsigns: FreeDV's callsign format (freedv-backend

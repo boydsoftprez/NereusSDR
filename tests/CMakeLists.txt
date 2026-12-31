@@ -4291,8 +4291,9 @@ endif()
 # worker and a real WDSP TX channel, offline.
 nereus_add_test(tst_encoded_signal_untouched)
 target_compile_definitions(tst_encoded_signal_untouched PRIVATE
+    NEREUSSDR_VERSION="${PROJECT_VERSION}"
     NEREUS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
-# Two of its cases encode and transmit a minute of speech each.
+# Five of its cases encode and transmit a minute of speech each.
 if(TEST tst_encoded_signal_untouched)
     set_tests_properties(tst_encoded_signal_untouched PROPERTIES TIMEOUT 300)
 endif()
@@ -12819,6 +12820,16 @@ target_compile_definitions(tst_neural_voice_slice PRIVATE NEREUS_BUILD_TESTS
 # It encodes and decodes six overs.
 if(TEST tst_neural_voice_slice)
     set_tests_properties(tst_neural_voice_slice PROPERTIES TIMEOUT 300)
+endif()
+
+# R-DV-05, R-DV-08 to R-DV-10: the three transmit, microphone to I/Q, offline.
+nereus_add_test(tst_neural_voice_transmit)
+target_compile_definitions(tst_neural_voice_transmit PRIVATE NEREUS_BUILD_TESTS
+    NEREUSSDR_VERSION="${PROJECT_VERSION}"
+    NEREUS_VOICE_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data/voice")
+# It encodes about four minutes of speech and decodes half of it.
+if(TEST tst_neural_voice_transmit)
+    set_tests_properties(tst_neural_voice_transmit PROPERTIES TIMEOUT 600)
 endif()
 
 # R-DV-17: the full or the small MONDRIAN model, by what this computer can run.

@@ -22,8 +22,12 @@
   station's voice and shows its signal and callsign. Any number of slices can
   decode at once. After a restart, only the slice you chose last starts by
   itself, as with RADE. The stations you hear in these modes are not sent to
-  FreeDV Reporter or PSK Reporter. They cannot send voice yet: keying one
-  sends silence.
+  FreeDV Reporter or PSK Reporter.
+- **NORA V2, PACE V1 and MONDRIAN:** these modes transmit. Your callsign and
+  grid square from Spot Hub's Settings go out with your voice. When you let
+  go, the radio stays keyed until your last word and the end of the
+  transmission are out, for at most two seconds in PACE V1 and one second in
+  the others. A key pressed before the mode is ready is refused and says why.
 
 ## [2026.12.3] - 2026-12-28
 

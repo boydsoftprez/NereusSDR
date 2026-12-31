@@ -93,6 +93,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31  J.J. Boyd / KG4VCF  endOfOverQueued is DigitalVoiceChannel's.
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-10-13  J.J. Boyd / KG4VCF  Export the channel's Qt signal
 //                 addresses from the Windows Core DLL. AI-assisted via
 //                 OpenAI Codex.
@@ -331,7 +333,7 @@ public:
     // right after the EOO's txModemReady; a dropped over (dropTxAudio,
     // resetTx, stop) cancels a deferred EOO and its onSent.
     bool queueEndOfOver(const QString& callsign, std::function<void()> onSent = {}) override;
-    bool endOfOverQueued() const { return m_endOfOverQueued; }
+    bool endOfOverQueued() const override { return m_endOfOverQueued; }
 
     // The samples queueEndOfOver adds at 8 kHz: rade_n_tx_eoo_out(), the
     // 200 ms of silence, and the zeros that push both out of the 8 -> 24 kHz

@@ -10,6 +10,10 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-31 - NORA V2, PACE V1 and MONDRIAN take the RADE path (R-DV-09):
+//                 their own microphone converter, a longer queue and
+//                 beginEncodedOver. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-31 - The voice on its way to the RADE encoder goes through
 //                 TxChannel::voiceChain (R-DV-08), which mutes it too.
 //                 setRadeMicGainDb and setRadeLeveler are gone, and
@@ -144,7 +148,6 @@
 #include "TxWorkerThread.h"
 
 #include "AudioEngine.h"
-#include "RadeChannel.h"
 #include "TxChannel.h"
 #include "audio/RealtimeAudioPriority.h"
 #include "audio/TxMicSource.h"
@@ -152,6 +155,7 @@
 #include "platform/ThreadPlacement.h"
 #include "recordings/OnAirSource.h"
 #include "session/media/RemoteMicReceiver.h"
+#include "voice/DigitalVoiceChannel.h"
 
 #include <QCoreApplication>
 #include <QLoggingCategory>
@@ -240,9 +244,10 @@ void TxWorkerThread::setMicSource(TxMicSource* src)
 // in dispatchOneBlock runs on the worker thread; release/acquire
 // ordering correctly handles the cross-thread visibility.
 // ---------------------------------------------------------------------------
-void TxWorkerThread::setRadeChannel(RadeChannel* channel)
+void TxWorkerThread::setRadeChannel(DigitalVoiceChannel* channel)
 {
-    RadeChannel* const previous = m_radeChannel.exchange(channel);
+    m_neuralVoice.store(channel != nullptr && isNeuralVoiceDspMode(channel->dspMode()));
+    DigitalVoiceChannel* const previous = m_radeChannel.exchange(channel);
     if (previous && previous != channel) {
         setRadeMicKeyed(false);
     }
@@ -297,11 +302,23 @@ void TxWorkerThread::setRadeAudioBlock(const QByteArray& audio48k)
     // consumer (e.g. user holding MOX with no actual mic input — RADE
     // still emits silence frames). 1 second @ 48 kHz mono float =
     // 192 KB.
-    constexpr int kMaxBytes = 48000 * 1 * static_cast<int>(sizeof(float));
+    // PACE V1 hands over its end of an over in one piece of up to 1.5 s, and
+    // the encoder's queue is bounded by itself: four seconds for these modes.
+    constexpr int kSecondBytes = 48000 * static_cast<int>(sizeof(float));
+    const int kMaxBytes = (m_neuralVoice.load() ? 4 : 1) * kSecondBytes;
     if (m_radeAudioOverride.size() > kMaxBytes) {
-        m_radeAudioOverride.remove(
-            0, m_radeAudioOverride.size() - kMaxBytes);
+        const qsizetype excess = m_radeAudioOverride.size() - kMaxBytes;
+        m_radeAudioOverride.remove(0, excess);
+        m_bytesBeforeOver = std::max<qsizetype>(0, m_bytesBeforeOver - excess);
     }
+}
+
+void TxWorkerThread::beginEncodedOver(int waitFrames)
+{
+    QMutexLocker lk(&m_radeAudioOverrideMutex);
+    m_encodedOverWaits = true;
+    m_bytesBeforeOver = m_radeAudioOverride.size();
+    m_encodedWaitFrames = waitFrames;
 }
 
 void TxWorkerThread::armRadeAudioDrainedNotice()
@@ -327,6 +344,9 @@ void TxWorkerThread::clearRadeAudio()
     QMutexLocker lk(&m_radeAudioOverrideMutex);
     m_radeAudioOverride.clear();
     m_radeDrainNoticeArmed = false;
+    m_encodedOverWaits = false;
+    m_encodedOverPlays = false;
+    m_bytesBeforeOver = 0;
 }
 
 void TxWorkerThread::startPump()
@@ -866,7 +886,8 @@ void TxWorkerThread::dispatchOneBlock(quint64 gate)
             capture = m_radeGate.compare_exchange_strong(gate, capturing);
             if (capture) {
                 gate = capturing;
-                m_radeResampler.reset();
+                m_micResampler = m_neuralVoice.load() ? &m_voiceResampler : &m_radeResampler;
+                m_micResampler->reset();
                 m_radeHpf.reset();
                 m_txChannel->voiceChain()->reset();
                 m_radeMicOwed = 0;
@@ -918,7 +939,7 @@ void TxWorkerThread::dispatchOneBlock(quint64 gate)
         // Step 3: 48 kHz -> 16 kHz r8brain CDSPResampler24.
         // r8brain may emit zero on warm-up; later ticks emit roughly
         // kBlockFrames * 16 / 48 = 21-22 samples per call.
-        const int out16k = m_radeResampler.process(
+        const int out16k = m_micResampler->process(
             m_radeMicFloat.data(), kBlockFrames,
             m_radeMic16k.data(),   kBlockFrames);
 
@@ -971,9 +992,26 @@ void TxWorkerThread::dispatchOneBlock(quint64 gate)
         // txModemReady lambda via setRadeAudioBlock (queued).
         {
             QMutexLocker lk(&m_radeAudioOverrideMutex);
-            const int avail = static_cast<int>(m_radeAudioOverride.size())
-                              / static_cast<int>(sizeof(float));
+            int avail = static_cast<int>(m_radeAudioOverride.size())
+                        / static_cast<int>(sizeof(float));
+            if (m_encodedOverWaits) {
+                if (m_bytesBeforeOver > 0) {
+                    avail = static_cast<int>(m_bytesBeforeOver / qsizetype(sizeof(float)));
+                } else if (avail > 0 && m_encodedWaitFrames > 0 && !m_radeDrainNoticeArmed) {
+                    m_encodedWaitFrames -= kBlockFrames;
+                    avail = 0;
+                } else if (avail > 0) {
+                    m_encodedOverWaits = false;
+                    m_encodedOverPlays = true;
+                }
+            }
             const int take = std::min(avail, kBlockFrames);
+            if (m_encodedOverWaits && m_bytesBeforeOver > 0) {
+                m_bytesBeforeOver -= take * qsizetype(sizeof(float));
+            }
+            if (m_encodedOverPlays && take < kBlockFrames && !m_radeDrainNoticeArmed) {
+                m_encodedGaps.fetch_add(1, std::memory_order_relaxed);
+            }
             const float* src = reinterpret_cast<const float*>(
                 m_radeAudioOverride.constData());
             for (int i = 0; i < take; ++i) {
@@ -995,6 +1033,7 @@ void TxWorkerThread::dispatchOneBlock(quint64 gate)
             if (radeDrained) {
                 drainedGeneration = m_radeDrainGeneration;
                 m_radeDrainNoticeArmed = false;
+                m_encodedOverPlays = false;
             }
         }
         // Fall through to the WDSP TXA chain below.
@@ -1395,13 +1434,13 @@ void TxWorkerThread::flushRadeMic(quint64 gate)
     QByteArray tail;
     tail.reserve(((m_radeMicOwed + kInputPerOutput - 1) / kInputPerOutput) * sizeof(int16_t));
     const std::array<float, kBlockFrames> silence{};
-    const int limit = m_radeResampler.inputLatency() + kBlockFrames;
+    const int limit = m_micResampler->inputLatency() + kBlockFrames;
     for (int fed = 0; fed < limit && m_radeMicOwed > 0; fed += kBlockFrames) {
         if (gate != m_radeGate.load()) {
             return;
         }
-        const int available = m_radeResampler.process(silence.data(), kBlockFrames,
-                                                       m_radeMic16k.data(), kBlockFrames);
+        const int available = m_micResampler->process(silence.data(), kBlockFrames,
+                                                      m_radeMic16k.data(), kBlockFrames);
         const int take = std::min(available, (m_radeMicOwed + kInputPerOutput - 1) / kInputPerOutput);
         quantizeRadeMic(take);
         tail.append(reinterpret_cast<const char*>(m_radeMicInt16.data()), take * sizeof(int16_t));
@@ -1421,7 +1460,7 @@ TxWorkerThread::TxPath TxWorkerThread::currentTxPathForTest() const
     return m_currentTxPath.load(std::memory_order_acquire);
 }
 
-RadeChannel* TxWorkerThread::radeChannelForTest() const
+DigitalVoiceChannel* TxWorkerThread::radeChannelForTest() const
 {
     return m_radeChannel.load(std::memory_order_acquire);
 }

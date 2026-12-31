@@ -11,6 +11,8 @@
 // limit, so the radio is driven fully and the ALC never touches the signal.
 //
 // Modification history (NereusSDR):
+//   2026-12-31 - NORA V2, PACE V1 and MONDRIAN, and endOfOverLimitMs. J.J.
+//                 Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-31 - Created by J.J. Boyd (KG4VCF), with AI-assisted
 //                 implementation via Anthropic Claude Code.
 // =================================================================
@@ -30,6 +32,12 @@ inline constexpr float kEncodedPeakTarget = 0.95f;
 inline constexpr float kRadeV1EnvelopePeak = 1.457f;
 inline constexpr float kRadeV2EnvelopePeak = 1.054f;
 
+// The same for the other three: NORA V2 0.425125 at a gain of 0.5, PACE V1
+// 0.690979 at 0.95 and MONDRIAN 0.454370 at 0.558824, its end included.
+inline constexpr float kNora2EnvelopePeak = 0.850f;
+inline constexpr float kPaceEnvelopePeak = 0.727f;
+inline constexpr float kMondrianEnvelopePeak = 0.813f;
+
 constexpr float encodedDrive(DSPMode mode)
 {
     if (isRade2DspMode(mode)) {
@@ -38,7 +46,20 @@ constexpr float encodedDrive(DSPMode mode)
     if (isRadeDspMode(mode)) {
         return kEncodedPeakTarget / kRadeV1EnvelopePeak;
     }
-    return 1.0f;
+    switch (mode) {
+    case DSPMode::NORA2:    return kEncodedPeakTarget / kNora2EnvelopePeak;
+    case DSPMode::PACE:     return kEncodedPeakTarget / kPaceEnvelopePeak;
+    case DSPMode::MONDRIAN: return kEncodedPeakTarget / kMondrianEnvelopePeak;
+    default:                return 1.0f;
+    }
+}
+
+// The longest the radio stays keyed after the operator lets go, while the last
+// of the voice and the end of the over go out. PACE V1's end is longer than
+// the others'. It unkeys as soon as they have gone.
+constexpr int endOfOverLimitMs(DSPMode mode)
+{
+    return mode == DSPMode::PACE ? 2000 : 1000;
 }
 
 }  // namespace NereusSDR

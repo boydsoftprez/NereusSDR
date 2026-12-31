@@ -271,6 +271,7 @@ class TestTxMonitorTap;
 // Leveler lane: the remote microphone leveler measurement on real channels.
 class TestTxLevelerRemoteMic;
 class TestEncodedSignalUntouched;
+class TestNeuralVoiceTransmit;
 class TestTxKeyDspOptions;
 class TstRemoteTxDisplay;
 // Squelch persistence: slices B to D open with their saved squelch.
@@ -1243,6 +1244,7 @@ private:
     friend class ::TestTxLevelerRemoteMic;
     // R-DV-08: the transmit worker into a real TX channel.
     friend class ::TestEncodedSignalUntouched;
+    friend class ::TestNeuralVoiceTransmit;
     // tst_tx_channel_vox_listening sets m_initialized to open a live
     // transmit channel and check what it tells thread placement.
     friend class ::TstTxChannelVoxListening;
