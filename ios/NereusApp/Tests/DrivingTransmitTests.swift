@@ -1229,8 +1229,11 @@ struct DrivingTransmitTests {
             var answered = asked
             #expect(await Eventually.holds { self.order.count > answered })
             while keys == before, let verb = order.last {
-                try await answer(verb)
+                // Counted before the answer: the app can send its next
+                // command while the answer is still being delivered, and a
+                // count taken after it waits for one more that never comes.
                 answered = order.count
+                try await answer(verb)
                 #expect(await Eventually.holds { self.order.count > answered })
             }
             #expect(await keyed())
