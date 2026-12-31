@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NORA V2 and MONDRIAN in NereusSDR</title>
+<title>NORA V2, PACE V1 and MONDRIAN in NereusSDR</title>
 <style>
 :root{
   --app:#08080a;--panel:#0c0c0e;--text:#dcdce1;--sec:#a6a6ac;--ter:#909096;--scale:#7e7e85;--off:#58585e;
@@ -35,7 +35,7 @@ button:focus-visible,[tabindex]:focus-visible,input:focus-visible{outline:2px so
 .combo:after{content:"";position:absolute;right:6px;top:50%;margin-top:-2px;border:4px solid transparent;border-top:5px solid #e8e8ec;border-bottom:0}
 .combo:disabled{color:#4e4e53;border-color:#232327;background:#141417;cursor:default}
 .combo:disabled:after{border-top-color:#4e4e53}
-.menu{position:absolute;z-index:60;background:#1b1b1f;border:1px solid var(--border);padding:3px 0;box-shadow:0 8px 24px rgba(0,0,0,.6);max-height:470px}
+.menu{position:absolute;z-index:60;background:#1b1b1f;border:1px solid var(--border);padding:3px 0;box-shadow:0 8px 24px rgba(0,0,0,.6);max-height:500px}
 .menu button{display:flex;width:100%;gap:8px;align-items:center;border:0;background:none;text-align:left;padding:3px 22px 3px 8px;cursor:pointer;white-space:nowrap;height:23px}
 .menu button:hover,.menu button:focus-visible{background:#2f5f92}
 .menu button.cur{background:#000}.menu button.cur:hover{background:#2f5f92}
@@ -124,6 +124,12 @@ button:focus-visible,[tabindex]:focus-visible,input:focus-visible{outline:2px so
 #hub .log{height:206px;border:1px solid var(--border);background:var(--inset);margin-top:6px;overflow:auto;font:12px/19px var(--mono);padding:4px 8px;color:var(--text);user-select:text}
 #hub .log i{color:var(--sec);font-style:normal}
 /* phones */
+#ptab{border:0;background:none;color:inherit;font:inherit;height:39px;padding:0 6px;cursor:pointer;border-bottom:2px solid transparent}#ptab[aria-expanded=true]{border-color:currentColor}
+#pfm .g button{height:44px!important;line-height:42px}
+#pfm{left:0;top:289px;width:390px;max-height:446px;overflow-y:auto;scrollbar-width:none;background:rgba(18,18,22,.985);border-top:2px solid var(--cyan);border-bottom:1px solid #2c2c31;box-shadow:0 12px 14px rgba(0,0,0,.55);z-index:5}
+#pfm .ti{height:44px;display:flex;align-items:center;gap:8px;padding-left:10px;font-size:13px;font-weight:700;color:var(--text);background:linear-gradient(#26262b,#1c1c20 50%,#141417);border-bottom:1px solid #2c2c31}
+#pfm .ti b{background:var(--cyan);color:#fff;border-radius:3px;width:18px;height:18px;font:700 11px/18px "Segoe UI",sans-serif;text-align:center}
+#pfm .ti button{margin-left:auto;width:44px;height:44px;border:0;background:none;color:var(--text);font-size:16px;cursor:pointer}
 #phones{display:flex;flex-wrap:wrap;gap:40px;justify-content:center;padding:36px 16px 48px}
 .ph{position:relative;overflow:hidden;border-radius:46px;outline:9px solid #1b1b1f;font:11px/14px -apple-system,"SF Pro Text","Segoe UI",system-ui,sans-serif;user-select:none;flex:none}
 .ph .at{position:absolute}
@@ -153,22 +159,22 @@ button:focus-visible,[tabindex]:focus-visible,input:focus-visible{outline:2px so
 #pbody .top{height:22px}#pbody .top b{font-size:13px}
 #pbody .ru{border-top:1px solid #2a2a2e;margin:3px 0}
 #pbody .c{color:var(--sec)}
-.ph .mode{font-size:10.5px}#pbody,#pscroll{scrollbar-width:none}#pscroll .g button{line-height:34px}
+.ph .mode{font-size:10.5px}#pbody,#pscroll{scrollbar-width:none}.pmode .g button{line-height:34px}
 #psw{position:absolute;left:0;right:0;bottom:0;height:44px;border-top:1px solid #2a2a2e;padding:7px 10px;background:#0c0c0e}
 #psw button{width:100%;height:28px;border-radius:6px;background:#2f5f92;border:1px solid #5e8db8;color:#fff;font-weight:600;font-size:12px;cursor:pointer}
 #pmsg{left:106px;top:718px;width:200px;height:17px;background:#121216;color:#6e6e74;font-size:13px;line-height:17px;white-space:nowrap}
 #pscroll{left:0;top:106px;width:402px;height:680px;overflow-y:auto;background:var(--panel)}
-#pscroll h5{margin:0;height:22px;padding:0 8px;font-size:11px;line-height:21px;font-weight:700;color:#c4c4ca;background:linear-gradient(#26262b,#1c1c20 50%,#141417);border-bottom:1px solid #2c2c31}
-#pscroll h5 span{font-weight:400;color:#7e7e85;margin-left:6px}
+.pmode h5{margin:0;height:22px;padding:0 8px;font-size:11px;line-height:21px;font-weight:700;color:#c4c4ca;background:linear-gradient(#26262b,#1c1c20 50%,#141417);border-bottom:1px solid #2c2c31}
+.pmode h5 span{font-weight:400;color:#7e7e85;margin-left:6px}
 #pscroll .sl{height:60px;background:#111114;padding:11px 12px}
 #pscroll .sl div{width:186px;height:39px;border-radius:7px;background:var(--sel);border:1px solid #3d78b0;color:#dbe9f8;display:flex;align-items:center;justify-content:center;gap:9px;font:15px var(--mono)}
 #pscroll .sl b{background:var(--cyan);color:#fff;border-radius:3px;width:18px;height:18px;font:700 11px/18px "Segoe UI",sans-serif;text-align:center}
-#pscroll .g{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;padding:10px 10px 9px}
-#pscroll .g button{height:36px;border-radius:6px;background:var(--btn);border:1px solid #2c2c31;font-weight:600;font-size:12px;padding:0;cursor:pointer;color:var(--text);white-space:nowrap}
-#pscroll .g button.on{background:var(--sel);border-color:#3d78b0;color:#dbe9f8}
-#pscroll .n{padding:0 10px 10px;color:#7e7e85}
-#pscroll .lh{display:flex;align-items:center;padding:0 10px 11px;color:var(--sec)}
-#pscroll .lh span{height:28px;border:1px solid #2b4f74;border-radius:6px;background:var(--inset);color:var(--text);font-size:12px;line-height:26px;width:86px;text-align:center}
+.pmode .g{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;padding:10px 10px 9px}
+.pmode .g button{height:36px;border-radius:6px;background:var(--btn);border:1px solid #2c2c31;font-weight:600;font-size:12px;padding:0;cursor:pointer;color:var(--text);white-space:nowrap}
+.pmode .g button.on{background:var(--sel);border-color:#3d78b0;color:#dbe9f8}
+.pmode .n{padding:0 10px 10px;color:#7e7e85}
+.pmode .lh{display:flex;align-items:center;padding:0 10px 11px;color:var(--sec)}
+.pmode .lh span{height:28px;border:1px solid #2b4f74;border-radius:6px;background:var(--inset);color:var(--text);font-size:12px;line-height:26px;width:86px;text-align:center}
 #pscroll .cr{height:646px;background:url("__PHB__") 0 -131px/402px 874px}
 [hidden]{display:none!important}
 </style>
@@ -176,7 +182,7 @@ button:focus-visible,[tabindex]:focus-visible,input:focus-visible{outline:2px so
 <body>
 <div class="bar">
   <b>On 14.225 now</b><span id="talkers"></span>
-  <span class="sep"></span><button class="chip" id="goHub">Open Spot Hub</button>
+  <span class="sep"></span><button class="chip" id="goFlag" style="margin-right:6px">Open the flag's mode menu</button><button class="chip" id="goHub">Open Spot Hub</button>
   <div id="note" role="status">Pick a talker, then try Mode, the flag, the Digital Voice panel and the Roundtable card.</div>
 </div>
 <div id="fit"><div id="stage">
@@ -213,14 +219,15 @@ button:focus-visible,[tabindex]:focus-visible,input:focus-visible{outline:2px so
 <div id="phones">
  <div class="ph" id="pa" aria-label="iPhone, Panadapter">
   <canvas class="at" id="pc" style="left:0;top:91px;width:390px;height:319px" width="780" height="638"></canvas>
-  <div class="at" id="pflag"><div class="f1"><div class="at wd" id="pw"></div><div class="at fq">14.225.000</div><div class="at mb"><i id="pm"></i></div><div class="at md" id="pd"></div></div><div id="prow"></div><div id="ptabs"><span class="pc" style="position:static;width:18px;height:14px;background-position:-141px -219px"></span><i></i><span>DSP</span><i></i><span id="ptab"></span><i></i><span>X/RIT</span></div><button id="prt"></button></div>
+  <div class="at" id="pflag"><div class="f1"><div class="at wd" id="pw"></div><div class="at fq">14.225.000</div><div class="at mb"><i id="pm"></i></div><div class="at md" id="pd"></div></div><div id="prow"></div><div id="ptabs"><span class="pc" style="position:static;width:18px;height:14px;background-position:-141px -219px"></span><i></i><span>DSP</span><i></i><button id="ptab" aria-label="Mode on the flag" aria-expanded="false"></button><i></i><span>X/RIT</span></div><button id="prt"></button></div>
   <div class="at" id="pcard"></div>
   <button class="at ptag" id="pt1" style="left:6px;top:312px"><span class="dot"></span>K4ABC</button>
   <div class="at" id="psheet"></div><div class="at" id="pmsg">Message 14.225.000</div>
+  <div class="at pmode" id="pfm" aria-label="Mode, slice A" hidden><div class="ti"><b>A</b>Mode<button id="pfmx" aria-label="Close Mode">✕</button></div><h5>Mode</h5><div class="g" id="pfg"></div><div class="n">* RADE2, NORA2, PACE and MONDRIAN are experimental.</div><h5>Filter<span id="pffn"></span></h5><div class="g" id="pff"></div><div class="lh">Low<span style="margin:0 12px 0 48px" id="pflo"></span>High<span style="margin-left:7px" id="pfhi"></span></div></div>
   <button class="tb" id="pmodes" aria-label="Modes tab" style="left:80px;top:758px;width:74px;height:54px"></button>
  </div>
  <div class="ph" id="pb" aria-label="iPhone, Modes">
-  <div class="at" id="pscroll"><div class="sl"><div><b>A</b>14.225.000</div></div><h5>Mode</h5><div class="g" id="pg"></div><div class="n">* RADE2, NORA2 and MONDRIAN are experimental.</div><h5>Filter<span id="pfn"></span></h5><div class="g" id="pf"></div><div class="lh">Low<span style="margin:0 12px 0 48px" id="plo"></span>High<span style="margin-left:7px" id="phi"></span></div><div class="cr"></div></div>
+  <div class="at pmode" id="pscroll"><div class="sl"><div><b>A</b>14.225.000</div></div><h5>Mode</h5><div class="g" id="pg"></div><div class="n">* RADE2, NORA2, PACE and MONDRIAN are experimental.</div><h5>Filter<span id="pfn"></span></h5><div class="g" id="pf"></div><div class="lh">Low<span style="margin:0 12px 0 48px" id="plo"></span>High<span style="margin-left:7px" id="phi"></span></div><div class="cr"></div></div>
   <button class="tb" id="ppan" aria-label="Panadapter tab" style="left:6px;top:786px;width:68px;height:56px"></button>
  </div>
 </div>
@@ -234,6 +241,7 @@ const M={
  "RADE2L":{pick:"RADE V2 (LSB)",flag:"RADE2-L",voice:"RADE V2",lo:-2000,hi:-1000,w:"1K",dv:1,lsb:1},
  "AUTO":{pick:"RADE Auto",flag:"Auto",voice:"RADE",lo:650,hi:2350,w:"1.7K",dv:1},
  "NORA2":{pick:"NORA V2 (USB)",flag:"NORA2",voice:"NORA V2",lo:900,hi:2100,w:"1.2K",dv:1,nw:1},
+ "PACE":{pick:"PACE V1 (USB)",flag:"PACE",voice:"PACE V1",lo:1000,hi:2000,w:"1K",dv:1,nw:1},
  "MOND":{pick:"MONDRIAN (USB)",flag:"MONDRIAN",voice:"MONDRIAN",lo:150,hi:2850,w:"2.7K",dv:1,nw:1},
  "USB":{pick:"USB",flag:"USB",lo:100,hi:3000,w:"2.9K"},
  "LSB":{pick:"LSB",flag:"LSB",lo:-3000,hi:-100,w:"2.9K"}
@@ -241,11 +249,12 @@ const M={
 const PRE=[["5K",5000],["4.4K",4400],["3.8K",3800],["3.3K",3300],["2.9K",2900],["2.7K",2700],["2.4K",2400],["2.1K",2100],["1.8K",1800],["1K",1000]];
 const T={
  W1TLK:{mode:"NORA2",grid:"FN42",snr:12,off:3,db:-81,a:1100,b:1900},
+ W4ABC:{mode:"PACE",grid:"EM84",snr:-4,off:5,db:-92,a:1200,b:1800},
  KD8LMN:{mode:"MOND",grid:"EN82",snr:9,off:-14,db:-78,a:350,b:2650},
  N4RDR:{mode:"RADE2U",grid:"EM73",snr:7,off:2,db:-84,a:1070,b:1890},
  N3XYZ:{mode:"RADE1U",grid:"FN20",snr:4,off:-6,db:-88,a:700,b:2300}
 };
-const HERE=[["W1TLK","NORA2"],["W4ABC","NORA2"],["N4RDR","RADE2U"],["N3XYZ","RADE1U"],["KD8LMN","MOND"],["W2QQQ",null]];
+const HERE=[["W1TLK","NORA2"],["W4ABC","PACE"],["N4RDR","RADE2U"],["N3XYZ","RADE1U"],["KD8LMN","MOND"],["W2QQQ",null]];
 const MI={W1TLK:612,W4ABC:130,N4RDR:379,KD8LMN:547,N3XYZ:264,W2QQQ:701};
 const RB={W4ABC:-64,N4RDR:-68,KD8LMN:-80,N3XYZ:-88,W1TLK:-73};
 const S={mode:"NORA2",width:null,talk:"W1TLK",auto:true,t0:performance.now(),last:"--",open:true,card:true,
@@ -261,7 +270,7 @@ function lock(){ // the station this slice is decoding, or null
     if((S.recv===1&&t.mode!=="RADE1U")||(S.recv===2&&t.mode!=="RADE2U")||S.side===2||secs()<1.6)return null; return t}
   return t.mode===S.mode?t:null;
 }
-function callKnown(){const t=lock();return t&&((t.mode==="NORA2"&&secs()>3)||(t.mode==="MOND"&&secs()>2))?S.talk:null}
+function callKnown(){const t=lock();return t&&((t.mode==="NORA2"&&secs()>3)||((t.mode==="MOND"||t.mode==="PACE")&&secs()>2))?S.talk:null}
 /* menus */
 let openMenu=null;
 function closeMenu(){if(openMenu){openMenu.remove();openMenu=null}}
@@ -277,7 +286,7 @@ function menu(x,y,items,w,up){
 }
 document.addEventListener("click",closeMenu);
 document.addEventListener("keydown",e=>{if(e.key==="Escape"){if(openMenu)closeMenu();else if(!$("#hub").hidden){$("#hub").hidden=true}}});
-const TIP={NORA2:"Experimental narrow digital voice by N4IP. Made for weak signals. USB on all bands.",MOND:"Experimental wide digital voice by N4IP. Sounds best on good signals. USB on all bands.",
+const TIP={NORA2:"Experimental narrow digital voice by N4IP. Made for weak signals. USB on all bands.",PACE:"Experimental digital voice by N4IP for the weakest signals. Your voice arrives a little later. USB on all bands.",MOND:"Experimental wide digital voice by N4IP. Sounds best on good signals. USB on all bands.",
  RADE1U:"USB is recommended on all bands.",RADE2U:"Experimental RADE v2 speech mode. USB is recommended on all bands."};
 function setMode(k){
   if(S.talk==="You"){note("Stop transmitting before you change mode.");return}
@@ -285,11 +294,11 @@ function setMode(k){
   note(`Slice A is in ${M[k].pick}.`);S.last="--";draw()}
 const same=n=>()=>note(`${n} works as it does today. This change does not touch it.`);
 function pickList(){ // the flag and RX lists, in the app's order
-  return ["LSB","USB","AM","CWL","CWU","FM","DIGU","DIGL","SAM","DSB","DRM","AUTO","RADE1U","RADE2U","NORA2","MOND","RADE1L","RADE2L"].map(k=>
+  return ["LSB","USB","AM","CWL","CWU","FM","DIGU","DIGL","SAM","DSB","DRM","AUTO","RADE1U","RADE2U","NORA2","PACE","MOND","RADE1L","RADE2L"].map(k=>
    M[k]?{t:M[k].pick,cur:k===S.mode,tip:TIP[k],go:()=>setMode(k)}:{t:k,go:same(k)})}
 $("#mMode").onclick=e=>{e.stopPropagation();const m=k=>({t:M[k].pick,tick:S.mode===k,tip:TIP[k],go:()=>setMode(k)}),o=k=>({t:k,tick:false,go:same(k)});
   const rade=cur().dv&&!cur().nw;
-  menu(246,27,[m("LSB"),m("USB"),o("DSB"),o("CWL"),o("CWU"),o("AM"),o("SAM"),o("FM"),o("DIGL"),o("DIGU"),o("DRM"),o("SPEC"),m("AUTO"),m("RADE1U"),m("RADE2U"),m("NORA2"),m("MOND"),
+  menu(246,27,[m("LSB"),m("USB"),o("DSB"),o("CWL"),o("CWU"),o("AM"),o("SAM"),o("FM"),o("DIGL"),o("DIGU"),o("DRM"),o("SPEC"),m("AUTO"),m("RADE1U"),m("RADE2U"),m("NORA2"),m("PACE"),m("MOND"),
    {t:"RADE sideband",tick:false,off:!rade,sub:["Auto","USB","LSB"].map((n,i)=>({t:n,tick:S.mode==="AUTO"&&S.side===i,go:()=>{S.mode="AUTO";S.side=i;note(`RADE receive sideband: ${n}.`);draw()}}))},
    {t:"RADE on LSB",tick:false,sub:[m("RADE1L"),m("RADE2L")]},"-",
    {t:"Monitor RADE in analog",tick:false,off:!cur().dv,go:analog}],190)};
@@ -353,7 +362,7 @@ function drawRound(){
   const c=$("#card");c.hidden=!S.card;if(!S.card)return;
   c.className=S.talk==="You"?"you":S.talk?"":"quiet";
   const tm=talkMode(),grp={};for(const[k,m]of HERE.concat([["You",dig&&S.mode!=="AUTO"?S.mode:dig?"RADE2U":"-"]]))if(m!=="-")(grp[modeName(m)]??=[]).push(k);
-  const order=["NORA V2","MONDRIAN","RADE V2","RADE V1","FreeDV"],total=dig?7:6;
+  const order=["NORA V2","PACE V1","MONDRIAN","RADE V2","RADE V1","FreeDV"],total=dig?7:6;
   const need=S.talk&&S.talk!=="You"&&tm!==S.mode&&!(S.mode==="AUTO"&&/^RADE/.test(tm));
   const label=need?`Switch slice A to ${modeName(tm)}`:"Tune slice A here";
   const can=(need||!dig)&&S.talk!=="You",why=S.talk==="You"?"Not while you transmit":can?(need?`${S.talk} is on ${modeName(tm)}. This keeps your frequency and changes the mode.`:""):"Slice A is already here";
@@ -391,7 +400,7 @@ function drawRx(){const m=cur(),[a,b]=edges(),g=$("#rxgrid");g.innerHTML="";
 function drawDv(){const m=cur(),b=$("#dvb"),rade=m.dv&&!m.nw,au=S.mode==="AUTO";
   const rec=m.nw?m.voice:["Auto","V1","V2"][au?S.recv:/^RADE1/.test(S.mode)?1:2],sd=m.nw?"USB":["Auto","USB","LSB"][au?S.side:m.lsb?2:1],
    tx=m.nw?m.voice+" USB":(au?"V2 USB":({RADE1U:"V1 USB",RADE2U:"V2 USB",RADE1L:"V1 LSB",RADE2L:"V2 LSB"})[S.mode]);
-  if(!m.dv){b.innerHTML=`<div class="lab" style="left:8px;top:8px;white-space:normal;width:290px">Choose a RADE, NORA V2 or MONDRIAN mode to use this panel.</div>`;return}
+  if(!m.dv){b.innerHTML=`<div class="lab" style="left:8px;top:8px;white-space:normal;width:290px">Choose a RADE, NORA V2, PACE V1 or MONDRIAN mode to use this panel.</div>`;return}
   const lock1=m.nw?`disabled title="${m.voice} has one version and always uses USB."`:"";
   b.innerHTML=`<span class="lab" style="left:8px;top:12px">Profile</span><button class="combo" id="p0" style="left:76px;top:8px;width:228px;height:23px">${S.prof}</button>
   <span class="lab" style="left:8px;top:41px">Receive</span><button class="combo" id="p1" ${lock1} style="left:58px;top:37px;width:246px;height:23px">${rec}</button>
@@ -406,7 +415,7 @@ function drawDv(){const m=cur(),b=$("#dvb"),rade=m.dv&&!m.nw,au=S.mode==="AUTO";
   at("#p0",()=>PROFS.map(p=>({t:p,cur:p===S.prof,go:()=>{S.prof=p;note(`Microphone profile: ${p}.`);draw()}})));
   at("#p1",()=>["Auto","V1","V2"].map((n,i)=>({t:n,cur:n===rec,go:()=>{S.mode="AUTO";S.recv=i;note(`RADE receive: ${n}.`);draw()}})));
   at("#p2",()=>["Auto","USB","LSB"].map((n,i)=>({t:n,cur:n===sd,go:()=>{S.mode="AUTO";S.side=i;note(`RADE receive sideband: ${n}.`);draw()}})));
-  at("#p3",()=>[["V1 USB","RADE1U"],["V2 USB","RADE2U"],["V1 LSB","RADE1L"],["V2 LSB","RADE2L"],["NORA V2 USB","NORA2"],["MONDRIAN USB","MOND"]].map(([t,k])=>({t:/^V/.test(t)?"RADE "+t:t,cur:t===tx,go:()=>setMode(k)})));
+  at("#p3",()=>[["V1 USB","RADE1U"],["V2 USB","RADE2U"],["V1 LSB","RADE1L"],["V2 LSB","RADE2L"],["NORA V2 USB","NORA2"],["PACE V1 USB","PACE"],["MONDRIAN USB","MOND"]].map(([t,k])=>({t:/^V/.test(t)?"RADE "+t:t,cur:t===tx,go:()=>setMode(k)})));
   $("#b1").onclick=analog;$("#b2").onclick=()=>note("Transmit voice coder reset.");
 }
 function draw(){
@@ -436,7 +445,7 @@ function drawHub(){const h=$("#hub"),on=S.ham==="Connected",typing=document.acti
   <h4>HamDV live map</h4><fieldset><div style="margin-bottom:6px">Server: <span style="color:var(--ter)">hamdv.rfcake.com</span></div>
    <div class="row"><button class="btn${S.hamAuto?" on":""}" id="ha">Auto-Start: ${S.hamAuto?"ON":"OFF"}</button><span style="flex:1;text-align:center;color:${on?"var(--live)":"var(--ter)"}">${S.ham}</span><button class="btn" id="hs" style="width:100px">${S.ham==="Stopped"?"Start":"Stop"}</button></div></fieldset>
   <h4>Your station on the map</h4><fieldset><div class="row" style="margin-bottom:9px"><span>Message</span><input id="hm" maxlength="100" aria-label="Status message" value="${esc(S.msg)}"><button class="btn" id="hsave">Save</button></div>
-   <div style="color:var(--sec)">The map is public. It shows your callsign, grid, frequency, message and who you hear, while a slice is in NORA V2 or MONDRIAN.</div></fieldset>
+   <div style="color:var(--sec)">The map is public. It shows your callsign, grid, frequency, message and who you hear, while a slice is in NORA V2, PACE V1 or MONDRIAN.</div></fieldset>
   <div class="row"><h4 style="flex:1"><b>Sent to the map</b></h4><button class="btn" id="hmap">Open the map</button></div><div class="log" id="hl">${S.log.join("<br>")}</div>`;
   $("#ha").onclick=()=>{S.hamAuto=!S.hamAuto;note(S.hamAuto?"HamDV starts with NereusSDR.":"HamDV starts only when you press Start.");drawHub()};
   $("#hs").onclick=()=>{if(S.ham==="Stopped"){S.ham="Connecting";drawHub();setTimeout(()=>{if(S.ham==="Connecting"){S.ham="Connected";report(true);drawHub()}},900)}else{S.ham="Stopped";addLog("Stopped. Your station is off the map.");drawHub()}};
@@ -446,7 +455,7 @@ function drawHub(){const h=$("#hub"),on=S.ham==="Connected",typing=document.acti
 let rep="";
 function report(force){if(S.ham!=="Connected"){rep="";return}
   const L=lock(),me=shown();const k=!me?"none":S.talk==="You"?"tx"+S.mode:L?"rx"+S.talk+(callKnown()||""):"idle"+S.mode;if(k===rep&&!force)return;rep=k;
-  addLog(!me?"Nothing sent. No slice is in NORA V2 or MONDRIAN.":k.startsWith("tx")?`14.225 USB  ${cur().voice}  transmitting`:L?`14.225 USB  ${cur().voice}  hearing ${callKnown()||"a station"}  ${L.snr} dB`:`14.225 USB  ${cur().voice}  listening`);
+  addLog(!me?"Nothing sent. No slice is in NORA V2, PACE V1 or MONDRIAN.":k.startsWith("tx")?`14.225 USB  ${cur().voice}  transmitting`:L?`14.225 USB  ${cur().voice}  hearing ${callKnown()||"a station"}  ${L.snr} dB`:`14.225 USB  ${cur().voice}  listening`);
   if(!$("#hub").hidden&&S.hubTab==="HamDV")$("#hl").innerHTML=S.log.join("<br>")}
 /* phones */
 const px=$("#pc").getContext("2d");px.scale(2,2);
@@ -459,7 +468,7 @@ function drawPan(){const K=8.13,D=262,g=px;g.fillStyle="#08080a";g.fillRect(0,0,
   g.fillStyle="#10141c";g.fillRect(0,259,390,18);g.fillStyle="#ffff00";g.font="10px Consolas,monospace";for(let f=-30;f<=15;f+=5)g.fillText((14.225+f/1000).toFixed(3),Math.max(19,D+f*K),271);
   g.fillStyle="#0a0a16";g.fillRect(350,0,40,249);g.fillStyle="#7f97a8";g.textAlign="right";for(let i=0;i<9;i++)g.fillText("−"+(60+i*10),386,28+i*25);
   g.fillStyle="#00d4ff";g.fillRect(D-.5,0,1.5,319)}
-const PM=["LSB","USB","DSB","CWL","CWU","FM","AM","DIGU","SPEC","DIGL","SAM","DRM","RADE1U","RADE1L","RADE2U","RADE2L","NORA2","MOND"];
+const PM=["LSB","USB","DSB","CWL","CWU","FM","AM","DIGU","SPEC","DIGL","SAM","DRM","RADE1U","RADE1L","RADE2U","RADE2L","NORA2","PACE","MOND"];
 let pkey="";
 function drawPhones(){const m=cur(),dig=isDigUsb(),tm=talkMode();
   $("#pw").textContent=$("#fw").textContent;$("#pm").style.width=$("#fm").style.width;$("#pd").textContent=$("#fv").textContent;
@@ -478,14 +487,18 @@ function drawPhones(){const m=cur(),dig=isDigUsb(),tm=talkMode();
    ${need?`<div id="psw"><button>Switch slice A to ${modeName(tm)}</button></div>`:""}`;
   $("#pbody").scrollTop=top;if(need)$("#psw button").onclick=()=>setMode(tm);
   const k=S.mode+S.width;if(k===pkey)return;pkey=k;
-  const g=$("#pg");g.innerHTML="";PM.forEach(n=>{const o=M[n],b=el("button",S.mode===n||(S.mode==="AUTO"&&n==="RADE2U")?"on":"",(o?o.flag:n)+(/^(RADE2|NORA|MOND)/.test(n)?"*":""));if(n==="MOND")b.style.fontSize="11px";b.onclick=o?()=>setMode(n):same(n);g.append(b)});
-  $("#pfn").textContent=m.flag+" presets";const f=$("#pf");f.innerHTML="";(m.dv?[[m.w,0]]:PRE).forEach(p=>{const b=el("button",m.dv||(S.width||2900)===p[1]?"on":"",/\./.test(p[0])?p[0]:p[0].replace("K",".0K"));if(!m.dv)b.onclick=()=>{S.width=p[1];draw()};f.append(b)});
-  const[a,b]=edges();$("#plo").textContent=String(a).replace("-","−")+" Hz";$("#phi").textContent=String(b).replace("-","−")+" Hz"}
+  for(const[gid,fid,nid,lo,hi]of[["pg","pf","pfn","plo","phi"],["pfg","pff","pffn","pflo","pfhi"]]){
+  const g=$("#"+gid);g.innerHTML="";PM.forEach(n=>{const o=M[n],b=el("button",S.mode===n||(S.mode==="AUTO"&&n==="RADE2U")?"on":"",(o?o.flag:n)+(/^(RADE2|NORA|PACE|MOND)/.test(n)?"*":""));if(n==="MOND")b.style.fontSize="11px";b.onclick=o?()=>setMode(n):same(n);g.append(b)});
+  $("#"+nid).textContent=m.flag+" presets";const f=$("#"+fid);f.innerHTML="";(m.dv?[[m.w,0]]:PRE).forEach(p=>{const b=el("button",m.dv||(S.width||2900)===p[1]?"on":"",/\./.test(p[0])?p[0]:p[0].replace("K",".0K"));if(!m.dv)b.onclick=()=>{S.width=p[1];draw()};f.append(b)});
+  const[a,b]=edges();$("#"+lo).textContent=String(a).replace("-","−")+" Hz";$("#"+hi).textContent=String(b).replace("-","−")+" Hz"}}
+function flagMode(open){$("#pfm").hidden=!open;$("#ptab").setAttribute("aria-expanded",open)}
+$("#ptab").onclick=()=>flagMode($("#pfm").hidden);$("#pfmx").onclick=()=>flagMode(false);
+$("#goFlag").onclick=e=>{e.stopPropagation();closeMenu();S.open=true;draw();$("#fcombo").click();flagMode(true);note("The flag's mode menu is open on the desktop, and on the phone below.")};
 $("#pt1").onclick=same("That frequency's Roundtable page");$("#prt").onclick=()=>{$("#pbody").scrollTop=0};
 $("#pmodes").onclick=()=>$("#pb").scrollIntoView({behavior:"smooth",inline:"center",block:"nearest"});$("#ppan").onclick=()=>$("#pa").scrollIntoView({behavior:"smooth",inline:"center",block:"nearest"});
 /* who is talking */
-const SEQ=["W1TLK",null,"KD8LMN",null,"N4RDR",null,"N3XYZ",null];let si=0;
-[["auto","Take turns"],["W1TLK","W1TLK · NORA V2"],["KD8LMN","KD8LMN · MONDRIAN"],["N4RDR","N4RDR · RADE V2"],["N3XYZ","N3XYZ · RADE V1"],["You","You transmit"],["none","Nobody"]].forEach(([k,t])=>{const c=el("button","chip",t);c.dataset.k=k;c.style.marginRight="6px";
+const SEQ=["W1TLK",null,"W4ABC",null,"KD8LMN",null,"N4RDR",null,"N3XYZ",null];let si=0;
+[["auto","Take turns"],["W1TLK","W1TLK · NORA V2"],["W4ABC","W4ABC · PACE V1"],["KD8LMN","KD8LMN · MONDRIAN"],["N4RDR","N4RDR · RADE V2"],["N3XYZ","N3XYZ · RADE V1"],["You","You transmit"],["none","Nobody"]].forEach(([k,t])=>{const c=el("button","chip",t);c.dataset.k=k;c.style.marginRight="6px";
   c.onclick=()=>{S.auto=k==="auto";if(k==="You"&&!cur().dv){note("Choose a digital voice mode first.");return}talk(k==="auto"?SEQ[si=0]:k==="none"?null:k)};$("#talkers").append(c)});
 function talk(k){const o=T[S.talk];if(o&&o.mode==="RADE1U"&&(S.mode==="RADE1U"||S.mode==="AUTO")&&secs()>1.6)S.last=S.talk;S.talk=k;S.t0=performance.now();draw()}
 let lastF=0,lastS=0;
