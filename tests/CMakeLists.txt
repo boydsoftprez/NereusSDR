@@ -12801,6 +12801,15 @@ target_link_libraries(tst_voice_two_receivers PRIVATE nora_static pace_static mo
 target_compile_definitions(tst_voice_two_receivers PRIVATE
     NEREUS_VOICE_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data/voice")
 
+# R-DV-04 to R-DV-07: the channel that runs one of the three for a slice.
+nereus_add_test(tst_neural_voice_channel CORE_ONLY)
+target_compile_definitions(tst_neural_voice_channel PRIVATE NEREUS_BUILD_TESTS
+    NEREUS_VOICE_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data/voice")
+# It encodes seven overs and decodes about twenty.
+if(TEST tst_neural_voice_channel)
+    set_tests_properties(tst_neural_voice_channel PROPERTIES TIMEOUT 300)
+endif()
+
 # --------------------------------------------------------------------------
 # Aggregate "all_tests" target  (2026-05-26 KG4VCF dev-loop fix, from PR #291)
 # --------------------------------------------------------------------------

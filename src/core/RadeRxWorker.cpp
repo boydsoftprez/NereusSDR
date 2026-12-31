@@ -20,6 +20,9 @@
 //                 fast core, not the DSP thread's (JJ's ruling of
 //                 2026-09-30). AI-assisted implementation via Anthropic
 //                 Claude Code.
+//   2026-12-31  J.J. Boyd (KG4VCF)  A late limit per bridge, requestStop()
+//                 and a stack size. AI-assisted implementation via Anthropic
+//                 Claude Code.
 // =================================================================
 
 #include "core/RadeRxWorker.h"
@@ -121,7 +124,10 @@ bool RadeRxBridge::pushInput(quint32 epoch, quint32 seq, const float* iq, int fr
         return false;
     }
     const Header header{epoch, seq, frames, revision};
-    if (!pushRecord(m_input, m_pushScratch, header, iq, frames)) {
+    // As the ring itself refuses: a ring of N bytes holds N - 1.
+    const size_t bytes = kHeaderBytes + size_t(frames) * 2 * sizeof(float);
+    if (m_input.usedBytes() + bytes >= m_inputLimitBytes
+        || !pushRecord(m_input, m_pushScratch, header, iq, frames)) {
         m_inputDrops.fetch_add(1, std::memory_order_relaxed);
         return false;
     }
@@ -183,8 +189,8 @@ RadeRxWorker::RadeRxWorker(DecodeFn decode)
 {
 }
 
-RadeRxWorker::RadeRxWorker(DecodeRecordFn decode)
-    : m_decode(std::move(decode)), m_bridge(std::make_shared<RadeRxBridge>())
+RadeRxWorker::RadeRxWorker(DecodeRecordFn decode, int lateLimit8k)
+    : m_decode(std::move(decode)), m_bridge(std::make_shared<RadeRxBridge>(lateLimit8k))
 {
 }
 
@@ -193,7 +199,7 @@ RadeRxWorker::~RadeRxWorker()
     stop();
 }
 
-void RadeRxWorker::start(const QString& name, int placementChannel)
+void RadeRxWorker::start(const QString& name, int placementChannel, unsigned stackBytes)
 {
     if (m_thread) {
         return;
@@ -203,7 +209,15 @@ void RadeRxWorker::start(const QString& name, int placementChannel)
     m_placementChannel = placementChannel;
     m_thread.reset(QThread::create([this] { run(); }));
     m_thread->setObjectName(name);
+    m_thread->setStackSize(stackBytes);
     m_thread->start();
+}
+
+void RadeRxWorker::requestStop()
+{
+    m_stopping.store(true, std::memory_order_release);
+    m_bridge->m_wake.fetch_add(1, std::memory_order_release);
+    m_bridge->m_wake.notify_all();
 }
 
 void RadeRxWorker::stop()
@@ -211,9 +225,7 @@ void RadeRxWorker::stop()
     if (!m_thread) {
         return;
     }
-    m_stopping.store(true, std::memory_order_release);
-    m_bridge->m_wake.fetch_add(1, std::memory_order_release);
-    m_bridge->m_wake.notify_all();
+    requestStop();
     m_thread->wait();
     m_thread.reset();
     m_threadName.clear();

@@ -1190,6 +1190,10 @@ set(CORE_SOURCES
     src/core/RadeChannel.cpp
     src/core/RadeV2Feature.cpp
     src/core/RadeRxWorker.cpp
+    # NORA V2, PACE V1 and MONDRIAN on a slice, and what they share with RADE.
+    src/core/voice/DigitalVoiceChannel.cpp
+    src/core/voice/NeuralVoiceChannel.cpp
+    src/core/voice/VoiceCodec.cpp
     src/core/RadeText.cpp
     # RADE end-of-over callsigns: FreeDV's callsign format (freedv-backend
     # rade_text + LDPC(112,56) port).

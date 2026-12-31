@@ -930,10 +930,11 @@ bool RxDspWorker::processRadeRxBlock(int sliceIdx, const float* audio48k,
     }
 
     // ── Play ────────────────────────────────────────────────────────────
-    // The block fed radeLateBoundBlocks() ago is due now. If its speech is
+    // The block fed lateBoundBlocks() ago is due now (the bridge's own late
+    // limit: RADE's, or the longer one of the other modes). If its speech is
     // back it plays; if not, this slot is silence and the speech is dropped
     // when it does arrive. Never waits (JJ's ruling 2).
-    const int lateBound = radeLateBoundBlocks(outSize);
+    const int lateBound = bridge.lateBoundBlocks(outSize);
     int dueFrames = 0;
     if (route.fedBlocks >= lateBound) {
         // Sequence numbers wrap; the bridge compares them by distance.

@@ -184,6 +184,10 @@
 //   2026-12-17  J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //                 Use rade_c 2.5 speech handles for both versions and the
 //                 standard V2 PI clock loop. Reject invalid input pairs.
+//   2026-12-31  J.J. Boyd / KG4VCF  The decoder thread's lifecycle and the
+//                 state every digital voice channel has are in the base class
+//                 DigitalVoiceChannel. No change to how RADE decodes or
+//                 encodes. AI tooling: Anthropic Claude Code.
 // =================================================================
 
 #include "core/RadeChannel.h"
@@ -330,7 +334,7 @@ constexpr int kRadeMetricsRefreshTicks = 100;
 //   std::unique_ptr<Resampler>/<RadeText> members can resolve
 //   their destructors.
 RadeChannel::RadeChannel(QObject* parent)
-    : QObject(parent)
+    : DigitalVoiceChannel(parent)
     , m_textChannel(std::make_unique<RadeText>())
 {
     // RADE end-of-over callsigns: FreeDV's end-of-over frame carries a
@@ -547,16 +551,12 @@ void RadeChannel::stop()
     qCInfo(lcRade) << "RadeChannel: stopped";
 }
 
-// From AetherSDR src/core/RADEEngine.cpp:108-115 [@0cd4559]
-bool RadeChannel::isActive() const
+DSPMode RadeChannel::dspMode() const
 {
-    return m_active;
-}
-
-// From AetherSDR src/core/RADEEngine.cpp:117-124 [@0cd4559]
-bool RadeChannel::isSynced() const
-{
-    return m_synced;
+    if (version() == Version::V2) {
+        return sidebandUpper() ? DSPMode::RADE2_U : DSPMode::RADE2_L;
+    }
+    return sidebandUpper() ? DSPMode::RADE_U : DSPMode::RADE_L;
 }
 
 // NereusSDR-native hook: sideband selection for RADE_U / RADE_L.
@@ -604,24 +604,6 @@ void RadeChannel::startRxWorker()
     m_rxWorker->bridge()->setReceiveRevision(receiveRevision());
     m_rxWorker->setGated(m_rxGated.load(std::memory_order_acquire));
     m_rxWorker->start(QStringLiteral("RadeRx%1").arg(channelId()), channelId());
-}
-
-void RadeChannel::stopRxWorker()
-{
-    if (m_rxWorker) {
-        m_rxWorker->stop();
-        m_rxWorker.reset();
-    }
-}
-
-bool RadeChannel::rxWorkerRunning() const
-{
-    return m_rxWorker && m_rxWorker->isRunning();
-}
-
-std::shared_ptr<RadeRxBridge> RadeChannel::rxBridge() const
-{
-    return rxWorkerRunning() ? m_rxWorker->bridge() : nullptr;
 }
 
 void RadeChannel::setReceivePolicy(int policy, bool reset)
@@ -691,32 +673,10 @@ void RadeChannel::setRxGated(bool gated)
 }
 
 #ifdef NEREUS_BUILD_TESTS
-bool RadeChannel::waitRxIdleForTest(int timeoutMs)
-{
-    return m_rxWorker ? m_rxWorker->waitIdleForTest(timeoutMs) : true;
-}
-
-void RadeChannel::setRxStallHookForTest(std::function<void()> hook)
-{
-    if (m_rxWorker) {
-        m_rxWorker->setBeforeDecodeHookForTest(std::move(hook));
-    }
-}
-
 void RadeChannel::setRxDecodeLockedHookForTest(std::function<void()> hook)
 {
     std::lock_guard<std::mutex> lock(m_rxLockedHookMutex);
     m_rxLockedHook = std::move(hook);
-}
-
-Qt::HANDLE RadeChannel::rxThreadIdForTest() const
-{
-    return m_rxWorker ? m_rxWorker->threadIdForTest() : nullptr;
-}
-
-QString RadeChannel::rxThreadNameForTest() const
-{
-    return m_rxWorker ? m_rxWorker->threadName() : QString();
 }
 #endif
 

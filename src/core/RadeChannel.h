@@ -197,11 +197,15 @@
 //   2026-12-17  J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //                 Use rade_c 2.5 speech handles for both versions and the
 //                 standard V2 PI clock loop. Reject invalid input pairs.
+//   2026-12-31  J.J. Boyd / KG4VCF  What every digital voice channel has
+//                 (signals, decoder thread, gate, selection) moves to the base
+//                 class DigitalVoiceChannel. No change to how RADE decodes or
+//                 encodes. AI tooling: Anthropic Claude Code.
 // =================================================================
 
 #pragma once
-#include "audio/WaveformPublisher.h"
 #include "core/NereusCoreExport.h"
+#include "core/voice/DigitalVoiceChannel.h"
 
 #include <QLoggingCategory>
 #include <QObject>
@@ -234,9 +238,7 @@ namespace NereusSDR {
 // destructors resolve.
 class Resampler;
 class RadeText;
-class RadeRxBridge;
 class RadeAutoReceiver;
-class RadeRxWorker;
 
 // Host-side wrapper for the RADE v1 codec. Lifecycle is:
 //
@@ -259,8 +261,10 @@ class RadeRxWorker;
 //
 // Signals follow the AetherSDR surface (syncChanged / snrChanged /
 // freqOffsetChanged) plus the NereusSDR-specific rxTextDecoded
-// signal that I4 will hook up to the embedded rade_text channel.
-class NEREUS_CORE_EXPORT RadeChannel : public QObject {
+// signal that I4 will hook up to the embedded rade_text channel. They are
+// DigitalVoiceChannel's, with the decoder thread, the gate and the TX
+// selection; the two declared here are RADE's own.
+class NEREUS_CORE_EXPORT RadeChannel : public DigitalVoiceChannel {
     Q_OBJECT
 
 public:
@@ -273,8 +277,7 @@ public:
 
     bool start(const QString& modelPath);
     void stop();
-    bool isActive() const;
-    bool isSynced() const;
+    DSPMode dspMode() const override;
 
     // Hook for sideband selection (RADE_U vs RADE_L).  Stored only at
     // the v0.5.0 fix-up that split the original single RADE entry into
@@ -327,7 +330,7 @@ public:
     // true is returned at once. `onSent` runs on this object's thread
     // right after the EOO's txModemReady; a dropped over (dropTxAudio,
     // resetTx, stop) cancels a deferred EOO and its onSent.
-    bool queueEndOfOver(const QString& callsign, std::function<void()> onSent = {});
+    bool queueEndOfOver(const QString& callsign, std::function<void()> onSent = {}) override;
     bool endOfOverQueued() const { return m_endOfOverQueued; }
 
     // The samples queueEndOfOver adds at 8 kHz: rade_n_tx_eoo_out(), the
@@ -339,48 +342,20 @@ public:
     RadeText* textChannel() const { return m_textChannel.get(); }
 
     // ── RADE threads (2026-09-30) ───────────────────────────────────────
-    //
-    // The slice this channel decodes for; named in the tick log and in the
-    // decoder thread's name. -1 until set.
-    void setChannelId(int id) { m_channelId.store(id, std::memory_order_relaxed); }
-    int channelId() const { return m_channelId.load(std::memory_order_relaxed); }
 
     // Run one receive block through the codec and return the speech (24 kHz
     // stereo float, one frame out for each frame in). Also emits
     // rxSpeechReady with it. Thread-safe: the decoder thread calls it.
     QByteArray decodeRxBlock(const QByteArray& iqSamples);
 
-    // Start this channel's decoder thread, "RadeRx<channelId>" (idempotent),
-    // and stop and join it. stopRxWorker waits for a block being decoded.
-    void startRxWorker();
-    void stopRxWorker();
-    bool rxWorkerRunning() const;
-    // The rings the DSP thread feeds and reads back; null when the decoder
-    // thread is not running.
-    std::shared_ptr<RadeRxBridge> rxBridge() const;
-
-    // While gated, received blocks are taken but not decoded (the slice is
-    // transmitting). Any thread.
-    void setRxGated(bool gated);
+    // Start this channel's decoder thread, "RadeRx<channelId>" (idempotent).
+    void startRxWorker() override;
+    void setRxGated(bool gated) override;
     void resetVersionSearch(bool enabled);
     void setReceivePolicy(int policy, bool reset = false);
     quint32 receiveRevision() const { return m_receiveRevision.load(); }
-    bool rxGated() const { return m_rxGated.load(std::memory_order_acquire); }
-
-    // Only the selected channel encodes microphone audio: RadioModel selects
-    // the TX slice's channel and deselects every other. Default selected, so
-    // a lone channel behaves as before.
-    void setTxSelected(bool selected) { m_txSelected.store(selected, std::memory_order_release); }
-    bool txSelected() const { return m_txSelected.load(std::memory_order_acquire); }
 
 #ifdef NEREUS_BUILD_TESTS
-    // Until every block handed to the decoder thread has been taken.
-    bool waitRxIdleForTest(int timeoutMs);
-    // Runs on the decoder thread before each block; a test can block in it.
-    void setRxStallHookForTest(std::function<void()> hook);
-    // The decoder thread's id, null when it is not running.
-    Qt::HANDLE rxThreadIdForTest() const;
-    QString rxThreadNameForTest() const;
     int rxTickCountForTest() const { return m_rxTickCount.load(std::memory_order_relaxed); }
     // Runs on the decoder thread inside decodeRxBlock while it holds the
     // codec; a test can block in it to hold the codec busy.
@@ -415,42 +390,20 @@ public slots:
     // RADE threads review: never waits for the decoder thread. When the
     // codec is busy decoding, the block is held (in order) and encoded
     // with the next call. Call it on one thread only (the main thread).
-    void txEncode(const QByteArray& speechSamples);
+    void txEncode(const QByteArray& speechSamples) override;
 
     // Flush TX encoder state on MOX release to prevent stale audio
     // from carrying across PTT transitions. Body lands at I3.
-    void resetTx();
+    void resetTx() override;
 
 public:
     // RADE end-of-over callsigns: resetTx's flush (speech and feature
     // accumulators, the 8 -> 24 kHz resampler, the end-of-over flag)
     // without counting as the operator's Reset vocoder. Run at every unkey.
-    WaveformPublisher* speechWaveformPublisher() { return &m_speechWaveform; }
-    void dropTxAudio();
+    void dropTxAudio() override;
 
 signals:
-    // Decoded speech, 24 kHz stereo int16, ready for the speaker bus.
-    void rxSpeechReady(const QByteArray& pcm);
-
-    // Encoded modem signal, 24 kHz stereo int16, ready for the TX
-    // I/Q output stage.
-    void txModemReady(const QByteArray& iq);
-
-    // RADE decoder sync indication. Emitted on every state transition;
-    // I2's syncFn will drive this.
-    void syncChanged(bool synced);
     void receiveModeDetected(quint32 revision, int version, bool upper);
-
-    // Signal-to-noise ratio in dB as reported by the RADE decoder.
-    void snrChanged(float snrDb);
-
-    // Carrier-frequency offset in Hz as reported by the RADE decoder
-    // (used by the panadapter overlay to draw a sync mark).
-    void freqOffsetChanged(float hz);
-
-    // Embedded text-channel decode (callsign + Maidenhead grid). FreeDV's
-    // end-of-over frame carries a callsign only, so grid is empty.
-    void rxTextDecoded(const QString& callsign, const QString& grid);
     void alternateVersionFound(int snrDb);
 
 private:
@@ -467,7 +420,6 @@ private:
     quint64 m_captureEpoch{0};
     QByteArray m_searchSamples;
 
-    WaveformPublisher m_speechWaveform{WaveformKind::DecodedSpeech, 24000};
     // Fix wave (RADE EOO). Encode m_txHeld then m_txAccum into modem
     // chunks; m_codecMutex held by the caller.
     void encodeSpeechLocked(std::vector<QByteArray>& modemOut);
@@ -488,12 +440,7 @@ private:
     // both use. Never taken on the audio callback or the DSP thread.
     mutable std::mutex   m_codecMutex;
 
-    std::atomic<bool>    m_active{false};
-    std::atomic<bool>    m_synced{false};
-    std::atomic<int>     m_channelId{-1};
     std::atomic<int>     m_rxTickCount{0};  // per channel, was a static
-    std::atomic<bool>    m_rxGated{false};
-    std::atomic<bool>    m_txSelected{true};
 
     // RADE threads review: microphone blocks that arrived while the codec
     // was busy decoding, in order; only txEncode's thread (and dropTxAudio
@@ -581,10 +528,8 @@ private:
     // The end-of-over callsign channel (FreeDV's format). Built in the
     // constructor; its textDecoded leaves as rxTextDecoded(callsign, "").
     std::unique_ptr<RadeText> m_textChannel;
-
-    // RADE threads: the decoder thread. Declared last so it is destroyed
-    // first; the destructor also stops it before stop() runs.
-    std::unique_ptr<RadeRxWorker> m_rxWorker;
+    // RADE threads: the decoder thread is the base's m_rxWorker; the
+    // destructor stops it before stop() runs and any of this goes.
 };
 
 }  // namespace NereusSDR

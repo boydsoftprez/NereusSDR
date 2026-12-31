@@ -114,6 +114,7 @@ connection, DSP, transmit and key threads) are placed and raised through
 | **Wideband FFT** (`WidebandFftThread`) | The Core's wideband display FFT (nereusd) |
 | **Waterfall ticker** (`WaterfallTickerThread`) | GUI waterfall row pacing |
 | **RADE decoder** | RadeRx: FreeDV RADE receive |
+| **Digital voice** | VoiceRx and VoiceTx: NORA V2, PACE V1 and MONDRIAN decoder and encoder; one shared thread opens their models |
 | **DSP control lanes** | Receive and transmit DSP setting changes off the main thread |
 | **Remote TX cut guard** | RemoteTxCutGuard: cuts transmit when a remote link goes quiet |
 | **Audio device catalogue** | AudioDeviceCatalog: device lists and system device notices |
