@@ -308,6 +308,7 @@ public final class FakeStation: @unchecked Sendable {
     let audioQualityState = AudioQualityState()
     /// FreeDV Reporter's list, console and state (FakeStation+FreeDV.swift).
     let freedvState = FreeDVState()
+    let hamdvState = HamDVState()
     /// Roundtable's rooms, streams and verbs (``Additions/roundtable``, FakeStation+Roundtable.swift).
     let roundtableState = RoundtableFakeState()
     /// The TCI server and its apps (``Additions/stationTci``, FakeStation+StationTools.swift).
@@ -921,6 +922,9 @@ public final class FakeStation: @unchecked Sendable {
         } else {
             lower(freedvCapability, to: 1)
         }
+        if additions.contains(.hamdv), !removed.contains(hamdvCapability) {
+            set(hamdvCapability, 1)
+        }
         if additions.contains(.remoteTx) {
             properties.removeAll { ["txPermitted", "txRefusalCode", "txRefusalReason", "txRefusalFix"]
                 .contains($0["name"] as? String ?? "") }
@@ -1080,6 +1084,9 @@ public final class FakeStation: @unchecked Sendable {
             return replies
         }
         if let replies = freedvReplies(invoke) {
+            return replies
+        }
+        if let replies = hamdvReplies(invoke) {
             return replies
         }
         if let replies = spotReplies(invoke) {

@@ -221,8 +221,10 @@ import Testing
         #expect((linkState["enumValues"] as? [NSNumber])?.map(\.intValue) == [0, 1, 2, 3, 4, 5])
         let host = try #require(classes["SpotSourceHost"] as? [String: Any])
         let hostProperties = try #require(host["properties"] as? [[String: Any]])
-        #expect(hostProperties.count == 13)
-        for (ordinal, name) in [(10, "freedvReporterHidden"), (11, "roundtableState"), (12, "roundtableText")] {
+        #expect(hostProperties.count == 18)
+        for (ordinal, name) in [(10, "freedvReporterHidden"), (11, "roundtableState"), (12, "roundtableText"),
+                                (13, "hamdvState"), (14, "hamdvText"), (15, "hamdvAutoStart"), (16, "hamdvMessage"),
+                                (17, "hamdvSentLog")] {
             let property = try #require(hostProperties.first { $0["name"] as? String == name })
             #expect((property["ordinal"] as? NSNumber)?.intValue == ordinal, "\(name)")
             #expect(property["direction"] as? String == "outbound", "\(name)")

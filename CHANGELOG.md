@@ -28,7 +28,8 @@
   your callsign, grid square, frequency, status message, when you transmit
   and who you hear. It is off until you start it, on the **HamDV** tab of the
   desktop's Spot Hub, which also sets your message, lists what was sent and
-  opens the map. RADE stays with FreeDV Reporter.
+  opens the map. On iPhone and iPad it is under **Spot Hub > HamDV**. RADE
+  stays with FreeDV Reporter.
 - **NORA V2, PACE V1 and MONDRIAN:** these modes transmit. Your callsign and
   grid square from Spot Hub's Settings go out with your voice. When you let
   go, the radio stays keyed until your last word and the end of the

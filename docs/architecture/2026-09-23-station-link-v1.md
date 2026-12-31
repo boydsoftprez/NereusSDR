@@ -1232,7 +1232,7 @@ properties (section 7.1), and may send the `hamdv.*` verbs (section 9.1). A
 peer that does not declare it sees exactly the wire it was built for: no
 entry, no property, no `HamDv` setting (section 8), and the verbs are refused
 "Update this app to use HamDV.". The station does not declare it; the
-desktop's remote window does.
+desktop's remote window and the phone app do.
 
 **`sessionHolder` 1** (iPhone app plan Task 71; the several-devices
 design, ruling 10.1): the Core admits up to four devices at once (section

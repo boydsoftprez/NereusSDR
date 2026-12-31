@@ -38,7 +38,7 @@ import Testing
 
     @Test func theAppRunsTheFixturesMarkedForIt() throws {
         let fixtures = try Self.appFixtures()
-        #expect(fixtures.count == 92)
+        #expect(fixtures.count == 93)
         // The SSB Mod Monitor's subscribe and reset.
         #expect(fixtures.contains { $0.id == "session-verbs-ssb-mod-monitor" })
         // The band stack's thirteen verbs (bandStackVersion 1), now the app
@@ -48,6 +48,8 @@ import Testing
         // app also exercises frequency chat with roundtable 2.
         #expect(fixtures.contains { $0.id == "session-verbs-roundtable" })
         #expect(fixtures.contains { $0.id == "session-verbs-roundtable-frequency" })
+        // The HamDV map's four verbs, now the app declares hamdv 1.
+        #expect(fixtures.contains { $0.id == "session-verbs-hamdv" })
         #expect(Set(fixtures.map(\.id)).count == fixtures.count)
         for id in Self.diversityProducerSessions {
             #expect(fixtures.contains { $0.id == id }, "\(id)")
@@ -177,8 +179,7 @@ import Testing
     /// app does not: each needs phone behaviour or a control the app does
     /// not have.
     // radioMic 1 reads the board; version 2 requires the phone's source-selection work.
-    // The HamDV page (R-DV-14) declares hamdv 1.
-    static let waitingOnNewPhoneWork = ["session-radio-mic-source", "session-verbs-hamdv"]
+    static let waitingOnNewPhoneWork = ["session-radio-mic-source"]
 
     /// Every fixture marked for the app runs: the several-devices ones
     /// (`sessionHolder`, Task 56c) and the remote transmit ones (`remoteTx`,
@@ -201,7 +202,7 @@ import Testing
                                   "spectrumPicture": 1, "firmwareBeta": 1, "tuneDriveSource": 1, "displayCodec": 2,
                                   "roundtable": 2, "remoteCw": 2, "cwSettings": 1, "nnrLoadWarning": 1,
                                   "bandStack": 1, "recordings": 1,
-                                  "anfTuning": 1, "apfShape": 1, "wattMeterCorrection": 1, "powerLimits": 1, "pulsedTune": 1, "outputPins": 1, "paGainCalibration": 1, "rxPlugins": 1, "logbook": 2])
+                                  "anfTuning": 1, "apfShape": 1, "wattMeterCorrection": 1, "powerLimits": 1, "pulsedTune": 1, "outputPins": 1, "paGainCalibration": 1, "rxPlugins": 1, "logbook": 2, "hamdv": 1])
     }
 
     /// JSON inside a string (section 16.1): an app's runner sends the

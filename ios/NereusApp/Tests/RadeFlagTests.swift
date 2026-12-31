@@ -98,7 +98,8 @@ struct RadeRowWordsTests {
     // is disabled with the reason.
     @Test("a Core that does not send sync greys the row: the callsign, then the reason")
     func olderCore() {
-        #expect(RadeReception.olderCoreReason == "This Core does not send RADE sync. Updating the Core may help.")
+        #expect(Self.reception("", snr: nil, synced: nil, offset: nil).olderCoreReason
+            == "This Core does not send RADE sync. Updating the Core may help.")
         let row = Self.reception("K1ABC", snr: 12, synced: nil, offset: nil)
         #expect(row.row == .olderCore)
         #expect(row.text == "K1ABC This Core does not send RADE sync. Updating the Core may help.")
@@ -139,6 +140,11 @@ struct RadeRowWordsTests {
         #expect(row.spokenText == "\(name) reception: no callsign decoded, locked on, signal to noise 6 dB, 12 hertz high")
         row.callsign = "W4ABC"
         #expect(row.text == "W4ABC \u{25CF} 6dB +12Hz")
+        // A Core that does not send sync: the reason names this mode, not RADE.
+        row.synced = nil
+        let reason = "This Core does not send \(name) sync. Updating the Core may help."
+        #expect(row.row == .olderCore && row.text == "W4ABC " + reason)
+        #expect(row.spokenText == "\(name) reception: W4ABC. " + reason)
     }
 
     @Test("the Core's notice goes under a reading that stays; a reason takes its place")
@@ -157,7 +163,7 @@ struct RadeRowWordsTests {
 
     @Test("the row's words are plain")
     func plainWords() {
-        let all = [RadeReception.olderCoreReason,
+        let all = [Self.reception("", snr: nil, synced: nil, offset: nil).olderCoreReason,
                    Self.reception("", snr: nil, synced: false, offset: nil).spokenText,
                    Self.reception("K1ABC", snr: 3, synced: true, offset: -5).spokenText]
         for words in all {

@@ -48,7 +48,7 @@ struct RadeRowView: View {
             HStack(alignment: .top, spacing: large ? 6 : 4) {
                 Text(reception.prefix)
                     .frame(minHeight: large ? nil : 14, alignment: .top)
-                Text(RadeReception.olderCoreReason)
+                Text(reception.olderCoreReason)
                     .font(.system(size: points, weight: .semibold))
                     .lineSpacing(large ? 2 : 1)
                     .padding(.top, 1)

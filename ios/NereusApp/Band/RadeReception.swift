@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 // 2026-12-31: NORA V2, PACE V1 and MONDRIAN read on the same row, with the
 //   Core's notice under it. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-31: the older Core's reason names the slice's mode.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Foundation
 import NereusModels
@@ -46,8 +48,10 @@ struct RadeReception: Equatable {
     /// The mode's name, which leads the row until a callsign is decoded: RADE's versions share one.
     var modeName = RadeReception.radeName
 
-    /// The row's words on a Core that does not send RADE sync.
-    static let olderCoreReason = "This Core does not send RADE sync. Updating the Core may help."
+    /// The row's words on a Core that does not send the mode's sync.
+    var olderCoreReason: String {
+        "This Core does not send \(modeName) sync. Updating the Core may help."
+    }
     /// Below this signal to noise the dot turns yellow (the desktop's 5 dB).
     static let marginalBelowDb: Double = 5
     static let radeName = "RADE"
@@ -115,7 +119,7 @@ struct RadeReception: Equatable {
     var text: String {
         switch row {
         case .olderCore:
-            return "\(prefix) \(Self.olderCoreReason)"
+            return "\(prefix) \(olderCoreReason)"
         case .off(let prefix, let reason):
             return [prefix, Dot.hollow.character, Self.offText, reason].joined(separator: " ")
         case .reading(let prefix, let dot, let value, let offset):
@@ -146,7 +150,7 @@ struct RadeReception: Equatable {
             return lead + who + ", off. " + reason
         }
         guard let synced else {
-            return lead + who + ". " + Self.olderCoreReason
+            return lead + who + ". " + olderCoreReason
         }
         guard synced else {
             return lead + who + ", not locked on, no signal to noise reading"

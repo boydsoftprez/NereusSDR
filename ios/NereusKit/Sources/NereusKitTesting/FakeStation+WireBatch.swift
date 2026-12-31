@@ -58,7 +58,7 @@ extension FakeStation {
     struct SnapshotAddition {
         let className: String
         let name: String
-        let value: String
+        let value: Any
     }
 
     /// The feature-gated properties the additions put in the snapshot.
@@ -72,7 +72,7 @@ extension FakeStation {
             added.append(SnapshotAddition(className: "RadioModel", name: "logCategoryList",
                                           value: try suiteLogCategoryList()))
         }
-        return added
+        return added + hamdvSnapshotAdditions(additions)
     }
 
     /// A snapshot's schema or object message with the `added` properties of

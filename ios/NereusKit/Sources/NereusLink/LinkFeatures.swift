@@ -20,6 +20,8 @@
 //   paGainCalibration 1. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-12-22: the app declares logbook 2 (the station logbook).
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-31: the app declares hamdv 1 (the HamDV page).
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 /// The `features` object of the app's `hello` (link document section 6.1):
 /// what the Core must know about this app before it sends capabilities.
@@ -320,6 +322,11 @@
 /// contacts are saved on the phone and wait, with "This Core needs an
 /// update for the logbook.".
 ///
+/// `hamdv` 1: the app shows and changes the Core's reports to the HamDV map.
+/// The Core then sends `stationHamdvVersion` 1 and `spotSources`' five
+/// `hamdv` properties, and takes the `hamdv.*` verbs from this app; a Core
+/// that sends none leaves the page grayed with the update note.
+///
 /// The PA readings need no declaration: the Core sends its telemetry to
 /// every peer at `stationTelemetryVersion` 4 or later.
 public enum LinkFeatures {
@@ -341,5 +348,6 @@ public enum LinkFeatures {
                                             "roundtable": 2, "remoteCw": 2, "cwSettings": 1, "nnrLoadWarning": 1,
                                             "bandStack": 1, "recordings": 1,
                                             "anfTuning": 1, "apfShape": 1, "wattMeterCorrection": 1,
-                                            "powerLimits": 1, "pulsedTune": 1, "outputPins": 1, "paGainCalibration": 1, "rxPlugins": 1, "logbook": 2]
+                                            "powerLimits": 1, "pulsedTune": 1, "outputPins": 1, "paGainCalibration": 1, "rxPlugins": 1, "logbook": 2,
+                                            "hamdv": 1]
 }

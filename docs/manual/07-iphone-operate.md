@@ -398,6 +398,7 @@ know, and Connection and performance remains useful for the phone's own link.
 | --- | --- |
 | **Roundtable** | [Read reports on this and other frequencies](#read-roundtable-reports-without-retuning). The station shares the service connection. |
 | **Spot Hub** | [Spot sources, filters, lists and display](16-spots-reporters.md). Core feeds and local phone presentation can share a page marked Both. |
+| **Spot Hub > HamDV** | [Report to the HamDV map](#report-to-the-hamdv-map-from-the-phone). Core connection; every device shows and changes the same one. |
 | **FreeDV Reporter** | [Reporter station list and RADE operation](15-rade-freedv.md). Core station service. |
 | **TX Equalizer** | [Voice processing and profiles](14-voice-profiles.md). Core transmitter; changing it is not personal receive tone adjustment. |
 | **PureSignal** | [Feedback status and supported controls](18-puresignal-diversity.md). Calibration remains at the Core. |
@@ -419,6 +420,18 @@ chapter does not ensure that the phone or connected Core offers it.
 [![Native iPhone Tools list with Core-provided tools and connection performance entry](images/iphone-tools-original.png)](images/iphone-tools-original.png)
 
 *Tools is the starting list for the task pages above. Availability and ownership labels matter as much as the tool name. This native SwiftUI simulator screen uses simulated Core capabilities and status.*
+
+## Report to the HamDV map from the phone
+
+[HamDV](16-spots-reporters.md#report-to-the-hamdv-map) is a public map of stations using NORA V2, PACE V1 and MONDRIAN. The Core reports to it, not the phone, so it keeps reporting while the phone is away, and any device shows and changes the same settings.
+
+1. Open **Tools > Spot Hub > HamDV**.
+2. Check your callsign and grid square. Tap them to set them in Spot Hub's **Settings**. Without both, **Start** is grayed and the page says why.
+3. Type a **Message** if you want one, up to 100 characters, and tap **Save**. Save an empty message to clear it. What you type stays until you save it, even if another device changes the message.
+4. Tap **Start**. The page says **Connected** while a slice is in one of the three modes, and "Waiting for a slice in NORA V2, PACE V1 or MONDRIAN" while none is. If the connection fails, it gives the reason and when the Core tries again.
+5. Tap **Stop** to take your station off the map.
+
+**Auto-Start** is off at first. On, it starts reporting whenever the Core starts. **Sent to the map** lists the last 20 things the Core sent, newest first, in UTC. **Open the map** opens the map in your browser. On an older Core the page says "Update the Core to use HamDV."
 
 ## Worked session: receive then make a short voice call
 

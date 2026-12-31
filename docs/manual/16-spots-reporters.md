@@ -119,6 +119,8 @@ On the desktop, open **Tools > Spot Hub** and select **HamDV**, after **FreeDV**
 
 If the controls are grayed and the tab says **Update the Core to use HamDV.**, the Core you are connected to is older than this feature.
 
+On iPhone/iPad, use **Tools > Spot Hub > HamDV**. The page shows and changes the same Core connection; [chapter 7](07-iphone-operate.md#report-to-the-hamdv-map-from-the-phone) describes it.
+
 ## Look up a callsign on QRZ
 
 The **QRZ** panel shows a station's record from QRZ.com. Show it with **Containers > Applets > QRZ**. It is on the desktop only.
