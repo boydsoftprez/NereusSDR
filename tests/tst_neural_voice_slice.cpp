@@ -535,6 +535,33 @@ private slots:
         rig.slice->setDspMode(DSPMode::MONDRIAN);
         QTRY_VERIFY(rig.radio.voiceModeReady(rig.id));
         QVERIFY(rig.slice->radeReason().isEmpty());
+        // R-DV-17: the slice names the model that opened, not the one chosen.
+        QVERIFY(rig.slice->mondrianLite());
+        rig.slice->setDspMode(DSPMode::PACE);
+        QVERIFY(!rig.slice->mondrianLite());
+        QTRY_VERIFY(rig.radio.voiceModeReady(rig.id));
+        QVERIFY(!rig.slice->mondrianLite());
+    }
+
+    // R-DV-17.
+    void theSliceNamesItsMondrianModel_data()
+    {
+        QTest::addColumn<QString>("choice");
+        QTest::addColumn<bool>("lite");
+        QTest::newRow("full") << QStringLiteral("Full") << false;
+        QTest::newRow("small") << QStringLiteral("Lite") << true;
+    }
+    void theSliceNamesItsMondrianModel()
+    {
+        QFETCH(QString, choice);
+        QFETCH(bool, lite);
+        AppSettings::instance().setValue(QStringLiteral("MondrianModel"), choice);
+        openScripts(std::make_shared<Script>());
+        Rig rig;
+        QVERIFY(rig.setUp());
+        rig.slice->setDspMode(DSPMode::MONDRIAN);
+        QTRY_VERIFY(rig.radio.voiceModeReady(rig.id));
+        QCOMPARE(rig.slice->mondrianLite(), lite);
     }
 
     // After a change of frequency, and after the slice's own over.

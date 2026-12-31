@@ -572,6 +572,7 @@ void NeuralVoiceChannel::cancelOpening()
 void NeuralVoiceChannel::openAsync(const QString& modelPath)
 {
     cancelOpening();
+    m_modelPath = modelPath;
     m_openingCancelled = std::make_shared<std::atomic<bool>>(false);
     runInVoiceBackground([engine = m_engine, cancelled = m_openingCancelled, mode = m_mode, modelPath] {
         if (cancelled->load()) {

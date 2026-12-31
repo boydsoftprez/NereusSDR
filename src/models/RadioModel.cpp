@@ -20,6 +20,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31 - coreOffersMode, and which MONDRIAN model a slice runs
+//                (R-DV-10, R-DV-17). J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-12-31 - NORA V2, PACE V1 and MONDRIAN transmit (R-DV-05, R-DV-08 to
 //                R-DV-10): they take RADE's way to the transmitter and its end
 //                of an over, with one encoder thread for the Core, and a key
@@ -12326,6 +12329,21 @@ void RadioModel::setStationRadeV2Enabled(bool enabled)
     emit radeV2AvailabilityChanged();
 }
 
+bool RadioModel::coreOffersMode(DSPMode mode) const
+{
+    if (isRade2DspMode(mode)) { return radeV2Enabled(); }
+    if (m_role != Role::Remote) { return true; }
+    return m_stationModes ? m_stationModes->contains(static_cast<int>(mode))
+                          : !isNeuralVoiceDspMode(mode);
+}
+
+void RadioModel::setStationModes(const std::optional<QSet<int>>& modes)
+{
+    if (m_role != Role::Remote || m_stationModes == modes) { return; }
+    m_stationModes = modes;
+    emit coreModesChanged();
+}
+
 void RadioModel::setStationConnectionState(ConnectionState s)
 {
     if (m_role != Role::Remote) {
@@ -21201,7 +21219,14 @@ void RadioModel::wireNeuralVoiceChannel(int sliceId, NeuralVoiceChannel* channel
                     canSend ? QString()
                             : QStringLiteral("%1 cannot send your callsign.").arg(name));
             });
-    connect(channel, &QObject::destroyed, slice, [slice]() { slice->setDigitalVoiceNotice({}); });
+    connect(channel, &NeuralVoiceChannel::opened, slice, [slice, channel]() {
+        slice->setMondrianLite(channel->dspMode() == DSPMode::MONDRIAN
+                               && channel->modelPath() == ModelPaths::mondrianLiteBin());
+    });
+    connect(channel, &QObject::destroyed, slice, [slice]() {
+        slice->setDigitalVoiceNotice({});
+        slice->setMondrianLite(false);
+    });
     channel->setTxId(SpotSourceHost::freedvCallsign(), SpotSourceHost::freedvGridSquare());
     connect(channel, &NeuralVoiceChannel::opened, this,
             [this]() { synchronizeWaveformEndpoints(); });

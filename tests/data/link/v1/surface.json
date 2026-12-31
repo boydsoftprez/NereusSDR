@@ -497,7 +497,7 @@
         {
             "kind": "i64",
             "name": "radeStatusVersion",
-            "value": 3
+            "value": 4
         },
         {
             "kind": "i64",
@@ -8242,7 +8242,10 @@
                         12,
                         13,
                         14,
-                        15
+                        15,
+                        16,
+                        17,
+                        18
                     ],
                     "kind": "enum",
                     "name": "dspMode",
@@ -8352,7 +8355,10 @@
                         12,
                         13,
                         14,
-                        15
+                        15,
+                        16,
+                        17,
+                        18
                     ],
                     "kind": "enum",
                     "name": "dspMode",
@@ -9495,6 +9501,24 @@
                     "kind": "i64",
                     "name": "apfGain",
                     "ordinal": 175
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "lastDigitalVoiceGrid",
+                    "ordinal": 176
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "digitalVoiceNotice",
+                    "ordinal": 177
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "bool",
+                    "name": "mondrianLite",
+                    "ordinal": 178
                 }
             ]
         },

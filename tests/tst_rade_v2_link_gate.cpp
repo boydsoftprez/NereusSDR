@@ -123,7 +123,7 @@ private slots:
         core->setDspMode(DSPMode::RADE_U);
         core->setRadeReceivePolicy(1);
         QVERIFY(link.connect());
-        QCOMPARE(link.client.capabilities().radeStatusVersion, 3);
+        QCOMPARE(link.client.capabilities().radeStatusVersion, 4);
         SliceModel* remote = link.remote.sliceById(0);
         QVERIFY(remote);
         QTRY_COMPARE(link.remote.radeAutoAvailable(), link.core.model->radeV2Enabled());

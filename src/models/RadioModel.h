@@ -12,6 +12,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31 - coreOffersMode: the modes the Core lists (R-DV-10).
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-31 - NORA V2, PACE V1 and MONDRIAN transmit: one encoder thread,
 //                sendEncodedAudio and refreshVoiceStation (R-DV-09). J.J. Boyd
 //                (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -1592,6 +1594,12 @@ public:
     bool radeAutoAvailable() const;
     void setStationRadeAutoEnabled(bool enabled);
     void setStationRadeV2Enabled(bool enabled);
+    /// Whether the Core this model works with has `mode`. Remote: what the
+    /// Core's catalogue lists; without one, every mode but NORA V2, PACE V1
+    /// and MONDRIAN, which came after it. RADE V2 follows radeV2Enabled().
+    bool coreOffersMode(DSPMode mode) const;
+    /// The `dspMode` numbers of the Core's catalogue; none without one.
+    void setStationModes(const std::optional<QSet<int>>& modes);
 
     void setReceiveOnlyStationPolicy(bool receiveOnly);
     bool receiveOnlyStationPolicy() const { return m_receiveOnlyStationPolicy; }
@@ -7640,6 +7648,8 @@ signals:
     // signals do not carry: whether the Core says (stationDspAssetVersion).
     void nrAvailabilityChanged();
     void radeV2AvailabilityChanged();
+    // coreOffersMode() may have changed. Remote only.
+    void coreModesChanged();
     // Remote-window parity Task 16: dspOptionsLastApplyMs() changed.
     void dspOptionsLastApplyMsChanged(qint64 elapsedMs);
     // Fix wave (M2): stationRadioWaiting() changed.
@@ -9734,6 +9744,7 @@ private:
     NereusSDR::IStationLink* m_station{nullptr};
     bool m_stationRadeV2Enabled{false};
     bool m_stationRadeAutoEnabled{false};
+    std::optional<QSet<int>> m_stationModes;
     // iPhone app plan Task 78.
     bool m_stationMayCloseLastSlice{false};
     QPointer<QObject> m_stationDevices;

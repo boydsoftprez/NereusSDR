@@ -1036,10 +1036,12 @@ const QList<ReasonSource>& reasonSources()
          {QStringLiteral("named(noFilter)"), QStringLiteral("named(lna)"),
           QStringLiteral("named(low)")}},
         // RADE reason: a slice's radeReason, why a RADE slice has no
-        // working decoder. The slices are named by letter.
+        // working decoder. The slices are named by letter, the modes RADE,
+        // NORA V2, PACE V1 or MONDRIAN (voiceModeName).
         {"src/models/RadioModel.cpp", {QStringLiteral("radeStartReason")}, {}, 6,
-         {QStringLiteral("letter"),
-          QStringLiteral("letter, receiverLetter(*m_restoredRadeReceiveOwner)")}},
+         {QStringLiteral("letter"), QStringLiteral("mode"), QStringLiteral("mode, letter"),
+          QStringLiteral("mode, letter, receiverLetter(*m_restoredRadeReceiveOwner), "
+                         "owner != nullptr ? voiceModeName(owner->dspMode()) : mode")}},
         // session.end, auth.result, property.result, settings.reject and
         // the refusals of a verb an older app sends.
         {"src/core/session/StationServer.cpp", {},
@@ -1077,6 +1079,8 @@ const QList<ReasonSource>& reasonSources()
           // Slice control plan Task 17: sliceHolderWords' kind word for a
           // device with no name (DeviceSessionRegistry::kindWord, lowercase).
           QStringLiteral("kind"),
+          // A digital voice mode's name: NORA V2, PACE V1 or MONDRIAN.
+          QStringLiteral("digitalVoiceDisplayName(slice->dspMode())"),
           // PA gain calibration: the name of the device, or the Core's own
           // window, that took the transmitter from a run.
           QStringLiteral("holder->name.isEmpty() ? deviceNameForStop(holder->deviceId) "
@@ -1548,7 +1552,9 @@ const QList<ReasonSource>& reasonSources()
           "True", "False"},
          6},
         {"src/core/safety/TxRefusal.cpp", {}, {}, 16,
-         {QStringLiteral("holderName"), QStringLiteral("holderShortName")},
+         // modeName: NORA V2, PACE V1 or MONDRIAN.
+         {QStringLiteral("holderName"), QStringLiteral("holderShortName"),
+          QStringLiteral("modeName")},
          {QStringLiteral("reason"), QStringLiteral("std::move(text)"),
           QStringLiteral("bandPlanReasonIsPlain(reason) ? reason : QStringLiteral(\"The band plan does not allow transmitting here.\")")}},
         // iPhone app plan Task 34: MoxController records and reports a

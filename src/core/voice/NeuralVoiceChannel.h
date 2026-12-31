@@ -55,6 +55,8 @@ public:
     // at once; opened() or openFailed() follows. Called again, it replaces
     // the model, and only the last call reports.
     void openAsync(const QString& modelPath);
+    // The file of the last openAsync(): when opened() comes, the one in use.
+    QString modelPath() const { return m_modelPath; }
 
     // The decoder thread may be started before the model is open; it decodes
     // from then on. stopRxWorker() does not wait for the decoder.
@@ -128,6 +130,7 @@ private:
     const DSPMode m_mode;
     std::shared_ptr<Engine> m_engine;
     std::shared_ptr<std::atomic<bool>> m_openingCancelled;
+    QString m_modelPath;
 
     std::shared_ptr<VoiceEncodeWorker> m_encoder;
     // The last over txOverStarted() was emitted for.

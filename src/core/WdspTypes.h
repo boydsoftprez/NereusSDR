@@ -315,6 +315,14 @@ inline QString digitalVoiceDisplayName(DSPMode mode)
     }
 }
 
+// Why a remote window cannot choose a digital voice mode its Core does not
+// have; empty for the others.
+inline QString digitalVoiceNeedsCoreUpdate(DSPMode mode)
+{
+    const QString name = digitalVoiceDisplayName(mode);
+    return name.isEmpty() ? QString() : QStringLiteral("Update the Core to use %1.").arg(name);
+}
+
 // Its name on the HamDV map, in FreeDV Reporter and in Roundtable; empty for
 // the others.
 inline QString digitalVoiceWireName(DSPMode mode)

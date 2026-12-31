@@ -850,7 +850,7 @@ remote window declares it too: its Manage Radios model choice is the
 record's `models`, and on a Core that sends none the choice is disabled
 with its reason.
 
-**`radeStatus` 1, 2 and 3** (per-slice RADE reception): the client shows the
+**`radeStatus` 1 to 4** (per-slice digital voice reception): the client shows the
 RADE decoder's sync and frequency offset as the desktop's VFO flag does
 (section 7.1, "The RADE status"). A peer that declares it at minor 11 is
 sent `radeStatusVersion` (section 6.3) and each slice's `radeSynced` and
@@ -859,8 +859,10 @@ built for, with none of them. The station does not declare it. The
 desktop's remote window declares it too: its VFO flag and RADE applet show
 the Core's sync, SNR and offset as a local window's do, and it keeps the
 last offset for each fresh SNR, since the Core sends the offset only when
-it moves. The desktop declares version 3 to receive alternate waveform
-hints and the detected mode and to select a receive policy. The phone can
+it moves. Version 3 adds alternate waveform hints, the detected mode and
+the choice of a receive policy. Version 4 adds the last station's grid
+square, the callsign notice and which MONDRIAN model runs, for NORA V2,
+PACE V1 and MONDRIAN. The desktop declares version 4. The phone can
 continue to request version 1.
 
 **`alexLpf` 1** (R-R3-46, R-R3-49): the client shows which Alex-1 low-pass
@@ -1405,7 +1407,7 @@ table.
 | `stationTciSettingsVersion` | 1 |
 | `adcAttenuatorVersion` | 1 |
 | `paProfileVersion` | 1 |
-| `radeStatusVersion` | 3 |
+| `radeStatusVersion` | 4 |
 | `txInhibitReasonVersion` | 1 |
 | `paTransmitBandVersion` | 1 |
 | `sliceAccessVersion` | 3 |
@@ -1800,7 +1802,9 @@ When a feature is off, its version is 0:
   every `slice:<id>` carries `radeSynced` and `radeFreqOffsetHz` (section
   7.1, "The RADE status"). Version 2 adds `radeVersionHint` only for a peer
   declaring version 2 or higher. Version 3 adds `radeReceivePolicy` and
-  `radeDetectedMode` for peers declaring version 3 or higher.
+  `radeDetectedMode` for peers declaring version 3 or higher. Version 4 adds
+  `lastDigitalVoiceGrid`, `digitalVoiceNotice` and `mondrianLite` for peers
+  declaring version 4 or higher.
   A peer that did not declare the feature is sent
   neither this entry nor the properties. An app on a Core that sends no
   entry shows the RADE row from `snrDb` alone, as it did before.
@@ -3555,7 +3559,7 @@ resume below 250 ms remains independent of warning presentation.
 | 4 | `ownerKind` | `utf8` | outbound |  |
 | 5 | `ownerAway` | `bool` | outbound |  |
 | 6 | `frequency` | `f64` | outbound |  |
-| 7 | `dspMode` | `enum` | outbound | 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 |
+| 7 | `dspMode` | `enum` | outbound | 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 |
 | 8 | `filterLow` | `i64` | outbound |  |
 | 9 | `filterHigh` | `i64` | outbound |  |
 | 10 | `txSlice` | `bool` | outbound |  |
@@ -3563,13 +3567,13 @@ resume below 250 ms remains independent of warning presentation.
 | 12 | `streamIndex` | `i64` | outbound |  |
 | 13 | `psPaused` | `bool` | outbound |  |
 
-**SliceModel** (176 properties)
+**SliceModel** (179 properties)
 
 | Ordinal | Property | Wire kind | Direction | Enum values |
 | --- | --- | --- | --- | --- |
 | 0 | `outputRoute` | `enum` | bidirectional | 0, 1 |
 | 1 | `frequency` | `f64` | bidirectional |  |
-| 2 | `dspMode` | `enum` | bidirectional | 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 |
+| 2 | `dspMode` | `enum` | bidirectional | 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 |
 | 3 | `filterLow` | `i64` | bidirectional |  |
 | 4 | `filterHigh` | `i64` | bidirectional |  |
 | 5 | `agcMode` | `enum` | bidirectional | 0, 1, 2, 3, 4, 5 |
@@ -3743,6 +3747,9 @@ resume below 250 ms remains independent of warning presentation.
 | 173 | `apfType` | `i64` | bidirectional |  |
 | 174 | `apfBandwidthHz` | `i64` | bidirectional |  |
 | 175 | `apfGain` | `i64` | bidirectional |  |
+| 176 | `lastDigitalVoiceGrid` | `utf8` | outbound |  |
+| 177 | `digitalVoiceNotice` | `utf8` | outbound |  |
+| 178 | `mondrianLite` | `bool` | outbound |  |
 
 **SpotSourceHost** (13 properties)
 
@@ -4366,7 +4373,9 @@ Notes on the keys:
   frequency offset in Hz, below ("The RADE status"). Sent only to a peer
   that declared `radeStatus` 1 or higher. Version 2 adds the read-only
   alternate waveform suggestion `radeVersionHint`. Version 3 adds the
-  writable `radeReceivePolicy` and read-only `radeDetectedMode`.
+  writable `radeReceivePolicy` and read-only `radeDetectedMode`. Version 4
+  adds the read-only `lastDigitalVoiceGrid`, `digitalVoiceNotice` and
+  `mondrianLite`, declared last in `SliceModel`.
 - **`slice:<id>` RADE reason.** `radeReason` (utf8, outbound, no WRITE,
   declared after `radeFreqOffsetHz` in `SliceModel`; `radeReasonVersion` 1) is why the slice is
   in RADE with no working RADE decoder, empty when it has one or is not in
@@ -5685,7 +5694,10 @@ orientation setting; bearing 0 is the radar's north.
 
 #### The RADE status (`radeSynced`, `radeFreqOffsetHz`)
 
-`radeStatusVersion` 1. While a slice is in RADE (`dspMode` `RADE_U`,
+`radeStatusVersion` 1. A slice in NORA V2, PACE V1 or MONDRIAN (`dspMode`
+`NORA2`, `PACE` or `MONDRIAN`) uses the same fields as one in RADE:
+`radeSynced`, `radeFreqOffsetHz`, `snrDb`, `lastRadeRxCallsign` and
+`radeReason`, under the same names. While a slice is in RADE (`dspMode` `RADE_U`,
 `RADE_L`, `RADE2_U` or `RADE2_L`) the desktop's VFO flag shows one RADE row built from the RADE
 decoder: the last speaker's callsign (or "RADE"), a sync dot, the SNR and
 the frequency offset (`VfoWidget::setRadeSynced`, `setRadeSnrLabel`,
@@ -5718,8 +5730,21 @@ desktop's flag reads (`RadeChannel::syncChanged` and
   receiving and unlocked. Nonzero values require RADE mode and a Core
   offering V2. A mode change resets the policy unless the same write
   supplies a new one. The policy does not retune the dial or select TX.
+  In NORA V2, PACE V1 and MONDRIAN it is 0, and any other value is refused:
+  "NORA V2 has one version and always uses USB."
 - **`radeDetectedMode`** (utf8, version 3). The detected receive mode
   (`RADE-U`, `RADE-L`, `RADE2-U` or `RADE2-L`), or empty without a lock.
+  Always empty in NORA V2, PACE V1 and MONDRIAN.
+- **`lastDigitalVoiceGrid`** (utf8, version 4). The grid square of the
+  station `lastRadeRxCallsign` names, when NORA V2, PACE V1 or MONDRIAN gave
+  one; otherwise empty. It can follow the callsign later. Both are cleared
+  when the next signal starts, and with the callsign everywhere else.
+- **`digitalVoiceNotice`** (utf8, version 4). What to know about sending in
+  the slice's mode, for example "NORA V2 cannot send your callsign."; empty
+  when there is nothing, and in every other mode. Transmitting still works.
+- **`mondrianLite`** (bool, version 4). True while the slice is in MONDRIAN
+  and the Core runs its small model there. The signal on the air is the
+  same. False until a model is open and in every other mode.
 - **Read-only telemetry.** A write to any field above except
   `radeReceivePolicy` is refused as any outbound property is
   ("The Core sets this itself; it cannot be changed from here.").
@@ -5727,8 +5752,9 @@ desktop's flag reads (`RadeChannel::syncChanged` and
   reports (each value it reports is one the desktop's flag repaints for),
   in the same `delta` as `snrDb` when they change together.
 - **Who gets them.** Only a peer at agreed minor 11 whose hello declared
-  `radeStatus` 1 or higher, with hints restricted to version 2 or higher
-  and receive selection and detection restricted to version 3 or higher.
+  `radeStatus` 1 or higher, with hints restricted to version 2 or higher,
+  receive selection and detection to version 3 or higher, and the grid
+  square, notice and MONDRIAN model to version 4 or higher.
   Its `SliceModel` schema, its slice snapshots and its
   deltas carry the fields. Every other peer's carry none of them, and a
   delta that would carry only these is not sent to them.
@@ -6329,7 +6355,7 @@ app detects each by its presence, as it does `board`'s `transmit`,
 
 | Key | Holds |
 | --- | --- |
-| `modes` | `[{id, label, sideband}]`: the 17 modes, or 19 when `radeV2Enabled` is true, in `id` order, `id` the slice's `dspMode` value 0 to 18 (without 14 and 15, RADE V2, when it is false, so an `id` is not always the entry's place in the list), `label` its name (`LSB`, `USB`, ..., `RADE-U`, `RADE-L`, `RADE2-U` and `RADE2-L` when on, then `NORA2`, `PACE` and `MONDRIAN`), `sideband` `lower`, `upper` or `both`. `NORA2`, `PACE` and `MONDRIAN` (ids 16 to 18) are the NORA V2, PACE V1 and MONDRIAN digital voice modes, always `upper`; a Core from before them ends the list at 15 |
+| `modes` | `[{id, label, sideband}]`: the 17 modes, or 19 when `radeV2Enabled` is true, in `id` order, `id` the slice's `dspMode` value 0 to 18 (without 14 and 15, RADE V2, when it is false, so an `id` is not always the entry's place in the list), `label` its name (`LSB`, `USB`, ..., `RADE-U`, `RADE-L`, `RADE2-U` and `RADE2-L` when on, then `NORA2`, `PACE` and `MONDRIAN`), `sideband` `lower`, `upper` or `both`. `NORA2`, `PACE` and `MONDRIAN` (ids 16 to 18) are the NORA V2, PACE V1 and MONDRIAN digital voice modes, always `upper`; a Core from before them ends the list at 15. A client offers those three only when the list has their `id`, and otherwise shows them disabled with "Update the Core to use NORA V2." (or the mode's name). A client that does not know an `id` here, or in a slice's `dspMode`, ignores it and keeps its session |
 | `radeV2Enabled` | Boolean: true when the Core has the experimental RADE V2 modes turned on (its `NEREUS_ENABLE_RADE_V2` is 1). When it is false the `modes` list and `filterPresets` leave out `RADE2-U` and `RADE2-L`. A client offers the modes only on an explicit true; a Core that sends no key is read as false |
 | `filterPresets` | `{<mode label>: [{slot, label, lowHz, highHz}]}`: each mode's presets from the Core's store, slot 0 first (`F1`), edges signed as a slice's `filterLow` and `filterHigh`; a mode has 1 to 10 |
 | `tuneSteps` | `[{hz, label}]`: the step list, smallest first, as the slice's `stepHz` takes it; `label` like `500 Hz`, `1 kHz`, `2.5 kHz`, `1 MHz` |

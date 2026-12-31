@@ -6,6 +6,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31: slice lastDigitalVoiceGrid, digitalVoiceNotice and
+//               mondrianLite, gated on radeStatus 4 (R-DV-10, R-DV-17).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: Pulsed TUNE: transmit's six properties, gated on pulsedTune.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: PA gain calibration: radio's paGainCalibration.
@@ -560,6 +563,10 @@ const MirrorPolicy::Entry kEntries[] = {
     { "SliceModel", "radeVersionHint", MirrorDirection::Outbound },
     { "SliceModel", "radeReceivePolicy", MirrorDirection::Bidirectional },
     { "SliceModel", "radeDetectedMode", MirrorDirection::Outbound },
+    // Version 4: what NORA V2, PACE V1 and MONDRIAN add, read-only.
+    { "SliceModel", "lastDigitalVoiceGrid", MirrorDirection::Outbound },
+    { "SliceModel", "digitalVoiceNotice", MirrorDirection::Outbound },
+    { "SliceModel", "mondrianLite", MirrorDirection::Outbound },
     // RADE reason (radeReasonVersion 1): why the slice is in RADE with no
     // working decoder, read-only; only to a peer that declared radeReason
     // (StationServer::fitPeerOnlyProperties).
@@ -1544,6 +1551,9 @@ const QList<MirrorPolicy::FeatureGate>& MirrorPolicy::featureGates()
         {"SliceModel", "radeVersionHint", "radeStatus", 2},
         {"SliceModel", "radeReceivePolicy", "radeStatus", 3},
         {"SliceModel", "radeDetectedMode", "radeStatus", 3},
+        {"SliceModel", "lastDigitalVoiceGrid", "radeStatus", 4},
+        {"SliceModel", "digitalVoiceNotice", "radeStatus", 4},
+        {"SliceModel", "mondrianLite", "radeStatus", 4},
         // RADE reason (radeReasonVersion 1): why each RADE slice has no
         // working decoder, to a peer that declared radeReason 1
         // (StationServer::fitPeerOnlyProperties).

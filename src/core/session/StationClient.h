@@ -208,6 +208,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31: coreOffersMode (R-DV-10).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: PA gain calibration run by the Core for this window.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-21: Receive plugins phase 2: rxPluginsAvailable and
@@ -527,6 +529,7 @@
 //                 AI-assisted via xAI Grok.
 // =================================================================
 
+#include "core/WdspTypes.h"
 #include "core/NereusCoreExport.h"
 #include <QAbstractSocket>
 #include <QByteArray>
@@ -1068,6 +1071,12 @@ public:
     /// The station's descriptor as applied. Default-constructed before the
     /// capability exchange.
     const StationCapabilities& capabilities() const { return m_capabilities; }
+    /// Whether the Core's catalogue lists `mode`. False for NORA V2, PACE V1
+    /// and MONDRIAN on a Core from before them, and until its catalogue
+    /// arrives; a screen then disables the choice with
+    /// digitalVoiceNeedsCoreUpdate(). RADE V2 also needs the catalogue's
+    /// radeV2Enabled. RadioModel::coreModesChanged() says when to ask again.
+    bool coreOffersMode(DSPMode mode) const;
     /// The Core catalogue's advertised audio bitrates; absent until its JSON
     /// arrives, empty if it carries no audio table. No local measured table.
     const std::optional<QList<int>>& audioOpusBitrates() const { return m_audioOpusBitrates; }

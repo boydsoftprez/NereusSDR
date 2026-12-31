@@ -2381,6 +2381,10 @@ private slots:
         QTest::addColumn<bool>("newLineDelivers");
         QTest::newRow("AM holds, then cuts")
             << static_cast<int>(DSPMode::AM) << true << false << false;
+        // R-DV-09: an encoded signal is not silent when the voice is, so it
+        // is held as RADE's is (tst_starvation_policy has every mode).
+        QTest::newRow("NORA V2 holds, then cuts")
+            << static_cast<int>(DSPMode::NORA2) << true << false << false;
         QTest::newRow("USB stays keyed, then cuts")
             << static_cast<int>(DSPMode::USB) << false << false << false;
         QTest::newRow("AM, media dropped while held, the new line never delivers")
@@ -2419,6 +2423,10 @@ private slots:
         h.connectSession();
         QTRY_VERIFY_WITH_TIMEOUT(daemonMedia.micReceiver() != nullptr, 5000);
         QTRY_VERIFY(h.client.capabilities().txPermitted);
+        // Its model opens in the background; a key before that is refused.
+        if (isNeuralVoiceDspMode(static_cast<DSPMode>(mode))) {
+            QTRY_VERIFY_WITH_TIMEOUT(h.station.voiceModeReady(h.sliceA), 30000);
+        }
         RemoteMicReceiver* const receiver = daemonMedia.micReceiver();
         QSignalSpy stopped(&h.station, &RadioModel::transmitStopped);
         QSignalSpy starved(receiver, &RemoteMicReceiver::starved);
@@ -2551,7 +2559,7 @@ private slots:
             QVERIFY(droppedMs < stoppedMs);
         }
         if (holds) {
-            QVERIFY2(heldMs >= 0, "AM was not held");
+            QVERIFY2(heldMs >= 0, "the RF was not held");
             QVERIFY2(heldMs - lastPacketMs <= 300,
                      qPrintable(QString::number(heldMs - lastPacketMs)));
             QVERIFY(heldMs < stoppedMs);

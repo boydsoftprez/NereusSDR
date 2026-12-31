@@ -216,7 +216,8 @@ offer 16 modes by default, including **RADE2-U** and **RADE2-L**. Older Cores
 or those with RADE2 disabled offer 14. The Core also knows three more digital
 voice modes, **NORA2**, **PACE** and **MONDRIAN**, which the desktop's lists do
 not offer yet. A slice in one plays the station's voice, never the raw signal,
-and is silent when there is no station. It transmits silence. If its model file
+and is silent when there is no station. A desktop older than the Core shows
+such a slice in the mode it had before, so update both. If its model file
 is missing or damaged, the slice says so and stays silent. On desktop, [RADE Auto](15-rade-freedv.md#listen-with-rade-auto-on-desktop)
 searches for the receive version and sideband at the current dial. Check
 **Transmit** in the RADE panel before replying.

@@ -1,6 +1,10 @@
 // 2026-09-27: validate transmit-region writes and shared confirmations.
 // J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // Modification history (NereusSDR):
+//   2026-12-31 - radeStatusVersion 4: the grid square, notice and model of a
+//                slice in NORA V2, PACE V1 or MONDRIAN; a RADE receive choice
+//                is refused for them (R-DV-10, R-DV-17). J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-28 - A device that let go and pressed again while the Core was
 //                held up past the transmit cut keys again
 //                (finishTransmitCutOnMain). J.J. Boyd (KG4VCF), AI-assisted
@@ -1967,6 +1971,9 @@ constexpr PeerOnlyProperty kPeerOnlyProperties[] = {
     {"SliceModel", "slice:", true, "radeVersionHint", "radeStatus", false, 2},
     {"SliceModel", "slice:", true, "radeReceivePolicy", "radeStatus", false, 3},
     {"SliceModel", "slice:", true, "radeDetectedMode", "radeStatus", false, 3},
+    {"SliceModel", "slice:", true, "lastDigitalVoiceGrid", "radeStatus", false, 4},
+    {"SliceModel", "slice:", true, "digitalVoiceNotice", "radeStatus", false, 4},
+    {"SliceModel", "slice:", true, "mondrianLite", "radeStatus", false, 4},
     // Why a RADE slice has no working decoder (radeReasonVersion 1).
     {"SliceModel", "slice:", true, "radeReason", "radeReason"},
     // When each slice's RX meter readings were measured (rxMeterStampsVersion 1).
@@ -9746,6 +9753,10 @@ QList<SessionPropertyResult> StationServer::applyPropertyWrite(
             } else if ((direct || resets)
                        && (m_radioModel->isTransmitting() || m_radioModel->stationOnAirRefusal(nullptr))) {
                 refusals.insert(update.name, QStringLiteral("Finish transmitting before changing RADE reception."));
+            } else if (policy && isNeuralVoiceDspMode(slice->dspMode())) {
+                refusals.insert(update.name,
+                                QStringLiteral("%1 has one version and always uses USB.")
+                                    .arg(digitalVoiceDisplayName(slice->dspMode())));
             } else if (policy && (!m_radioModel->radeV2Enabled() || !isRadeDspMode(slice->dspMode()))) {
                 refusals.insert(update.name, QStringLiteral("Select RADE on a Core with RADE V2 enabled first."));
             }
@@ -16717,8 +16728,12 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
             // RADE status: each slice's radeSynced and radeFreqOffsetHz,
             // for a peer that declared radeStatus 1.
             if (peerGetsFeatureProperties(transport, QByteArrayLiteral("radeStatus"))) {
-                caps.radeStatusVersion = peerDeclares(transport, QByteArrayLiteral("radeStatus"), 3)
-                    ? 3 : (peerDeclares(transport, QByteArrayLiteral("radeStatus"), 2) ? 2 : 1);
+                caps.radeStatusVersion = 4;
+                while (caps.radeStatusVersion > 1
+                       && !peerDeclares(transport, QByteArrayLiteral("radeStatus"),
+                                        caps.radeStatusVersion)) {
+                    --caps.radeStatusVersion;
+                }
             }
             // PA on-air gate re-review, Important C: radio's paTransmitBand,
             // for a peer that declared paTransmitBand 1.

@@ -13,6 +13,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31 - mondrianLite; lastDigitalVoiceGrid and digitalVoiceNotice
+//                go to remote apps (R-DV-10, R-DV-17). J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-31 - digitalVoiceNotice (R-DV-10). J.J. Boyd (KG4VCF), AI-assisted
 //                via Anthropic Claude Code.
 //   2026-12-25 - The automatic notch's Taps, Delay, Gain, Leak and Position
@@ -905,6 +908,14 @@ private:
     Q_PROPERTY(int apfType READ apfType WRITE setApfType NOTIFY apfTypeChanged)
     Q_PROPERTY(int apfBandwidthHz READ apfBandwidthHz WRITE setApfBandwidthHz NOTIFY apfBandwidthHzChanged)
     Q_PROPERTY(int apfGain READ apfGain WRITE setApfGain NOTIFY apfGainChanged)
+    // NORA V2, PACE V1 and MONDRIAN: the last station's grid square, what to
+    // know about sending, and whether the small MONDRIAN model runs. RADE
+    // status 4: outbound, no WRITE, only to a peer that declared radeStatus 4.
+    // Appended after every earlier property so each keeps its wire ordinal.
+    Q_PROPERTY(QString lastDigitalVoiceGrid READ lastDigitalVoiceGrid
+               NOTIFY lastDigitalVoiceGridChanged)
+    Q_PROPERTY(QString digitalVoiceNotice READ digitalVoiceNotice NOTIFY digitalVoiceNoticeChanged)
+    Q_PROPERTY(bool mondrianLite READ mondrianLite NOTIFY mondrianLiteChanged)
 
 public:
     // Receive-layout admission bounds: general receive defaults, not a
@@ -1950,16 +1961,22 @@ public:
     void setLastRadeRxCallsign(const QString& callsign);
 
     // R-DV-06: the grid square of the station lastRadeRxCallsign names, when
-    // NORA V2, PACE V1 or MONDRIAN gave one; empty otherwise. Read only: the
-    // Core's RadioModel sets it. Not a Q_PROPERTY yet: those all go to remote
-    // apps, which need a new link version for it.
+    // NORA V2, PACE V1 or MONDRIAN gave one; empty otherwise. The Core's
+    // RadioModel sets it, in a remote window the Core's value as mirrored;
+    // so for the two below.
     QString lastDigitalVoiceGrid() const { return m_lastDigitalVoiceGrid; }
+    void setLastDigitalVoiceGrid(const QString& grid);
 
     // What the operator should know about sending in NORA V2, PACE V1 or
     // MONDRIAN: "NORA V2 cannot send your callsign." when that is so, empty
-    // otherwise. Read only: the Core's RadioModel sets it. Not a Q_PROPERTY
-    // yet, as above.
+    // otherwise.
     QString digitalVoiceNotice() const { return m_digitalVoiceNotice; }
+    void setDigitalVoiceNotice(const QString& notice);
+
+    // R-DV-17: the slice is in MONDRIAN and its small model is the one open.
+    // False while a model opens.
+    bool mondrianLite() const { return m_mondrianLite; }
+    void setMondrianLite(bool lite);
 
 public slots:
     // Phase 3P-I-a T13 — refresh cached antenna values from AlexController
@@ -2192,6 +2209,7 @@ signals:
     void lastRadeRxCallsignChanged(const QString& callsign);
     void lastDigitalVoiceGridChanged(const QString& grid);
     void digitalVoiceNoticeChanged(const QString& notice);
+    void mondrianLiteChanged(bool lite);
 
 private:
     friend class RadioModel;
@@ -2506,9 +2524,8 @@ private:
     // flag does not redraw on every EOO repeat decode of the same call.
     QString m_lastRadeRxCallsign;
     QString m_lastDigitalVoiceGrid;
-    void setLastDigitalVoiceGrid(const QString& grid);
     QString m_digitalVoiceNotice;
-    void setDigitalVoiceNotice(const QString& notice);
+    bool m_mondrianLite{false};
 
     // ── 2026-05-12 bench: RADE idle-clear timer ──────────────────────
     //

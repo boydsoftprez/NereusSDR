@@ -10745,6 +10745,14 @@ nereus_add_test(tst_rade_reason_link
     fakes/LoopbackTransport.cpp
     EXTRA_LABELS session)
 target_compile_definitions(tst_rade_reason_link PRIVATE NEREUS_BUILD_TESTS)
+# R-DV-10, R-DV-17: NORA V2, PACE V1 and MONDRIAN between a Core and its
+# apps, older ones on either end included.
+nereus_add_test(tst_digital_voice_link
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS session)
+target_compile_definitions(tst_digital_voice_link PRIVATE NEREUS_BUILD_TESTS
+    NEREUSSDR_VERSION="${PROJECT_VERSION}"
+    NEREUS_VOICE_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data/voice")
 # RX meter stamps: the Core stamps each slice's RX meter readings with its
 # lane's read time, only a peer that declared rxMeterStamps 1 is sent the
 # stamp, and a remote window holds the readings until their audio plays.

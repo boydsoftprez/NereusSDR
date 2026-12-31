@@ -28,6 +28,10 @@
   go, the radio stays keyed until your last word and the end of the
   transmission are out, for at most two seconds in PACE V1 and one second in
   the others. A key pressed before the mode is ready is refused and says why.
+- **Update your desktops with the Core.** A desktop from before these modes
+  keeps working with an updated Core, but shows a slice in one of them in the
+  mode it had before. The phone app shows and chooses them, without the row
+  for the signal and callsign.
 
 ## [2026.12.3] - 2026-12-28
 

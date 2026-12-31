@@ -9,6 +9,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31: radeStatus 4: the grid square, notice and model of a slice in
+//               NORA V2, PACE V1 or MONDRIAN, and the modes the Core's
+//               catalogue lists (R-DV-10, R-DV-17).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-27: A stop the Core made of this window's key is told in its
 //               words. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
 //               Code.
@@ -1180,7 +1184,9 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     // offset (radeStatusVersion 1), as a local window's flag does.
     // Version 2 also takes the Core's per-slice alternate version suggestion.
     // Version 3 carries receive selection and the detected receive mode.
-    m_declaredFeatures.insert(QByteArrayLiteral("radeStatus"), 3);
+    // Version 4 carries the grid square, the callsign notice and which
+    // MONDRIAN model runs, for NORA V2, PACE V1 and MONDRIAN.
+    m_declaredFeatures.insert(QByteArrayLiteral("radeStatus"), 4);
     // RADE reason: the VFO flag's RADE row says why the Core's RADE slice
     // has no working decoder (radeReasonVersion 1), as a local window's does.
     m_declaredFeatures.insert(QByteArrayLiteral("radeReason"), 1);
@@ -2603,6 +2609,7 @@ void StationClient::attachTransport(SessionTransport* transport, const QString& 
     if (m_radioModel) {
         m_radioModel->setStationRadeAutoEnabled(false);
         m_radioModel->setStationRadeV2Enabled(false);
+        m_radioModel->setStationModes(std::nullopt);
     }
     m_capabilities.radioSpeakerVersion = 0;
     m_capabilities.coreSpeakerVersion = 0;
@@ -2848,6 +2855,7 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
     if (m_radioModel) {
         m_radioModel->setStationRadeAutoEnabled(false);
         m_radioModel->setStationRadeV2Enabled(false);
+        m_radioModel->setStationModes(std::nullopt);
     }
     m_capabilities.radioAntennaRowsVersion = 0;
     m_capabilities.band2mVersion = 0;
@@ -5212,7 +5220,23 @@ void StationClient::handleRadeCatalogue(const QList<MirrorUpdate>& updates)
         // Older catalogues can list IDs 14/15 without implementing this gate.
         // Only an explicit boolean true is authority to offer new V2 choices.
         m_radioModel->setStationRadeV2Enabled(enabled.isBool() && enabled.toBool());
+        // Looked up by id: a mode's place in the list is not its number.
+        const QJsonValue listed = document.object().value(QStringLiteral("modes"));
+        std::optional<QSet<int>> modes;
+        if (listed.isArray()) {
+            modes.emplace();
+            for (const QJsonValue& entry : listed.toArray()) {
+                const int id = entry.toObject().value(QStringLiteral("id")).toInt(-1);
+                if (id >= 0) { modes->insert(id); }
+            }
+        }
+        m_radioModel->setStationModes(modes);
     }
+}
+
+bool StationClient::coreOffersMode(DSPMode mode) const
+{
+    return !m_radioModel.isNull() && m_radioModel->coreOffersMode(mode);
 }
 
 void StationClient::handleAudioCatalogue(const QList<MirrorUpdate>& updates)
@@ -5294,6 +5318,13 @@ void StationClient::handleObjectCreate(const SessionMessage& message)
         if (m_capabilities.radeStatusVersion < 2) {
             slice->setRadeVersionHint({});
         }
+    }
+    if (auto* slice = qobject_cast<SliceModel*>(target);
+        slice && m_capabilities.radeStatusVersion < 4) {
+        InboundGuard guard(m_applyingInbound);
+        slice->setLastDigitalVoiceGrid({});
+        slice->setDigitalVoiceNotice({});
+        slice->setMondrianLite(false);
     }
     // Likewise the automatic notch's tuning: an older Core runs the values
     // WDSP starts with, so a reused slice shows those.
@@ -6223,6 +6254,19 @@ bool StationClient::applyClientOnlyProperty(QObject* target, const QByteArray& c
     }
     if (propertyName == "radeDetectedMode") {
         slice->setRadeDetectedMode(native.toString());
+        return true;
+    }
+    // Version 4.
+    if (propertyName == "lastDigitalVoiceGrid") {
+        slice->setLastDigitalVoiceGrid(native.toString());
+        return true;
+    }
+    if (propertyName == "digitalVoiceNotice") {
+        slice->setDigitalVoiceNotice(native.toString());
+        return true;
+    }
+    if (propertyName == "mondrianLite") {
+        slice->setMondrianLite(native.toBool());
         return true;
     }
     // radeReasonVersion 1: why the Core's RADE slice has no working decoder.

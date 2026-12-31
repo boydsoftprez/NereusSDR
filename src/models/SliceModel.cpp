@@ -685,6 +685,8 @@ void SliceModel::applyRadeModeChange(DSPMode oldMode, DSPMode newMode)
         if (!currentMode()) { return; }
         setDigitalVoiceNotice({});
         if (!currentMode()) { return; }
+        setMondrianLite(false);
+        if (!currentMode()) { return; }
     }
     // The same two cases end the old decoder (it is destroyed below),
     // and the VFO flag drops its sync dot (VfoWidget::setRadeActive):
@@ -814,6 +816,13 @@ void SliceModel::setDspMode(DSPMode mode)
         const auto* radio = qobject_cast<RadioModel*>(parent());
         if (!(radio ? radio->radeV2Enabled() : RadeV2Feature::enabled())) {
             qCWarning(lcDsp) << "Experimental RADE V2 mode is unavailable on the Core";
+            return;
+        }
+    }
+    if (isNeuralVoiceDspMode(mode) && !(m_stationApplyProbe && m_stationApplyProbe())) {
+        const auto* radio = qobject_cast<RadioModel*>(parent());
+        if (radio && !radio->coreOffersMode(mode)) {
+            qCWarning(lcDsp) << digitalVoiceNeedsCoreUpdate(mode);
             return;
         }
     }
@@ -5231,6 +5240,15 @@ void SliceModel::setDigitalVoiceNotice(const QString& notice)
     }
     m_digitalVoiceNotice = notice;
     emit digitalVoiceNoticeChanged(notice);
+}
+
+void SliceModel::setMondrianLite(bool lite)
+{
+    if (m_mondrianLite == lite) {
+        return;
+    }
+    m_mondrianLite = lite;
+    emit mondrianLiteChanged(lite);
 }
 
 void SliceModel::loadFromSettings()
