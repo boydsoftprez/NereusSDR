@@ -23,6 +23,7 @@
 //               Claude Code (Roundtable plan Task 10).
 // =================================================================
 
+#include "core/WdspTypes.h"
 #include "core/roundtable/RoundtableWire.h"
 #include "core/security/StationIdentity.h"
 
@@ -50,6 +51,11 @@ const QSet<QString> kExtraKeys{
     QStringLiteral("station-presence-key-station"),
     QStringLiteral("server-station-room-extra-keys"),
     QStringLiteral("server-station-welcome-extra-limits"),
+    // A `voice` out of form counts as not sent: the message decodes and the
+    // key is dropped (wire spec 5.2).
+    QStringLiteral("station-presence-voice-not-sent"),
+    QStringLiteral("station-presence-voice-not-sent-2"),
+    QStringLiteral("server-station-room-voice-not-sent"),
 };
 
 // A number written with an exponent (the reading below holds no string
@@ -111,6 +117,7 @@ QList<RoundtableSliceState> slicesOf(const QJsonArray& array)
         slice.mode = s.value(QStringLiteral("mode")).toString();
         slice.filterHz = s.value(QStringLiteral("filterHz")).toInt();
         slice.keyed = s.value(QStringLiteral("keyed")).toBool();
+        slice.voice = s.value(QStringLiteral("voice")).toString();
         slices.append(slice);
     }
     return slices;
@@ -253,6 +260,7 @@ private slots:
     void callsignGridModeAndBandRules();
     void frequencyContextCommandsAreExplicitAndValidated();
     void historyIdsAndStatesAreBoundedAndStrict();
+    void voiceIsSentAndReadOnlyInForm();
 };
 
 void TstRoundtableWire::controlFixtures_data()
@@ -358,6 +366,57 @@ void TstRoundtableWire::everyKindHasAnAcceptedFixture()
         for (const QString& kind : it.value()) {
             QVERIFY2(accepted.contains(it.key() + QLatin1Char(':') + kind), qPrintable(it.key() + QLatin1Char(':') + kind));
         }
+    }
+}
+
+// The exact digital voice mode (R-DV-12; wire spec 5.2 `voice`): what the
+// Core sends, and the band list's stations, which no control fixture holds.
+void TstRoundtableWire::voiceIsSentAndReadOnlyInForm()
+{
+    const QString key = QStringLiteral("voice");
+    const auto sent = [&key](const QString& voice) {
+        RoundtableSliceState slice;
+        slice.hz = 14236000;
+        slice.mode = QStringLiteral("FDVU");
+        slice.filterHz = 1500;
+        slice.voice = voice;
+        const QJsonObject message = Wire::presence(QStringLiteral("KG4VCF"), QString(), true, {slice});
+        const Wire::Decoded decoded = Wire::decode(QString::fromUtf8(Wire::encode(message)),
+                                                   Wire::Direction::StationToServer);
+        const QJsonObject listed = message.value(QStringLiteral("slices")).toArray().first().toObject();
+        return decoded.ok && decoded.message == message ? listed.value(key)
+                                                        : QJsonValue(QStringLiteral("refused"));
+    };
+    for (const DSPMode mode : {DSPMode::NORA2, DSPMode::PACE, DSPMode::MONDRIAN, DSPMode::RADE_U,
+                               DSPMode::RADE2_L}) {
+        QCOMPARE(sent(digitalVoiceWireName(mode)).toString(), digitalVoiceWireName(mode));
+    }
+    for (const QString& bad : {QString(), QStringLiteral("norav2"), QStringLiteral("ABCDEFGHIJ123"),
+                               QStringLiteral("NORAV2\n"), QStringLiteral("NORA V2")}) {
+        QVERIFY2(sent(bad).isUndefined(), qPrintable(bad));
+    }
+
+    const auto stationVoice = [&key](const QString& json) {
+        const Wire::Decoded decoded = Wire::decode(
+            QStringLiteral(R"({"type":"rooms","gen":1,"rooms":[{"id":"fdvu-14236000","band":"20m",)"
+                           R"("family":"fdvu","hz":14236000,"state":"quiet","talkers":[],"members":1,)"
+                           R"("messages":0,"last":1,"folded":false,"start":null,"heard":0,"readings":[],)"
+                           R"("lastMessage":null,"ended":null,"stations":[{"ref":"k3m7q2xa","slice":0,)"
+                           R"("sourceRoom":"fdvu-14236000","hz":14236000,"family":"fdvu","callsign":"K4ABC",)"
+                           R"("nth":1,"grid":null,"keyed":false,"away":false,"joining":false,"voice":%1}]}]})")
+                .arg(json),
+            Wire::Direction::ServerToStation);
+        if (!decoded.ok) {
+            return QJsonValue(decoded.error);
+        }
+        return decoded.message.value(QStringLiteral("rooms")).toArray().first().toObject()
+            .value(QStringLiteral("stations")).toArray().first().toObject().value(key);
+    };
+    QCOMPARE(stationVoice(QStringLiteral("\"PACEV1\"")).toString(), QStringLiteral("PACEV1"));
+    for (const QString& bad : {QStringLiteral("\"\""), QStringLiteral("\"pacev1\""), QStringLiteral("7"),
+                               QStringLiteral("1e5"), QStringLiteral("null"), QStringLiteral("[\"PACEV1\"]"),
+                               QStringLiteral("{}"), QStringLiteral("\"\\ud800\"")}) {
+        QVERIFY2(stationVoice(bad).isUndefined(), qPrintable(bad + stationVoice(bad).toString()));
     }
 }
 

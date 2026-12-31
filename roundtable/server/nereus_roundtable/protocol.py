@@ -78,12 +78,20 @@ LIMIT_KEYS = (
 
 
 class OptionalField:
-    def __init__(self, check):
+    """A listed key that may be absent. `tolerant`: a value of the wrong
+    kind counts as not sent instead of being a protocol error."""
+
+    def __init__(self, check, tolerant=False):
         self.check = check
+        self.tolerant = tolerant
 
 
 def optional(check):
     return OptionalField(check)
+
+
+def tolerant(check):
+    return OptionalField(check, True)
 
 
 class ProtocolError(Exception):
@@ -109,6 +117,7 @@ _ROW_REF = re.compile(r"\A[a-z2-7]{8}\Z")
 _SID = re.compile(r"\A[a-z2-7]{26}\Z")
 _CODE = re.compile(r"\A[a-z-]{1,32}\Z")
 _ABOUT = re.compile(r"\A[A-Za-z]{1,32}\Z")
+_VOICE = re.compile(r"\A[A-Z0-9]{1,12}\Z")
 _B64URL = re.compile(r"\A[A-Za-z0-9_-]*\Z")
 
 
@@ -282,7 +291,11 @@ def _fields(raw: Dict[str, Any], fields: Fields, path: str) -> Dict[str, Any]:
     for key, kind in fields:
         if isinstance(kind, OptionalField):
             if key in raw:
-                out[key] = kind.check(raw[key], f"{path}{key}")
+                try:
+                    out[key] = kind.check(raw[key], f"{path}{key}")
+                except ProtocolError:
+                    if not kind.tolerant:
+                        raise
             continue
         if key not in raw:
             raise _bad(f"{path}{key}", "missing")
@@ -348,6 +361,10 @@ SLICE_ID = _whole(0, 255)
 HZ = _whole(1, MAX_HZ)
 FILTER_HZ = _whole(1, 1000000)
 MODE = _one_of(MODES)
+# The exact digital voice mode (5.2 `voice`). A name the server has never
+# heard of passes; anything out of form counts as not sent, so a mistake in
+# it costs a station neither its row nor its connection.
+VOICE = tolerant(_pattern(_VOICE, "a digital voice mode's name"))
 FAMILY = _one_of(FAMILIES)
 BAND = _band_or(())
 ROOM_ID = _pattern(_ROOM_ID, "a room id")
@@ -381,7 +398,10 @@ def _unique_slice_ids(raw: Dict[str, Any], out: Dict[str, Any], path: str) -> No
         raise _bad(f"{path}slices", "a slice id repeated")
 
 
-SLICE = _object([("id", SLICE_ID), ("hz", HZ), ("mode", MODE), ("filterHz", FILTER_HZ), ("keyed", BOOL)])
+SLICE = _object(
+    [("id", SLICE_ID), ("hz", HZ), ("mode", MODE), ("voice", VOICE), ("filterHz", FILTER_HZ), ("keyed", BOOL)]
+)
+
 
 def _line_text(raw: Dict[str, Any], out: Dict[str, Any], path: str) -> None:
     # As a message's: `text` is a text exactly when `state` is shown, and a
@@ -492,7 +512,7 @@ MESSAGE = _object(
 def extended(check, fields):
     def apply(raw, path):
         out = check(raw, path)
-        out.update(_fields(raw, [(key, optional(kind)) for key, kind in fields], path + "."))
+        out.update(_fields(raw, [(key, kind if isinstance(kind, OptionalField) else optional(kind)) for key, kind in fields], path + "."))
         return out
     return apply
 
@@ -503,10 +523,11 @@ STATION_PRESENCE = _object([
     ("ref", ROW_REF), ("slice", SLICE_ID), ("sourceRoom", ROOM_ID),
     ("hz", HZ), ("family", FAMILY), ("callsign", CALLSIGN), ("nth", NTH),
     ("grid", _or_null(GRID)), ("keyed", BOOL), ("away", BOOL), ("joining", BOOL),
+    ("voice", VOICE),
 ])
 SUMMARY = extended(SUMMARY, [("stations", _array(STATION_PRESENCE))])
-MEMBER = extended(MEMBER, [("hz", HZ), ("sourceRoom", ROOM_ID), ("slice", SLICE_ID), ("bearingDeg", BEARING)])
-TALKER = extended(TALKER, [("hz", _or_null(HZ)), ("grid", _or_null(GRID)), ("sourceRoom", ROOM_ID)])
+MEMBER = extended(MEMBER, [("hz", HZ), ("sourceRoom", ROOM_ID), ("slice", SLICE_ID), ("bearingDeg", BEARING), ("voice", VOICE)])
+TALKER = extended(TALKER, [("hz", _or_null(HZ)), ("grid", _or_null(GRID)), ("sourceRoom", ROOM_ID), ("voice", VOICE)])
 # Rebuild only the nested talker decoder, preserving all v1 turn fields.
 TURN = _object([
     ("id", ID), ("kind", TURN_KIND), ("talkers", _array(TALKER)),

@@ -37,6 +37,10 @@
 - **NORA V2, PACE V1 and MONDRIAN in the logbook:** a contact is logged as
   digital voice, and an empty comment is filled with the mode's name. You can
   change it before you log the contact.
+- **Roundtable knows your exact digital voice mode.** Your station shares
+  whether it is in RADE V1, RADE V2, NORA V2, PACE V1 or MONDRIAN, and all of
+  them on one frequency and sideband share one group. Older apps and servers
+  keep working without the mode's name.
 - **The RADE panel is now called Digital Voice** and serves all five modes. It
   stays where you put it. **Transmit** lists every mode, **Last RX** shows the
   callsign and grid square, and a line says when a mode cannot send your

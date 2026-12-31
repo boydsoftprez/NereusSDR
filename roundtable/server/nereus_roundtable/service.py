@@ -823,8 +823,8 @@ class Service:
     def _presence_fingerprint(room: Room, stations: List[Dict[str, Any]]) -> Any:
         # Keyed/RF state uses the existing band pacing. Exact identity,
         # tuning, consent/removal and away state must be visible at once.
-        fields = ("ref", "slice", "sourceRoom", "hz", "family", "callsign", "nth", "grid", "away", "joining")
-        return (room.live, tuple(tuple(p[key] for key in fields)
+        fields = ("ref", "slice", "sourceRoom", "hz", "family", "callsign", "nth", "grid", "away", "joining", "voice")
+        return (room.live, tuple(tuple(p.get(key) for key in fields)
                                 for p in sorted(stations, key=lambda p: (p["ref"], p["slice"]))))
 
     def _ensure_frequency_directory(self) -> None:

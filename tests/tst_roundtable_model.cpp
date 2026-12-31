@@ -444,6 +444,53 @@ private slots:
         QCOMPARE(compact(p.remote.room(kRoom)), compact(p.local.room(kRoom)));
     }
 
+    // R-DV-12: the exact mode in a member, a talker and the band list's
+    // stations reaches a window, changes there, and goes when it is not sent.
+    void theExactModeReachesAWindow()
+    {
+        const QString key = QStringLiteral("voice");
+        Placements p;
+        QJsonObject talker{{QStringLiteral("ref"), QStringLiteral("a/1")},
+                           {QStringLiteral("callsign"), QStringLiteral("W1AW")},
+                           {key, QStringLiteral("NORAV2")}};
+        QJsonObject open = turn(11, 900, QJsonValue::Null, QJsonArray{});
+        open.insert(QStringLiteral("talkers"), QJsonArray{talker});
+        QJsonObject row = member(QStringLiteral("a/1"), QStringLiteral("W1AW"), reading(-73.5, 1000));
+        row.insert(key, QStringLiteral("NORAV2"));
+        QJsonObject full = roomFull();
+        full.insert(QStringLiteral("members"), QJsonArray{row});
+        full.insert(QStringLiteral("now"), QJsonArray{open});
+        QJsonObject rooms = roomsFull();
+        QJsonObject listed = summary(kRoom, QStringLiteral("usb"), 14200000, 1);
+        listed.insert(QStringLiteral("stations"), QJsonArray{talker});
+        rooms.insert(QStringLiteral("rooms"), QJsonArray{listed});
+        emit p.client.roomsReceived(rooms);
+        emit p.client.roomReceived(full);
+        p.carry();
+        const auto memberVoice = [&p, &key] {
+            return p.remote.room(kRoom).value(QStringLiteral("members")).toArray().first().toObject().value(key);
+        };
+        QCOMPARE(memberVoice().toString(), QStringLiteral("NORAV2"));
+        QCOMPARE(p.remote.room(kRoom).value(QStringLiteral("now")).toArray().first().toObject()
+                     .value(QStringLiteral("talkers")).toArray().first().toObject().value(key).toString(),
+                 QStringLiteral("NORAV2"));
+        QCOMPARE(p.remote.rooms().first().toObject().value(QStringLiteral("stations")).toArray().first()
+                     .toObject().value(key).toString(),
+                 QStringLiteral("NORAV2"));
+
+        row.insert(key, QStringLiteral("RADEV2"));
+        emit p.client.roomDeltaReceived(QJsonObject{{QStringLiteral("room"), kRoom},
+                                                    {QStringLiteral("members"), QJsonArray{row}}});
+        p.carry();
+        QCOMPARE(memberVoice().toString(), QStringLiteral("RADEV2"));
+        row.remove(key);
+        emit p.client.roomDeltaReceived(QJsonObject{{QStringLiteral("room"), kRoom},
+                                                    {QStringLiteral("members"), QJsonArray{row}}});
+        p.carry();
+        QVERIFY(memberVoice().isUndefined());
+        QCOMPARE(compact(p.remote.room(kRoom)), compact(p.local.room(kRoom)));
+    }
+
     void roomsAndRoomReadAsTheDesignSays()
     {
         Placements p;

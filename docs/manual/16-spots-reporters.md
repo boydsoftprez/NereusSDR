@@ -143,6 +143,8 @@ On the frequency your slice is tuned to, in its current mode, a line stands in t
 
 Two stations keyed a few kilohertz apart in different rooms are not a double.
 
+In the digital voice modes your station also shares which one you are in: RADE V1, RADE V2, NORA V2, PACE V1 or MONDRIAN. All of them on one frequency and sideband share one group. In RADE Auto it shares the mode you would transmit in.
+
 A reading older than 20 seconds turns gray and its age turns amber. Read each report alongside its age rather than assuming it is current. While Roundtable is connecting, the tags are hidden. While it is reconnecting or offline, the line and tags freeze in gray and the details read **Last known**, so nothing claims to be live. The line adds **Reconnecting** in amber, or **Offline since** and the time in UTC, and the slice's flag says **Reconnecting** or **Offline**. While you are hidden, everything is dimmed and the line says **You are hidden**.
 
 To change the units, open the **Roundtable** tab in Spot Hub and set **Signal format:** to **dBm**, **S-units** or **Both**, or right-click a tag and choose **Signal: dBm · Change**. The choice applies to this computer only.

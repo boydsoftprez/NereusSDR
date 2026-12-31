@@ -41,6 +41,9 @@
 //   2026-11-16: RoundtableSliceState::paused, a slice playing the past
 //               (recording plan). J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
+//   2026-12-31: RoundtableSliceState::voice, the exact digital voice mode
+//               (R-DV-12). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//               Claude Code.
 // =================================================================
 
 #include "core/NereusCoreExport.h"
@@ -64,6 +67,10 @@ struct RoundtableSliceState {
     QString mode;
     int filterHz = 0;
     bool keyed = false;
+    // The exact digital voice mode (5.2 `voice`): what digitalVoiceWireName
+    // gives, such as NORAV2 or RADEV1. Empty, or a name out of form, is not
+    // sent.
+    QString voice;
     // Playing the past (rewind sound): never on the wire. The slice stays in
     // presence where it was live (the caller gives that frequency), sends
     // no readings, and its signal floor starts again when it is live.
@@ -190,6 +197,9 @@ NEREUS_CORE_EXPORT bool isGrid(const QString& text);
 NEREUS_CORE_EXPORT QString gridToSend(const QString& text);
 /// The family of a wire mode (6.1), empty for none.
 NEREUS_CORE_EXPORT QString familyOfMode(const QString& mode);
+/// 1 to 12 of A-Z 0-9: the exact digital voice mode as sent (5.2 `voice`).
+/// Not whether this build knows the mode.
+NEREUS_CORE_EXPORT bool isVoiceName(const QString& text);
 /// The band holding `hz` (6.2), or `other`.
 NEREUS_CORE_EXPORT QString bandOf(qint64 hz);
 /// A room in the band list, as far as placing a slice needs.

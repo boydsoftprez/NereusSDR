@@ -9019,7 +9019,9 @@ QString familyOfSlice(const SliceModel* slice)
         case DSPMode::AM: case DSPMode::SAM: family = QStringLiteral("am"); break;
         case DSPMode::FM: family = QStringLiteral("fm"); break;
         case DSPMode::CWL: case DSPMode::CWU: family = QStringLiteral("cw"); break;
-        case DSPMode::RADE_U: case DSPMode::RADE2_U: family = QStringLiteral("fdvu"); break;
+        case DSPMode::RADE_U: case DSPMode::RADE2_U:
+        case DSPMode::NORA2: case DSPMode::PACE: case DSPMode::MONDRIAN:
+            family = QStringLiteral("fdvu"); break;
         case DSPMode::RADE_L: case DSPMode::RADE2_L: family = QStringLiteral("fdvl"); break;
         default: break;
         }

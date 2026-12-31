@@ -94,6 +94,9 @@ QString familyOf(DSPMode mode)
         return QStringLiteral("cw");
     case DSPMode::RADE_U:
     case DSPMode::RADE2_U:
+    case DSPMode::NORA2:
+    case DSPMode::PACE:
+    case DSPMode::MONDRIAN:
         return QStringLiteral("fdvu");
     case DSPMode::RADE_L:
     case DSPMode::RADE2_L:

@@ -143,7 +143,17 @@ class Profile:
 class Placement:
     """One slice of one station in one room (live or candidate)."""
 
-    def __init__(self, station_id: str, slice_id: int, hz: int, family: str, keyed: bool, room: "Room", entered: int) -> None:
+    def __init__(
+        self,
+        station_id: str,
+        slice_id: int,
+        hz: int,
+        family: str,
+        keyed: bool,
+        room: "Room",
+        entered: int,
+        voice: Optional[str] = None,
+    ) -> None:
         self.station_id = station_id
         self.slice_id = slice_id
         self.hz = hz
@@ -151,6 +161,8 @@ class Placement:
         self.keyed = keyed
         self.room = room
         self.entered = entered
+        # The exact digital voice mode as sent (5.2), None when not sent.
+        self.voice = voice
         self.member = False
         self.timer: Any = None
 
@@ -172,6 +184,7 @@ class Row:
         self.slice_id = placement.slice_id
         self.hz = placement.hz
         self.keyed = placement.keyed
+        self.voice = placement.voice
         self.member = False
         self.reading: Optional[Reading] = None
         self.reading_turn: Optional[Turn] = None
@@ -278,6 +291,7 @@ class Room:
         turn.members_during = {row.station_id for row in self.members()}
         self.book.store.turn_members(turn.id, turn.members_during)
         turn.stored_talkers = len(turn.talkers)  # type: ignore[attr-defined]
+        turn.stored_voices = turn.voices()  # type: ignore[attr-defined]
         self.last = max(self.last, turn.start)
         self.last_turn_start = turn.start
         self.book.touch(self)
@@ -289,6 +303,10 @@ class Room:
             self.book.store.turn_talkers(turn.id, self._talker_pairs(turn))
             self.book.store.turn_endpoints(turn.id, turn.endpoints)
             turn.stored_talkers = len(turn.talkers)  # type: ignore[attr-defined]
+            turn.stored_voices = turn.voices()  # type: ignore[attr-defined]
+        elif turn.stored_voices != turn.voices():  # type: ignore[attr-defined]
+            self.book.store.turn_endpoints(turn.id, turn.endpoints)
+            turn.stored_voices = turn.voices()  # type: ignore[attr-defined]
         self.book.touch(self)
 
     def turn_ended(self, turn: Turn, dropped: List[Tuple[str, Reading]]) -> None:
@@ -374,10 +392,11 @@ class Room:
             for slice_id in entry.order:
                 p = entry.placements.get(slice_id)
                 if p is not None and p.room is self:
+                    voice = {} if p.voice is None else {"voice": p.voice}
                     out.append({"ref": row.ref, "slice": p.slice_id, "sourceRoom": self.id,
                                 "hz": p.hz, "family": p.family, "callsign": row.callsign,
                                 "nth": row.nth, "grid": row.grid, "keyed": p.keyed,
-                                "away": row.away, "joining": not p.member})
+                                "away": row.away, "joining": not p.member, **voice})
         return out
 
     def member_object(self, row: Row, you: bool = False) -> Dict[str, Any]:
@@ -409,6 +428,8 @@ class Room:
             "softwareVersion": row.software_version,
             "reading": reading,
             "you": you,
+            # Left out, never null, when the station did not send it.
+            **({} if row.voice is None else {"voice": row.voice}),
         }
 
     def turn_object(self, turn: Turn, mine: Optional[str] = None) -> Dict[str, Any]:
@@ -697,10 +718,11 @@ class RoomBook:
             if p is None:
                 self.place(station_id, s)
             else:
-                if p.hz != s["hz"] or p.keyed != s["keyed"]:
+                if p.hz != s["hz"] or p.keyed != s["keyed"] or p.voice != s.get("voice"):
                     self.touch(p.room)
                 p.hz = s["hz"]
                 p.keyed = bool(s["keyed"])
+                p.voice = s.get("voice")
         for s in slices:
             p = entry.placements[s["id"]]
             if s["keyed"] and not p.member:
@@ -737,7 +759,7 @@ class RoomBook:
             self.rooms[room.id] = room
             self.ensure_tick()
         slice_id = int(slice["id"])
-        p = Placement(station_id, slice_id, hz, family, bool(slice["keyed"]), room, self.clock.now_ms())
+        p = Placement(station_id, slice_id, hz, family, bool(slice["keyed"]), room, self.clock.now_ms(), slice.get("voice"))
         p.timer = self.clock.call_later(JOIN_DWELL_MS, lambda: self._dwell_done(p))
         room.placements[(station_id, slice_id)] = p
         entry.placements[slice_id] = p
@@ -899,10 +921,13 @@ class RoomBook:
             assert entry is not None and entry.profile is not None
             row = self._row_enters(room, entry.profile, counted)
         else:
-            if (row.slice_id, row.hz, row.keyed) != (counted.slice_id, counted.hz, counted.keyed):
+            if (row.slice_id, row.hz, row.keyed, row.voice) != (
+                counted.slice_id, counted.hz, counted.keyed, counted.voice
+            ):
                 row.slice_id = counted.slice_id
                 row.hz = counted.hz
                 row.keyed = counted.keyed
+                row.voice = counted.voice
                 self.touch(room)
         if counted.member and not row.member:
             self._became_member(row)

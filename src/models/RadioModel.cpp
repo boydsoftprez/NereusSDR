@@ -7334,6 +7334,10 @@ void RadioModel::pushRoundtableSlices()
         state.id = slice->sliceIndex();
         state.hz = std::llround(slice->frequency());
         state.mode = roundtableModeOf(slice->dspMode());
+        // The exact digital voice mode (R-DV-12). Under RADE Auto the slice
+        // keeps the mode it would transmit in as its own; what it hears is
+        // radeDetectedMode, which is not sent.
+        state.voice = digitalVoiceWireName(slice->dspMode());
         state.filterHz = qAbs(slice->filterHigh() - slice->filterLow());
         state.keyed = slice == keyedSlice;
         // Playing the past: paused, and still where it was live.

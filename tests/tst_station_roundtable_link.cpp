@@ -74,6 +74,7 @@
 #include "core/settings/SettingsProxy.h"
 #include "models/RadioModel.h"
 #include "models/RoundtableModel.h"
+#include "models/SliceModel.h"
 
 #include "fakes/LoopbackTransport.h"
 #include "fakes/UpgradedCoreToken.h"
@@ -301,6 +302,7 @@ public:
     }
 
     QList<QJsonObject> posts;
+    QList<QJsonObject> presences;
     QList<QJsonObject> frequencyReads;
     QList<QJsonObject> historyRequests;
     void answerHistory(const QString& clientId, const QJsonArray& states)
@@ -374,6 +376,8 @@ private:
             frequencyReads.append(decoded.message);
         } else if (decoded.type == QLatin1String("history")) {
             historyRequests.append(decoded.message);
+        } else if (decoded.type == QLatin1String("presence")) {
+            presences.append(decoded.message);
         } else if (decoded.type == QLatin1String("post")) {
             posts.append(decoded.message);
         } else if (decoded.type == QLatin1String("weblink")) {
@@ -1183,7 +1187,8 @@ private slots:
         const QString context = RoundtableModel::frequencyContextId(14212000, QStringLiteral("usb"));
         const QString source = QStringLiteral("usb-14212000");
         const qint64 now = RoundtableModel::nowMs();
-        const QJsonObject talker{{"sourceRoom", source}, {"ref", "talker"}, {"callsign", "W1AW"}};
+        const QJsonObject talker{{"sourceRoom", source}, {"ref", "talker"}, {"callsign", "W1AW"},
+                                 {"voice", "NORAV2"}};
         QJsonObject talkerMember = talker;
         talkerMember.insert("reading", QJsonValue::Null);
         QJsonObject reporter{{"sourceRoom", source}, {"ref", "reporter"}, {"callsign", "K4ABC"},
@@ -1203,6 +1208,8 @@ private slots:
         NEREUS_TRY_COMPARE(window.rooms()->room(context).value("members").toArray().size(), 2);
         QCOMPARE(window.rooms()->room(context), core.model.roundtableModel()->room(context));
         QCOMPARE(window.rooms()->room(context).value("now").toArray().first().toObject().value("id").toInt(), 12);
+        QCOMPARE(window.rooms()->room(context).value("now").toArray().first().toObject().value("talkers")
+                     .toArray().first().toObject().value("voice").toString(), QStringLiteral("NORAV2"));
         QCOMPARE(window.rooms()->room(context).value("messages").toArray().first().toObject().value("text").toString(),
                  QStringLiteral("Frequency reports are live"));
 
@@ -1219,6 +1226,70 @@ private slots:
         };
         NEREUS_TRY_COMPARE(reporterDbm(), -61);
         QCOMPARE(window.rooms()->room(context), core.model.roundtableModel()->room(context));
+        core.client()->stop();
+    }
+
+    // R-DV-12: what the Core's own slice sends in each mode. The three modes
+    // go as FDVU, RADE on its own sideband, and any other mode has no voice.
+    void aSliceSendsItsExactDigitalVoiceMode()
+    {
+        QTemporaryDir keyDir;
+        const StationIdentity identity = StationIdentity::loadOrCreate(keyDir.path());
+        Core core;
+        core.model.addSlice();
+        SliceModel* slice = core.model.activeSlice();
+        QVERIFY(slice != nullptr);
+        slice->setDspMode(DSPMode::USB);
+        FakeRoundtable roundtable;
+        QVERIFY(roundtable.listen());
+        qint64 now = 5000000;
+        core.client()->setClocksForTest([&now] { return 1800000000000LL + now; }, [&now] { return now; });
+        core.client()->setServerUrl(roundtable.stationUrl());
+        core.client()->setIdentity(&identity);
+        core.client()->setStationInfo(QStringLiteral("KG4VCF"), QStringLiteral("EM73"));
+        core.settings->setValue(QStringLiteral("Roundtable/FirstRunAnswer"), QStringLiteral("Live"));
+        core.settings->setValue(QStringLiteral("Roundtable/Hidden"), QStringLiteral("False"));
+        core.client()->start();
+        NEREUS_TRY_COMPARE(core.client()->linkState(), RoundtableClient::LinkState::Live);
+        NEREUS_TRY_VERIFY(!roundtable.presences.isEmpty());
+
+        // The next presence's mode and voice.
+        const auto sent = [&]() -> QString {
+            const qsizetype before = roundtable.presences.size();
+            now += 1200;
+            core.client()->serviceTimers();
+            if (!QTest::qWaitFor([&] { return roundtable.presences.size() > before; }, 5000)) {
+                return QStringLiteral("nothing sent");
+            }
+            const QJsonObject listed = roundtable.presences.last().value(QStringLiteral("slices"))
+                                           .toArray().first().toObject();
+            return listed.value(QStringLiteral("mode")).toString() + QLatin1Char(' ')
+                + listed.value(QStringLiteral("voice")).toString(QStringLiteral("none"));
+        };
+        const QList<std::pair<DSPMode, QString>> cases{
+            {DSPMode::NORA2, QStringLiteral("FDVU NORAV2")},
+            {DSPMode::PACE, QStringLiteral("FDVU PACEV1")},
+            {DSPMode::MONDRIAN, QStringLiteral("FDVU MONDRIAN1")},
+            {DSPMode::RADE_U, QStringLiteral("FDVU RADEV1")},
+            {DSPMode::RADE_L, QStringLiteral("FDVL RADEV1")},
+            {DSPMode::RADE2_U, QStringLiteral("FDVU RADEV2")},
+            {DSPMode::RADE2_L, QStringLiteral("FDVL RADEV2")},
+            {DSPMode::DIGU, QStringLiteral("DIGU none")},
+            {DSPMode::LSB, QStringLiteral("LSB none")},
+        };
+        for (const auto& [mode, expected] : cases) {
+            slice->setDspMode(mode);
+            QCOMPARE(slice->dspMode(), mode);
+            QCOMPARE(sent(), expected);
+        }
+
+        // RADE Auto that hears V2 on the upper sideband: still the mode it
+        // would transmit in.
+        slice->setDspMode(DSPMode::RADE_L);
+        slice->setRadeReceivePolicy(1);
+        QCOMPARE(slice->radeReceivePolicy(), 1);
+        slice->setRadeDetectedMode(SliceModel::modeName(DSPMode::RADE2_U));
+        QCOMPARE(sent(), QStringLiteral("FDVL RADEV1"));
         core.client()->stop();
     }
 

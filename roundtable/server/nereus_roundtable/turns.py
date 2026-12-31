@@ -165,7 +165,7 @@ class Turn:
         self.id = 0
         self.kind = kind
         self.talkers = list(talkers)
-        self.endpoints = [{"hz": row.hz, "grid": row.grid, "sourceRoom": row.room.id} for row in talkers]
+        self.endpoints = [self._endpoint(row) for row in talkers]
         self.start = start
         self.end: Optional[int] = None
         self.ending = False
@@ -178,6 +178,31 @@ class Turn:
         self.given: Dict[str, str] = {}
         self.names: List[Dict[str, Any]] = []
         self.members_during: Set[str] = set()
+
+    @staticmethod
+    def _endpoint(row: Any) -> Dict[str, Any]:
+        endpoint = {"hz": row.hz, "grid": row.grid, "sourceRoom": row.room.id}
+        if row.voice is not None:
+            endpoint["voice"] = row.voice
+        return endpoint
+
+    def add_talker(self, row: Any) -> None:
+        self.talkers.append(row)
+        self.endpoints.append(self._endpoint(row))
+
+    def set_voice(self, row: Any) -> bool:
+        """The exact digital voice mode a talker is keyed in now. True when
+        the turn's talker object changed."""
+        for talker, endpoint in zip(self.talkers, self.endpoints):
+            if talker is row and endpoint.get("voice") != row.voice:
+                endpoint.pop("voice", None)
+                if row.voice is not None:
+                    endpoint["voice"] = row.voice
+                return True
+        return False
+
+    def voices(self) -> List[Optional[str]]:
+        return [endpoint.get("voice") for endpoint in self.endpoints]
 
     def set_name(self, station_id: str, name: str) -> bool:
         """A station's name for the turn, replacing its earlier one. True
@@ -253,10 +278,16 @@ class TurnEngine:
     def on_presence(self, row: Any, keyed: bool) -> None:
         """A member's counted slice reported keyed or not."""
         if keyed:
-            if row in self.suppressed or row in self.keyed:
+            if row in self.suppressed:
                 return
-            self.keyed[row] = self.clock.call_later(LONG_KEY_MS, lambda: self._long_key(row))
-            self._key(row)
+            if row not in self.keyed:
+                self.keyed[row] = self.clock.call_later(LONG_KEY_MS, lambda: self._long_key(row))
+                self._key(row)
+            # A turn that goes on shows the mode its talker is keyed in now;
+            # an ended one keeps the mode it had.
+            for turn in self.open:
+                if turn.set_voice(row):
+                    self.room.turn_changed(turn)
             return
         self.suppressed.discard(row)
         handle = self.keyed.pop(row, None)
@@ -399,8 +430,7 @@ class TurnEngine:
             turn = None
         if turn is not None and turn.kind == "doubled":
             if row not in turn.talkers:
-                turn.talkers.append(row)
-                turn.endpoints.append({"hz": row.hz, "grid": row.grid, "sourceRoom": row.room.id})
+                turn.add_talker(row)
                 self.room.turn_changed(turn)
             return
         keyed = list(self.keyed)

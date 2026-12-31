@@ -613,6 +613,23 @@ Post optionalFields(Fields fields, Post before = {})
     };
 }
 
+// `voice` (5.2): kept when it is in form. Anything else, null and a value
+// of another kind included, counts as not sent and never refuses the object.
+Post keepVoice(Post before = {})
+{
+    return [before](const Node& raw, QJsonObject& out, const QString& path, QString& why) {
+        if (before && !before(raw, out, path, why)) {
+            return false;
+        }
+        const Node* value = raw.member(QStringLiteral("voice"));
+        if (value != nullptr && value->kind == Node::Kind::String && value->scalarText
+            && isVoiceName(value->text)) {
+            out.insert(QStringLiteral("voice"), value->text);
+        }
+        return true;
+    };
+}
+
 Check object(Fields fields, Post post = {})
 {
     return [fields = std::move(fields), post](const Node& v, const QString& path, QJsonValue& out,
@@ -786,7 +803,8 @@ Tables buildTables()
                                 {QStringLiteral("hz"), hz},
                                 {QStringLiteral("mode"), mode},
                                 {QStringLiteral("filterHz"), filterHz},
-                                {QStringLiteral("keyed"), boolean}});
+                                {QStringLiteral("keyed"), boolean}},
+                               keepVoice());
 
     // `text` is a text exactly when `state` is shown, otherwise null; a
     // summary's last message holds at most 80 code points (6.11).
@@ -827,7 +845,7 @@ Tables buildTables()
         {QStringLiteral("hz"), hz}, {QStringLiteral("family"), family},
         {QStringLiteral("callsign"), callsign}, {QStringLiteral("nth"), nth},
         {QStringLiteral("grid"), orNull(grid)}, {QStringLiteral("keyed"), boolean},
-        {QStringLiteral("away"), boolean}, {QStringLiteral("joining"), boolean}});
+        {QStringLiteral("away"), boolean}, {QStringLiteral("joining"), boolean}}, keepVoice());
     const Check summary = object({{QStringLiteral("id"), roomId},
                                   {QStringLiteral("band"), band},
                                   {QStringLiteral("family"), family},
@@ -865,13 +883,13 @@ Tables buildTables()
                                  {QStringLiteral("you"), boolean}}, optionalFields({
         {QStringLiteral("hz"), hz}, {QStringLiteral("sourceRoom"), roomId},
         {QStringLiteral("slice"), sliceId},
-        {QStringLiteral("bearingDeg"), orNull(whole(0, 359))}}));
+        {QStringLiteral("bearingDeg"), orNull(whole(0, 359))}}, keepVoice()));
 
     const Check talker = object({{QStringLiteral("ref"), orNull(rowRef)},
                                  {QStringLiteral("callsign"), callsign},
                                  {QStringLiteral("nth"), nth}}, optionalFields({
         {QStringLiteral("hz"), orNull(hz)}, {QStringLiteral("grid"), orNull(grid)},
-        {QStringLiteral("sourceRoom"), roomId}}));
+        {QStringLiteral("sourceRoom"), roomId}}, keepVoice()));
     const Check nameCount = object({{QStringLiteral("name"), callsign},
                                     {QStringLiteral("count"), whole(1, kMaxSafe)}});
 
@@ -1435,11 +1453,15 @@ QJsonObject presence(const QString& callsign, const QString& grid, bool atRadio,
 {
     QJsonArray list;
     for (const RoundtableSliceState& slice : slices) {
-        list.append(QJsonObject{{QStringLiteral("id"), slice.id},
-                                {QStringLiteral("hz"), slice.hz},
-                                {QStringLiteral("mode"), slice.mode},
-                                {QStringLiteral("filterHz"), slice.filterHz},
-                                {QStringLiteral("keyed"), slice.keyed}});
+        QJsonObject listed{{QStringLiteral("id"), slice.id},
+                           {QStringLiteral("hz"), slice.hz},
+                           {QStringLiteral("mode"), slice.mode},
+                           {QStringLiteral("filterHz"), slice.filterHz},
+                           {QStringLiteral("keyed"), slice.keyed}};
+        if (isVoiceName(slice.voice)) {
+            listed.insert(QStringLiteral("voice"), slice.voice);
+        }
+        list.append(listed);
     }
     return QJsonObject{{QStringLiteral("type"), QStringLiteral("presence")},
                        {QStringLiteral("callsign"), orNullText(callsign)},
@@ -1718,6 +1740,12 @@ QString gridToSend(const QString& text)
         return {};
     }
     return grid.left(2).toUpper() + grid.mid(2, 2) + grid.mid(4).toLower();
+}
+
+bool isVoiceName(const QString& text)
+{
+    static const QRegularExpression re(QStringLiteral("\\A[A-Z0-9]{1,12}\\z"));
+    return re.match(text).hasMatch();
 }
 
 QString familyOfMode(const QString& mode)

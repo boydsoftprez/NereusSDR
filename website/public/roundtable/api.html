@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Roundtable protocol version 1 | NereusSDR</title><link rel="canonical" href="https://nereussdr.com/roundtable/api.html"><link rel="icon" href="/favicon.ico" sizes="any"><link rel="stylesheet" href="/assets/css/site.css"><link rel="stylesheet" href="/manual/manual.css"></head><body><a class="skip-link" href="#content">Skip to chapter</a><div class="manual-shell"><nav class="manual-nav" aria-label="Manual chapters"><a class="manual-brand" href="/">NereusSDR</a><a href="/">Home</a><p class="manual-draft">User manual<br>NereusSDR 2026.12.2</p><details open><summary>Browse all chapters</summary><a href="/manual/index.html">NereusSDR User Manual</a><a href="/manual/01-desktop-connect.html">Install, connect, and check desktop audio</a><a href="/manual/02-desktop-window.html">Get to know the desktop window</a><a href="/manual/03-receive.html">Tune and receive</a><a href="/manual/04-slices.html">Slices, receiver windows, and panadapters</a><a href="/manual/05-transmit.html">Set up and transmit</a><a href="/manual/06-iphone-connect.html">Connect an iPhone to a Core</a><a href="/manual/07-iphone-operate.html">Operate from an iPhone</a><a href="/manual/08-shared-core.html">Share a Core with other devices</a><a href="/manual/09-tools.html">Digital audio and external applications</a><a href="/manual/10-customize.html">Display, meters, and desktop layout</a><a href="/manual/11-troubleshooting.html">Troubleshoot operation</a><a href="/manual/12-reference.html">Control reference</a><a href="/manual/13-receiver-dsp.html">Receiver DSP and filter setup</a><a href="/manual/14-voice-profiles.html">Voice processing and profiles</a><a href="/manual/15-rade-freedv.html">RADE and FreeDV Reporter</a><a href="/manual/16-spots-reporters.html">Spots and reporters</a><a href="/manual/17-hardware-antennas-calibration.html">Radio hardware, antennas, and calibration</a><a href="/manual/18-puresignal-diversity.html">PureSignal and diversity</a><a href="/manual/19-amplifiers-tuners.html">Amplifiers and tuners</a><a href="/manual/20-phone-preferences.html">Phone preferences and session care</a><a href="/manual/21-recordings.html">Recordings, the voice keyer and the Digital Spectrum Recorder</a></details><details open><summary>How-to guides</summary><a href="/guides/install-core-sbc.html">Fresh Raspberry Pi or Armbian Core install</a><a href="/guides/tx-eq-cfc.html">Transmitter EQ and CFC</a><a href="/guides/recordings-and-spectrum-recorder.html">Recordings, the voice keyer and the Digital Spectrum Recorder</a><a href="/guides/upgrading-to-2026.10.0.html">Upgrading to NereusSDR 2026.10.0</a><a href="/guides/upgrading-to-2026.10.1.html">Upgrading to NereusSDR 2026.10.1</a><a href="/guides/upgrading-to-2026.10.2.html">Upgrade note for the earlier 2026.10.2 candidate</a><a href="/guides/upgrading-to-2026.11.0.html">Upgrading to NereusSDR 2026.11.0</a><a href="/guides/upgrading-to-2026.12.0.html">Upgrading to NereusSDR 2026.12.0</a><a href="/guides/upgrading-to-2026.12.1.html">Upgrading to NereusSDR 2026.12.1</a><a href="/guides/upgrading-to-2026.12.2.html">Upgrading to NereusSDR 2026.12.2</a><a href="/guides/contributing-with-ai.html">Contribute to NereusSDR with AI</a><a href="/guides/remote-access.html">NereusSDR rendezvous</a></details></nav><main id="content"><h1 id="roundtable-protocol-version-1">Roundtable protocol version 1</h1><details class="page-contents" open><summary>On this page</summary><ol><li><a href="#1-what-it-does-and-does-not-do">1. What it does and does not do</a></li><li><a href="#2-transport">2. Transport</a></li><li><a href="#3-roles-and-the-life-of-a-connection">3. Roles and the life of a connection</a></li><li><a href="#4-identity-values">4. Identity values</a></li><li><a href="#5-messages">5. Messages</a></li><li><a href="#6-rooms-turns-and-readings">6. Rooms, turns and readings</a></li><li><a href="#7-flows">7. Flows</a></li><li><a href="#8-errors">8. Errors</a></li><li><a href="#9-limits-storage-and-logs">9. Limits, storage and logs</a></li><li><a href="#10-read-api">10. Read API</a></li><li><a href="#11-conformance">11. Conformance</a></li><li><a href="#12-versions-and-changing-the-protocol">12. Versions and changing the protocol</a></li></ol></details>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Roundtable protocol version 1 | NereusSDR</title><link rel="canonical" href="https://nereussdr.com/roundtable/api.html"><link rel="icon" href="/favicon.ico" sizes="any"><link rel="stylesheet" href="/assets/css/site.css"><link rel="stylesheet" href="/manual/manual.css"></head><body><a class="skip-link" href="#content">Skip to chapter</a><div class="manual-shell"><nav class="manual-nav" aria-label="Manual chapters"><a class="manual-brand" href="/">NereusSDR</a><a href="/">Home</a><p class="manual-draft">User manual<br>NereusSDR 2026.12.3</p><details open><summary>Browse all chapters</summary><a href="/manual/index.html">NereusSDR User Manual</a><a href="/manual/01-desktop-connect.html">Install, connect, and check desktop audio</a><a href="/manual/02-desktop-window.html">Get to know the desktop window</a><a href="/manual/03-receive.html">Tune and receive</a><a href="/manual/04-slices.html">Slices, receiver windows, and panadapters</a><a href="/manual/05-transmit.html">Set up and transmit</a><a href="/manual/06-iphone-connect.html">Connect an iPhone to a Core</a><a href="/manual/07-iphone-operate.html">Operate from an iPhone</a><a href="/manual/08-shared-core.html">Share a Core with other devices</a><a href="/manual/09-tools.html">Digital audio and external applications</a><a href="/manual/10-customize.html">Display, meters, and desktop layout</a><a href="/manual/11-troubleshooting.html">Troubleshoot operation</a><a href="/manual/12-reference.html">Control reference</a><a href="/manual/13-receiver-dsp.html">Receiver DSP and filter setup</a><a href="/manual/14-voice-profiles.html">Voice processing and profiles</a><a href="/manual/15-rade-freedv.html">RADE and FreeDV Reporter</a><a href="/manual/16-spots-reporters.html">Spots and reporters</a><a href="/manual/17-hardware-antennas-calibration.html">Radio hardware, antennas, and calibration</a><a href="/manual/18-puresignal-diversity.html">PureSignal and diversity</a><a href="/manual/19-amplifiers-tuners.html">Amplifiers and tuners</a><a href="/manual/20-phone-preferences.html">Phone preferences and session care</a><a href="/manual/21-recordings.html">Recordings, the voice keyer and the Digital Spectrum Recorder</a><a href="/manual/22-logbook.html">Station logbook</a></details><details open><summary>How-to guides</summary><a href="/guides/install-core-sbc.html">Fresh Raspberry Pi or Armbian Core install</a><a href="/guides/tx-eq-cfc.html">Transmitter EQ and CFC</a><a href="/guides/recordings-and-spectrum-recorder.html">Recordings, the voice keyer and the Digital Spectrum Recorder</a><a href="/guides/upgrading-to-2026.10.0.html">Upgrading to NereusSDR 2026.10.0</a><a href="/guides/upgrading-to-2026.10.1.html">Upgrading to NereusSDR 2026.10.1</a><a href="/guides/upgrading-to-2026.10.2.html">Upgrade note for the earlier 2026.10.2 candidate</a><a href="/guides/upgrading-to-2026.11.0.html">Upgrading to NereusSDR 2026.11.0</a><a href="/guides/upgrading-to-2026.12.0.html">Upgrading to NereusSDR 2026.12.0</a><a href="/guides/upgrading-to-2026.12.1.html">Upgrading to NereusSDR 2026.12.1</a><a href="/guides/upgrading-to-2026.12.2.html">Upgrading to NereusSDR 2026.12.2</a><a href="/guides/upgrading-to-2026.12.3.html">Upgrading to NereusSDR 2026.12.3</a><a href="/guides/contributing-with-ai.html">Contribute to NereusSDR with AI</a><a href="/guides/remote-access.html">NereusSDR rendezvous</a></details></nav><main id="content"><h1 id="roundtable-protocol-version-1">Roundtable protocol version 1</h1><details class="page-contents" open><summary>On this page</summary><ol><li><a href="#1-what-it-does-and-does-not-do">1. What it does and does not do</a></li><li><a href="#2-transport">2. Transport</a></li><li><a href="#3-roles-and-the-life-of-a-connection">3. Roles and the life of a connection</a></li><li><a href="#4-identity-values">4. Identity values</a></li><li><a href="#5-messages">5. Messages</a></li><li><a href="#6-rooms-turns-and-readings">6. Rooms, turns and readings</a></li><li><a href="#7-flows">7. Flows</a></li><li><a href="#8-errors">8. Errors</a></li><li><a href="#9-limits-storage-and-logs">9. Limits, storage and logs</a></li><li><a href="#10-read-api">10. Read API</a></li><li><a href="#11-conformance">11. Conformance</a></li><li><a href="#12-versions-and-changing-the-protocol">12. Versions and changing the protocol</a></li></ol></details>
 <p>This is the written specification of Roundtable: the service at
 <code>roundtable.nereussdr.com</code> that groups stations into rooms by frequency,
 shows each station's own S-meter reading of whoever is talking, works out
@@ -389,6 +389,9 @@ gives, or the message is a protocol error. A key listed as conditional
 (<code>report</code>'s) must be present exactly when its condition holds.</li>
 <li>A key its kind does not list is ignored, at any depth (inside a slice
 object too).</li>
+<li><code>voice</code> (5.2) is the one listed key that may be left out and whose value
+never refuses a message: a value that is not of its field kind (a string
+with a lone surrogate included) counts as not sent.</li>
 <li>These are protocol errors: a kind the server does not know, a kind of the
 other path (a live kind on <code>/v1/station</code>, a station kind on <code>/v1/live</code>), a
 server kind, a binary frame, JSON that does not parse, a top level that is
@@ -477,6 +480,10 @@ kinds later (section 12).</p>
 <tr>
 <td><code>mode</code></td>
 <td>one of <code>LSB</code> <code>USB</code> <code>DIGL</code> <code>DIGU</code> <code>AM</code> <code>SAM</code> <code>FM</code> <code>CWL</code> <code>CWU</code> <code>FDVL</code> <code>FDVU</code>, upper case (6.1)</td>
+</tr>
+<tr>
+<td><code>voice</code></td>
+<td>1 to 12 characters of <code>A-Z</code> and <code>0-9</code>: the exact digital voice mode (6.1). Optional wherever it is listed. Any other value (an empty string, a small letter, 13 characters, a number, <code>null</code>) counts as not sent: the object is taken as if the key were not there</td>
 </tr>
 <tr>
 <td><code>family</code></td>
@@ -575,7 +582,8 @@ kinds later (section 12).</p>
 <p>Where a kind is written &quot;or <code>null</code>&quot; the key is present with <code>null</code>. Arrays
 hold only the kind named.</p>
 <p><strong>Objects.</strong> The server's messages carry these objects. Each lists its keys;
-an object missing one is a message a receiver cannot decode.</p>
+an object missing one is a message a receiver cannot decode, except
+<code>voice</code>, which is left out (never <code>null</code>) when it was not sent.</p>
 <table>
 <thead>
 <tr>
@@ -586,7 +594,7 @@ an object missing one is a message a receiver cannot decode.</p>
 <tbody>
 <tr>
 <td>slice (from a station)</td>
-<td><code>id</code> (<code>sliceId</code>), <code>hz</code> (<code>hz</code>), <code>mode</code> (<code>mode</code>), <code>filterHz</code> (<code>filterHz</code>), <code>keyed</code> (<code>bool</code>)</td>
+<td><code>id</code> (<code>sliceId</code>), <code>hz</code> (<code>hz</code>), <code>mode</code> (<code>mode</code>), <code>filterHz</code> (<code>filterHz</code>), <code>keyed</code> (<code>bool</code>), optionally <code>voice</code> (<code>voice</code>)</td>
 </tr>
 <tr>
 <td>summary</td>
@@ -598,7 +606,7 @@ an object missing one is a message a receiver cannot decode.</p>
 </tr>
 <tr>
 <td>member</td>
-<td><code>ref</code> (<code>rowRef</code>), <code>callsign</code> (<code>callsign</code>), <code>nth</code> (<code>nth</code>), <code>grid</code> (<code>grid</code> or <code>null</code>), <code>km</code> (<code>km</code>), <code>offsetHz</code> (<code>offsetHz</code>), <code>joining</code> (<code>bool</code>), <code>away</code> (<code>bool</code>), <code>keyed</code> (<code>bool</code>), <code>software</code> (<code>software</code>), <code>softwareVersion</code> (<code>softwareVersion</code>), <code>reading</code> (reading or <code>null</code>), <code>you</code> (<code>bool</code>)</td>
+<td><code>ref</code> (<code>rowRef</code>), <code>callsign</code> (<code>callsign</code>), <code>nth</code> (<code>nth</code>), <code>grid</code> (<code>grid</code> or <code>null</code>), <code>km</code> (<code>km</code>), <code>offsetHz</code> (<code>offsetHz</code>), <code>joining</code> (<code>bool</code>), <code>away</code> (<code>bool</code>), <code>keyed</code> (<code>bool</code>), <code>software</code> (<code>software</code>), <code>softwareVersion</code> (<code>softwareVersion</code>), <code>reading</code> (reading or <code>null</code>), <code>you</code> (<code>bool</code>), optionally <code>voice</code> (<code>voice</code>)</td>
 </tr>
 <tr>
 <td>reading</td>
@@ -610,7 +618,7 @@ an object missing one is a message a receiver cannot decode.</p>
 </tr>
 <tr>
 <td>talker</td>
-<td><code>ref</code> (<code>rowRef</code> or <code>null</code>), <code>callsign</code> (<code>callsign</code>), <code>nth</code> (<code>nth</code>)</td>
+<td><code>ref</code> (<code>rowRef</code> or <code>null</code>), <code>callsign</code> (<code>callsign</code>), <code>nth</code> (<code>nth</code>), optionally <code>voice</code> (<code>voice</code>)</td>
 </tr>
 <tr>
 <td>name count</td>
@@ -752,6 +760,11 @@ protocol error). A Core lists its active slice first (6.4) and leaves out
 slices in a mode with no family (6.1). <code>hz</code> is the frequency an operator
 would quote on the air for that mode (6.1). <code>keyed</code> is true while that
 slice is transmitting.</li>
+<li><code>voice</code> in a slice: the exact digital voice mode, sent with a <code>mode</code> of
+<code>FDVU</code> or <code>FDVL</code> (6.1), as in
+<code>{&quot;id&quot;:0,&quot;hz&quot;:14225000,&quot;mode&quot;:&quot;FDVU&quot;,&quot;voice&quot;:&quot;NORAV2&quot;,&quot;filterHz&quot;:1200,&quot;keyed&quot;:false}</code>.
+A station that searches for a mode by itself sends the one it would
+transmit in. A change of <code>voice</code> alone is a change.</li>
 <li><code>callsign</code>: a Core sends its callsign (4.5); <code>null</code> from a Core is refused
 with <code>error</code> <code>not-allowed</code> and the presence is not applied. A key station
 may send a callsign or <code>null</code>; either is ignored and the key page's
@@ -1188,13 +1201,13 @@ Unknown kinds and station kinds close the connection with 4002.</p>
 <td>the signal (NereusSDR's VFO on CW)</td>
 </tr>
 <tr>
-<td><code>FDVL</code> (FreeDV or RADE, lower sideband)</td>
+<td><code>FDVL</code> (digital voice, lower sideband)</td>
 <td><code>fdvl</code></td>
 <td>1500 Hz</td>
 <td>the suppressed carrier (the VFO)</td>
 </tr>
 <tr>
-<td><code>FDVU</code> (FreeDV or RADE, upper sideband)</td>
+<td><code>FDVU</code> (digital voice, upper sideband)</td>
 <td><code>fdvu</code></td>
 <td>1500 Hz</td>
 <td>the suppressed carrier (the VFO)</td>
@@ -1205,6 +1218,12 @@ Unknown kinds and station kinds close the connection with 4002.</p>
 <li>These are design C1 and C25. Opposite sidebands never share a room: an LSB
 and a USB receiver on one dial frequency hear different signals.</li>
 <li><code>digl</code> and <code>digu</code> are the <strong>digital families</strong> (6.6).</li>
+<li>Every digital voice mode on one sideband is one family, so its stations
+share a room; <code>voice</code> says which one a station is in. NereusSDR sends
+<code>RADEV1</code>, <code>RADEV2</code> (on either sideband), <code>NORAV2</code>, <code>PACEV1</code> and
+<code>MONDRIAN1</code> (always <code>FDVU</code>). Other software may send a name of its own.
+The server knows none of the names and places no slice by them. A screen
+shows &quot;FreeDV&quot; when there is no <code>voice</code> and for a name it does not know.</li>
 <li>A slice in any other mode (DSB, SPEC, DRM and the like) has no family and
 is left out of <code>presence</code>.</li>
 <li>The frequency sent is the one an operator would quote on the air. Other
@@ -1518,6 +1537,10 @@ callsign order. Never by strength (design D3). The server sends rows in
 joining order; ordering for display is the screen's.</li>
 <li><code>away</code>, <code>joining</code>, <code>keyed</code>, <code>software</code>, <code>softwareVersion</code> as sent.
 <code>you</code> is true on the station's own row in views sent to it.</li>
+<li><code>voice</code>: as the counted slice's latest <code>presence</code> sent it, left out when
+it did not. A change of it alone sends the row in a <code>delta</code>. A talker's
+<code>voice</code> is the mode it was last keyed in during the turn; it stays with
+the turn when the station changes mode afterwards.</li>
 <li>A turn's <code>heard</code> (it feeds the talker's &quot;9 hear you&quot; line) counts the stations
 whose latest reading stored with that turn (6.7) has <code>present</code> true,
 whether or not their rows are still in the room. A station counts once
@@ -2298,6 +2321,8 @@ same for <code>&quot;live&quot;</code>.</li>
 <li><code>decodes</code> false on a message from the server means the receiver logs and
 ignores it (5.1), and carries on.</li>
 </ul>
+<p>In the <code>voice-not-sent</code> fixtures the message decodes and each <code>voice</code> out of
+form is dropped, as a key no kind lists is.</p>
 <p>The fixtures cover every kind in each direction it travels, each with at
 least one accepted and one refused message: the 14 station kinds, the 11
 server kinds to a station, the 4 live kinds and the 5 server kinds to a live
@@ -2535,6 +2560,11 @@ recorded under <code>&lt;name&gt;</code>). Roundtable's own:</p>
 <td><code>resync-after-gap</code></td>
 <td>core</td>
 <td>a skipped generation: the Core sends <code>resync</code> and takes the full list</td>
+</tr>
+<tr>
+<td><code>voice</code></td>
+<td>service</td>
+<td>a station changes only its <code>voice</code>: a <code>delta</code> each time; one out of form takes the name away and costs nothing; keyed, the talker carries it</td>
 </tr>
 <tr>
 <td><code>read-room</code></td>
