@@ -66,6 +66,7 @@
 #include "models/RadioModel.h"
 #include "models/RxDspWorker.h"
 #include "models/SliceModel.h"
+#include "core/TxSliceArbiter.h"
 
 using namespace NereusSDR;
 
@@ -1363,10 +1364,12 @@ private slots:
         QCOMPARE(spy.at(0).at(0).value<QVector<int>>(),
                  (QVector<int>{streamA, streamB}));
         const QString reason = spy.at(0).at(1).toString();
-        QVERIFY(!reason.isEmpty());
-        QVERIFY(reason.contains(QLatin1String("A")));
-        QVERIFY(reason.contains(QLatin1String("B")));
-        QVERIFY(reason.contains(QLatin1String("PureSignal")));
+        // Slice A is transmitting, so it was not receiving anyway: only B is
+        // named.
+        QCOMPARE(model.txBoundSlice(), model.slices().at(a));
+        QCOMPARE(reason,
+                 QStringLiteral("Slice B has no receiver while PureSignal is "
+                                "transmitting on this radio. Unkey to restore."));
 
         // ...and slice B must not still be advertising the DDC it had before
         // the key. That stale number is what made this invisible.
@@ -1383,6 +1386,60 @@ private slots:
                  "slice A lost its DDC to PureSignal and must report psPaused");
         QVERIFY2(model.slices().at(b)->psPaused(),
                  "slice B lost its DDC to PureSignal and must report psPaused");
+    }
+
+    // One slice, and it is the one transmitting: the stream is suspended, but
+    // there is nothing to tell the operator, so the reason is empty and the
+    // window shows no notice.
+    void puresignal_on_tx_with_one_slice_has_no_notice()
+    {
+        RadioModel model;
+        P2CodecHermes codec;
+        model.receiverManager()->setP2Codec(&codec);
+        model.configureStreamPool(4, 4, 192000);
+        for (int st = 0; st < 4; ++st) {
+            model.receiverManager()->createReceiver();
+        }
+
+        const int a = model.addSlice();
+        model.slices().at(a)->setFrequency(14200000.0);
+        const int streamA = model.slices().at(a)->streamIndex();
+        QCOMPARE(model.txBoundSlice(), model.slices().at(a));
+
+        QSignalSpy spy(&model, &RadioModel::streamsSuspended);
+        model.setDdcContextForTest(true, true, false);
+        model.refreshDdcAssignmentForRadioState();
+
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.at(0).at(0).value<QVector<int>>(), QVector<int>{streamA});
+        QCOMPARE(spy.at(0).at(1).toString(), QString());
+    }
+
+    // Transmit on B: A is the slice that went quiet unexpectedly.
+    void puresignal_notice_follows_the_transmit_slice()
+    {
+        RadioModel model;
+        P2CodecHermes codec;
+        model.receiverManager()->setP2Codec(&codec);
+        model.configureStreamPool(4, 4, 192000);
+        for (int st = 0; st < 4; ++st) {
+            model.receiverManager()->createReceiver();
+        }
+
+        const int a = model.addSlice();
+        model.slices().at(a)->setFrequency(14200000.0);
+        const int b = model.addSlice();
+        model.slices().at(b)->setFrequency(7150000.0);
+        QVERIFY(model.txSliceArbiter()->requestHandoff(model.slices().at(b)->sliceIndex()));
+        QCOMPARE(model.txBoundSlice(), model.slices().at(b));
+
+        QSignalSpy spy(&model, &RadioModel::streamsSuspended);
+        model.setDdcContextForTest(true, true, false);
+        model.refreshDdcAssignmentForRadioState();
+
+        QCOMPARE(spy.count(), 1);
+        QVERIFY(spy.at(0).at(1).toString().startsWith(
+            QStringLiteral("Slice A has no receiver while PureSignal")));
     }
 
     void unkeying_restores_the_suspended_streams()

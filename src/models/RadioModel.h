@@ -7450,7 +7450,9 @@ signals:
     /// collapses to a single synced pair whenever PureSignal transmits or
     /// diversity engages (console.cs:8448-8456 [v2.10.3.15]). The behaviour is
     /// upstream-faithful; the silence around it was not, which is what this
-    /// signal fixes. `reason` is plain English, ready for a status bar.
+    /// signal fixes. `reason` is plain English, ready for a status bar. It is
+    /// empty, with streams still listed, when there is nothing to tell the
+    /// operator (see describeSuspendedStreams).
     void streamsSuspended(const QVector<int>& streamIndices, const QString& reason);
 
     /// Phase 3F Sub-Epic I: a stream was activated or retuned; its FFTEngine
@@ -8633,7 +8635,9 @@ public:
     void invokeCodecDdcAssignment();
 
     /// Plain-English sentence naming the affected slice letters and why they
-    /// lost their receiver. Empty when nothing is suspended.
+    /// lost their receiver. Empty when nothing is suspended, or when
+    /// PureSignal suspended only the transmitting slice, which does not
+    /// receive while keyed anyway.
     QString describeSuspendedStreams(const QVector<int>& streams) const;
 
     /// Publish one I/Q frame to the two taps: rawIqDataForStream always,
