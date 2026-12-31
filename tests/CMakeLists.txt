@@ -12766,6 +12766,39 @@ endif()
 # red warning, an older Core dimmed (src/gui/setup/DsrSetupPage.cpp).
 nereus_add_test(tst_dsr_setup_page)
 
+# R-DV-02: NORA V2, PACE V1 and MONDRIAN, the digital voice libraries of
+# Pieter Ibelings (N4IP). Their models as the app finds them, the author's own
+# checks, and several receivers at once.
+#
+# The author's test programs (data/voice/*/test_*.c) are unchanged files with a
+# main() each, so main gets another name here.
+add_library(nereus_voice_selftests STATIC EXCLUDE_FROM_ALL
+    data/voice/nora/test_nora2.c
+    data/voice/mondrian/test_mondrian.c)
+set_source_files_properties(data/voice/nora/test_nora2.c PROPERTIES
+    COMPILE_DEFINITIONS "main=nora2_selftest_main")
+set_source_files_properties(data/voice/mondrian/test_mondrian.c PROPERTIES
+    COMPILE_DEFINITIONS "main=mondrian_selftest_main")
+target_link_libraries(nereus_voice_selftests PUBLIC nora_static mondrian_static)
+if(MSVC)
+    target_compile_definitions(nereus_voice_selftests PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
+
+nereus_add_test(tst_voice_models CORE_ONLY)
+target_link_libraries(tst_voice_models PRIVATE nora_static pace_static mondrian_static)
+target_compile_definitions(tst_voice_models PRIVATE
+    NEREUS_THIRD_PARTY_DIR="${CMAKE_SOURCE_DIR}/third_party")
+
+nereus_add_test(tst_voice_vocoder_selftests CORE_ONLY)
+target_link_libraries(tst_voice_vocoder_selftests PRIVATE nereus_voice_selftests pace_static)
+target_compile_definitions(tst_voice_vocoder_selftests PRIVATE
+    NEREUS_VOICE_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data/voice")
+
+nereus_add_test(tst_voice_two_receivers CORE_ONLY voice/two_receivers.cpp)
+target_link_libraries(tst_voice_two_receivers PRIVATE nora_static pace_static mondrian_static)
+target_compile_definitions(tst_voice_two_receivers PRIVATE
+    NEREUS_VOICE_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data/voice")
+
 # --------------------------------------------------------------------------
 # Aggregate "all_tests" target  (2026-05-26 KG4VCF dev-loop fix, from PR #291)
 # --------------------------------------------------------------------------

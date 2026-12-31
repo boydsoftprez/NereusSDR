@@ -421,6 +421,8 @@ void AboutDialog::buildUI()
                        "usrsctp, libsrtp, plog, nlohmann json, OpenSSL and zlib. "
                        "The logbook keeps its contacts with SQLite, and its flags are from flag-icons. "
                        "Countries are found with cty.dat by Jim Reisert, AD1C. "
+                       "Digital voice also uses NORA by Pieter Ibelings (N4IP), "
+                       "PACE by Pieter Ibelings (N4IP) and MONDRIAN by Pieter Ibelings (N4IP). "
                        "Their licenses and notices ship with NereusSDR in its licenses folder."),
         this);
     alsoBuiltWith->setAlignment(Qt::AlignCenter);

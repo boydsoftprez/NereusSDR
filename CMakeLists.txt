@@ -2977,6 +2977,16 @@ set_target_properties(NereusSDR PROPERTIES
 # whenever it re-runs, so a re-configure with no relink dropped them and
 # left the signature not matching the plist.
 #
+# The models of the digital voice libraries (NORA V2, PACE V1, MONDRIAN), as
+# <library>/<file>: third_party/<library>/models/<file> in the source tree,
+# models/<library>/<file> in every package (ModelPaths::probeModel()).
+set(NEREUS_VOICE_MODELS
+    nora/nora2.bin
+    pace/pace.bin
+    mondrian/mondrian.bin
+    mondrian/mondrian_lite.bin
+)
+
 # The POST_BUILD below stages the private libraries, the capture helper and
 # the bundled NereusStation.app. The bundle is signed once, after every
 # file the build puts in it, by the last POST_BUILD at the end of this file
@@ -3002,6 +3012,21 @@ if(APPLE)
         COMMENT "Stage private libraries, the capture helper and NereusStation.app"
         VERBATIM
     )
+    # The digital voice models, for the app and for the nested
+    # NereusStation.app, which finds models in its own Resources.
+    foreach(_voice_model IN LISTS NEREUS_VOICE_MODELS)
+        get_filename_component(_voice_lib "${_voice_model}" DIRECTORY)
+        get_filename_component(_voice_file "${_voice_model}" NAME)
+        set(_voice_app "$<TARGET_BUNDLE_CONTENT_DIR:NereusSDR>/Resources/models/${_voice_lib}")
+        set(_voice_station "$<TARGET_BUNDLE_CONTENT_DIR:NereusSDR>/Helpers/NereusStation.app/Contents/Resources/models/${_voice_lib}")
+        add_custom_command(TARGET NereusSDR POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${_voice_app}" "${_voice_station}"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/third_party/${_voice_lib}/models/${_voice_file}" "${_voice_app}/"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/third_party/${_voice_lib}/models/${_voice_file}" "${_voice_station}/"
+            COMMENT "Copying ${_voice_file} to the app bundle and NereusStation.app"
+            VERBATIM
+        )
+    endforeach()
 endif()
 
 # --------------------------------------------------------------------------
@@ -3350,6 +3375,9 @@ function(nereus_apply_core_deps target)
 
     target_link_libraries(${target} PUBLIC r8brain)
 
+    # NORA V2, PACE V1 and MONDRIAN. PRIVATE: only Core sources call them.
+    target_link_libraries(${target} PRIVATE nora_static pace_static mondrian_static)
+
     if(ENABLE_DFNR)
         target_sources(${target} PRIVATE src/core/DeepFilterFilter.cpp)
         target_include_directories(${target} PRIVATE ${DEEPFILTER_DIR}/include)
@@ -3560,6 +3588,17 @@ endif()
 # "CDSPResampler.h".
 # --------------------------------------------------------------------------
 add_subdirectory(third_party/r8brain)
+
+# --------------------------------------------------------------------------
+# Digital voice: NORA V2, PACE V1 and MONDRIAN by Pieter Ibelings (N4IP), MIT
+# (docs/attribution/NORA-PROVENANCE.md, PACE-PROVENANCE.md,
+# MONDRIAN-PROVENANCE.md). Plain C, one static library each. Their full
+# optimization and fast math flags are private to these three targets.
+# Linked into the Core by nereus_apply_core_deps().
+# --------------------------------------------------------------------------
+add_subdirectory(third_party/nora)
+add_subdirectory(third_party/pace)
+add_subdirectory(third_party/mondrian)
 
 # --------------------------------------------------------------------------
 # DeepFilterNet3 DFNR — pre-built neural noise reduction library (MIT/Apache-2.0)
@@ -4319,6 +4358,23 @@ install(FILES
     COMPONENT nereusd
     EXCLUDE_FROM_ALL
 )
+
+# R-DV-02: the digital voice models, for the Core package and for a plain
+# desktop install (on macOS they are inside the app bundle already).
+# ModelPaths probe #3 finds them at
+# <bindir>/../share/NereusSDR/models/<library>/.
+foreach(_voice_model IN LISTS NEREUS_VOICE_MODELS)
+    get_filename_component(_voice_lib "${_voice_model}" DIRECTORY)
+    get_filename_component(_voice_file "${_voice_model}" NAME)
+    set(_voice_source "${CMAKE_SOURCE_DIR}/third_party/${_voice_lib}/models/${_voice_file}")
+    set(_voice_dest "${CMAKE_INSTALL_DATAROOTDIR}/NereusSDR/models/${_voice_lib}")
+    if(NOT APPLE)
+        install(FILES "${_voice_source}" DESTINATION "${_voice_dest}")
+    endif()
+    install(FILES "${_voice_source}" DESTINATION "${_voice_dest}"
+        COMPONENT nereusd
+        EXCLUDE_FROM_ALL)
+endforeach()
 
 # nereus-audio-capture -- the microphone helper (R-R3-36). locateCaptureHelper()
 # looks for it beside its parent executable, so the default component

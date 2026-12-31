@@ -60,6 +60,9 @@ test -x /tmp/nereus-build/nereusd
 DESTDIR=/tmp/nereus-debroot cmake --install /tmp/nereus-build --component nereusd
 test -x /tmp/nereus-debroot/usr/bin/nereusd
 test -s /tmp/nereus-debroot/usr/share/NereusSDR/models/dfnet3/DeepFilterNet3_onnx.tar.gz
+for model in nora/nora2.bin pace/pace.bin mondrian/mondrian.bin mondrian/mondrian_lite.bin; do
+    test -s "/tmp/nereus-debroot/usr/share/NereusSDR/models/$model"
+done
 
 core_lib=$(find /tmp/nereus-debroot/usr/lib -name libNereusCore.so -type f -print -quit)
 rade_lib=$(find /tmp/nereus-debroot/usr/lib -name librade.so.0.1 -type f -print -quit)

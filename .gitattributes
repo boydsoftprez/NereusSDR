@@ -21,3 +21,11 @@ tests/data/logbook/pota.adi text eol=lf
 tests/data/logbook/sota.csv text eol=lf
 # Older Setup texts whose bytes the tests pin, on Windows too.
 resources/setup/legacy/*.json text eol=lf
+
+# The digital voice libraries, their models and their authors' test data are
+# compared byte for byte with the commits their PROVENANCE.md files name.
+# Never convert their line endings.
+third_party/nora/** -text
+third_party/pace/** -text
+third_party/mondrian/** -text
+tests/data/voice/** -text

@@ -51,6 +51,11 @@ test -s "$unpack/usr/local/share/NereusSDR/models/dfnet3/DeepFilterNet3_onnx.tar
 for model in Default_large.bin Default_small.bin; do
     test -s "$unpack/usr/local/share/NereusSDR/models/rnnoise/$model"
 done
+# The digital voice models: NORA V2, PACE V1 and MONDRIAN.
+voice_models=(nora/nora2.bin pace/pace.bin mondrian/mondrian.bin mondrian/mondrian_lite.bin)
+for model in "${voice_models[@]}"; do
+    test -s "$unpack/usr/local/share/NereusSDR/models/$model"
+done
 for f in LICENSE LICENSE-APACHE LICENSE-MIT COMMIT; do
     test -s "$unpack/usr/local/share/doc/nereussdr/deepfilter/$f"
 done
@@ -107,7 +112,7 @@ tar -C / -cpf "$backup/files.tar" usr/local/bin/nereusd usr/local/lib/libNereusC
     etc/nereusd.conf ${sysctl_conf_saved[@]+"${sysctl_conf_saved[@]}"}
 sync -f "$backup/files.tar"
 # Model assets + licences: only what exists (an older Core may have none).
-asset_paths=(usr/local/share/NereusSDR/models/dfnet3 usr/local/share/NereusSDR/models/rnnoise usr/local/share/doc/nereussdr/deepfilter)
+asset_paths=(usr/local/share/NereusSDR/models/dfnet3 usr/local/share/NereusSDR/models/rnnoise usr/local/share/NereusSDR/models/nora usr/local/share/NereusSDR/models/pace usr/local/share/NereusSDR/models/mondrian usr/local/share/doc/nereussdr/deepfilter)
 asset_present=()
 for p in "${asset_paths[@]}"; do
     if [[ -e "/$p" || -L "/$p" ]]; then asset_present+=("$p"); fi
@@ -163,7 +168,7 @@ rollback() {
         fi
         local restored=1
         tar -C / -xpf "$backup/files.tar" || restored=0
-        rm -rf /usr/local/share/NereusSDR/models/dfnet3 /usr/local/share/NereusSDR/models/rnnoise /usr/local/share/doc/nereussdr/deepfilter || restored=0
+        rm -rf /usr/local/share/NereusSDR/models/dfnet3 /usr/local/share/NereusSDR/models/rnnoise /usr/local/share/NereusSDR/models/nora /usr/local/share/NereusSDR/models/pace /usr/local/share/NereusSDR/models/mondrian /usr/local/share/doc/nereussdr/deepfilter || restored=0
         if [[ -f "$backup/assets.tar" ]]; then tar -C / -xpf "$backup/assets.tar" || restored=0; fi
         restore_daemon_state || restored=0
         if [[ "$audio_dropin_added" == 1 ]]; then rm -f "$audio_dropin" || restored=0; fi
@@ -217,10 +222,16 @@ install -D -m 644 "$unpack/usr/local/share/NereusSDR/models/dfnet3/DeepFilterNet
 for model in Default_large.bin Default_small.bin; do
     install -D -m 644 "$unpack/usr/local/share/NereusSDR/models/rnnoise/$model" "/usr/local/share/NereusSDR/models/rnnoise/$model"
 done
+for model in "${voice_models[@]}"; do
+    install -D -m 644 "$unpack/usr/local/share/NereusSDR/models/$model" "/usr/local/share/NereusSDR/models/$model"
+done
 sync -f /usr/local/bin/nereusd
 sync -f /usr/local/share/NereusSDR/models/dfnet3/DeepFilterNet3_onnx.tar.gz
 for model in Default_large.bin Default_small.bin; do
     sync -f "/usr/local/share/NereusSDR/models/rnnoise/$model"
+done
+for model in "${voice_models[@]}"; do
+    sync -f "/usr/local/share/NereusSDR/models/$model"
 done
 ldd /usr/local/bin/nereusd | grep -q 'not found' && { echo 'unresolved libraries'; exit 1; }
 if [[ ! -e "$audio_dropin" && ! -L "$audio_dropin" ]]; then

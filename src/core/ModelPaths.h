@@ -18,8 +18,12 @@
 //                 a test can make the DFNR model missing (R-R3-39), by
 //                 J.J. Boyd (KG4VCF), with AI-assisted implementation via
 //                 Anthropic Claude Code.
+//   2026-12-31 - nora2Bin(), paceBin(), mondrianBin(), mondrianLiteBin() and
+//                 fopenPath() (R-DV-02), by J.J. Boyd (KG4VCF), with
+//                 AI-assisted implementation via Anthropic Claude Code.
 // =================================================================
 
+#include <QByteArray>
 #include <QString>
 
 namespace NereusSDR::ModelPaths {
@@ -54,6 +58,23 @@ QString rnnoiseDefaultSmallBin();
 // Returns empty QString if not found. The caller should warn and
 // disable DFNR in that case.
 QString dfnrModelTarball();
+
+// Paths to the bundled models of the digital voice libraries: NORA V2,
+// PACE V1, MONDRIAN and MONDRIAN Lite. The same search as above, in
+// models/nora, models/pace and models/mondrian (in a development build,
+// third_party/<library>/models). Each is empty when the file is missing.
+QString nora2Bin();
+QString paceBin();
+QString mondrianBin();
+QString mondrianLiteBin();
+
+// `path` in the form a C library's fopen() can open: nora2_open(),
+// pace_open() and mondrian_open() take such a path. On Windows fopen() reads
+// it in the system code page; a path with characters that code page lacks is
+// given in its short (8.3) form. Windows keeps short names per drive and they
+// can be off; then the returned path does not open and the library reports
+// the model as unusable.
+QByteArray fopenPath(const QString& path);
 
 #ifdef NEREUS_BUILD_TESTS
 // Tests only: dfnrModelTarball() returns `path` (an empty string means the
