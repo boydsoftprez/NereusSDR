@@ -5,6 +5,9 @@
 //                held up past the transmit cut keys again
 //                (finishTransmitCutOnMain). J.J. Boyd (KG4VCF), AI-assisted
 //                via Anthropic Claude Code.
+//   2026-12-31 - The New Slice settings on the slices of an app that was
+//                just opened (appOpened 1). Brian Sutton (W4KZO),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-27 - A window that writes a property hears what else the write
 //                changed on other objects (MirrorView::releaseSideEffects).
 //                J.J. Boyd (KG4VCF), AI-assisted via
@@ -1374,6 +1377,7 @@
 #include "core/settings/SettingsBackupTransfer.h"
 #include "core/session/SettingsBackupExportWire.h"
 #include "core/settings/SettingsScope.h"
+#include "models/NewSliceDefaults.h"
 #include "models/NotchModel.h"
 #include "models/FreeDVStationModel.h"
 #include "models/PanadapterModel.h"
@@ -4548,6 +4552,13 @@ StationServer::StationServer(RadioModel* radioModel, AppSettings& settings,
                             });
                         if (admitted) {
                             placeSlicesForAdmission(device);
+                            const QList<SessionTransport*> transports = m_peers.keys();
+                            for (SessionTransport* transport : transports) {
+                                const auto peer = m_peers.constFind(transport);
+                                if (peer != m_peers.cend() && peer->sessionDeviceId == device) {
+                                    applyNewSliceSettingsForOpenedApp(transport);
+                                }
+                            }
                         }
                     }
                 }, Qt::QueuedConnection);
@@ -8218,6 +8229,10 @@ void StationServer::admit(SessionTransport* transport, const QString& name,
             return;
         }
     }
+    // Also for a device back to its own place: an app opened again within
+    // its 180 s is still an app that was just opened.
+    applyNewSliceSettingsForOpenedApp(transport);
+    if (!self) { return; }
     resumeDevices.dismiss();
     m_devicesFacade->resumeRefresh();
     if (!self) { return; }
@@ -13692,6 +13707,27 @@ void StationServer::placeSlicesForAdmission(const QByteArray& deviceId)
         }
     }
     m_connectedDevices->refresh();
+}
+
+void StationServer::applyNewSliceSettingsForOpenedApp(SessionTransport* transport)
+{
+    if (m_radioModel.isNull() || m_radioModel->role() != RadioModel::Role::Local
+        || !peerDeclares(transport, QByteArrayLiteral("appOpened"), 1)) {
+        return;
+    }
+    const auto peer = m_peers.constFind(transport);
+    if (peer == m_peers.cend() || peer->sessionDeviceId.isEmpty()) {
+        return;
+    }
+    const QByteArray device = peer->sessionDeviceId;
+    const QPointer<StationServer> self(this);
+    const QList<int> ids = m_radioModel->sliceOwnership()->ownedBy(device);
+    for (int id : ids) {
+        if (SliceModel* slice = m_radioModel->sliceById(id)) {
+            NewSliceDefaults::applyToStartingSlice(*slice, /*restored=*/true);
+        }
+        if (!self || m_radioModel.isNull()) { return; }
+    }
 }
 
 bool StationServer::closeSliceFor(int sliceId, const QByteArray& saveFor, SavedSlice* closed,

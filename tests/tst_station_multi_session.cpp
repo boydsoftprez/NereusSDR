@@ -227,6 +227,7 @@
 
 #include <atomic>
 #include "models/Band.h"
+#include "models/NewSliceDefaults.h"
 
 namespace {
 
@@ -3196,6 +3197,54 @@ private slots:
         QCOMPARE(core.model->freedvWantedFrequencyHzForTest(), quint64(14236000));
         core.model->sliceById(2)->setDspMode(DSPMode::USB);
         QCOMPARE(core.model->freedvWantedFrequencyHzForTest(), quint64(7078000));
+    }
+
+    // The Core's New Slice settings reach the slices of an app that was just
+    // opened. A dropped link's redial, and another device's slice, are left.
+    void anOpenedAppsSlicesTakeTheNewSliceSettings()
+    {
+        const auto clear = qScopeGuard([] { NewSliceDefaults::reset(); });
+        QHash<QByteArray, int> opened = kHolder;
+        opened.insert("appOpened", 1);
+        Core core;
+        Device a;
+        Device b(QStringLiteral("iPad"), QStringLiteral("tablet"));
+        core.pair(a);
+        core.pair(b);
+        QVERIFY(admitted(core.signIn(a)));
+        QVERIFY(admitted(core.signIn(b)));
+        SliceModel* mine = core.model->sliceById(0);
+        SliceModel* other = core.model->sliceById(1);
+        QVERIFY(mine && other);
+        mine->setFrequency(14074000.0);
+        NewSliceDefaults::setNrChoice(static_cast<int>(NrSlot::NR2));
+        NewSliceDefaults::setBandChoice(static_cast<int>(Band::Band40m));
+
+        // A redial after a dropped link.
+        QVERIFY(admitted(core.signIn(a)));
+        QCOMPARE(mine->activeNr(), NrSlot::Off);
+
+        // The app opened again while its place was still its own.
+        QVERIFY(admitted(core.signIn(a, opened)));
+        QCOMPARE(mine->activeNr(), NrSlot::NR2);
+        QCOMPARE(mine->frequency(), 14074000.0);
+        QCOMPARE(other->activeNr(), NrSlot::Off);
+    }
+
+    // The same for a slice the Core held, given back as the app opens.
+    void anOpenedAppsHeldSliceTakesTheNewSliceSettings()
+    {
+        const auto clear = qScopeGuard([] { NewSliceDefaults::reset(); });
+        QHash<QByteArray, int> opened = kHolder;
+        opened.insert("appOpened", 1);
+        Core core;
+        Device a;
+        core.pair(a);
+        core.model->sliceOwnership()->hold(0, a.key.fingerprint());
+        NewSliceDefaults::setNrChoice(static_cast<int>(NrSlot::NR2));
+        QVERIFY(admitted(core.signIn(a, opened)));
+        QCOMPARE(core.model->sliceOwnership()->mark(0).owner, a.key.fingerprint());
+        QCOMPARE(core.model->sliceById(0)->activeNr(), NrSlot::NR2);
     }
 
     // Where a device's slices come from, and where they go (ruling 5.2,

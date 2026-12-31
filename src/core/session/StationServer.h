@@ -2332,6 +2332,11 @@ private:
     // ── iPhone app Task 73: slice ownership ─────────────────────────────
     /// Ruling 5.2: held slices, saved slices, adoption, a first slice.
     void placeSlicesForAdmission(const QByteArray& deviceId);
+    /// Setup > General > New Slice, on the slices `transport`'s device
+    /// controls, when its hello declared appOpened 1 (the app was just
+    /// opened). A device back after a dropped link declares none, and its
+    /// slices stay as they are.
+    void applyNewSliceSettingsForOpenedApp(SessionTransport* transport);
     /// Slice control plan Task 8 (approved policy 6): every claim of
     /// `deviceId` goes when its 180 s end (`awayGeneration`, acted on only
     /// while that absence is still the current one), it leaves, a token

@@ -811,7 +811,8 @@ struct PanStackTests {
         await rig.station.deliver(.capabilities(LinkMessage.Capabilities(properties: limited)))
         main.pan.addSlice(on: .first)
         #expect(await settle { main.slices.entries.count == 2 })
-        #expect(rig.stack.addPanState() == (true, nil))
+        // The stack's own list of every slice can redraw after Pan 1's.
+        #expect(await settle { rig.stack.addPanState() == (true, nil) })
         // The Core's empty key is Pan 1: B remains its spare despite the radio's slice limit.
         await rig.station.deliver(.delta(LinkMessage.Delta(key: "slice:1", properties: [
             .init(ordinal: 27, name: "panKey", value: .utf8("")),
