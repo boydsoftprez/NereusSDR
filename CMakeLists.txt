@@ -1480,6 +1480,7 @@ set(CORE_SOURCES
     src/models/StationTciModel.cpp
     src/models/RotorModel.cpp
     src/models/RoundtableModel.cpp
+    src/models/roundtable/VoiceSwitch.cpp
     src/models/RoundtableReadMarks.cpp
     src/models/SpotBeamTurner.cpp
     # Rotor other-programs plan Task 1: PstRotator commands from other programs

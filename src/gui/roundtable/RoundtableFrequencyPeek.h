@@ -43,6 +43,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31: The action button switches your slice to the talker's digital
+//               voice mode when it would not hear them (setVoiceSwitch,
+//               switchRequested). J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
 //   2026-12-27 - dragMoved, while it is dragged.
 //                 J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
@@ -96,6 +100,7 @@
 #include "gui/NereusGuiExport.h"
 #include "gui/roundtable/RoundtableInspectorScale.h"
 #include "gui/roundtable/RoundtableTagLayout.h"
+#include "models/roundtable/VoiceSwitch.h"
 
 #include <QColor>
 #include <QPoint>
@@ -158,6 +163,10 @@ public:
                           bool pinRight = false, bool upwardPinRight = false);
     /// The active slice, for the offset line and for "already there".
     void setSlice(quint64 hz, const QString& family, const QString& name);
+    /// The offer to switch your slice to the talker's digital voice mode. While
+    /// shown it takes Tune's place on the button; opening clears it.
+    void setVoiceSwitch(const VoiceSwitch& offer);
+    const VoiceSwitch& voiceSwitchForTest() const { return m_switch; }
     /// The station's distance and bearing preferences.
     void setPathPreferences(bool miles, bool bearing);
     /// The latest of the viewed frequency. `panDbm` is this client's own pan
@@ -235,6 +244,8 @@ public:
 
 signals:
     void tuneRequested(quint64 hz);
+    /// The button was pressed while it offered the talker's mode.
+    void switchRequested(NereusSDR::DSPMode mode, qint64 hz);
     void messagesRequested(quint64 hz);
     void closed();
     /// Back to my slice was pressed. It tunes nothing.
@@ -316,6 +327,7 @@ private:
     QString positionKey() const;
 
     RoundtableViewModel m_view;
+    VoiceSwitch m_switch;
     RoundtablePeakTracker m_panPeak;
     int m_fits = 0;
     QPushButton* m_tune{nullptr};

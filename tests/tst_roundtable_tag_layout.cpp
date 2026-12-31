@@ -20,6 +20,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31 - Digital voice modes on the line and the card, and the lists by
+//                 mode. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-12-27 - Nothing of the pan covers Roundtable's details, nor they the
 //                 flag's buttons.
 //                 J.J. Boyd (KG4VCF),
@@ -3881,6 +3884,171 @@ private slots:
         const QJsonObject fresh = cardReader("lsb-7184000", "limit", "K1AA", 5, -60, rig.now - 1000);
         rig.view(7185000, {}, {ended}, {a, fresh});
         QVERIFY(!rig.card(7185000, &peaks).rows.first().hasPeak);
+    }
+
+    // Digital voice design 8.2: each station's mode, from the stream or before it.
+    void aDigitalVoiceCardCarriesEveryonesMode()
+    {
+        using Kind = RoundtableCardModel::Kind;
+        CardRig rig;
+        constexpr qint64 kDial = 14225000;
+        const auto station = [](const char* ref, const char* call, const char* voice, bool keyed, qint64 offset = 0) {
+            QJsonObject out = cardPerson("fdvu-14225000", ref, call, kDial + offset, keyed);
+            out.insert("family", "fdvu");
+            if (*voice != 0) { out.insert("voice", voice); }
+            return out;
+        };
+        const QJsonObject talker = station("t", "W1TLK", "NORAV2", true);
+        const QJsonObject pace = station("p", "K4PAC", "PACEV1", false);
+        const QJsonObject rade = station("r", "N3RAD", "RADEV1", false, 20);
+        const QJsonObject older = station("o", "G4OLD", "", false);
+        const QJsonObject newer = station("x", "DL1NEW", "SOMETHINGNEW", false);
+        const auto card = [&rig] {
+            return roundtableCardModelFor(&rig.model, {},
+                                          RoundtableModel::frequencyContextId(kDial, QStringLiteral("fdvu")), kDial, nullptr);
+        };
+        // The directory alone.
+        rig.rooms({QJsonObject{{"id", "fdvu-14225000"}, {"family", "fdvu"}, {"state", "talking"},
+                               {"stations", QJsonArray{talker, pace, rade, older, newer}}}});
+        QCOMPARE(card().kind, Kind::Talking);
+        QCOMPARE(roundtableCardVoiceText(card()), QStringLiteral("NORA V2"));
+
+        const auto view = [&](const QJsonObject& turnTalker, const QJsonObject& member) {
+            const QJsonObject turn = cardTurn(1, "talking", kDial, "fdvu-14225000", rig.now - 9000, {turnTalker});
+            rig.model.applyRoom(QJsonObject{{"id", QStringLiteral("fdvu-%1").arg(kDial)}, {"view", "frequency"},
+                {"family", "fdvu"}, {"hz", kDial}, {"members", QJsonArray{member, pace, rade, older, newer}},
+                {"now", QJsonArray{turn}}, {"earlier", QJsonArray{}}, {"messages", QJsonArray{}}});
+        };
+        view(talker, talker);
+        const RoundtableCardModel shown = card();
+        QVERIFY(shown.digital);
+        QCOMPARE(shown.voice, QStringLiteral("NORAV2"));
+        // The turn says nothing of the mode: the station's own entry does.
+        QJsonObject bare = talker;
+        bare.remove("voice");
+        view(bare, talker);
+        QCOMPARE(card().voice, QStringLiteral("NORAV2"));
+        // Nor does the station: FreeDV, and nothing a stranger made up is kept.
+        view(bare, bare);
+        QCOMPARE(roundtableCardVoiceText(card()), QStringLiteral("FreeDV"));
+        QJsonObject made = talker;
+        made.insert("voice", "SOMETHINGNEW");
+        view(made, made);
+        QVERIFY(card().voice.isEmpty());
+        QCOMPARE(roundtableCardVoiceText(card()), QStringLiteral("FreeDV"));
+
+        // Only the mode changed: another card, drawn again. Unknown to unknown is not.
+        const RoundtableCardModel unknown = card();
+        view(bare, bare);
+        QVERIFY(roundtableCardSameStructure(unknown, card()));
+        view(talker, talker);
+        QVERIFY(!roundtableCardSameStructure(unknown, card()));
+        QJsonObject other = talker;
+        other.insert("voice", "PACEV1");
+        view(other, other);
+        QVERIFY(!roundtableCardSameStructure(shown, card()));
+
+        // The lists: the fixed order, no empty one, the offset where there is one.
+        QVector<RoundtableCardPerson> everyone;
+        for (const RoundtableCardPerson& person : shown.onFrequency) { everyone.append(person); }
+        RoundtableCardPerson you;
+        you.name = QStringLiteral("KG4VCF");
+        you.you = true;
+        you.voice = QStringLiteral("RADEV2");
+        everyone.append(you);
+        QStringList lists;
+        for (const RoundtableVoiceGroup& group : roundtableVoiceGroups(everyone)) {
+            lists.append(group.mode + QStringLiteral(": ") + group.names.join(QStringLiteral(", ")));
+        }
+        QCOMPARE(lists, (QStringList{QStringLiteral("NORA V2: W1TLK"), QStringLiteral("PACE V1: K4PAC"),
+                                     QStringLiteral("RADE V2: You"), QStringLiteral("RADE V1: N3RAD +20 Hz"),
+                                     QStringLiteral("FreeDV: DL1NEW, G4OLD")}));
+
+        // Another family has no modes, whatever a station says.
+        rig.view(7185000, {cardTurn(2, "talking", 7185000, "lsb-7184000", 100, {talker})}, {}, {talker});
+        QVERIFY(roundtableCardVoiceText(rig.card(7185000)).isEmpty());
+    }
+
+    // The line writes the mode after the callsign and holds still when only the
+    // mode or the talker changes. A last talker keeps it; a double has none.
+    void theLineShowsTheTalkersMode()
+    {
+        using Kind = RoundtableCardModel::Kind;
+        QImage device(1, 1, QImage::Format_ARGB32_Premultiplied);
+        const QString format = QStringLiteral("dBm");
+        RoundtableCardModel card = talkingCard(3);
+        card.digital = true;
+        for (const char* call : {"W1AW", "N4RDR", "KC1ABC/MM"}) {
+            card.onFrequency.append(RoundtableCardPerson{QString::fromLatin1(call), false, false, 0, QString::fromLatin1(call)});
+        }
+        const RoundtableStripLinePlacement first = placeRoundtableStripLine(card, kStrip, 600, false, format, &device);
+        QVERIFY(lineTexts(card, first).contains(QStringLiteral("FreeDV")));
+        for (const char* voice : {"NORAV2", "PACEV1", "MONDRIAN1", "RADEV1", "RADEV2"}) {
+            for (const char* call : {"W1AW", "KC1ABC/MM"}) {
+                card.voice = QString::fromLatin1(voice);
+                card.keyed = {QString::fromLatin1(call)};
+                QCOMPARE(placeRoundtableStripLine(card, kStrip, 600, false, format, &device), first);
+                QVERIFY(lineTexts(card, first).contains(roundtableCardVoiceText(card)));
+                const RoundtableStripLineParts parts = roundtableStripLineParts(card, first, format, &device);
+                QVERIFY(!parts.voice.isNull());
+                QVERIFY(parts.head.contains(parts.voice));
+            }
+        }
+        card.kind = Kind::LastTalker;
+        QVERIFY(lineTexts(card, first).contains(QStringLiteral("RADE V2")));
+        card.kind = Kind::You;
+        QVERIFY(lineTexts(card, first).contains(QStringLiteral("RADE V2")));
+        card.kind = Kind::Double;
+        card.keyed = {QStringLiteral("W1AW"), QStringLiteral("N4RDR")};
+        QVERIFY(roundtableStripLineParts(card, placeRoundtableStripLine(card, kStrip, 600, false, format, &device), format,
+                                         &device).voice.isNull());
+    }
+
+    // The card keeps its height whoever talks, and writes every mode it lists.
+    void theCardListsByModeAndKeepsItsHeight()
+    {
+        QImage device(1, 1, QImage::Format_ARGB32_Premultiplied);
+        RoundtableViewModel view;
+        view.mine = true;
+        view.family = QStringLiteral("fdvu");
+        view.card = talkingCard(0);
+        view.card.digital = true;
+        const std::pair<const char*, const char*> stations[] = {
+            {"W1TLK", "NORAV2"}, {"N4RDR", "NORAV2"}, {"K4PAC", "PACEV1"}, {"VE3XYZ", "MONDRIAN1"},
+            {"N3RAD", "RADEV1"}, {"K1ABC", "RADEV2"}, {"G4OLD", ""}};
+        for (const auto& [call, voice] : stations) {
+            RoundtableCardPerson person;
+            person.name = QString::fromLatin1(call);
+            person.id = person.name;
+            person.voice = QString::fromLatin1(voice);
+            view.card.onFrequency.append(person);
+        }
+        // Whole, then folded on a short pan (three lines, the modes still in order).
+        for (const bool fold : {false, true}) {
+            int height = 0;
+            for (int talker = -1; talker < static_cast<int>(view.card.onFrequency.size()); ++talker) {
+                RoundtableViewModel now = view;
+                now.card.kind = talker < 0 ? RoundtableCardModel::Kind::Quiet : RoundtableCardModel::Kind::Talking;
+                now.card.keyed.clear();
+                if (talker >= 0) {
+                    now.card.onFrequency[talker].keyed = true;
+                    now.card.keyed = {now.card.onFrequency[talker].name};
+                    now.card.voice = now.card.onFrequency[talker].voice;
+                }
+                const int total = roundtableViewLayout(now, kRoundtableInspectorWidth, fold, &device).total;
+                if (height == 0) { height = total; }
+                QCOMPARE(total, height);
+                TextRecorder recorder;
+                QPainter painter(&recorder);
+                paintRoundtableView(painter, now, QRect(0, 0, kRoundtableInspectorWidth, total), fold);
+                painter.end();
+                const QStringList modes{QStringLiteral("NORA V2"), QStringLiteral("PACE V1"), QStringLiteral("MONDRIAN"),
+                                        QStringLiteral("RADE V2"), QStringLiteral("RADE V1"), QStringLiteral("FreeDV")};
+                for (const QString& mode : modes) {
+                    QVERIFY2(recorder.texts.contains(mode), qPrintable(mode + QStringLiteral(" in ") + recorder.texts.join('|')));
+                }
+            }
+        }
     }
 
     void nobodyOnTheFrequencyIsQuietWithThePeopleListed()

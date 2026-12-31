@@ -13,6 +13,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31: The button that switches to the talker's digital voice mode.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-16 - Integrate Roundtable chat, zoom and unread alerts with Live Desk.
 //                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-22: The top and bottom edges change its height. Brian Sutton
@@ -1408,6 +1410,62 @@ private slots:
         QVERIFY(pan.tune()->isEnabled());
         pan.peek->setSlice(kSliceHz, QStringLiteral("lsb"), QStringLiteral("C"));
         QCOMPARE(pan.tune()->text(), QStringLiteral("Tune slice C here"));
+    }
+
+    // Digital voice design 8.3: the offer takes Tune's place on the same button,
+    // gray with its reason, and its press asks for the switch, not a tune.
+    void theOfferTakesTunesPlace()
+    {
+        Pan pan;
+        constexpr quint64 kHz = 14225000;
+        RoundtableCardModel card = talker();
+        card.hz = kHz;
+        card.digital = true;
+        card.voice = QStringLiteral("NORAV2");
+        pan.peek->setSlice(kHz, QStringLiteral("usb"), QStringLiteral("A"));
+        pan.peek->showFor(kHz, QStringLiteral("fdvu"));
+        pan.peek->refresh(card, std::nullopt, false);
+        QCOMPARE(pan.tune()->text(), QStringLiteral("Tune slice A here"));
+        const QRect tuneAt = pan.tune()->geometry();
+        const QRect peekAt = pan.peek->geometry();
+        QSignalSpy tune(pan.peek, &RoundtableFrequencyPeek::tuneRequested);
+        QSignalSpy change(pan.peek, &RoundtableFrequencyPeek::switchRequested);
+
+        VoiceSwitch offer;
+        offer.shown = true;
+        offer.enabled = true;
+        offer.text = QStringLiteral("Switch slice A to MONDRIAN");
+        offer.tip = QStringLiteral("What it does");
+        offer.target = DSPMode::MONDRIAN;
+        offer.hz = 14225040;
+        pan.peek->setVoiceSwitch(offer);
+        QCOMPARE(pan.tune()->text(), offer.text);
+        QCOMPARE(pan.tune()->toolTip(), offer.tip);
+        QVERIFY(pan.tune()->isEnabled());
+        // The longest words fit, and nothing moved for them.
+        QCOMPARE(pan.tune()->geometry(), tuneAt);
+        QCOMPARE(pan.peek->geometry(), peekAt);
+        QVERIFY(pan.tune()->fontMetrics().horizontalAdvance(offer.text) + 18 <= pan.tune()->width());
+        pan.tune()->click();
+        QCOMPARE(tune.size(), 0);
+        QCOMPARE(change.size(), 1);
+        QCOMPARE(change.first().at(0).value<DSPMode>(), DSPMode::MONDRIAN);
+        QCOMPARE(change.first().at(1).toLongLong(), 14225040LL);
+
+        offer.enabled = false;
+        offer.tip = QStringLiteral("Not while you transmit");
+        pan.peek->setVoiceSwitch(offer);
+        QVERIFY(!pan.tune()->isEnabled());
+        QVERIFY(!pan.tune()->isHidden());
+        QCOMPARE(pan.tune()->toolTip(), offer.tip);
+        pan.tune()->click();
+        QCOMPARE(change.size(), 1);
+        // Gone with the talker, or with another frequency.
+        pan.peek->setVoiceSwitch({});
+        QCOMPARE(pan.tune()->text(), QStringLiteral("Tune slice A here"));
+        pan.peek->setVoiceSwitch(offer);
+        pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        QCOMPARE(pan.tune()->text(), QStringLiteral("Tune slice A here"));
     }
 
     void messagesAsksForThisFrequency()

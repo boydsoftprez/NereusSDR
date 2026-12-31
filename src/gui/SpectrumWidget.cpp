@@ -8,6 +8,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31 - Your Roundtable line is drawn again when only the talker's
+//                 digital voice mode changes. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-27 - Roundtable's details opened upward stand clear of the
 //                 flag's buttons on the dial's other side too.
 //                 J.J. Boyd (KG4VCF),
@@ -14754,7 +14757,7 @@ bool roundtableCardsEqual(const RoundtableCardModel& a, const RoundtableCardMode
 {
     return a.kind == b.kind && a.hz == b.hz && a.liveHz == b.liveHz && a.keyed == b.keyed && a.keyedYou == b.keyedYou
         && a.clockMs == b.clockMs && a.endedAgoMs == b.endedAgoMs && a.frozen == b.frozen && a.note == b.note
-        && roundtableCardRowsEqual(a.rows, b.rows);
+        && a.digital == b.digital && a.voice == b.voice && roundtableCardRowsEqual(a.rows, b.rows);
 }
 
 // Beside a frequency tag's name, "+N" for the others there (D20). A legacy

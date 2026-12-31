@@ -17,6 +17,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31: switchToVoice, for the inspector's Switch button. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-16 - Integrate Roundtable chat, zoom and unread alerts with Live Desk.
 //                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - Fit the Roundtable history to a dedicated dock.
@@ -42,6 +44,7 @@
 #pragma once
 
 #include "AppletWidget.h"
+#include "core/WdspTypes.h"
 #include "gui/roundtable/RoundtableWindow.h"
 #include "models/RoundtableModel.h"
 
@@ -99,6 +102,13 @@ public:
     /// Tunes the active slice to room `roomId` from the band list, as Tune
     /// A here does: a panadapter tag or a fold's row (design 11.2).
     void tuneToRoom(const QString& roomId);
+
+    /// Puts the active slice in digital voice mode `mode` and, when it is
+    /// elsewhere, on `hz`: the inspector's Switch button. Nothing happens while
+    /// transmitting, on a locked slice, on one somebody else controls, or when
+    /// the Core does not have the mode. It never keys or unkeys. Returns whether
+    /// it switched.
+    bool switchToVoice(DSPMode mode, qint64 hz);
 
     /// Which slice this applet follows, Tunes and reads for, asked again on every
     /// syncFromModel. Unset, the radio's active slice. Null means none: the panel

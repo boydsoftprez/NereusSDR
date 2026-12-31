@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31: The action button switches your slice to the talker's digital
+//               voice mode when it would not hear them (setVoiceSwitch). J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
 //   2026-12-27 - dragMoved, while it is dragged.
 //                 J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
@@ -110,6 +113,7 @@ constexpr int kActionsBelow = 4;    // .pk-acts padding-top
 constexpr int kActionsBottom = 8;   // .rc-insp .rc__body padding and the border
 constexpr int kButtonHeight = 26;   // .rc-insp .pk-acts button
 constexpr int kButtonGap = 6;       // .pk-acts
+constexpr double kSwitchShare = 1.7 / 2.7;  // the action's share of the row on a digital voice frequency
 constexpr int kBodySide = 9;        // the card's border and side pad
 constexpr int kHeadButton = 24;     // .ins-b
 constexpr int kHeadButtonGap = 5;   // .ins-head
@@ -405,7 +409,9 @@ RoundtableFrequencyPeek::RoundtableFrequencyPeek(QWidget* anchor, QWidget* surfa
         "QPushButton:hover:enabled { background: #3a6ea6; }"
         "QPushButton:disabled { background: #1f3247; border-color: #34506b; color: #7f8d9b; }"));
     connect(m_tune, &QPushButton::clicked, this, [this]() {
-        if (m_tune->isEnabled()) {
+        if (m_tune->isEnabled() && m_switch.shown) {
+            emit switchRequested(m_switch.target, m_switch.hz);
+        } else if (m_tune->isEnabled()) {
             emit tuneRequested(m_view.card.hz);
         }
     });
@@ -1042,6 +1048,7 @@ void RoundtableFrequencyPeek::open(quint64 hz, const QString& family, bool mine)
     m_view.card.hz = hz;
     m_view.family = family;
     m_view.panDbm.reset();
+    m_switch = VoiceSwitch{};
     m_view.format = AppSettings::instance()
                         .value(QStringLiteral("Roundtable/SignalFormat"), QStringLiteral("dBm"))
                         .toString();
@@ -1059,6 +1066,12 @@ void RoundtableFrequencyPeek::setSlice(quint64 hz, const QString& family, const 
     m_view.sliceHz = hz;
     m_view.sliceFamily = family;
     m_view.sliceName = name;
+    updateTuneButton();
+}
+
+void RoundtableFrequencyPeek::setVoiceSwitch(const VoiceSwitch& offer)
+{
+    m_switch = offer;
     updateTuneButton();
 }
 
@@ -1139,6 +1152,11 @@ void RoundtableFrequencyPeek::updateTuneButton()
         reason = QStringLiteral("Not while you transmit");
     }
     m_tune->setToolTip(reason);
+    if (m_switch.shown) {
+        m_tune->setText(m_switch.text);
+        m_tune->setEnabled(m_switch.enabled);
+        m_tune->setToolTip(m_switch.tip);
+    }
     // Back has nowhere to go without a slice.
     m_back->setEnabled(!noSlice);
 }
@@ -1309,7 +1327,10 @@ void RoundtableFrequencyPeek::fitToContents()
     const int gap = scaled(kButtonGap);
     const int buttonTop = height() - scaled(kActionsBottom + kButtonHeight);
     const int inner = std::max(0, end - first - gap);
-    const int tuneWidth = inner / 2;
+    // "Switch slice A to MONDRIAN" needs more than half. The share follows the
+    // frequency, not the talker, so the buttons hold still.
+    const int tuneWidth = isDigitalVoiceFamily(m_view.family) ? static_cast<int>(std::lround(inner * kSwitchShare))
+                                                              : inner / 2;
     m_tune->setGeometry(first, buttonTop, tuneWidth, scaled(kButtonHeight));
     m_messages->setGeometry(first + tuneWidth + gap, buttonTop, inner - tuneWidth, scaled(kButtonHeight));
     placeHeadButtons(logical.width());

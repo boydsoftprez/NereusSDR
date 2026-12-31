@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31 - Roundtable's inspector offers the talker's digital voice mode
+//                (roundtableVoiceSwitch, switchRoundtableVoice). J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-31 - NORA V2, PACE V1 and MONDRIAN in the Mode menu, and the RADE
 //                panel is titled Digital Voice (R-DV-11). J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
@@ -9222,6 +9225,7 @@ void MainWindow::adoptRoundtablePeek(SpectrumWidget* pan)
     connect(peek, &RoundtableFrequencyPeek::hostChanged, this, &MainWindow::rehomeRoundtablePeek, Qt::QueuedConnection);
     connect(peek, &RoundtableFrequencyPeek::closed, this, &MainWindow::onRoundtablePeekClosed);
     connect(peek, &RoundtableFrequencyPeek::tuneRequested, this, [this]() { tuneRoundtableRoom(m_roundtablePeekContext); });
+    connect(peek, &RoundtableFrequencyPeek::switchRequested, this, &MainWindow::switchRoundtableVoice);
     connect(peek, &RoundtableFrequencyPeek::messagesRequested, this, [this]() {
         openRoundtableMessages(m_roundtablePeekContext);
     });
@@ -9480,6 +9484,41 @@ void MainWindow::tuneRoundtableRoom(const QString& context)
     closeRoundtablePeek();
 }
 
+VoiceSwitch MainWindow::roundtableVoiceSwitch(const RoundtableCardModel& card, const QString& family) const
+{
+    const SliceModel* slice = activeSliceForWindow();
+    VoiceSwitchInput input;
+    // One other station, heard now: a dropped link knows nobody's mode.
+    input.otherTalking = card.kind == RoundtableCardModel::Kind::Talking && card.keyed.size() == 1 && !card.frozen;
+    input.talker = card.keyed.value(0);
+    input.voice = card.voice;
+    input.family = family;
+    input.talkerHz = card.liveHz > 0 ? card.liveHz : static_cast<qint64>(card.hz);
+    input.hasSlice = slice != nullptr;
+    if (slice) {
+        input.sliceName = QString(slice->sliceLetter());
+        input.sliceMode = slice->dspMode();
+        input.radeReceivePolicy = slice->radeReceivePolicy();
+        input.sliceHz = std::llround(slice->frequency());
+        input.locked = slice->locked();
+        input.listenOnly = slice->isReadOnlyListener();
+    }
+    input.transmitting = m_radioModel->isTransmitting();
+    input.connected = m_radioModel->isConnected();
+    input.coreOffers = [this](DSPMode mode) { return m_radioModel->coreOffersMode(mode); };
+    return voiceSwitchFor(input);
+}
+
+// The inspector stays: it is your own frequency then, with the talker in your mode.
+void MainWindow::switchRoundtableVoice(DSPMode mode, qint64 hz)
+{
+    if (!m_roundtableApplet || !m_roundtableApplet->switchToVoice(mode, hz)) { return; }
+    m_roundtablePeekMessages = false;
+    const SliceModel* active = activeSliceForWindow();
+    auto* pan = m_roundtablePeek ? qobject_cast<SpectrumWidget*>(m_roundtablePeek->anchor()) : nullptr;
+    if (active && active->dspMode() == mode && pan) { showOwnRoundtableInspector(pan); }
+}
+
 // Your pan is read here only, on the view's timer and as it opens (overlay
 // design D23: about five times a second, however often the tags refresh).
 void MainWindow::sampleRoundtablePeekPan()
@@ -9568,7 +9607,10 @@ void MainWindow::refreshRoundtablePeek()
     const bool transmitting = m_radioModel->isTransmitting();
     // A pan other than the transmitting one has no overlay of its own, and on a
     // remote window only the Core says who is keyed: blank at once, on any pan.
-    m_roundtablePeek->refresh(roundtableCardModelFor(roundtable, sliceIds, m_roundtablePeekContext, hz, &m_roundtablePeaks),
+    const RoundtableCardModel card
+        = roundtableCardModelFor(roundtable, sliceIds, m_roundtablePeekContext, hz, &m_roundtablePeaks);
+    m_roundtablePeek->setVoiceSwitch(roundtableVoiceSwitch(card, m_roundtablePeek->family()));
+    m_roundtablePeek->refresh(card,
                               transmitting ? std::nullopt : m_roundtablePeekPanDbm,
                               // Tune also waits on the radio itself, whatever Roundtable's link is doing.
                               transmitting, m_radioModel->isConnected());

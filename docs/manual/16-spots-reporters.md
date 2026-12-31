@@ -145,6 +145,8 @@ Two stations keyed a few kilohertz apart in different rooms are not a double.
 
 In the digital voice modes your station also shares which one you are in: RADE V1, RADE V2, NORA V2, PACE V1 or MONDRIAN. All of them on one frequency and sideband share one group. In RADE Auto it shares the mode you would transmit in.
 
+Each station's mode is written in purple after its callsign: on your line, in the details, on the slice's flag and on the Roundtable website. The details list the others under **On frequency** by mode, in the order NORA V2, PACE V1, MONDRIAN, RADE V2, RADE V1, FreeDV. **FreeDV** means the station did not say which mode it is in. When the details are short of room, the lists run together on up to three lines. Drag the bottom edge down to see everyone.
+
 A reading older than 20 seconds turns gray and its age turns amber. Read each report alongside its age rather than assuming it is current. While Roundtable is connecting, the tags are hidden. While it is reconnecting or offline, the line and tags freeze in gray and the details read **Last known**, so nothing claims to be live. The line adds **Reconnecting** in amber, or **Offline since** and the time in UTC, and the slice's flag says **Reconnecting** or **Offline**. While you are hidden, everything is dimmed and the line says **You are hidden**.
 
 To change the units, open the **Roundtable** tab in Spot Hub and set **Signal format:** to **dBm**, **S-units** or **Both**, or right-click a tag and choose **Signal: dBm · Change**. The choice applies to this computer only.
@@ -162,6 +164,8 @@ Drag the bottom or top edge to change only the height, so more stations show wit
 Each workspace on this computer remembers your height and your preferred size from 75% to 200%. A small panadapter can temporarily show the box smaller. Scroll inside the box to see more stations. Your preferred size returns when there is room again. Copying or exporting a workspace includes both. Other desktops connected to the same Core keep their own sizes.
 
 **Tune slice A here** moves your slice there and closes the box. It is grayed while you transmit, when no radio is connected, and when the slice is already there. **Messages** opens a [separate chat window](#read-and-clear-roundtable-messages) for that frequency. The **⋯** button offers the same choices plus **Read reports**. Click the same thing again, select **×**, or press Escape to close the box. Clicking another tag switches the box to it. Clicking or dragging the band still tunes as usual and leaves the box open. You can look at a frequency while you are transmitting.
+
+When the talker is in a digital voice mode your slice does not hear, the same button reads, for example, **Switch slice A to NORA V2**. It changes your slice to the talker's mode, and tunes it when it is on another frequency. The box stays open. It never starts or stops a transmission. The button is grayed while you transmit or the slice is locked, and when the Core is too old for that mode. Point at it to see why. When the talker's mode is not known, the button stays **Tune slice A here**.
 
 Right-click a tag for **Open inspector**, **Tune slice A here**, **Messages** and **Signal**.
 

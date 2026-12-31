@@ -41,6 +41,11 @@
   whether it is in RADE V1, RADE V2, NORA V2, PACE V1 or MONDRIAN, and all of
   them on one frequency and sideband share one group. Older apps and servers
   keep working without the mode's name.
+- **See and match the other station's mode in Roundtable.** The mode follows
+  each callsign on your line, in the details, on the flag, in the Roundtable
+  windows and on the website, and the details list everyone by mode. When the
+  talker is in a mode your slice does not hear, **Tune slice A here** becomes
+  **Switch slice A to NORA V2** (or whichever mode it is).
 - **The RADE panel is now called Digital Voice** and serves all five modes. It
   stays where you put it. **Transmit** lists every mode, **Last RX** shows the
   callsign and grid square, and a line says when a mode cannot send your

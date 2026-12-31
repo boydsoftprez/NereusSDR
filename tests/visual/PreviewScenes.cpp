@@ -11,6 +11,10 @@
 // transmit scene refuses to run if one exists).
 //
 // Modification history (NereusSDR):
+//   2026-12-31: The roundtable-voice-* scenes: the talker's mode on the card,
+//               the line, the flag and the windows, and the card's Switch
+//               button in every case. J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
 //   2026-12-31: The digital voice modes: every picker, the flag and the panel
 //               in each state. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //               Claude Code.
@@ -706,6 +710,7 @@
 #include "gui/applets/VoiceKeyerApplet.h"
 #include "gui/applets/AppletVisibilityController.h"
 #include "core/roundtable/RoundtableState.h"
+#include "gui/roundtable/RoundtableChatWindow.h"
 #include "gui/roundtable/RoundtableFirstRunDialog.h"
 #include "gui/roundtable/RoundtableFrequencyPeek.h"
 #include "gui/roundtable/RoundtablePanel.h"
@@ -7176,6 +7181,9 @@ public:
     bool roundtableAvailable() const override { return true; }
     // The strip scenes pose a frequency-first server (one line per frequency).
     bool roundtableFrequencyAvailable() const override { return frequency; }
+    // A frequency other than your own is read, never tuned to.
+    CommandOutcome requestRoundtableReadAt(qint64, const QString&) override { return {frequency, {}}; }
+    CommandOutcome requestRoundtableUnreadAt(qint64, const QString&) override { return {frequency, {}}; }
     bool frequency = false;
 };
 
@@ -7400,6 +7408,93 @@ struct WindowRoundtable {
                                      {QStringLiteral("view"), QStringLiteral("frequency")},
                                      {QStringLiteral("family"), QStringLiteral("lsb")},
                                      {QStringLiteral("hz"), kDial},
+                                     {QStringLiteral("members"), members},
+                                     {QStringLiteral("now"), QJsonArray{turn}},
+                                     {QStringLiteral("earlier"), QJsonArray{}},
+                                     {QStringLiteral("messages"), QJsonArray{}}});
+    }
+
+    // Digital voice design 8.2 and 8.3: seven stations on 14.225, one in each
+    // mode, one whose mode is not known, and you; the one called `talker` is on
+    // the air in `voice`. A second frequency holds two more.
+    static constexpr qint64 kVoiceHz = 14225000;
+    void voices(const QString& talker, const QString& voice, const QString& yourVoice)
+    {
+        rt.live(false);
+        if (model == nullptr) {
+            return;
+        }
+        constexpr qint64 kTurn = 40;
+        const QString home = QStringLiteral("fdvu-14225000");
+        const auto station = [&](const QString& source, const QString& ref, const QString& call, qint64 hz,
+                                 const QString& mode) {
+            QJsonObject out{{QStringLiteral("sourceRoom"), source}, {QStringLiteral("ref"), ref},
+                            {QStringLiteral("callsign"), call},     {QStringLiteral("hz"), hz},
+                            {QStringLiteral("family"), QStringLiteral("fdvu")},
+                            {QStringLiteral("keyed"), call == talker}};
+            if (!mode.isEmpty()) {
+                out.insert(QStringLiteral("voice"), mode);
+            }
+            return out;
+        };
+        const std::tuple<const char*, const char*, const char*, double> others[]{
+            {"p", "K4QUX", "PACEV1", 610},  {"m", "VE3QSG", "MONDRIAN1", 1210}, {"r", "N7QTA", "RADEV2", 3400},
+            {"s", "KD9QUW", "RADEV1", 880}, {"o", "G4QRN", "", 6100},           {"n", "DL1QTR", "NORAV2", 7300}};
+        QJsonArray stations{station(home, QStringLiteral("t"), talker == QLatin1String("KG4QRV") ? QStringLiteral("W1QTO") : talker,
+                                    kVoiceHz, talker == QLatin1String("KG4QRV") ? QStringLiteral("NORAV2") : voice)};
+        stations.append(station(home, QStringLiteral("me"), QStringLiteral("KG4QRV"), kVoiceHz, yourVoice));
+        for (const auto& [ref, call, mode, km] : others) {
+            stations.append(station(home, QString::fromLatin1(ref), QString::fromLatin1(call), kVoiceHz,
+                                    QString::fromLatin1(mode)));
+        }
+        QJsonArray members;
+        QJsonObject onAir;
+        for (int i = 0; i < stations.size(); ++i) {
+            QJsonObject member = stations.at(i).toObject();
+            if (member.value(QStringLiteral("keyed")).toBool()) {
+                onAir = member;
+            } else if (i > 0) {
+                member.insert(QStringLiteral("reading"),
+                              QJsonObject{{QStringLiteral("turn"), kTurn}, {QStringLiteral("dbm"), -70.0 - 5 * i},
+                                          {QStringLiteral("present"), true},
+                                          {QStringLiteral("t"), kRoundtableNow - 700 * i}});
+            }
+            member.insert(QStringLiteral("you"), i == 1);
+            if (i > 1) {
+                member.insert(QStringLiteral("km"), std::get<3>(others[i - 2]));
+            }
+            members.append(member);
+        }
+        const QString other = QStringLiteral("fdvu-14240000");
+        const auto summary = [](const QString& id, const QString& state, const QString& on, const QJsonArray& list) {
+            return QJsonObject{{QStringLiteral("id"), id},
+                               {QStringLiteral("band"), QStringLiteral("20m")},
+                               {QStringLiteral("hz"), id.section(QLatin1Char('-'), 1).toLongLong()},
+                               {QStringLiteral("family"), QStringLiteral("fdvu")},
+                               {QStringLiteral("state"), state},
+                               {QStringLiteral("talkers"), QJsonArray{on}},
+                               {QStringLiteral("stations"), list}};
+        };
+        model->applyRooms(QJsonObject{
+            {QStringLiteral("frequencyVersion"), 1},
+            {QStringLiteral("rooms"),
+             QJsonArray{summary(home, QStringLiteral("talking"), talker, stations),
+                        summary(other, QStringLiteral("quiet"), {},
+                                QJsonArray{station(other, QStringLiteral("x"), QStringLiteral("W2QQQ"), 14240000,
+                                                   QStringLiteral("RADEV1")),
+                                           station(other, QStringLiteral("y"), QStringLiteral("N4QRY"), 14240000,
+                                                   QStringLiteral("MONDRIAN1"))})}}});
+        const QJsonObject turn{{QStringLiteral("id"), kTurn},
+                               {QStringLiteral("kind"), QStringLiteral("talking")},
+                               {QStringLiteral("hz"), kVoiceHz},
+                               {QStringLiteral("sourceRoom"), home},
+                               {QStringLiteral("start"), kRoundtableNow - 42000},
+                               {QStringLiteral("end"), QJsonValue::Null},
+                               {QStringLiteral("talkers"), QJsonArray{onAir}}};
+        model->applyRoom(QJsonObject{{QStringLiteral("id"), home},
+                                     {QStringLiteral("view"), QStringLiteral("frequency")},
+                                     {QStringLiteral("family"), QStringLiteral("fdvu")},
+                                     {QStringLiteral("hz"), kVoiceHz},
                                      {QStringLiteral("members"), members},
                                      {QStringLiteral("now"), QJsonArray{turn}},
                                      {QStringLiteral("earlier"), QJsonArray{}},
@@ -17487,8 +17582,194 @@ void sceneDigitalVoiceDsp(SceneContext& ctx, const QString& name, DSPMode mode)
     }
 }
 
+// Roundtable's card open on 14.225, where `talker` is on the air: the card, its
+// line and slice A's flag, and the button's tip.
+struct VoiceCardPose {
+    const char* name;
+    const char* talker;
+    const char* voice;
+    DSPMode sliceMode;
+    static constexpr qint64 kHzOnTalker = WindowRoundtable::kVoiceHz;
+    qint64 sliceHz = kHzOnTalker;
+    int radePolicy = 0;
+    enum State { Ready, Locked, Transmitting, OlderCore } state = Ready;
+};
+
+constexpr int kVoiceCardTall = 520;
+constexpr float kVoiceCardFrac = 0.2f;  // Waterfall enough for the card at that height.
+
+void sceneRoundtableVoice(SceneContext& ctx, const VoiceCardPose& pose)
+{
+    const QString name = QString::fromLatin1(pose.name);
+    onRoundtableClock([&] {
+        WindowRoundtable rt(ctx.model, true);
+        SliceModel* const slice = ctx.model->sliceById(0);
+        if (rt.model == nullptr || slice == nullptr) {
+            ctx.failure = QStringLiteral("the window has no Roundtable model or no slice A");
+            return;
+        }
+        QVector<PanPose> poses = defaultPoses();
+        poses[0].mode = pose.sliceMode;
+        poses[0].sliceHz = static_cast<double>(pose.sliceHz);
+        const bool digital = isDigitalVoiceDspMode(pose.sliceMode);
+        if (isRadeDspMode(pose.sliceMode)) {
+            std::tie(poses[0].filterLo, poses[0].filterHi) = radeSlicePassband(pose.sliceMode);
+        } else if (digital) {
+            std::tie(poses[0].filterLo, poses[0].filterHi) = digitalVoiceAudioPassband(pose.sliceMode);
+        }
+        const int savedPolicy = slice->radeReceivePolicy();
+        const auto putBack = qScopeGuard([&] {
+            if (SpectrumWidget* s = panOne(ctx)) {
+                if (auto* open = s->findChild<RoundtableFrequencyPeek*>()) { open->closePeek(); }
+            }
+            slice->setLocked(false);
+            slice->setRadeReceivePolicy(savedPolicy);
+        });
+        runWindowScene(ctx, poses, 0, [&](SceneContext&) {
+            slice->setRadeReceivePolicy(pose.radePolicy);
+            rt.voices(QString::fromLatin1(pose.talker), QString::fromLatin1(pose.voice),
+                      digital ? digitalVoiceWireName(pose.sliceMode) : QString());
+        });
+        SpectrumWidget* const pan = panOne(ctx);
+        if (!ctx.failure.isEmpty() || pan == nullptr) { return; }
+        if (pose.state == VoiceCardPose::Locked) { slice->setLocked(true); }
+        emit pan->roundtableReadRequested(
+            RoundtableModel::frequencyContextId(WindowRoundtable::kVoiceHz, QStringLiteral("fdvu")));
+        pump(kFinalSettleMs);
+        auto* const peek = pan->findChild<RoundtableFrequencyPeek*>();
+        if (peek == nullptr || !peek->isOpen()) {
+            ctx.failure = name + QStringLiteral(": the card did not open");
+            return;
+        }
+        // As tall as it lists, where the pan has the room: every list by mode.
+        const std::optional<int> savedHeight = peek->chosenHeight();
+        const float savedFrac = pan->spectrumFrac();
+        pan->setSpectrumFrac(kVoiceCardFrac);
+        pump(kFinalSettleMs);
+        peek->setChosenHeight(kVoiceCardTall);
+        pump(kFinalSettleMs);
+        addDetail(ctx, name + QStringLiteral("--tall"), peek);
+        peek->setChosenHeight(savedHeight);
+        pan->setSpectrumFrac(savedFrac);
+        pump(kFinalSettleMs);
+        if (pose.state == VoiceCardPose::Transmitting || pose.state == VoiceCardPose::OlderCore) {
+            // Nothing here keys a radio or has another Core: the rule itself, told so,
+            // and the window's own refresh held off it (opening a card starts it again).
+            if (auto* refresh = ctx.window->findChild<QTimer*>(QStringLiteral("roundtablePeekTimer"))) {
+                refresh->stop();
+            }
+            VoiceSwitchInput input;
+            input.otherTalking = true;
+            input.talker = QString::fromLatin1(pose.talker);
+            input.voice = QString::fromLatin1(pose.voice);
+            input.family = QStringLiteral("fdvu");
+            input.talkerHz = WindowRoundtable::kVoiceHz;
+            input.hasSlice = true;
+            input.sliceName = QStringLiteral("A");
+            input.sliceMode = pose.sliceMode;
+            input.sliceHz = pose.sliceHz;
+            input.transmitting = pose.state == VoiceCardPose::Transmitting;
+            input.coreOffers = [&pose](DSPMode) { return pose.state != VoiceCardPose::OlderCore; };
+            peek->setVoiceSwitch(voiceSwitchFor(input));
+            pump(kFinalSettleMs);
+        }
+        captureWindow(ctx, name);
+        QWidget* const button = peek->findChild<QPushButton*>(QStringLiteral("roundtablePeekTune"));
+        CapturedImage card;
+        card.name = name + QStringLiteral("--card");
+        card.kind = QStringLiteral("detail");
+        const QImage whole = grabWidget(ctx.window);
+        const QRect at = QRect(pan->mapTo(ctx.window, peek->inspectorRect().topLeft()), peek->inspectorRect().size());
+        card.image = whole.copy(deviceRect(at.adjusted(-8, -48, 8, 8), whole.devicePixelRatio()));
+        card.logicalSize = at.adjusted(-8, -48, 8, 8).size();
+        card.dpr = whole.devicePixelRatio();
+        ctx.images.append(card);
+        addDetail(ctx, name + QStringLiteral("--flag"), flagA(ctx));
+        if (button != nullptr) {
+            if (pose.state != VoiceCardPose::Ready && button->isEnabled()) {
+                ctx.failure = name + QStringLiteral(": the button is not disabled");
+                return;
+            }
+            shootWidgetTip(ctx, name + QStringLiteral("--tip"), button);
+        }
+    });
+}
+
+// The panel, the window and the chat window on 14.225 with W1QTO in NORA V2.
+void sceneRoundtableVoiceWindows(SceneContext& ctx, const QString& name)
+{
+    prepareForDialog(ctx);
+    onRoundtableClock([&] {
+        WindowRoundtable rt(ctx.model, true);
+        if (rt.model == nullptr) {
+            ctx.failure = QStringLiteral("the window has no Roundtable model");
+            return;
+        }
+        rt.voices(QStringLiteral("W1QTO"), QStringLiteral("NORAV2"), QStringLiteral("NORAV2"));
+        const auto panelOn = [&rt] {
+            auto* panel = new RoundtablePanel(rt.model);
+            panel->followSlice(0);
+            panel->setSliceContext(WindowRoundtable::kVoiceHz, QStringLiteral("fdvu"));
+            return panel;
+        };
+        {
+            const std::unique_ptr<RoundtablePanel> panel(panelOn());
+            panel->resize(340, 900);
+            panel->show();
+            pump(kTabSettleMs);
+            captureDialog(ctx, panel.get(), name + QStringLiteral("--panel"));
+            panel->close();
+        }
+        for (const QSize size : {QSize(420, 620), QSize(820, 600),
+                                 QSize(RoundtableWindow::kWideWidth, RoundtableWindow::kWideHeight)}) {
+            RoundtableWindow window(rt.model, ctx.window);
+            window.takePanel(panelOn());
+            window.resize(size);
+            window.show();
+            pump(kTabSettleMs);
+            captureDialog(ctx, &window, name + QStringLiteral("--window-%1").arg(size.width()));
+            window.hide();
+        }
+        const std::unique_ptr<RoundtablePanel> behind(panelOn());
+        RoundtableChatWindow chat(ctx.window);
+        chat.takePanel(behind.get());
+        chat.resize(420, 520);
+        chat.show();
+        pump(kTabSettleMs);
+        captureDialog(ctx, &chat, name + QStringLiteral("--chat"));
+        chat.releasePanel();
+        chat.hide();
+    });
+}
+
 void appendDigitalVoiceScenes(QVector<Scene>& scenes)
 {
+    using V = VoiceCardPose;
+    static const VoiceCardPose cards[] = {
+        {"roundtable-voice-nora2", "W1QTO", "NORAV2", DSPMode::NORA2},
+        {"roundtable-voice-pace", "W1QTO", "PACEV1", DSPMode::PACE},
+        {"roundtable-voice-mondrian", "W1QTO", "MONDRIAN1", DSPMode::MONDRIAN},
+        {"roundtable-voice-rade2", "W1QTO", "RADEV2", DSPMode::RADE2_U},
+        {"roundtable-voice-rade1", "W1QTO", "RADEV1", DSPMode::RADE_U},
+        {"roundtable-voice-unknown", "W1QTO", "", DSPMode::NORA2},
+        {"roundtable-voice-long", "KC1QTO/MM", "MONDRIAN1", DSPMode::NORA2},
+        {"roundtable-voice-you", "KG4QRV", "", DSPMode::NORA2},
+        {"roundtable-voice-switch", "W1QTO", "NORAV2", DSPMode::USB},
+        {"roundtable-voice-switch-elsewhere", "W1QTO", "NORAV2", DSPMode::USB, 14243000},
+        {"roundtable-voice-switch-longest", "W1QTO", "MONDRIAN1", DSPMode::PACE},
+        {"roundtable-voice-switch-rade-auto", "W1QTO", "RADEV1", DSPMode::RADE2_U, V::kHzOnTalker, 1},
+        {"roundtable-voice-switch-unknown", "W1QTO", "", DSPMode::USB},
+        {"roundtable-voice-switch-locked", "W1QTO", "NORAV2", DSPMode::USB, V::kHzOnTalker, 0, V::Locked},
+        {"roundtable-voice-switch-transmitting", "W1QTO", "NORAV2", DSPMode::USB, V::kHzOnTalker, 0, V::Transmitting},
+        {"roundtable-voice-switch-older-core", "W1QTO", "NORAV2", DSPMode::USB, V::kHzOnTalker, 0, V::OlderCore},
+    };
+    for (const VoiceCardPose& pose : cards) {
+        scenes.append({QString::fromLatin1(pose.name), QStringLiteral("1"), false,
+                       [&pose](SceneContext& ctx) { sceneRoundtableVoice(ctx, pose); }, true});
+    }
+    scenes.append({QStringLiteral("roundtable-voice-windows"), QStringLiteral("2v"), true, [](SceneContext& ctx) {
+        sceneRoundtableVoiceWindows(ctx, QStringLiteral("roundtable-voice-windows"));
+    }, true});
     using S = VoicePose;
     static const VoicePose poses[] = {
         {"digital-voice-rade2--idle", DSPMode::RADE2_U},

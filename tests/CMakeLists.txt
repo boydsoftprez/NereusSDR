@@ -10904,6 +10904,9 @@ nereus_add_test(tst_roundtable_frequency_peek)
 # who talks, @N, "N hear you" while keyed, the link state when not live,
 # its fit at the flag's width, the fold, and a click asking for the panel.
 nereus_add_test(tst_roundtable_flag_line)
+# Digital voice design 8.2 and 8.3 (R-DV-12, R-DV-13): the names of the modes and
+# the rule behind the inspector's Switch button, every case.
+nereus_add_test(tst_roundtable_voice_switch)
 # Roundtable plan Task 15: one operator's whole Roundtable session in a real
 # MainWindow against a fake Roundtable server on 127.0.0.1: first run, Go
 # live, a tag, readings, a post, a mention read on two windows, the pop-out

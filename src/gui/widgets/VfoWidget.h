@@ -15,6 +15,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31 - roundtableLineText, the Roundtable line's short form. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The wheel over a digit of the frequency tunes that digit
 //                 (wheelTunesDigits, continueDigitTurn), off by default. Idea by
 //                 Joe Torrey (WD5Y). J.J. Boyd (KG4VCF), AI-assisted via
@@ -924,6 +926,9 @@ public slots:
     // The room the line's text has on a line lineWidth wide: after the
     // glyph, before the @N badge or chevron.
     static int roundtableLineTextRoom(const RoundtableFlagLine& line, int lineWidth);
+    // What the line says with that room: its text, or its short form when the
+    // text does not fit.
+    static QString roundtableLineText(const RoundtableFlagLine& line, int room);
     // The font the line draws text in with that room: 11 px semibold when
     // it fits at semibold, else Normal (then elided if it still does not).
     static QFont roundtableLineFont(const QString& text, int room);

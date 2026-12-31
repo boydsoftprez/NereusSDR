@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31: Digital voice frequencies list their stations by mode.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-03: One word for a double (overlay design D8). J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code.
 //   2026-10-30: Approved frequency-first Roundtable desktop surfaces.
@@ -32,6 +34,7 @@
 #include "gui/roundtable/RoundtableTagLayout.h"
 #include "gui/styles/WorkspacePreview.h"
 #include "models/RoundtableModel.h"
+#include "models/roundtable/VoiceSwitch.h"
 
 #include <QBrush>
 #include <QCloseEvent>
@@ -101,7 +104,7 @@ QString frequencyText(qint64 hz)
 QString familyText(const QString& family)
 {
     if (family == QLatin1String("fdvl") || family == QLatin1String("fdvu")) {
-        return QStringLiteral("FreeDV");
+        return QStringLiteral("Digital voice");
     }
     return family.toUpper();
 }
@@ -328,7 +331,9 @@ void RoundtableWindow::rebuildList()
     int onAir = 0;
     if (m_model->frequencyAvailable()) {
         for (const RoundtableTag& tag : roundtableTagsFor(m_model, {})) {
+            const QString family = tag.roomId.mid(QStringLiteral("frequency:").size()).section(QLatin1Char('-'), 0, 0);
             QStringList calls;
+            QVector<RoundtableCardPerson> people;
             for (const QJsonValue& value : tag.stations) {
                 const QJsonObject station = value.toObject();
                 QString call = station.value(QStringLiteral("callsign")).toString();
@@ -336,10 +341,20 @@ void RoundtableWindow::rebuildList()
                     call += QStringLiteral(" (%1)").arg(station.value(QStringLiteral("nth")).toInt());
                 }
                 calls.append(call);
+                RoundtableCardPerson person;
+                person.name = call;
+                person.voice = knownVoiceName(station.value(QStringLiteral("voice")).toString(), family);
+                people.append(person);
+            }
+            if (isDigitalVoiceFamily(family)) {
+                calls.clear();
+                for (const RoundtableVoiceGroup& group : roundtableVoiceGroups(people)) {
+                    calls.append(group.mode + QLatin1Char(' ') + group.names.join(QStringLiteral(", ")));
+                }
             }
             rooms.append(QJsonObject{{QStringLiteral("id"), tag.roomId},
                 {QStringLiteral("hz"), tag.hz}, {QStringLiteral("members"), tag.members},
-                {QStringLiteral("family"), tag.roomId.mid(QStringLiteral("frequency:").size()).section(QLatin1Char('-'), 0, 0)},
+                {QStringLiteral("family"), family},
                 {QStringLiteral("state"), tag.state == static_cast<int>(RoundtableGlyph::Talking) ? QStringLiteral("talking") : QStringLiteral("quiet")},
                 {QStringLiteral("calls"), calls.join(QStringLiteral(" · "))}});
             onAir += tag.members;

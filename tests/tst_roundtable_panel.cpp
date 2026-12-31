@@ -24,6 +24,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31 - The digital voice modes' purple is a data color. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-19 - Test scoped slice ownership and portable mentions.
 //                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-19 - Cover read gaps, retuning and arrivals during Clear.
@@ -1458,6 +1460,8 @@ private slots:
         for (const std::uint32_t rgb : ControlRanges::kSliceColours) {
             palette.insert(QColor(static_cast<QRgb>(rgb)).name());
         }
+        // So is a digital voice mode's name, as on the flag and the Digital Voice panel.
+        palette.insert(QStringLiteral("#a78bfa"));
         static const QRegularExpression hex(QStringLiteral("#[0-9a-fA-F]{6}\\b"));
         for (const bool look : {true, false}) {
             WorkspacePreview::setEnabledForTest(look);

@@ -14,6 +14,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31 - The Roundtable line draws its short form when the talker and
+//                 the digital voice mode do not fit. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-31 - NORA V2, PACE V1 and MONDRIAN: the mode list, the signal row,
 //                the tab's color, and the noise filters held off as in RADE.
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -676,6 +679,13 @@ QFont roundtableLineFontFor(const QString& text, int room)
     return font;
 }
 
+// The line's words, or its short form when they do not fit at either weight.
+QString roundtableLineShown(const RoundtableFlagLine& line, int room)
+{
+    const bool fits = QFontMetrics(roundtableLineFontFor(line.text, room)).horizontalAdvance(line.text) <= room;
+    return fits || line.shortText.isEmpty() ? line.text : line.shortText;
+}
+
 class RoundtableLineButton final : public QAbstractButton {
 public:
     explicit RoundtableLineButton(QWidget* parent) : QAbstractButton(parent)
@@ -767,10 +777,11 @@ protected:
         }
 
         const int room = roundtableLineTextRoomFor(m_line.mentions, width());
-        const QFont font = roundtableLineFontFor(m_line.text, room);
+        const QString shown = roundtableLineShown(m_line, room);
+        const QFont font = roundtableLineFontFor(shown, room);
         p.setFont(font);
         p.setPen(QColor(0xdc, 0xdc, 0xe1));
-        const QString text = QFontMetrics(font).elidedText(m_line.text, Qt::ElideRight, room);
+        const QString text = QFontMetrics(font).elidedText(shown, Qt::ElideRight, room);
         p.drawText(QRect(kRoundtableLineTextLeft, 0, room, height()), Qt::AlignVCenter | Qt::AlignLeft, text);
     }
 
@@ -1641,6 +1652,11 @@ void VfoWidget::setRoundtableLineMenuEnabled(bool enabled)
 int VfoWidget::roundtableLineTextRoom(const RoundtableFlagLine& line, int lineWidth)
 {
     return roundtableLineTextRoomFor(line.mentions, lineWidth);
+}
+
+QString VfoWidget::roundtableLineText(const RoundtableFlagLine& line, int room)
+{
+    return roundtableLineShown(line, room);
 }
 
 QFont VfoWidget::roundtableLineFont(const QString& text, int room)

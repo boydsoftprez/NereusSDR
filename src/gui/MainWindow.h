@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31 - roundtableVoiceSwitch(), switchRoundtableVoice(). J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-28 - followRemotePanSlice(), m_remotePanView. J.J. Boyd
 //                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-27 - settlePanAfterKey(): a pan tuned while keyed. J.J. Boyd
@@ -402,6 +404,7 @@
 #include "gui/DesktopStationController.h"
 #include "gui/NereusGuiExport.h"
 #include "gui/roundtable/RoundtableTagLayout.h"
+#include "models/roundtable/VoiceSwitch.h"
 
 class QProgressDialog;
 class QSlider;
@@ -1082,6 +1085,10 @@ private slots:
     void noteRoundtableMessageArrived(const QString& roomId);
     void openRoundtableReports();
     void tuneRoundtableRoom(const QString& context);
+    // The inspector's offer to put your slice in the talker's digital voice mode,
+    // and what its press does.
+    VoiceSwitch roundtableVoiceSwitch(const RoundtableCardModel& card, const QString& family) const;
+    void switchRoundtableVoice(DSPMode mode, qint64 hz);
     SpectrumWidget* panHoldingRoundtableSlice(int sliceId) const;
     // Makes the one inspector this pan's, closing it on any other (a change of pan).
     void adoptRoundtablePeek(SpectrumWidget* pan);

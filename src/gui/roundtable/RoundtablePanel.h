@@ -29,6 +29,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31 - m_deskVoice. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                Claude Code.
 //   2026-12-19 - Match all own slice refs and base callsigns in chat.
 //                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-19 - Scope read and Clear to the displayed room and messages.
@@ -371,6 +373,7 @@ private:
     QLabel* m_deskStatus = nullptr;
     QLabel* m_deskSpeaker = nullptr;
     QLabel* m_deskGrid = nullptr;
+    QLabel* m_deskVoice = nullptr;  // the talker's digital voice mode
     QLabel* m_deskSignal = nullptr;
     QLabel* m_deskTime = nullptr;
     QToolButton* m_earlierToggle = nullptr;

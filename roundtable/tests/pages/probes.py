@@ -428,6 +428,36 @@ def probe_freshness(c: Chrome, server: Server) -> None:
     no_errors(c,"frequency freshness and paths")
 
 
+def probe_digital_voice(c: Chrome, server: Server) -> None:
+    """Every station's mode, in the list, in the room and on a phone; a station
+    with none reads FreeDV. The talker's changes with only the mode."""
+    room = server.facts["voice"]["room"]
+    modes = {"W1TLK": "NORA V2", "K4PAC": "PACE V1", "VE3MON": "MONDRIAN", "N7RTW": "RADE V2", "KD9RON": "RADE V1", "G4OLD": "FreeDV"}
+    rows = """(sel=>Object.fromEntries([...document.querySelectorAll(sel)].map(n=>[n.firstChild.textContent,n.querySelector('.voice')?.textContent])))"""
+    open_public(c, server.base)
+    c.eval("document.querySelector('.band[data-band=\"15m\"]').click()")
+    c.eval(f"RT.select({js(room)})")
+    c.wait("document.querySelector('.attributed-talker .voice')?.textContent==='NORA V2'")
+    assert c.eval("document.querySelector('.attributed-talker strong').textContent") == "W1TLK"
+    assert c.eval(rows + f"""('.frequency-group[data-frequency="{room}"] .person-call')""") == modes
+    assert c.eval(f"""document.querySelector('.frequency-group[data-frequency="{room}"] .md').textContent""") == "Digital voice"
+    assert c.eval("document.querySelector('#browse-family').selectedOptions[0].textContent") == "Digital voice USB"
+    assert c.eval("document.querySelectorAll('.frequency-group:not([data-frequency^=\"fdv\"]) .voice').length") == 0
+    c.size(390, 844)
+    try:
+        c.wait("document.querySelectorAll('.rw-onfreq .rw-p').length===6")
+        assert c.eval(rows + "('.rw-onfreq .rw-p .c')") == modes
+    finally:
+        c.size(1480, 1000)
+    server.control("voice?name=MONDRIAN1")
+    c.wait("document.querySelector('.attributed-talker .voice')?.textContent==='MONDRIAN'")
+    server.control("voice")
+    c.wait("document.querySelector('.attributed-talker .voice')?.textContent==='FreeDV'")
+    server.control("voice?name=NORAV2")
+    c.wait("document.querySelector('.attributed-talker .voice')?.textContent==='NORA V2'")
+    no_errors(c, "digital voice modes")
+
+
 def probe_copy_link(c: Chrome, server: Server) -> None:
     """A copied frequency link restores its context without radio authority."""
     open_public(c,server.base)
@@ -842,6 +872,7 @@ PROBES = [
     probe_sort,
     probe_keyboard,
     probe_inert,
+    probe_digital_voice,
     probe_copy_link,
     probe_owner_frequency,
     probe_connection,
