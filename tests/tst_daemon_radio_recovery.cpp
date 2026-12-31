@@ -1682,6 +1682,72 @@ private slots:
         QVERIFY2(a->radeReason().isEmpty(), qPrintable(a->radeReason()));
         app.stop();
     }
+
+    // R-DV-04: the same with the other digital voice modes. B, which the
+    // layout names, decodes; A is silent and says why.
+    void aRestoredDigitalVoiceSliceDecodes()
+    {
+        NereusSDR::Test::P2FakeRadio fake;
+        QVERIFY(fake.start());
+        RadioInfo info = fake.radioInfo();
+        info.name = QStringLiteral("Fake P2 ANAN-G2");
+        info.boardType = HPSDRHW::Saturn;
+        DaemonConfig cfg = testCoreConfig();
+        cfg.radioMac = info.macAddress;
+        cfg.sliceCount = 1;
+        cfg.sampleRateHz = 48000;
+        QString error;
+        QVERIFY2(ReceiveLayoutStore::stage(AppSettings::instance(), info.macAddress,
+                     {{0, QStringLiteral("pan-0"), 14'236'000.0, DSPMode::NORA2},
+                      {1, QStringLiteral("pan-0"), 7'177'000.0, DSPMode::PACE}},
+                     &error, std::optional<int>(1)),
+                 qPrintable(error));
+        QVERIFY2(AppSettings::instance().save(&error), qPrintable(error));
+
+        QTimer ingress;
+        ingress.setInterval(5);
+        connect(&ingress, &QTimer::timeout, &fake, [&fake]() {
+            if (fake.hasClient()) {
+                fake.sendDdc(2);
+                fake.sendDdc(3);
+                fake.sendStatus();
+            }
+        });
+        ingress.start();
+
+        DaemonApp app;
+        prepare(app);
+        app.m_discoveryProviderForTest = [info]() { return QList<RadioInfo>{info}; };
+        QVERIFY(app.start(cfg));
+        RadioModel* const model = app.m_radioModel.get();
+        model->configureP2TransportForTest(fake.outboundPortBase(),
+                                           fake.inputRolePortBase(), kP2ConnectTimeoutMs,
+                                           kP2EstablishedSilenceTimeoutMs);
+        QTRY_VERIFY_WITH_TIMEOUT(model->isConnected(), 15000);
+        QTRY_VERIFY_WITH_TIMEOUT(
+            model->receiveLayoutRestoreState() == QStringLiteral("accepted")
+                || model->receiveLayoutRestoreState() == QStringLiteral("degraded"),
+            15000);
+        QCOMPARE(model->receiveLayoutRestoreState(), QStringLiteral("accepted"));
+        SliceModel* const a = model->sliceById(0);
+        SliceModel* const b = model->sliceById(1);
+        QVERIFY(a && b);
+        QCOMPARE(a->dspMode(), DSPMode::NORA2);
+        QCOMPARE(b->dspMode(), DSPMode::PACE);
+        QTRY_VERIFY_WITH_TIMEOUT(model->voiceModeReady(1), 30000);
+        QVERIFY2(b->radeReason().isEmpty(), qPrintable(b->radeReason()));
+        QVERIFY(!model->voiceModeReady(0));
+        QTRY_COMPARE(a->radeReason(),
+                     QStringLiteral("NORA V2 could not start on slice A: slice B is already "
+                                    "decoding PACE V1."));
+        // Chosen again, A decodes too.
+        a->setDspMode(DSPMode::USB);
+        a->setDspMode(DSPMode::NORA2);
+        QTRY_VERIFY_WITH_TIMEOUT(model->voiceModeReady(0), 30000);
+        QVERIFY(a->radeReason().isEmpty());
+        QVERIFY(model->voiceModeReady(1));
+        app.stop();
+    }
 };
 
 // CI load round, 2026-10-26: the whole run took 78 to 81 s on a quiet

@@ -37,6 +37,7 @@
 
 #include "core/RadeChannel.h"
 #include "core/WdspEngine.h"
+#include "core/voice/DigitalVoiceChannel.h"
 
 using namespace NereusSDR;
 
@@ -117,6 +118,29 @@ private slots:
         QVERIFY(ch != nullptr);
         QCOMPARE(ch->parent(), &engine);
         engine.destroyRadeChannel(kRadeChannelId);
+    }
+
+    // R-DV-04: one channel for a slice, of any digital voice mode.
+    void oneVoiceChannelForASlice() {
+        WdspEngine engine;
+        QVERIFY(engine.createVoiceChannel(kRadeChannelId, DSPMode::USB) == nullptr);
+        QVERIFY(engine.voiceChannel(kRadeChannelId) == nullptr);
+        for (DSPMode mode : {DSPMode::NORA2, DSPMode::RADE_L, DSPMode::PACE, DSPMode::RADE2_U,
+                             DSPMode::MONDRIAN}) {
+            DigitalVoiceChannel* const channel = engine.createVoiceChannel(kRadeChannelId, mode);
+            QVERIFY(channel != nullptr);
+            QCOMPARE(channel->dspMode(), mode);
+            QCOMPARE(channel->channelId(), kRadeChannelId);
+            QCOMPARE(channel->parent(), &engine);
+            QCOMPARE(engine.voiceChannel(kRadeChannelId), channel);
+            QCOMPARE(engine.createVoiceChannel(kRadeChannelId, mode), channel);
+            QCOMPARE(engine.radeChannel(kRadeChannelId) != nullptr, isRadeDspMode(mode));
+        }
+        engine.destroyRadeChannel(kRadeChannelId);  // not a RADE channel: kept
+        QVERIFY(engine.voiceChannel(kRadeChannelId) != nullptr);
+        engine.destroyVoiceChannel(kRadeChannelId);
+        QVERIFY(engine.voiceChannel(kRadeChannelId) == nullptr);
+        engine.destroyVoiceChannel(kRadeChannelId);
     }
 };
 

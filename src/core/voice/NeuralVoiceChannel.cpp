@@ -310,6 +310,12 @@ void NeuralVoiceChannel::Engine::note(const VoiceStatus& now, int samples8k, RxR
     if (changed) {
         sync = now.sync;
         item.sync = now.sync;
+        if (sync) {
+            // The slice forgot the station when the signal went. One the
+            // library still names is the same over, and is reported again.
+            callsignSent.clear();
+            gridSent.clear();
+        }
     }
     sinceSignalSent += samples8k;
     const std::pair<float, float> signal{now.snrDb, now.offsetHz};

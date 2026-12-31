@@ -12810,6 +12810,17 @@ if(TEST tst_neural_voice_channel)
     set_tests_properties(tst_neural_voice_channel PROPERTIES TIMEOUT 300)
 endif()
 
+# R-DV-04, R-DV-06, R-DV-14, R-DV-16: the three on a slice, I/Q to mixer.
+nereus_add_test(tst_neural_voice_slice
+    fakes/P1FakeRadio.cpp fakes/ConnectableRadioModel.cpp)
+target_compile_definitions(tst_neural_voice_slice PRIVATE NEREUS_BUILD_TESTS
+    NEREUSSDR_VERSION="${PROJECT_VERSION}"
+    NEREUS_VOICE_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data/voice")
+# It encodes and decodes six overs.
+if(TEST tst_neural_voice_slice)
+    set_tests_properties(tst_neural_voice_slice PROPERTIES TIMEOUT 300)
+endif()
+
 # R-DV-17: the full or the small MONDRIAN model, by what this computer can run.
 nereus_add_test(tst_mondrian_model_choice CORE_ONLY)
 

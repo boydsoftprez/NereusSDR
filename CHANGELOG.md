@@ -18,8 +18,12 @@
 - **RADE:** the MIC, EQ and Leveler meters show your voice. ALC and power show
   the transmitted signal.
 - **NORA V2, PACE V1 and MONDRIAN:** the Core now knows these digital voice
-  modes, their filters and where they may transmit. They cannot receive or
-  send voice yet: a slice in one is silent, and keying it sends silence.
+  modes, their filters and where they may transmit. A slice in one plays the
+  station's voice and shows its signal and callsign. Any number of slices can
+  decode at once. After a restart, only the slice you chose last starts by
+  itself, as with RADE. The stations you hear in these modes are not sent to
+  FreeDV Reporter or PSK Reporter. They cannot send voice yet: keying one
+  sends silence.
 
 ## [2026.12.3] - 2026-12-28
 

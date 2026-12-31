@@ -166,6 +166,7 @@ warren@wpratt.com
 
 */
 
+#include "core/WdspTypes.h"
 #include "core/NereusCoreExport.h"
 #include "dsp/ChannelConfig.h"
 #include "SampleRateCatalog.h"
@@ -284,6 +285,7 @@ class DspControlThread;
 class RxChannel;
 class TxChannel;
 class PsFeedbackChannel;
+class DigitalVoiceChannel;
 class RadeChannel;
 
 // Central WDSP manager. Owns all RxChannel instances and manages
@@ -660,8 +662,24 @@ public:
     void destroyRadeChannel(int channelId);
 
     // Look up an existing RadeChannel by ID.  Returns nullptr if no
-    // channel with that ID is registered.
+    // channel with that ID is registered, or the slice's channel is NORA V2,
+    // PACE V1 or MONDRIAN.
     RadeChannel* radeChannel(int channelId) const;
+
+    // --- Digital voice channels (R-DV-04) ---
+    //
+    // One for a slice, of any digital voice mode; the RADE calls above work
+    // on the same channels. Main thread.
+
+    // The slice's channel for `mode`, made when there is none. A channel of
+    // another mode is destroyed first. Not started: RADE needs start(),
+    // the others openAsync(). Null when `mode` is not digital voice.
+    DigitalVoiceChannel* createVoiceChannel(int sliceId, DSPMode mode);
+    // Null when the slice has none.
+    DigitalVoiceChannel* voiceChannel(int sliceId) const;
+    // Safe when the slice has none. Waits for a RADE decoder's block in
+    // hand; never for the others.
+    void destroyVoiceChannel(int sliceId);
 
     // --- TX Channel management ---
 
@@ -1074,7 +1092,7 @@ private:
     // callers (J3's setDspMode mode swap) are responsible for sequencing
     // destroy-old then create-new on transitions.  std::map is chosen to
     // match the existing RX channel container.
-    std::map<int, std::unique_ptr<RadeChannel>> m_radeChannels;
+    std::map<int, std::unique_ptr<DigitalVoiceChannel>> m_voiceChannels;
 
     // TX channels keyed by WDSP channel ID.
     // Each entry holds a TxChannel C++ wrapper around the 31-stage TXA

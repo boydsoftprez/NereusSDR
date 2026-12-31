@@ -698,7 +698,9 @@ private slots:
     }
 
     // Two slices in NORA2 and PACE, put there by hand, come back after a
-    // restart in those modes; one that then goes to USB does too.
+    // restart in those modes, and the one chosen last is to play, as with
+    // RADE. A primed board has no DSP worker, so no decoder starts here;
+    // tst_daemon_radio_recovery has the running path.
     void digitalVoiceReceiversSurviveARestart()
     {
         {
@@ -721,15 +723,21 @@ private slots:
             QVERIFY(app.start(configWithCount(1)));
             RadioModel* const radio = model(app);
             QCOMPARE(radio->slices().size(), 2);
-            QCOMPARE(radio->receiveLayoutRestoreState(), QStringLiteral("accepted"));
+            QCOMPARE(radio->receiveLayoutRestoreState(), QStringLiteral("degraded"));
+            QCOMPARE(radio->receiveLayoutRestoreMessage(),
+                     QStringLiteral("PACE V1 audio from receiver B stays off because that "
+                                    "receiver is not running. Your saved layout is kept."));
+            QCOMPARE(radio->restoredRadeReceiveOwner(), std::optional<int>(1));
             QCOMPARE(radio->sliceById(0)->dspMode(), DSPMode::NORA2);
             QCOMPARE(radio->sliceById(1)->dspMode(), DSPMode::PACE);
-            radio->sliceById(0)->setDspMode(DSPMode::USB);
+            QCOMPARE(radio->sliceById(1)->radeReason(),
+                     QStringLiteral("PACE V1 could not start on slice B: that receiver is not "
+                                    "running."));
             app.stop();
         }
         saved = layoutFromDisk(kMacA);
         QCOMPARE(saved.slices.size(), 2);
-        QCOMPARE(saved.slices.at(0).dspMode, DSPMode::USB);
+        QCOMPARE(saved.slices.at(0).dspMode, DSPMode::NORA2);
         QCOMPARE(saved.slices.at(1).dspMode, DSPMode::PACE);
     }
 

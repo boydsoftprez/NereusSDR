@@ -133,6 +133,9 @@ public:
         Api::rxReset(m_handle.get());
         m_samplesWithoutSync = 0;
         m_syncSinceReset = false;
+        m_followed = false;
+        m_lastCallsign.clear();
+        m_oldCallsign.clear();
     }
 
     void decode(const float* modem8k, int n, std::vector<float>& speech16k) override
@@ -145,6 +148,16 @@ public:
         }
         if constexpr (Api::kKeepsCallsign) {
             const typename Api::Status now = libraryStatus();
+            // A signal found again may be the next station, and the library
+            // cannot tell: the callsign from before is not this over's.
+            if (now.sync != 0 && !m_followed) {
+                m_oldCallsign = m_lastCallsign;
+            }
+            m_followed = now.sync != 0;
+            m_lastCallsign = QByteArray(now.callsign);
+            if (m_lastCallsign != m_oldCallsign) {
+                m_oldCallsign.clear();
+            }
             m_samplesWithoutSync = now.sync != 0 ? 0 : m_samplesWithoutSync + n;
             if (m_samplesWithoutSync >= kForgetCallsignSamples8k) {
                 m_samplesWithoutSync = kForgetCallsignSamples8k;  // no overflow
@@ -162,7 +175,8 @@ public:
         out.sync = now.sync != 0;
         out.snrDb = now.snr_db;
         out.offsetHz = now.freq_offset;
-        if (!Api::kResetKeepsCallsign || m_syncSinceReset) {
+        const bool old = !m_oldCallsign.isEmpty() && m_oldCallsign == now.callsign;
+        if (!old && (!Api::kResetKeepsCallsign || m_syncSinceReset)) {
             out.callsign = QString::fromLatin1(now.callsign);
             out.grid = QString::fromLatin1(now.grid);
         }
@@ -193,6 +207,11 @@ private:
     std::vector<float> m_rxOut;
     int m_samplesWithoutSync{0};
     bool m_syncSinceReset{false};
+    // kKeepsCallsign: the last callsign the library gave, and the one that
+    // was there when the signal being followed was found.
+    bool m_followed{false};
+    QByteArray m_lastCallsign;
+    QByteArray m_oldCallsign;
 };
 
 template <typename Api>

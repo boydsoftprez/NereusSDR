@@ -452,7 +452,7 @@ private:
     TxMicSource*  m_micSource{nullptr};   // not owned
 
     // Phase 3R K-bench: active RADE channel.  Not owned (lifecycle is
-    // WdspEngine::m_radeChannels via unique_ptr; SliceModel triggers
+    // WdspEngine::m_voiceChannels via unique_ptr; SliceModel triggers
     // create/destroy on DSPMode swap into / out of RADE_U / RADE_L).
     // Accessed only on the worker thread inside dispatchOneBlock's
     // RADE branch and from setRadeChannel; the setter is wired as a

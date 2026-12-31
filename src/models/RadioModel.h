@@ -1331,6 +1331,9 @@ struct FreeDVStation;
 // signals into the slot graph.
 class RadeWaveformModel;
 class RadeChannel;
+class DigitalVoiceChannel;
+class NeuralVoiceChannel;
+class MondrianModelChoice;
 
 // Phase 3R K-bench forward decl: Resampler is used by RadioModel to
 // upsample RadeChannel's 24 kHz baseband output to the radio's TX
@@ -4596,6 +4599,17 @@ public:
     void wireRadeChannel(int sliceId, NereusSDR::RadeChannel* channel,
                          NereusSDR::SliceModel* slice);
 
+    // NORA V2, PACE V1 and MONDRIAN (R-DV-04): makes, wires and opens the
+    // decoder of the slice's mode, in place of any other it has. The slice
+    // is silent until the model is open, and stays so with its radeReason
+    // set when it does not open. False when there is no decoder to make.
+    bool startNeuralVoice(NereusSDR::SliceModel* slice);
+
+    // The slice is in a digital voice mode and its decoder and encoder are
+    // running; false while the model opens and when it is missing or damaged.
+    // For the Core: a remote window has no decoder of its own.
+    bool voiceModeReady(int sliceId) const;
+
     // Existing audio observation only. The getter is stable; refresh never
     // creates a DSP owner, microphone stream, connection or transmit key.
     RadeWaveformModel* radeWaveformModel();
@@ -4610,6 +4624,7 @@ public:
         StartFailed,   // RadeChannel::start returned false
         ModelMissing,  // start refused: the configured model file is absent
         NotRunning,    // admission refused: the receiver is not running
+        ModelDamaged,  // NORA V2, PACE V1 or MONDRIAN: no model file opened
     };
     // Every path that makes and starts a RADE decoder (SliceModel's mode
     // change, the restored owner's admission, the WDSP-init path) brackets
@@ -7186,6 +7201,8 @@ public slots:
     /// Fix wave (several-devices ruling 5.11): the slice whose frequency
     /// the FreeDV Reporter lists: the first slice in RADE mode, else the
     /// station-level active slice.
+    /// Null when that would be a slice in NORA V2, PACE V1 or MONDRIAN:
+    /// nothing about one goes to the FreeDV Reporter.
     SliceModel* freedvReportedSlice() const;
     /// Lists freedvReportedSlice()'s frequency when it changed.
     void refreshFreedvReportedFrequency();
@@ -9063,14 +9080,25 @@ private:
     // the one that replaced it, so a destroyed channel retires only its own.
     struct RadeRxRoute {
         quint64 serial{0};
-        QPointer<RadeChannel> channel;
+        QPointer<DigitalVoiceChannel> channel;
         QPointer<SliceModel> slice;
     };
 
-    quint64 installRadeRxRoute(int sliceId, RadeChannel* channel,
+    quint64 installRadeRxRoute(int sliceId, DigitalVoiceChannel* channel,
                                SliceModel* slice);
+    // True when the slice already has this channel's route, which is then
+    // handed to the current workers again.
+    bool refreshVoiceRoute(int sliceId, DigitalVoiceChannel* channel, SliceModel* slice);
+    // What the decoder reports, onto the slice and this model.
+    void connectVoiceReports(int sliceId, DigitalVoiceChannel* channel, SliceModel* slice);
+    void retireRouteWithChannel(int sliceId, DigitalVoiceChannel* channel, quint64 serial);
+    void wireNeuralVoiceChannel(int sliceId, NeuralVoiceChannel* channel, SliceModel* slice);
+    void openVoiceModel(NeuralVoiceChannel* channel);
+    void onNeuralVoiceStation(SliceModel* slice, const QString& callsign, const QString& grid);
+    // Whether this station is transmitting, to the FreeDV Reporter.
+    void reportFreedvTransmit(bool active);
     void retireRadeRxRoute(int sliceId, quint64 serial);
-    void queueRadeRxRoute(int sliceId, RadeChannel* channel);
+    void queueRadeRxRoute(int sliceId, DigitalVoiceChannel* channel);
     // Only the TX slice's channel encodes and is handed to the TX worker;
     // the TX slice's channel stops decoding while keyed. `keyed` is the MOX
     // edge's own value when one is being handled, else mox().
@@ -9468,6 +9496,8 @@ private:
     // iPhone app Task 73 (ruling 5.11): the frequency the FreeDV Reporter
     // lists, the station-level active slice's; published when connected.
     quint64 m_freedvWantedHz{0};
+    // The last report said that this station transmits.
+    bool m_freedvTransmitReported{false};
     // Ruling 5.10 (remarkActiveSlicesForOwnership): how many add or remove
     // sequences are open, which re-mark the slices themselves at their end;
     // whether a re-mark is running; and whether another change came in
@@ -9835,6 +9865,11 @@ private:
     // open beginRadeStart brackets.
     QHash<int, RadeStartFault> m_radeStartFaults;
     int m_radeStartHolds{0};
+    // Which MONDRIAN model this computer can run; made when first needed.
+    std::unique_ptr<MondrianModelChoice> m_mondrianChoice;
+    // By slice id: the other MONDRIAN file, for when the chosen one does not
+    // open.
+    QHash<int, QString> m_voiceModelFallbacks;
     QString m_receiveLayoutRestoreState;
     QString m_receiveLayoutRestoreMessage;
     bool m_settingsRetryScheduled{false};

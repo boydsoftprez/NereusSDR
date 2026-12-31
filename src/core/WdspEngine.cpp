@@ -21,6 +21,8 @@
 // =================================================================
 // Modification history (NereusSDR):
 //   2026-12-31 - createTxChannel plans the voice chain's EQ (R-DV-08).
+//                createVoiceChannel makes a slice's channel for any digital
+//                voice mode (R-DV-04).
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The create_dexp comments say how the noise gate reaches the
 //                 transmitted audio. J.J. Boyd (KG4VCF), AI-assisted via
@@ -201,6 +203,7 @@ warren@wpratt.com
 #include "TxChannel.h"
 #include "PsFeedbackChannel.h"
 #include "RadeChannel.h"
+#include "voice/NeuralVoiceChannel.h"
 #include "AppSettings.h"
 #include "DspCacheLocation.h"
 #include "LogCategories.h"
@@ -1171,12 +1174,12 @@ RadeChannel* WdspEngine::createRadeChannel(int channelId)
     // construction.  Callers (J3 setDspMode swap) are responsible for
     // sequencing destroy-then-create when intentional replacement is
     // needed.
-    auto existing = m_radeChannels.find(channelId);
-    if (existing != m_radeChannels.end()) {
+    if (RadeChannel* const existing = radeChannel(channelId)) {
         qCWarning(lcDsp) << "RadeChannel" << channelId
                          << "already exists; returning existing pointer";
-        return existing->second.get();
+        return existing;
     }
+    destroyVoiceChannel(channelId);  // a channel of another mode
 
     // Parent the channel to `this` so QObject ownership cleans up the
     // wrapper if WdspEngine is destroyed without an explicit
@@ -1196,15 +1199,56 @@ RadeChannel* WdspEngine::createRadeChannel(int channelId)
     // RADE threads: the id names the decoder thread and the tick log.
     ptr->setChannelId(channelId);
 
-    m_radeChannels.emplace(channelId, std::move(channel));
+    m_voiceChannels.emplace(channelId, std::move(channel));
     qCInfo(lcDsp) << "Created RADE channel" << channelId;
     return ptr;
 }
 
+DigitalVoiceChannel* WdspEngine::createVoiceChannel(int sliceId, DSPMode mode)
+{
+    if (!isDigitalVoiceDspMode(mode)) {
+        return nullptr;
+    }
+    if (DigitalVoiceChannel* const existing = voiceChannel(sliceId)) {
+        if (existing->dspMode() == mode) {
+            return existing;
+        }
+        destroyVoiceChannel(sliceId);
+    }
+    if (isRadeDspMode(mode)) {
+        RadeChannel* const rade = createRadeChannel(sliceId);
+        if (rade != nullptr) {
+            rade->setVersion(isRade2DspMode(mode) ? RadeChannel::Version::V2
+                                                  : RadeChannel::Version::V1);
+            rade->setSideband(isRadeUpperDspMode(mode));
+        }
+        return rade;
+    }
+    auto channel = std::make_unique<NeuralVoiceChannel>(mode, this);
+    DigitalVoiceChannel* const made = channel.get();
+    made->setChannelId(sliceId);
+    m_voiceChannels.emplace(sliceId, std::move(channel));
+    qCInfo(lcDsp) << "Created" << digitalVoiceDisplayName(mode) << "channel" << sliceId;
+    return made;
+}
+
+DigitalVoiceChannel* WdspEngine::voiceChannel(int sliceId) const
+{
+    const auto it = m_voiceChannels.find(sliceId);
+    return it != m_voiceChannels.end() ? it->second.get() : nullptr;
+}
+
 void WdspEngine::destroyRadeChannel(int channelId)
 {
-    auto it = m_radeChannels.find(channelId);
-    if (it == m_radeChannels.end()) {
+    if (radeChannel(channelId) != nullptr) {
+        destroyVoiceChannel(channelId);
+    }
+}
+
+void WdspEngine::destroyVoiceChannel(int channelId)
+{
+    auto it = m_voiceChannels.find(channelId);
+    if (it == m_voiceChannels.end()) {
         // Idempotent: destroy on a never-created (or already-destroyed)
         // id is a safe no-op.  Mirrors destroyRxChannel's early-return
         // pattern at WdspEngine.cpp:438-443.
@@ -1219,19 +1263,18 @@ void WdspEngine::destroyRadeChannel(int channelId)
     // RADE threads: join the decoder thread first, so no block is mid-decode
     // when the codec goes. This waits for at most the block in hand.
     it->second->stopRxWorker();
-    it->second->stop();
+    if (auto* const rade = qobject_cast<RadeChannel*>(it->second.get())) {
+        rade->stop();
+    }
 
-    m_radeChannels.erase(it);
-    qCInfo(lcDsp) << "Destroyed RADE channel" << channelId;
+    qCInfo(lcDsp) << "Destroyed" << digitalVoiceDisplayName(it->second->dspMode())
+                  << "channel" << channelId;
+    m_voiceChannels.erase(it);
 }
 
 RadeChannel* WdspEngine::radeChannel(int channelId) const
 {
-    auto it = m_radeChannels.find(channelId);
-    if (it != m_radeChannels.end()) {
-        return it->second.get();
-    }
-    return nullptr;
+    return qobject_cast<RadeChannel*>(voiceChannel(channelId));
 }
 
 qint64 WdspEngine::rebuildRxChannel(int channelId, const ChannelConfig& cfg)

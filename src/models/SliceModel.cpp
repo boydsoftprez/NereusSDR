@@ -486,6 +486,7 @@ void SliceModel::setupRadeIdleClearTimer()
             m_lastRadeRxCallsign.clear();
             emit lastRadeRxCallsignChanged(m_lastRadeRxCallsign);
         }
+        setLastDigitalVoiceGrid({});
         // Clear SNR to NaN.  VfoWidget renders NaN as "---" (not
         // the literal string "NaN") in the SNR column.
         if (!qIsNaN(m_snrDb)) {
@@ -669,7 +670,7 @@ void SliceModel::applyRadeModeChange(DSPMode oldMode, DSPMode newMode)
     auto* radio = qobject_cast<RadioModel*>(parent());
     const bool retainedRade = radio != nullptr && radio->role() != RadioModel::Role::Remote
         && !m_radeStartDeferredToAdmission && radio->wdspEngine() != nullptr
-        && radio->wdspEngine()->radeChannel(m_sliceIndex) != nullptr;
+        && radio->wdspEngine()->voiceChannel(m_sliceIndex) != nullptr;
     // The last station, its sync and the timer belong to every digital voice
     // mode, so leaving any of them clears those.
     const bool oldRadeState = isDigitalVoiceDspMode(oldMode) || retainedRade;
@@ -677,6 +678,10 @@ void SliceModel::applyRadeModeChange(DSPMode oldMode, DSPMode newMode)
         m_lastRadeRxCallsign.clear();
         const QString callsign = m_lastRadeRxCallsign;
         emit lastRadeRxCallsignChanged(callsign);
+        if (!currentMode()) { return; }
+    }
+    if (oldRadeState) {
+        setLastDigitalVoiceGrid({});
         if (!currentMode()) { return; }
     }
     // The same two cases end the old decoder (it is destroyed below),
@@ -714,7 +719,8 @@ void SliceModel::applyRadeModeChange(DSPMode oldMode, DSPMode newMode)
             const int channelId = m_sliceIndex;
             // Reconcile the owned decoder, rather than an intermediate logical
             // old mode left by a superseded early notification continuation.
-            const bool oldIsRade = engine->radeChannel(channelId) != nullptr;
+            // It may be of any digital voice mode.
+            const bool oldIsRade = engine->voiceChannel(channelId) != nullptr;
             const bool newIsRade = isRade(newMode)
                 && (!isRade2DspMode(newMode) || radio->radeV2Enabled());
 
@@ -752,7 +758,10 @@ void SliceModel::applyRadeModeChange(DSPMode oldMode, DSPMode newMode)
                 radio->endRadeStart(channelId, RadioModel::RadeStartFault::None);
             };
 
-            if (oldIsRade && !newIsRade) {
+            if (isNeuralVoiceDspMode(newMode)) {
+                // Replaces a decoder of another mode.
+                radio->startNeuralVoice(this);
+            } else if (oldIsRade && !newIsRade) {
                 // RADE -> any WDSP mode: tear down the RadeChannel
                 // only.  K-bench: WDSP RxChannel was running the
                 // whole time as the demod front-end; leave it
@@ -760,7 +769,7 @@ void SliceModel::applyRadeModeChange(DSPMode oldMode, DSPMode newMode)
                 // USB/LSB (the wdspModeFor mapping) to the new
                 // mode via the dspModeChanged -> rxCh->setMode
                 // path in RadioModel.cpp:5202-5206.
-                engine->destroyRadeChannel(channelId);
+                engine->destroyVoiceChannel(channelId);
             } else if (!oldIsRade && newIsRade) {
                 // Any WDSP mode -> RADE: create RadeChannel
                 // alongside the still-running RxChannel.  Wire
@@ -778,7 +787,7 @@ void SliceModel::applyRadeModeChange(DSPMode oldMode, DSPMode newMode)
                 // the dspModeChanged path retunes it USB <-> LSB
                 // through wdspModeFor.
                 radio->beginRadeStart(channelId);
-                engine->destroyRadeChannel(channelId);
+                engine->destroyVoiceChannel(channelId);
                 wireAndStartRade(engine->createRadeChannel(channelId),
                                  "setDspMode(RADE U<->L)");
             }
@@ -3910,7 +3919,7 @@ bool SliceModel::restoreReceiveState(double frequencyHz, DSPMode mode)
     for (int channelId = WdspEngine::kFirstSliceChannelId;
          channelId < WdspEngine::kMaxSliceChannels; ++channelId) {
         if (engine->rxChannel(channelId) != nullptr
-            || engine->radeChannel(channelId) != nullptr) {
+            || engine->voiceChannel(channelId) != nullptr) {
             return false;
         }
     }
@@ -5202,6 +5211,15 @@ void SliceModel::setLastRadeRxCallsign(const QString& callsign)
     if (!callsign.isEmpty()) {
         restartRadeIdleClearTimer();
     }
+}
+
+void SliceModel::setLastDigitalVoiceGrid(const QString& grid)
+{
+    if (m_lastDigitalVoiceGrid == grid) {
+        return;
+    }
+    m_lastDigitalVoiceGrid = grid;
+    emit lastDigitalVoiceGridChanged(grid);
 }
 
 void SliceModel::loadFromSettings()

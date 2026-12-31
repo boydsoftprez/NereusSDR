@@ -1947,6 +1947,12 @@ public:
     QString lastRadeRxCallsign() const { return m_lastRadeRxCallsign; }
     void setLastRadeRxCallsign(const QString& callsign);
 
+    // R-DV-06: the grid square of the station lastRadeRxCallsign names, when
+    // NORA V2, PACE V1 or MONDRIAN gave one; empty otherwise. Read only: the
+    // Core's RadioModel sets it. Not a Q_PROPERTY yet: those all go to remote
+    // apps, which need a new link version for it.
+    QString lastDigitalVoiceGrid() const { return m_lastDigitalVoiceGrid; }
+
 public slots:
     // Phase 3P-I-a T13 — refresh cached antenna values from AlexController
     // for the given band. Called by RadioModel on
@@ -2176,6 +2182,7 @@ signals:
 
     // ── 2026-05-11 bench: RADE speaker callsign ──
     void lastRadeRxCallsignChanged(const QString& callsign);
+    void lastDigitalVoiceGridChanged(const QString& grid);
 
 private:
     friend class RadioModel;
@@ -2489,6 +2496,8 @@ private:
     // emits lastRadeRxCallsignChanged only on actual change so the VFO
     // flag does not redraw on every EOO repeat decode of the same call.
     QString m_lastRadeRxCallsign;
+    QString m_lastDigitalVoiceGrid;
+    void setLastDigitalVoiceGrid(const QString& grid);
 
     // ── 2026-05-12 bench: RADE idle-clear timer ──────────────────────
     //
