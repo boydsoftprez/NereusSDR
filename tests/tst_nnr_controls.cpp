@@ -605,6 +605,13 @@ void TestNnrControls::radeBypassFollowsTheSelectedReceiverInTheDspMenu()
         QVERIFY(!action->isChecked());
         QVERIFY(action->toolTip().contains(QStringLiteral("RADE")));
     }
+    modem.setDspMode(DSPMode::NORA2);
+    MainWindow::refreshNoiseMenu(radio, &modem, nr, anf, snb);
+    for (QAction* action : {&nr2, &anf, &snb}) {
+        QVERIFY(!action->isEnabled());
+        QVERIFY(action->toolTip().contains(QStringLiteral("NORA V2")));
+    }
+    modem.setDspMode(DSPMode::RADE_U);
     MainWindow::refreshNoiseMenu(radio, &voice, nr, anf, snb);
     QVERIFY(!off.isChecked());
     for (QAction* action : {&nr2, &anf, &snb}) {

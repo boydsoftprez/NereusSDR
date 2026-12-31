@@ -25,6 +25,8 @@
 //   tuneAndTwoToneAreAsInUsb           made after the held stages.
 //   theEncodedSignalSitsJustUnderTheLimiter  a minute of speech and the end
 //                                 of the over through the real encoder.
+//   aKeyPressWithNoEncoderSendsSilence  NORA V2, PACE V1 and MONDRIAN before
+//                                 they have one: never the microphone.
 //
 // Modification history (NereusSDR):
 //   2026-12-31 - Created by J.J. Boyd (KG4VCF), with AI-assisted
@@ -245,21 +247,24 @@ void everythingOn(TxChannel& tx)
 
 void bandpassFor(TxChannel& tx, DSPMode mode)
 {
-    if (isRadeDspMode(mode)) {
-        const auto [low, high] = radeSlicePassband(mode);
+    if (isDigitalVoiceDspMode(mode)) {
+        const auto [low, high] = SliceModel::defaultFilterForMode(mode);
         tx.setTxBandpass(low, high);
     } else {
         tx.setTxBandpass(100, 2900);
     }
 }
 
-void addRadeModes()
+void addDigitalVoiceModes()
 {
     QTest::addColumn<DSPMode>("mode");
     QTest::newRow("RADE_U") << DSPMode::RADE_U;
     QTest::newRow("RADE_L") << DSPMode::RADE_L;
     QTest::newRow("RADE2_U") << DSPMode::RADE2_U;
     QTest::newRow("RADE2_L") << DSPMode::RADE2_L;
+    QTest::newRow("NORA2") << DSPMode::NORA2;
+    QTest::newRow("PACE") << DSPMode::PACE;
+    QTest::newRow("MONDRIAN") << DSPMode::MONDRIAN;
 }
 
 }  // namespace
@@ -300,8 +305,8 @@ class TestEncodedSignalUntouched : public QObject {
             tx->setTxMode(mode);
             bandpassFor(*tx, mode);
             // RadioModel latches the path when the key goes down.
-            worker.setCurrentTxPath(isRadeDspMode(mode) ? TxWorkerThread::TxPath::Rade
-                                                        : TxWorkerThread::TxPath::Wdsp);
+            worker.setCurrentTxPath(isDigitalVoiceDspMode(mode) ? TxWorkerThread::TxPath::Rade
+                                                                : TxWorkerThread::TxPath::Wdsp);
         }
         void key()
         {
@@ -348,6 +353,9 @@ private slots:
         for (const QString& source : {QStringLiteral("local"), QStringLiteral("radio"), QStringLiteral("remote")}) {
             QTest::addRow("RADE_U, %s microphone", qPrintable(source)) << DSPMode::RADE_U << source;
             QTest::addRow("RADE2_L, %s microphone", qPrintable(source)) << DSPMode::RADE2_L << source;
+            QTest::addRow("NORA2, %s microphone", qPrintable(source)) << DSPMode::NORA2 << source;
+            QTest::addRow("PACE, %s microphone", qPrintable(source)) << DSPMode::PACE << source;
+            QTest::addRow("MONDRIAN, %s microphone", qPrintable(source)) << DSPMode::MONDRIAN << source;
         }
     }
 
@@ -436,7 +444,7 @@ private slots:
         QVERIFY2(peak(t.connection.sent) < 1e-9, qPrintable(QString::number(peak(t.connection.sent))));
     }
 
-    void settingsLeaveTheEncodedSignalAlone_data() { addRadeModes(); }
+    void settingsLeaveTheEncodedSignalAlone_data() { addDigitalVoiceModes(); }
 
     void settingsLeaveTheEncodedSignalAlone()
     {
@@ -724,6 +732,77 @@ private slots:
                 << "level" << rms(t.connection.sent, kRate);
         QVERIFY2(most >= 0.93 && most <= 0.97, qPrintable(QString::number(most)));
         QVERIFY(std::abs(lowestAlcGain) < 1e-6 && std::abs(highestAlcGain) < 1e-6);
+    }
+
+    void aKeyPressWithNoEncoderSendsSilence_data()
+    {
+        QTest::addColumn<DSPMode>("mode");
+        QTest::newRow("NORA2") << DSPMode::NORA2;
+        QTest::newRow("PACE") << DSPMode::PACE;
+        QTest::newRow("MONDRIAN") << DSPMode::MONDRIAN;
+    }
+
+    // RadioModel's own key-down with a voice at the microphone.
+    void aKeyPressWithNoEncoderSendsSilence()
+    {
+        QFETCH(DSPMode, mode);
+        Transmitter t;
+        AudioEngine audio;
+        TxMicSource microphone;
+        RadioModel model;
+        model.setCapsForTest(/*hasAlex=*/false);
+        model.injectConnectionForTest(&t.connection);
+        model.moxController()->setTimerIntervals(0, 0, 0, 0, 0, 0);
+        model.injectTxChannelForTest(t.tx);
+        model.wireTxChannelKeyingForTest();
+        auto owned = std::make_unique<TxWorkerThread>();
+        TxWorkerThread* const worker = owned.get();
+        worker->setTxChannel(t.tx);
+        worker->setAudioEngine(&audio);
+        worker->setMicSource(&microphone);
+        worker->setRemoteRadioMicActive(true);
+        microphone.start();
+        model.installTxWorkerForTest(std::move(owned));
+        const auto detach = qScopeGuard([&] {
+            microphone.stop();
+            model.injectTxChannelForTest(nullptr);
+            model.injectConnectionForTest(nullptr);
+        });
+        model.addSlice();
+        SliceModel* const slice = model.activeSlice();
+        QVERIFY(slice != nullptr);
+        slice->setFrequency(14'236'000.0);
+        const std::vector<float> voice = tone(kBlocksPerSecond / 2, 0.3f, 1500.0);
+        const auto talkIn = [&](DSPMode in) {
+            slice->setDspMode(in);
+            QCoreApplication::processEvents();
+            t.tx->setTxMode(in);
+            bandpassFor(*t.tx, in);
+            t.connection.sent.clear();
+            model.moxController()->setMox(true);
+            for (int i = 0; i < 8; ++i) { QCoreApplication::processEvents(); }
+            const bool keyed = model.mox();
+            for (std::size_t at = 0; at + kBlock <= voice.size(); at += kBlock) {
+                microphone.inbound(voice.data() + at, kBlock);
+                worker->tickForTest();
+                QCoreApplication::processEvents();
+            }
+            return keyed;
+        };
+        // First in the new mode, so nothing of an earlier over is left.
+        QVERIFY(talkIn(mode));
+        QCOMPARE(worker->currentTxPathForTest(), TxWorkerThread::TxPath::Rade);
+        QVERIFY(t.connection.sent.size() > 10000);
+        QCOMPARE(peak(t.connection.sent), 0.0);
+        // There is no modem to finish an over with.
+        model.moxController()->setMox(false);
+        QVERIFY(!model.endOfOverTailActive());
+        QTRY_VERIFY(!model.mox());
+        // The same microphone is heard in USB.
+        QVERIFY(talkIn(DSPMode::USB));
+        QVERIFY(peak(t.connection.sent) > 0.05);
+        model.moxController()->setMox(false);
+        QTRY_VERIFY(!model.mox());
     }
 };
 

@@ -224,10 +224,9 @@ void FilterPresetStore::resetAll()
 void FilterPresetStore::followStationSetting(const QString& key)
 {
     // All declared modes (resetAll() above covers only the 12
-    // WDSP modes; a snapshot can carry RADE presets too).
-    constexpr int kModeCount = static_cast<int>(DSPMode::RADE2_L) + 1;
+    // WDSP modes; a snapshot can carry digital voice presets too).
     if (key.isEmpty()) {
-        for (int id = 0; id < kModeCount; ++id) {
+        for (int id = 0; id < kDspModeCount; ++id) {
             emit presetsChanged(static_cast<DSPMode>(id));
         }
         return;

@@ -58,6 +58,15 @@ private slots:
         QCOMPARE(ch.lastWdspTxModeForTest(), DSPMode::LSB);
     }
 
+    void noraPaceAndMondrianMapToUsb() {
+        for (const DSPMode mode : {DSPMode::NORA2, DSPMode::PACE, DSPMode::MONDRIAN}) {
+            TxChannel ch(kTxChannelId);
+            ch.setTxMode(mode);
+            QCOMPARE(ch.lastWdspTxModeForTest(), DSPMode::USB);
+            QVERIFY(ch.carriesEncodedSignal());
+        }
+    }
+
     void usbPassesThroughUnchanged() {
         TxChannel ch(kTxChannelId);
         ch.setTxMode(DSPMode::USB);

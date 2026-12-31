@@ -6329,7 +6329,7 @@ app detects each by its presence, as it does `board`'s `transmit`,
 
 | Key | Holds |
 | --- | --- |
-| `modes` | `[{id, label, sideband}]`: the 14 modes, or 16 when `radeV2Enabled` is true, `id` the slice's `dspMode` value 0 to 13 (0 to 15), `label` its name (`LSB`, `USB`, ..., `RADE-U`, `RADE-L`, and `RADE2-U`, `RADE2-L` when on), `sideband` `lower`, `upper` or `both` |
+| `modes` | `[{id, label, sideband}]`: the 17 modes, or 19 when `radeV2Enabled` is true, in `id` order, `id` the slice's `dspMode` value 0 to 18 (without 14 and 15, RADE V2, when it is false, so an `id` is not always the entry's place in the list), `label` its name (`LSB`, `USB`, ..., `RADE-U`, `RADE-L`, `RADE2-U` and `RADE2-L` when on, then `NORA2`, `PACE` and `MONDRIAN`), `sideband` `lower`, `upper` or `both`. `NORA2`, `PACE` and `MONDRIAN` (ids 16 to 18) are the NORA V2, PACE V1 and MONDRIAN digital voice modes, always `upper`; a Core from before them ends the list at 15 |
 | `radeV2Enabled` | Boolean: true when the Core has the experimental RADE V2 modes turned on (its `NEREUS_ENABLE_RADE_V2` is 1). When it is false the `modes` list and `filterPresets` leave out `RADE2-U` and `RADE2-L`. A client offers the modes only on an explicit true; a Core that sends no key is read as false |
 | `filterPresets` | `{<mode label>: [{slot, label, lowHz, highHz}]}`: each mode's presets from the Core's store, slot 0 first (`F1`), edges signed as a slice's `filterLow` and `filterHigh`; a mode has 1 to 10 |
 | `tuneSteps` | `[{hz, label}]`: the step list, smallest first, as the slice's `stepHz` takes it; `label` like `500 Hz`, `1 kHz`, `2.5 kHz`, `1 MHz` |
@@ -10595,7 +10595,7 @@ microphone because a device armed VOX.
 (250 ms without audio) while it is keyed on it, the transmit mode decides:
 LSB, USB, DSB, CWL, CWU, DIGL, DIGU and SPEC stay keyed (silence there puts
 no carrier on the air; WDSP's DSB adds none); AM, SAM, FM, DRM, RADE_U,
-RADE_L, RADE2_U and RADE2_L hold RF silent while keyed, and audio again
+RADE_L, RADE2_U, RADE2_L, NORA2, PACE and MONDRIAN hold RF silent while keyed, and audio again
 releases the hold. In every mode, 10 s without microphone audio packets
 stops transmitting with "No microphone audio arrived from <device>, so the
 Core stopped transmitting." TUNE and two-tone use no microphone and are

@@ -697,6 +697,42 @@ private slots:
         QCOMPARE(rawLayoutFromDisk(kMacA), original);
     }
 
+    // Two slices in NORA2 and PACE, put there by hand, come back after a
+    // restart in those modes; one that then goes to USB does too.
+    void digitalVoiceReceiversSurviveARestart()
+    {
+        {
+            DaemonApp app;
+            app.primeBoardForTest(HPSDRHW::Saturn, kMacA);
+            QVERIFY(app.start(configWithCount(2)));
+            RadioModel* const radio = model(app);
+            radio->sliceById(0)->setDspMode(DSPMode::NORA2);
+            radio->sliceById(1)->setDspMode(DSPMode::PACE);
+            app.stop();
+        }
+        auto saved = layoutFromDisk(kMacA);
+        QCOMPARE(saved.slices.size(), 2);
+        QCOMPARE(saved.slices.at(0).dspMode, DSPMode::NORA2);
+        QCOMPARE(saved.slices.at(1).dspMode, DSPMode::PACE);
+        reloadSingletonFromDisk();
+        {
+            DaemonApp app;
+            app.primeBoardForTest(HPSDRHW::Saturn, kMacA);
+            QVERIFY(app.start(configWithCount(1)));
+            RadioModel* const radio = model(app);
+            QCOMPARE(radio->slices().size(), 2);
+            QCOMPARE(radio->receiveLayoutRestoreState(), QStringLiteral("accepted"));
+            QCOMPARE(radio->sliceById(0)->dspMode(), DSPMode::NORA2);
+            QCOMPARE(radio->sliceById(1)->dspMode(), DSPMode::PACE);
+            radio->sliceById(0)->setDspMode(DSPMode::USB);
+            app.stop();
+        }
+        saved = layoutFromDisk(kMacA);
+        QCOMPARE(saved.slices.size(), 2);
+        QCOMPARE(saved.slices.at(0).dspMode, DSPMode::USB);
+        QCOMPARE(saved.slices.at(1).dspMode, DSPMode::PACE);
+    }
+
     void rockRecordPlacesBothBandsOnPanZero()
     {
         // The record the Rock refused at its 14:39 restart, as stored.

@@ -66,6 +66,7 @@ private slots:
     void crossBandTx_isCheckedBeforeTheBandEdges();
     void refusalsSayWhatIsWrong_data();
     void refusalsSayWhatIsWrong();
+    void digitalVoiceTransmitsWhereRadeDoes();
 };
 
 // ---------------------------------------------------------------------------
@@ -392,6 +393,38 @@ void TestBandPlanGuardModeAllowList::refusalsSayWhatIsWrong()
     QVERIFY(guard.checkMoxAllowed(static_cast<Region>(region), hz, static_cast<DSPMode>(mode),
                                   static_cast<Band>(band), static_cast<Band>(band), false,
                                   /*extended=*/true, low, high, tune).ok);
+}
+
+// NORA V2, PACE V1 and MONDRIAN are judged as RADE is on the upper sideband.
+void TestBandPlanGuardModeAllowList::digitalVoiceTransmitsWhereRadeDoes()
+{
+    BandPlanGuard guard;
+    const auto check = [&guard](DSPMode mode, qint64 hz, Band band, int low, int high) {
+        return guard.checkMoxAllowed(kRegion, hz, mode, band, band, false, false, low, high);
+    };
+    for (const DSPMode mode : {DSPMode::NORA2, DSPMode::PACE, DSPMode::MONDRIAN}) {
+        QVERIFY(guard.isModeAllowedForTx(mode));
+        const auto [low, high] = digitalVoiceAudioPassband(mode);
+        QVERIFY(check(mode, kValidHz, kBand20m, low, high).ok);
+        // The last frequency whose signal still ends inside 20 m, and 1 Hz on.
+        const qint64 last = 14'350'000 - high;
+        for (const qint64 hz : {last, last + 1, qint64(14'000'000 - low), qint64(14'000'000 - low - 1)}) {
+            const auto mine = check(mode, hz, kBand20m, low, high);
+            const auto rade = check(DSPMode::RADE_U, hz, kBand20m, low, high);
+            QCOMPARE(mine.ok, rade.ok);
+            QCOMPARE(mine.reason, rade.reason);
+        }
+        QVERIFY(check(mode, last, kBand20m, low, high).ok);
+        QVERIFY(!check(mode, last + 1, kBand20m, low, high).ok);
+        // A filter on the other sideband, or on both, is refused as RADE's is.
+        QCOMPARE(check(mode, kValidHz, kBand20m, -high, -low).ok,
+                 check(DSPMode::RADE_U, kValidHz, kBand20m, -high, -low).ok);
+        // US 60 m, where RADE is refused too, by the mode's own name.
+        const auto sixty = check(mode, 5'357'000, Band::Band60m, low, high);
+        QCOMPARE(sixty.ok, check(DSPMode::RADE_U, 5'357'000, Band::Band60m, low, high).ok);
+        QCOMPARE(sixty.reason, digitalVoiceDisplayName(mode)
+                     + QStringLiteral(" is not allowed on 60 m in the United States."));
+    }
 }
 
 QTEST_GUILESS_MAIN(TestBandPlanGuardModeAllowList)

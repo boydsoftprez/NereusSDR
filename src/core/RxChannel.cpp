@@ -689,7 +689,7 @@ void RxChannel::setMode(DSPMode mode)
         return;
     }
 
-    const bool bypassChanged = modemNoiseBypass() != isRadeDspMode(mode);
+    const bool bypassChanged = modemNoiseBypass() != isDigitalVoiceDspMode(mode);
     m_mode.store(val);
     if (bypassChanged) {
         // Only SNB is per channel. NB1/2 still serve the shared DDC stream.
@@ -710,7 +710,7 @@ void RxChannel::setMode(DSPMode mode)
         // enum and triggers undefined behavior (review finding
         // 2026-05-12, PR #238).
         // From Thetis wdsp-integration.md section 4.2
-        const bool bypass = isRadeDspMode(mode);
+        const bool bypass = isDigitalVoiceDspMode(mode);
         if (m_modemBypassOnLane != bypass) {
             // Restore the last accepted selection, never a pending model
             // change. Keyed mode updates can collapse rapid sideband changes.
@@ -739,7 +739,9 @@ DSPMode RxChannel::wdspModeFor(DSPMode mode)
     // as non-WDSP slice modes. The RX K-bench pipeline runs WDSP as
     // the SSB demod front-end in both, so the WDSP-facing equivalent
     // is USB for RADE_U and LSB for RADE_L.
-    if (isRadeUpperDspMode(mode)) { return DSPMode::USB; }
+    // NORA V2, PACE V1 and MONDRIAN are not WDSP modes either, and always
+    // use the upper sideband.
+    if (isRadeUpperDspMode(mode) || isNeuralVoiceDspMode(mode)) { return DSPMode::USB; }
     if (isRadeLowerDspMode(mode)) { return DSPMode::LSB; }
     return mode;
 }

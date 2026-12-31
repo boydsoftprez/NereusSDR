@@ -150,7 +150,8 @@ const QList<DSPMode>& holdModes()
 {
     static const QList<DSPMode> modes{DSPMode::AM,  DSPMode::SAM,    DSPMode::FM,
                                       DSPMode::DRM, DSPMode::RADE_U, DSPMode::RADE_L,
-                                      static_cast<DSPMode>(14), static_cast<DSPMode>(15)};
+                                      static_cast<DSPMode>(14), static_cast<DSPMode>(15),
+                                      DSPMode::NORA2, DSPMode::PACE, DSPMode::MONDRIAN};
     return modes;
 }
 
@@ -189,9 +190,9 @@ private slots:
 
 void TestStarvationPolicy::theTableCoversEveryModeOnce()
 {
-    QCOMPARE(holdModes().size(), 8);
+    QCOMPARE(holdModes().size(), 11);
     QCOMPARE(keepModes().size(), 8);
-    for (int value = static_cast<int>(DSPMode::LSB); value <= 15;
+    for (int value = static_cast<int>(DSPMode::LSB); value < kDspModeCount;
          ++value) {
         const DSPMode mode = static_cast<DSPMode>(value);
         const bool hold = holdModes().contains(mode);

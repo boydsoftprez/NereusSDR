@@ -39,7 +39,7 @@ namespace {
 bool validMode(int mode)
 {
     return mode >= static_cast<int>(DSPMode::LSB)
-        && mode <= static_cast<int>(DSPMode::RADE2_L);
+        && mode < kDspModeCount;
 }
 
 bool validBand(int band)

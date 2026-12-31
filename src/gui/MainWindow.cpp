@@ -9863,9 +9863,11 @@ void MainWindow::syncNrMenuChecks(QActionGroup& nr, const SliceModel* slice)
 void MainWindow::refreshNoiseMenu(const RadioModel& model, const SliceModel* slice,
                                   QActionGroup& nr, QAction& anf, QAction& snb)
 {
-    const bool bypass = slice && isRadeDspMode(slice->dspMode());
+    const bool bypass = slice && isDigitalVoiceDspMode(slice->dspMode());
+    const QString modem = slice && isNeuralVoiceDspMode(slice->dspMode())
+        ? digitalVoiceDisplayName(slice->dspMode()) : QStringLiteral("RADE");
     const QString reason = bypass
-        ? tr("Bypassed during RADE to protect the modem signal. Your settings are saved.")
+        ? tr("Bypassed during %1 to protect the modem signal. Your settings are saved.").arg(modem)
         : QString();
     syncNrMenuChecks(nr, slice);
     for (QAction* action : nr.actions()) {
@@ -9883,7 +9885,7 @@ void MainWindow::refreshNoiseMenu(const RadioModel& model, const SliceModel* sli
             action->setChecked(slot == NrSlot::Off);
         }
         action->setEnabled(slice && cannot.isEmpty());
-        action->setToolTip(clearSaved ? tr("Clear saved noise reduction. It will stay off after RADE.")
+        action->setToolTip(clearSaved ? tr("Clear saved noise reduction. It will stay off after %1.").arg(modem)
                                      : cannot.isEmpty() ? action->text().remove(QLatin1Char('&')) : cannot);
     }
     const auto refreshToggle = [&](QAction& action, bool requested) {

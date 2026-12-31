@@ -17,6 +17,9 @@
   when you leave the mode.
 - **RADE:** the MIC, EQ and Leveler meters show your voice. ALC and power show
   the transmitted signal.
+- **NORA V2, PACE V1 and MONDRIAN:** the Core now knows these digital voice
+  modes, their filters and where they may transmit. They cannot receive or
+  send voice yet: a slice in one is silent, and keying it sends silence.
 
 ## [2026.12.3] - 2026-12-28
 

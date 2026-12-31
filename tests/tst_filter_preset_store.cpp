@@ -239,10 +239,10 @@ private slots:
         store.followStationSetting(QStringLiteral("filters"));
         QCOMPARE(spy.count(), 2);
 
-        // A whole snapshot: every one of the 16 modes.
+        // A whole snapshot: every one of the modes.
         spy.clear();
         store.followStationSetting(QString());
-        QCOMPARE(spy.count(), 16);
+        QCOMPARE(spy.count(), kDspModeCount);
     }
 
     // ── 8. CW presets follow the pitch (CW transmit R-CW-28, D8) ────────────

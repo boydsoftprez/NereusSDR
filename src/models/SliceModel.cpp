@@ -496,12 +496,12 @@ void SliceModel::setupRadeIdleClearTimer()
 }
 
 // Restart the idle timer when fresh activity arrives.  Only runs the
-// timer while in a RADE sideband -- SSB / WSJT-X paths don't care
+// timer while in a digital voice mode -- SSB / WSJT-X paths don't care
 // about RADE idle and would burn cycles on an irrelevant timer.
 void SliceModel::restartRadeIdleClearTimer()
 {
     if (!m_radeIdleClearTimer) { return; }
-    if (!isRadeDspMode(m_dspMode)) {
+    if (!isDigitalVoiceDspMode(m_dspMode)) {
         return;
     }
     m_radeIdleClearTimer->start();  // restarts even if already running
@@ -670,7 +670,9 @@ void SliceModel::applyRadeModeChange(DSPMode oldMode, DSPMode newMode)
     const bool retainedRade = radio != nullptr && radio->role() != RadioModel::Role::Remote
         && !m_radeStartDeferredToAdmission && radio->wdspEngine() != nullptr
         && radio->wdspEngine()->radeChannel(m_sliceIndex) != nullptr;
-    const bool oldRadeState = isRade(oldMode) || retainedRade;
+    // The last station, its sync and the timer belong to every digital voice
+    // mode, so leaving any of them clears those.
+    const bool oldRadeState = isDigitalVoiceDspMode(oldMode) || retainedRade;
     if (oldRadeState && !m_lastRadeRxCallsign.isEmpty()) {
         m_lastRadeRxCallsign.clear();
         const QString callsign = m_lastRadeRxCallsign;
@@ -1172,6 +1174,9 @@ bool SliceModel::constrainFilter(int& low, int& high, DSPMode mode,
         break;
     case DSPMode::RADE_U:
     case DSPMode::RADE2_U:
+    case DSPMode::NORA2:
+    case DSPMode::PACE:
+    case DSPMode::MONDRIAN:
         if (low < 0 && limitToSidebands) {
             if (filterShift) { high += low * -1; }
             low = 0;
@@ -3555,6 +3560,10 @@ std::pair<int, int> SliceModel::defaultFilterForMode(DSPMode mode)
     case DSPMode::RADE_L:
         // Phase 3R Task J1.  RADE Lower sideband: mirror of RADE-U.
         return radeSlicePassband(mode);
+    case DSPMode::NORA2:
+    case DSPMode::PACE:
+    case DSPMode::MONDRIAN:
+        return digitalVoiceAudioPassband(mode);
     }
     // Fallback
     return {100, 3000};
@@ -3683,6 +3692,11 @@ QList<std::pair<int, int>> SliceModel::presetsForMode(DSPMode mode)
         // modem passband: 1700 Hz on V1, 1000 Hz on V2, mirrored on the
         // lower sideband.  No F1-F10 variants.
         return { radeSlicePassband(mode) };
+    case DSPMode::NORA2:
+    case DSPMode::PACE:
+    case DSPMode::MONDRIAN:
+        // One filter each, as RADE has.
+        return { digitalVoiceAudioPassband(mode) };
     }
     // Fallback
     return { {100, 3000} };
@@ -3765,6 +3779,9 @@ QString SliceModel::modeName(DSPMode mode)
     case DSPMode::RADE2_U: return QStringLiteral("RADE2-U");
     case DSPMode::RADE_L: return QStringLiteral("RADE-L");
     case DSPMode::RADE2_L: return QStringLiteral("RADE2-L");
+    case DSPMode::NORA2: return QStringLiteral("NORA2");
+    case DSPMode::PACE: return QStringLiteral("PACE");
+    case DSPMode::MONDRIAN: return QStringLiteral("MONDRIAN");
     }
     return QStringLiteral("USB");
 }
@@ -3789,6 +3806,9 @@ DSPMode SliceModel::modeFromName(const QString& name)
         return DSPMode::RADE2_U;
     }
     if (name == QLatin1String("RADE2-L")) { return DSPMode::RADE2_L; }
+    if (name == QLatin1String("NORA2")) { return DSPMode::NORA2; }
+    if (name == QLatin1String("PACE")) { return DSPMode::PACE; }
+    if (name == QLatin1String("MONDRIAN")) { return DSPMode::MONDRIAN; }
     if (name == QLatin1String("RADE-U")) return DSPMode::RADE_U;
     if (name == QLatin1String("RADE-L")) return DSPMode::RADE_L;
     // Legacy migration: pre-fix builds persisted the singular "RADE"
@@ -4334,7 +4354,7 @@ void SliceModel::copyFilterMemoryFrom(const SliceModel& source, Band band)
         return;
     }
     auto& s = AppSettings::instance();
-    for (int m = static_cast<int>(DSPMode::LSB); m <= static_cast<int>(DSPMode::RADE2_L); ++m) {
+    for (int m = 0; m < kDspModeCount; ++m) {
         const DSPMode mode = static_cast<DSPMode>(m);
         const QString from = bandModePrefix(source.m_sliceIndex, band, mode);
         const QString to = bandModePrefix(m_sliceIndex, band, mode);

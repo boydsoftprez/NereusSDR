@@ -669,6 +669,11 @@ private slots:
         slice.setDspMode(DSPMode::RADE_U);
         QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::Bypassed);
         QVERIFY(slice.rxPluginStatusText().contains(QStringLiteral("RADE")));
+        for (const DSPMode mode : {DSPMode::NORA2, DSPMode::PACE, DSPMode::MONDRIAN}) {
+            slice.setDspMode(mode);
+            QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::Bypassed);
+            QVERIFY(slice.rxPluginStatusText().contains(digitalVoiceDisplayName(mode)));
+        }
         slice.setDspMode(DSPMode::USB);
         QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::On);
     }

@@ -404,6 +404,26 @@ private slots:
         QCOMPARE(channels, 1);
     }
 
+    // TCI has no token for a digital voice mode. RADE is reported by the
+    // app's own name and cannot be chosen from TCI; NORA2, PACE and MONDRIAN
+    // are the same.
+    void prod_digital_voice_modes_report_as_rade_does() {
+        RadioModel model;
+        SliceModel* const slice = setupOneSlice(model);
+        QVERIFY(slice != nullptr);
+        TciProtocol tci(&model);
+        for (const DSPMode mode : {DSPMode::RADE_U, DSPMode::NORA2, DSPMode::PACE,
+                                   DSPMode::MONDRIAN}) {
+            const QString name = SliceModel::modeName(mode);
+            slice->setDspMode(mode);
+            QCOMPARE(tci.handleCommand(QStringLiteral("modulation:0;")),
+                     QStringLiteral("modulation:0,%1;").arg(name));
+            slice->setDspMode(DSPMode::USB);
+            tci.handleCommand(QStringLiteral("modulation:0,%1;").arg(name));
+            QCOMPARE(slice->dspMode(), DSPMode::USB);
+        }
+    }
+
     // PR #279 review P1 (2026-05-22): real-client connect was receiving
     // muted volume / iq_samplerate:0 / non-canonical sample type because
     // the prod RadioModel m_tciAfLinear / m_tciMonLinear / m_tciIqSampleRate

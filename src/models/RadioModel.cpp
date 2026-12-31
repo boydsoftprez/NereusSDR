@@ -3874,10 +3874,10 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
         if (newId >= 0) {
             pushTxFrequencyFromTxSlice();
         }
-        // The two RADE versions have different passbands, so the transmit
-        // filter follows the slice that now transmits, into and out of RADE.
+        // The digital voice modes have different passbands, so the transmit
+        // filter follows the slice that now transmits, into and out of them.
         if (const SliceModel* const bound = txBoundSlice();
-            bound && (isRadeDspMode(bound->dspMode()) || m_transmitModel.filterBeforeRade())) {
+            bound && (isDigitalVoiceDspMode(bound->dspMode()) || m_transmitModel.filterBeforeRade())) {
             snapTransmitFilterForMode(bound->dspMode());
         }
         pushTxModeAndBandpass();
@@ -7223,6 +7223,9 @@ static QString roundtableModeOf(DSPMode mode)
         return QStringLiteral("CWU");
     case DSPMode::RADE_U:
     case DSPMode::RADE2_U:
+    case DSPMode::NORA2:
+    case DSPMode::PACE:
+    case DSPMode::MONDRIAN:
         return QStringLiteral("FDVU");
     case DSPMode::RADE_L:
     case DSPMode::RADE2_L:
@@ -10963,9 +10966,12 @@ void RadioModel::wireTxWorkerRade(TxWorkerThread* worker)
                 }
                 const SliceModel* const txSlice = txBoundSlice();
                 const DSPMode mode = txSlice ? txSlice->dspMode() : DSPMode::USB;
-                const bool isRade = (isRadeDspMode(mode));
-                worker->setCurrentTxPath(isRade ? TxWorkerThread::TxPath::Rade
-                                                : TxWorkerThread::TxPath::Wdsp);
+                // Every digital voice mode sends only what its encoder made,
+                // never the microphone. NORA2, PACE and MONDRIAN have no
+                // encoder yet, so a key press in them sends silence.
+                const bool encoded = isDigitalVoiceDspMode(mode);
+                worker->setCurrentTxPath(encoded ? TxWorkerThread::TxPath::Rade
+                                                 : TxWorkerThread::TxPath::Wdsp);
             });
     // moxStateChanged(false) is *after* the hardware teardown. Close
     // capture on the actual release, before starting the bounded tail.
@@ -18181,8 +18187,8 @@ void RadioModel::updateRxLevelers()
     publishRxLevelers();
 }
 
-// RADE gaps (2026-09-30), NereusSDR-original. The slices in RADE mode, one
-// bit per slice id, for the DSP worker: a RADE slice with no route there
+// RADE gaps (2026-09-30), NereusSDR-original. The slices in a digital voice
+// mode, one bit per slice id, for the DSP worker: one with no route there
 // plays silence, never its sideband (RxDspWorker::setRadeModeSlices).
 quint32 RadioModel::radeModeSliceMask() const
 {
@@ -18195,7 +18201,7 @@ quint32 RadioModel::radeModeSliceMask() const
             continue;
         }
         const DSPMode mode = s->dspMode();
-        if (isRadeDspMode(mode)) {
+        if (isDigitalVoiceDspMode(mode)) {
             mask |= 1u << id;
         }
     }
@@ -20409,7 +20415,7 @@ void RadioModel::synchronizeWaveformEndpoints()
     }
     const bool localReady = role() != Role::Remote && isConnected();
     if (bound && m_txWorker) {
-        const bool rade = isRadeDspMode(bound->dspMode());
+        const bool rade = isDigitalVoiceDspMode(bound->dspMode());
         const bool supportedSource =
             observedSource != 4 && (observedSource != 3 || (!writer.isEmpty() && lineGeneration != 0));
         const QString micReason =
@@ -22283,11 +22289,11 @@ void RadioModel::stageKeptReceiveLayout(const QString& mac,
     for (const ReceiveSliceState& entry : slices) {
         ids.insert(entry.id);
     }
-    // Two RADE slices need a named audio owner (ReceiveLayoutStore::validate):
+    // Two digital voice slices need a named audio owner (ReceiveLayoutStore::validate):
     // the one the layout named, else the lowest letter.
     QList<int> radeIds;
     for (const ReceiveSliceState& entry : std::as_const(slices)) {
-        if (isRadeDspMode(entry.dspMode)) {
+        if (isDigitalVoiceDspMode(entry.dspMode)) {
             radeIds.append(entry.id);
         }
     }
@@ -28704,7 +28710,8 @@ void RadioModel::pushTxFrequencyFromTxSlice()
     });
 }
 
-// Snap the transmit filter for a transmitter entering or leaving RADE mode.
+// Snap the transmit filter for a transmitter entering or leaving a digital
+// voice mode. The comments below say RADE, which was once the only one.
 void RadioModel::snapTransmitFilterForMode(DSPMode mode)
 {
     // Follows the slice's mode: not an edit of the transmit filter, so with no
@@ -28728,21 +28735,24 @@ void RadioModel::snapTransmitFilterForMode(DSPMode mode)
     const std::pair<int, int> current{m_transmitModel.filterLow(), m_transmitModel.filterHigh()};
     const std::optional<std::pair<int, int>> kept = m_transmitModel.filterBeforeRade();
     constexpr std::pair<int, int> kUnkeptFilter{100, 3900};
-    if (isRadeDspMode(mode)) {
+    if (isDigitalVoiceDspMode(mode)) {
         // Keep the operator's filter to put back on leaving. V1's passband
         // with nothing kept was saved before the filter was kept.
         if (!kept) {
             m_transmitModel.setFilterBeforeRade(
                 current == kRadeV1AudioPassband ? kUnkeptFilter : current);
         }
-        const auto [low, high] = radeAudioPassband(mode);
+        const auto [low, high] = digitalVoiceAudioPassband(mode);
         applyFilter(low, high);
         return;
     }
     // Leaving RADE, or a change between other modes with nothing kept. A
     // filter edited while in RADE stays, and nothing is left to put back.
     m_transmitModel.setFilterBeforeRade(std::nullopt);
-    const bool atRadePassband = current == kRadeV1AudioPassband || current == kRadeV2AudioPassband;
+    const bool atRadePassband = current == kRadeV1AudioPassband || current == kRadeV2AudioPassband
+        || current == digitalVoiceAudioPassband(DSPMode::NORA2)
+        || current == digitalVoiceAudioPassband(DSPMode::PACE)
+        || current == digitalVoiceAudioPassband(DSPMode::MONDRIAN);
     if (kept && atRadePassband) {
         applyFilter(kept->first, kept->second);
     } else if (!kept && current == kRadeV1AudioPassband) {
@@ -29186,13 +29196,13 @@ void RadioModel::wireSliceSignals(SliceModel* slice)
         scheduleSettingsSave(slice);
     });
 
-    // R-R3-24: a slice restored already in a RADE mode never produces the
+    // R-R3-24: a slice restored already in a digital voice mode never produces the
     // mode-change edge above, so the per-radio transmit filter loaded at
     // connect (often 100/3900) would stay. Apply the entering-RADE snap once
     // now, under the handler's own transmitter condition. A slice in any
     // other mode leaves the loaded transmit filter untouched.
     if (slice == txBoundSlice()
-        && (isRadeDspMode(slice->dspMode()))) {
+        && isDigitalVoiceDspMode(slice->dspMode())) {
         snapTransmitFilterForMode(slice->dspMode());
     }
 
@@ -32639,6 +32649,9 @@ bool RadioModel::activateRestoredRadeReceiveOwner(QString* error)
         *error = radeAudioAwaitsReceiver(id);
         return false;
     }
+    if (isNeuralVoiceDspMode(slice->dspMode())) {
+        return true;  // these modes have no decoder to start yet
+    }
     if (!isRadeDspMode(slice->dspMode())) {
         *error = tr("RADE audio from receiver %1 stays off because that receiver is no "
                     "longer in RADE mode.").arg(receiverLetter(id));
@@ -32819,6 +32832,24 @@ bool RadioModel::captureReceiveLayout(QString* error)
                        mark.owner, mark.heldFor});
         hasRadeMode = hasRadeMode || isRadeDspMode(slice->dspMode());
     }
+    // A RADE slice takes and gives up the ownership with its decoder's route.
+    // NORA2, PACE and MONDRIAN have no route yet, so it is settled here: a
+    // slice that left them owns nothing, and with no owner the lowest letter
+    // among them is it.
+    if (m_restoredRadeReceiveOwner) {
+        const SliceModel* const owner = sliceById(*m_restoredRadeReceiveOwner);
+        if (owner == nullptr || !isDigitalVoiceDspMode(owner->dspMode())) {
+            m_restoredRadeReceiveOwner.reset();
+        }
+    }
+    if (!m_restoredRadeReceiveOwner) {
+        for (const ReceiveSliceState& state : std::as_const(slices)) {
+            if (isNeuralVoiceDspMode(state.dspMode)
+                && (!m_restoredRadeReceiveOwner || state.id < *m_restoredRadeReceiveOwner)) {
+                m_restoredRadeReceiveOwner = state.id;
+            }
+        }
+    }
     if (hasRadeMode && !m_restoredRadeReceiveOwner) {
         // The store may infer a single owner when importing old records.
         // Capturing live state cannot: retiring B must not promote an idle
@@ -32908,9 +32939,9 @@ bool RadioModel::hydrateReceiveLayout(const QString& radioMac,
     m_receiveLayoutMac = mac;
     m_restoredRadeReceiveOwner = layout.radeRxOwnerId;
     if (!m_restoredRadeReceiveOwner) {
-        // validate permits this inference only for exactly one RADE mode.
+        // validate permits this inference only for exactly one digital voice mode.
         for (const ReceiveSliceState& state : layout.slices) {
-            if (isRadeDspMode(state.dspMode)) {
+            if (isDigitalVoiceDspMode(state.dspMode)) {
                 m_restoredRadeReceiveOwner = state.id;
             }
         }

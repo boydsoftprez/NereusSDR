@@ -49,6 +49,9 @@ StarvationAction StarvationPolicy::actionFor(DSPMode mode)
     case DSPMode::RADE_U:
     case DSPMode::RADE2_L:
     case DSPMode::RADE_L:
+    case DSPMode::NORA2:
+    case DSPMode::PACE:
+    case DSPMode::MONDRIAN:
         return StarvationAction::Hold;
     }
     // A mode this table does not know: the safe answer.

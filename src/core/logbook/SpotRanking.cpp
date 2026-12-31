@@ -46,8 +46,9 @@ QString modeGroupOf(const QString& mode, double mhz)
 {
     const QString name = mode.trimmed().toUpper();
     if (name.isEmpty()) { return DxccColorProvider::modeGroupAt(mhz); }
-    // FreeDV's own names for its versions.
-    if (name.startsWith(u"RADE") || name.startsWith(u"FREEDV")) { return QStringLiteral("PHONE"); }
+    // FreeDV's own names for its versions, and HamDV's for its modes.
+    if (name.startsWith(u"RADE") || name.startsWith(u"FREEDV") || name.startsWith(u"NORA")
+        || name.startsWith(u"PACE") || name.startsWith(u"MONDRIAN")) { return QStringLiteral("PHONE"); }
     return ContactFields::modeGroup(name, {});
 }
 

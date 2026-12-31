@@ -2323,7 +2323,8 @@ void TxChannel::setTxMode(DSPMode mode)
     // decision regardless of whether WDSP is wired (unit-test path
     // skips the SetTXAMode call below but still pins the contract).
     DSPMode wdspMode = mode;
-    if (isRadeUpperDspMode(mode)) {
+    if (isRadeUpperDspMode(mode) || isNeuralVoiceDspMode(mode)) {
+        // NORA2, PACE and MONDRIAN (16 to 18) are on the upper sideband.
         wdspMode = DSPMode::USB;
     } else if (isRadeLowerDspMode(mode)) {
         wdspMode = DSPMode::LSB;

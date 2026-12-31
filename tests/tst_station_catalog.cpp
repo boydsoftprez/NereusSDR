@@ -218,7 +218,7 @@ StationCatalog::Inputs inputsFor(HPSDRModel model, ProtocolVersion protocol,
     inputs.model = model;
     inputs.board = BoardCapsTable::forModel(model);
     inputs.protocol = protocol;
-    for (int id = 0; id <= 15; ++id) {
+    for (int id = 0; id < kDspModeCount; ++id) {
         const auto mode = static_cast<DSPMode>(id);
         inputs.filterPresets.append({mode, FilterPresetStore().presetsForMode(mode)});
     }
@@ -268,7 +268,7 @@ void checkDesktopValues(const QJsonObject& catalog, HPSDRModel model, ProtocolVe
     // builder OFF/ON tables are checked separately below.
     QCOMPARE(catalog.value(QStringLiteral("radeV2Enabled")).toBool(), true);
     const QJsonArray modes = catalog.value(QStringLiteral("modes")).toArray();
-    QCOMPARE(modes.size(), 16);
+    QCOMPARE(modes.size(), 19);
     for (int id = 0; id < modes.size(); ++id) {
         const QJsonObject mode = modes.at(id).toObject();
         QCOMPARE(mode.value(QStringLiteral("id")).toInt(), id);
@@ -281,10 +281,15 @@ void checkDesktopValues(const QJsonObject& catalog, HPSDRModel model, ProtocolVe
              QStringLiteral("upper"));
     QCOMPARE(modes.at(6).toObject().value(QStringLiteral("sideband")).toString(),
              QStringLiteral("both"));
+    // NORA2, PACE and MONDRIAN.
+    for (int id = 16; id < 19; ++id) {
+        QCOMPARE(modes.at(id).toObject().value(QStringLiteral("sideband")).toString(),
+                 QStringLiteral("upper"));
+    }
 
     // Filter presets: the store's, per mode label, F1 onwards.
     const QJsonObject presets = catalog.value(QStringLiteral("filterPresets")).toObject();
-    QCOMPARE(presets.size(), 16);
+    QCOMPARE(presets.size(), 19);
     const QJsonArray usb = presets.value(QStringLiteral("USB")).toArray();
     const QList<FilterPreset> usbDefaults = FilterPresetStore().presetsForMode(DSPMode::USB);
     QCOMPARE(usb.size(), usbDefaults.size());
@@ -310,6 +315,12 @@ void checkDesktopValues(const QJsonObject& catalog, HPSDRModel model, ProtocolVe
     QCOMPARE(onlyPreset(QStringLiteral("RADE-L")), std::pair(-2350, -650));
     QCOMPARE(onlyPreset(QStringLiteral("RADE2-U")), std::pair(1000, 2000));
     QCOMPARE(onlyPreset(QStringLiteral("RADE2-L")), std::pair(-2000, -1000));
+    QCOMPARE(presets.value(QStringLiteral("NORA2")).toArray().size(), 1);
+    QCOMPARE(presets.value(QStringLiteral("PACE")).toArray().size(), 1);
+    QCOMPARE(presets.value(QStringLiteral("MONDRIAN")).toArray().size(), 1);
+    QCOMPARE(onlyPreset(QStringLiteral("NORA2")), std::pair(900, 2100));
+    QCOMPARE(onlyPreset(QStringLiteral("PACE")), std::pair(1000, 2000));
+    QCOMPARE(onlyPreset(QStringLiteral("MONDRIAN")), std::pair(150, 2850));
 
     // Tune steps: SliceModel's list.
     const QJsonArray steps = catalog.value(QStringLiteral("tuneSteps")).toArray();
@@ -795,14 +806,23 @@ private slots:
         QVERIFY(catalog.value(QStringLiteral("radeV2Enabled")).isBool());
         QCOMPARE(catalog.value(QStringLiteral("radeV2Enabled")).toBool(), enabled);
         const QJsonArray modes = catalog.value(QStringLiteral("modes")).toArray();
-        QCOMPARE(modes.size(), enabled ? 16 : 14);
-        for (int id = 0; id < modes.size(); ++id) {
-            QCOMPARE(modes.at(id).toObject().value(QStringLiteral("id")).toInt(), id);
+        QCOMPARE(modes.size(), enabled ? 19 : 17);
+        // In id order; with RADE V2 off, 13 is followed by 16.
+        for (int at = 0; at < modes.size(); ++at) {
+            const int id = enabled || at < 14 ? at : at + 2;
+            const QJsonObject mode = modes.at(at).toObject();
+            QCOMPARE(mode.value(QStringLiteral("id")).toInt(), id);
+            QCOMPARE(mode.value(QStringLiteral("label")).toString(),
+                     SliceModel::modeName(static_cast<DSPMode>(id)));
+        }
+        for (int at = modes.size() - 3; at < modes.size(); ++at) {
+            QCOMPARE(modes.at(at).toObject().value(QStringLiteral("sideband")).toString(),
+                     QStringLiteral("upper"));
         }
         QCOMPARE(modes.at(12).toObject().value(QStringLiteral("label")).toString(), QStringLiteral("RADE-U"));
         QCOMPARE(modes.at(13).toObject().value(QStringLiteral("label")).toString(), QStringLiteral("RADE-L"));
         const QJsonObject presets = catalog.value(QStringLiteral("filterPresets")).toObject();
-        QCOMPARE(presets.size(), enabled ? 16 : 14);
+        QCOMPARE(presets.size(), enabled ? 19 : 17);
         QCOMPARE(presets.contains(QStringLiteral("RADE2-U")), enabled);
         QCOMPARE(presets.contains(QStringLiteral("RADE2-L")), enabled);
         QVERIFY(presets.contains(QStringLiteral("RADE-U")));

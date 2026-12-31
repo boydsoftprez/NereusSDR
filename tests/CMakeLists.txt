@@ -8074,6 +8074,8 @@ nereus_add_test(tst_slice_model_snr)
 # WDSP's RxChannel.  Like USB/LSB, RADE has upper/lower sideband
 # variants with mirrored 1700 Hz passbands.
 nereus_add_test(tst_dspmode_rade)
+# NORA2, PACE and MONDRIAN: numbers, names, passbands, and what is saved.
+nereus_add_test(tst_dspmode_digital_voice)
 
 # ── Phase 3R Task L1: VfoWidget SNR row ─────────────────────────────────────
 # Pins the contract that VfoWidget surfaces the active slice's snrDb
