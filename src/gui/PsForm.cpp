@@ -594,6 +594,38 @@ void PsForm::buildUi()
         tr("Apply auto attenuation changes at a faster interval"));
     feedbackOptions->addWidget(m_chkQuickAttenuate);
 
+    // Optional feedback-target offset.  Stock Thetis uses target 152.293
+    // and thresholds 181/128/90; the offset is opt-in and 0 dB preserves
+    // stock behavior.  The adjustable offset follows Yurij (EU2AV)'s
+    // Anvelina Pro 3 feedback-target experiment.
+    m_chkFeedbackTargetOverride = new QCheckBox(tr("Override feedback target"), this);
+    m_chkFeedbackTargetOverride->setObjectName(
+        QStringLiteral("chkPSFBTargetOffsetOverride"));
+    m_chkFeedbackTargetOverride->setChecked(false);
+    m_chkFeedbackTargetOverride->setToolTip(tr(
+        "Use a per-radio feedback target offset instead of the stock "
+        "0 dB default."));
+    feedbackOptions->addWidget(m_chkFeedbackTargetOverride);
+
+    auto* fbTargetRow = new QHBoxLayout();
+    auto* fbTargetLabel = new QLabel(tr("FB target offset (extra ATT dB)"), this);
+    m_spinFeedbackTargetOffset = new QSpinBox(this);
+    m_spinFeedbackTargetOffset->setObjectName(QStringLiteral("udPSFBTargetOffset"));
+    m_spinFeedbackTargetOffset->setRange(0, 20);
+    m_spinFeedbackTargetOffset->setValue(0);
+    m_spinFeedbackTargetOffset->setSuffix(tr(" dB"));
+    m_spinFeedbackTargetOffset->setEnabled(false);
+    m_spinFeedbackTargetOffset->setToolTip(tr(
+        "Optional extra attenuation in dB relative to the stock "
+        "Auto-Attenuate target (152.293): effective target = "
+        "152.293 x 10^(-dB/20). Default is 0 dB, matching Thetis; when "
+        "enabled the indicator zones and Auto-Attenuate thresholds "
+        "follow it."));
+    fbTargetRow->addWidget(fbTargetLabel);
+    fbTargetRow->addWidget(m_spinFeedbackTargetOffset);
+    fbTargetRow->addStretch();
+    feedbackOptions->addLayout(fbTargetRow);
+
     m_chkHardwarePeakOverride = new QCheckBox(tr("Override hardware peak"), this);
     m_chkHardwarePeakOverride->setObjectName(
         QStringLiteral("chkPSHardwarePeakOverride"));
@@ -703,6 +735,11 @@ void PsForm::buildUi()
             this, &PsForm::onRunCalibrationProcessingToggled);
     connect(m_chkHardwarePeakOverride, &QCheckBox::toggled,
             this, &PsForm::onHardwarePeakOverrideToggled);
+    connect(m_chkFeedbackTargetOverride, &QCheckBox::toggled,
+            this, &PsForm::onFeedbackTargetOverrideToggled);
+    connect(m_spinFeedbackTargetOffset,
+            QOverload<int>::of(&QSpinBox::valueChanged),
+            this, &PsForm::onFeedbackTargetOffsetChanged);
     connect(m_chkLoopback,             &QCheckBox::toggled,
             this, &PsForm::onLoopbackToggled);
     connect(m_chkShow2ToneMeasurements, &QCheckBox::toggled,
@@ -966,6 +1003,11 @@ void PsForm::wireToPureSignal()
         connect(m_settings, &PureSignalSettings::requestedTxDelayNsChanged, this, sync);
         connect(m_settings, &PureSignalSettings::hardwarePeakOverrideEnabledChanged, this, sync);
         connect(m_settings, &PureSignalSettings::hardwarePeakOverrideChanged, this, sync);
+        connect(m_settings,
+                &PureSignalSettings::feedbackTargetOffsetOverrideEnabledChanged,
+                this, sync);
+        connect(m_settings, &PureSignalSettings::feedbackTargetOffsetDbChanged,
+                this, sync);
         connect(m_settings, &PureSignalSettings::editRejected, this,
                 [this](const QString& reason) {
             syncAcceptedSettings();
@@ -1012,6 +1054,11 @@ void PsForm::syncAcceptedSettings()
     m_chkHardwarePeakOverride->setChecked(m_settings->hardwarePeakOverrideEnabled());
     m_txtPSpeak->setText(QString::number(m_settings->hardwarePeakOverride(), 'f', 4));
     m_txtPSpeak->setEnabled(true);
+    const bool fbTargetOverride = m_settings->feedbackTargetOffsetOverrideEnabled();
+    m_chkFeedbackTargetOverride->setChecked(fbTargetOverride);
+    m_spinFeedbackTargetOffset->setValue(
+        fbTargetOverride ? m_settings->feedbackTargetOffsetDb() : 0);
+    m_spinFeedbackTargetOffset->setEnabled(fbTargetOverride);
     m_updatingFromModel = false;
 }
 
@@ -1137,6 +1184,8 @@ void PsForm::refreshFacadeStatus()
                              static_cast<QWidget*>(m_chkAutoCalEnabled),
                              static_cast<QWidget*>(m_chkRunCalibrationProcessing),
                              static_cast<QWidget*>(m_chkHardwarePeakOverride),
+                             static_cast<QWidget*>(m_chkFeedbackTargetOverride),
+                             static_cast<QWidget*>(m_spinFeedbackTargetOffset),
                              static_cast<QWidget*>(m_txtPSpeak),
                              static_cast<QWidget*>(m_btnDefaultPeaks),
                              static_cast<QWidget*>(m_spinMoxDelay),
@@ -1418,6 +1467,20 @@ void PsForm::onHardwarePeakOverrideToggled(bool on)
 {
     if (m_updatingFromModel || !m_settings) { return; }
     m_settings->setHardwarePeakOverrideEnabled(on);
+    syncAcceptedSettings();
+}
+
+void PsForm::onFeedbackTargetOverrideToggled(bool on)
+{
+    if (m_updatingFromModel || !m_settings) { return; }
+    m_settings->setFeedbackTargetOffsetOverrideEnabled(on);
+    syncAcceptedSettings();
+}
+
+void PsForm::onFeedbackTargetOffsetChanged(int v)
+{
+    if (m_updatingFromModel || !m_settings) { return; }
+    m_settings->setFeedbackTargetOffsetDb(v);
     syncAcceptedSettings();
 }
 

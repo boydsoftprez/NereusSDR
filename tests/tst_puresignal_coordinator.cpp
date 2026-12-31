@@ -52,6 +52,7 @@
 
 #include <QColor>
 #include <QSignalSpy>
+#include <cmath>
 #include <limits>
 
 #include "core/BoardCapabilities.h"
@@ -61,6 +62,7 @@
 #include "core/TxChannel.h"
 #include "core/WdspTypes.h"
 #include "models/Band.h"
+#include "models/PureSignalSettings.h"
 
 using namespace NereusSDR;
 
@@ -718,6 +720,103 @@ private slots:
         ps.processNewInfo(info, std::numeric_limits<std::uint64_t>::max());
         ps.autoAttentionTick();   // SetNewValues: 31 + (-18)
         QCOMPARE(stepAtt.attOnTxValue(), 13);
+    }
+
+    void feedbackTargetOffset_defaultsStockAndAutoAttenuates31To20()
+    {
+        // Stock Thetis behavior: target 152.293, green >128..<=181.
+        // Feedback 41 at 31 dB TX ATT is low, so Auto-Attenuate computes
+        // 20*log10(41/152.293) = -11.4 dB -> -11 dB and steps 31 -> 20 dB.
+        TxChannel tx(kTxChannelId);
+        StepAttenuatorController stepAtt;
+        MoxController mox;
+        PureSignal ps(nullptr, &tx, nullptr, &mox, &stepAtt, nullptr);
+        ps.setTimersEnabled(false);
+        ps.setEnabled(true);
+        ps.setAutoAttenuate(true);
+        QCOMPARE(ps.feedbackTargetOffsetDb(), 0);
+        QCOMPARE(ps.feedbackTargetLevel(), 152.293);
+
+        int info[16] = {};
+        info[4] = 41;
+        ps.processNewInfo(info);
+        QVERIFY(!ps.isFeedbackLevelOKRange());
+
+        stepAtt.setAttOnTxEnabled(true);
+        stepAtt.setAttOnTxValue(31);
+        mox.setMox(true);
+        info[5] = 1;
+        info[7] = 1;
+        info[14] = 1;
+        info[15] = 6; // LCALC
+        ps.processNewInfo(info);
+        ps.autoAttentionTick();
+        QCOMPARE(ps.autoAttenuateState(), PureSignal::AutoAttenuateState::SetNewValues);
+
+        info[15] = 0; // LRESET acknowledged after the host reset request
+        ps.processNewInfo(info, std::numeric_limits<std::uint64_t>::max());
+        ps.autoAttentionTick();
+        QCOMPARE(stepAtt.attOnTxValue(), 20);
+    }
+
+    void feedbackTargetOffset_overrideScalesZonesAndAutoAttenuateTarget()
+    {
+        TxChannel tx(kTxChannelId);
+        StepAttenuatorController stepAtt;
+        MoxController mox;
+        PureSignal ps(nullptr, &tx, nullptr, &mox, &stepAtt, nullptr);
+        ps.setTimersEnabled(false);
+        ps.setEnabled(true);
+        ps.setAutoAttenuate(true);
+        QVERIFY(ps.settings());
+        ps.settings()->setFeedbackTargetOffsetOverrideEnabled(true);
+        ps.settings()->setFeedbackTargetOffsetDb(10);
+        QCOMPARE(ps.feedbackTargetOffsetDb(), 10);
+        QVERIFY(std::abs(ps.feedbackThresholdScale() - std::pow(10.0, -0.5)) < 1e-12);
+        QVERIFY(std::abs(ps.feedbackTargetLevel() - 152.293 * std::pow(10.0, -0.5)) < 1e-9);
+
+        // Target scale 10^(-0.5) = 0.3162: stock 128..181 becomes ~40.5..57.2.
+        int info[16] = {};
+        info[4] = 50;
+        ps.processNewInfo(info);
+        QVERIFY(ps.isFeedbackLevelOKRange());
+        QCOMPARE(ps.feedbackColour(), QColor(0x00, 0xFF, 0x00)); // Lime
+        info[4] = 70;
+        ps.processNewInfo(info);
+        QVERIFY(!ps.isFeedbackLevelOKRange());
+        QCOMPARE(ps.feedbackColour(), QColor(0x1E, 0x90, 0xFF)); // DodgerBlue
+        info[4] = 35;
+        ps.processNewInfo(info);
+        QCOMPARE(ps.feedbackColour(), QColor(0xFF, 0xFF, 0x00)); // Yellow
+        info[4] = 20;
+        ps.processNewInfo(info);
+        QCOMPARE(ps.feedbackColour(), QColor(0xFF, 0x00, 0x00)); // Red
+
+        // In-window feedback (50) must not trigger Auto-Attenuate.
+        stepAtt.setAttOnTxEnabled(true);
+        stepAtt.setAttOnTxValue(15);
+        mox.setMox(true);
+        info[4] = 50;
+        info[5] = 1;
+        info[7] = 1;
+        info[14] = 1;
+        info[15] = 6;
+        ps.processNewInfo(info);
+        ps.autoAttentionTick();
+        QCOMPARE(ps.autoAttenuateState(), PureSignal::AutoAttenuateState::Monitor);
+
+        // Feedback 30 is below 128*scale (~40.5) with attenuation available:
+        // trigger recal and step ATT by 20*log10(30/48.17) = -4.1 -> -4 dB.
+        info[4] = 30;
+        info[5] = 2;
+        info[7] = 2;
+        ps.processNewInfo(info);
+        ps.autoAttentionTick();
+        QCOMPARE(ps.autoAttenuateState(), PureSignal::AutoAttenuateState::SetNewValues);
+        info[15] = 0;
+        ps.processNewInfo(info, std::numeric_limits<std::uint64_t>::max());
+        ps.autoAttentionTick();
+        QCOMPARE(stepAtt.attOnTxValue(), 11);
     }
 
     void autoAttentionTick_waitsForResetAndDiscardsDrainedCalibration()

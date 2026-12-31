@@ -7233,10 +7233,22 @@
                     "ordinal": 8
                 },
                 {
+                    "direction": "bidirectional",
+                    "kind": "bool",
+                    "name": "feedbackTargetOffsetOverrideEnabled",
+                    "ordinal": 9
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "feedbackTargetOffsetDb",
+                    "ordinal": 10
+                },
+                {
                     "direction": "outbound",
                     "kind": "utf8",
                     "name": "lastLoadError",
-                    "ordinal": 9
+                    "ordinal": 11
                 }
             ]
         },

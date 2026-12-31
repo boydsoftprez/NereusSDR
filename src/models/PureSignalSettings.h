@@ -26,6 +26,12 @@ struct PureSignalSettingsValues {
     double requestedTxDelayNs{150.0};
     bool hardwarePeakOverrideEnabled{false};
     double hardwarePeakOverride{0.0};
+    // Optional Auto-Attenuate feedback-target offset.  Following Yurij
+    // (EU2AV)'s Anvelina Pro 3 experiments, an operator can opt into extra
+    // attenuation relative to the stock Thetis target (152.293).  0 dB is
+    // the default so stock Thetis Auto-Attenuate behavior is unchanged.
+    bool feedbackTargetOffsetOverrideEnabled{false};
+    int feedbackTargetOffsetDb{0};
 
     bool isValid(QString* reason = nullptr) const;
     bool operator==(const PureSignalSettingsValues&) const = default;
@@ -53,6 +59,11 @@ class NEREUS_CORE_EXPORT PureSignalSettings final : public QObject {
                NOTIFY hardwarePeakOverrideEnabledChanged)
     Q_PROPERTY(double hardwarePeakOverride READ hardwarePeakOverride
                WRITE setHardwarePeakOverride NOTIFY hardwarePeakOverrideChanged)
+    Q_PROPERTY(bool feedbackTargetOffsetOverrideEnabled READ feedbackTargetOffsetOverrideEnabled
+               WRITE setFeedbackTargetOffsetOverrideEnabled
+               NOTIFY feedbackTargetOffsetOverrideEnabledChanged)
+    Q_PROPERTY(int feedbackTargetOffsetDb READ feedbackTargetOffsetDb
+               WRITE setFeedbackTargetOffsetDb NOTIFY feedbackTargetOffsetDbChanged)
     Q_PROPERTY(QString lastLoadError READ lastLoadError NOTIFY lastLoadErrorChanged)
 
 public:
@@ -78,6 +89,10 @@ public:
         return m_values.hardwarePeakOverrideEnabled;
     }
     double hardwarePeakOverride() const noexcept { return m_values.hardwarePeakOverride; }
+    bool feedbackTargetOffsetOverrideEnabled() const noexcept {
+        return m_values.feedbackTargetOffsetOverrideEnabled;
+    }
+    int feedbackTargetOffsetDb() const noexcept { return m_values.feedbackTargetOffsetDb; }
 
     void setAutoCalEnabled(bool value);
     void setRunCalibrationProcessing(bool value);
@@ -88,6 +103,8 @@ public:
     void setRequestedTxDelayNs(double value);
     void setHardwarePeakOverrideEnabled(bool value);
     void setHardwarePeakOverride(double value);
+    void setFeedbackTargetOffsetOverrideEnabled(bool value);
+    void setFeedbackTargetOffsetDb(int value);
 
     void setRadioIdentity(const QString& mac);
     QString radioIdentity() const { return m_radioIdentity; }
@@ -108,6 +125,8 @@ signals:
     void requestedTxDelayNsChanged(double);
     void hardwarePeakOverrideEnabledChanged(bool);
     void hardwarePeakOverrideChanged(double);
+    void feedbackTargetOffsetOverrideEnabledChanged(bool);
+    void feedbackTargetOffsetDbChanged(int);
     void configurationChanged();
     void editRejected(const QString& reason);
     void lastLoadErrorChanged(const QString& error);

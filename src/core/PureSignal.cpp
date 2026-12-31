@@ -914,6 +914,41 @@ void PureSignal::setTwoToneOn(bool on)
 
 // ── Status reads ──────────────────────────────────────────────────────────
 
+int PureSignal::feedbackTargetOffsetDb() const noexcept
+{
+    if (m_settings && m_settings->feedbackTargetOffsetOverrideEnabled()) {
+        return std::clamp(m_settings->feedbackTargetOffsetDb(), 0, 20);
+    }
+    return 0;
+}
+
+double PureSignal::feedbackZoneScaleForOffset(int offsetDb) noexcept
+{
+    if (offsetDb <= 0) return 1.0;
+    if (offsetDb > 20) offsetDb = 20;
+    return std::pow(10.0, -static_cast<double>(offsetDb) / 20.0);
+}
+
+double PureSignal::feedbackThresholdScale() const noexcept
+{
+    return feedbackZoneScaleForOffset(feedbackTargetOffsetDb());
+}
+
+double PureSignal::feedbackTargetLevel() const noexcept
+{
+    // From Thetis PSForm.cs:1124-1135 [v2.10.3.13]: extra attenuation N dB
+    // yields target 152.293 * 10^(-N/20); N=0 is the exact stock target.
+    constexpr double kStockTargetFeedback = 152.293;
+    return kStockTargetFeedback * feedbackThresholdScale();
+}
+
+bool PureSignal::isFeedbackLevelOKRange() const noexcept
+{
+    const int fb = m_feedbackLevel.load();
+    const double scale = feedbackThresholdScale();
+    return fb > 128.0 * scale && fb <= 181.0 * scale;
+}
+
 QColor PureSignal::feedbackColour() const
 {
     return computeFeedbackColour(m_feedbackLevel.load());
@@ -937,16 +972,19 @@ QColor PureSignal::computeFeedbackColour(int level) const
     //   Lime       = #00FF00
     //   Yellow     = #FFFF00
     //   Red        = #FF0000
-    if (level > 181) {
+    // The optional feedback-target offset scales these zones with the
+    // effective target (0 dB -> exact stock 181/128/90 thresholds).
+    const double scale = feedbackThresholdScale();
+    if (level > 181.0 * scale) {
         if (m_invertRedBlue) {
             return QColor(0xFF, 0x00, 0x00); // Red
         }
         return QColor(0x1E, 0x90, 0xFF); // DodgerBlue
     }
-    if (level > 128) {
+    if (level > 128.0 * scale) {
         return QColor(0x00, 0xFF, 0x00); // Lime
     }
-    if (level > 90) {
+    if (level > 90.0 * scale) {
         return QColor(0xFF, 0xFF, 0x00); // Yellow
     }
     if (m_invertRedBlue) {
@@ -1984,8 +2022,9 @@ void PureSignal::autoAttentionTick()
         // `currentAttOnTx > minAttenuation()` is the byte-for-byte port of
         // both Thetis branches without an explicit board check.
         const int minAtt = m_stepAtt->minAttenuation();
-        const bool needRecal = (fbLevel > 181)
-            || (fbLevel <= 128 && currentAttOnTx > minAtt);
+        const double targetScale = feedbackThresholdScale();
+        const bool needRecal = (fbLevel > 181.0 * targetScale)
+            || (fbLevel <= 128.0 * targetScale && currentAttOnTx > minAtt);
         if (!needRecal) {
             return;
         }
@@ -2063,6 +2102,7 @@ void PureSignal::autoAttentionTick()
         //   //MI0BOT             [originals from mi0bot PSForm.cs:758-760, 766]
         const bool isHl2 = (m_caps.board == HPSDRHW::HermesLite
                             || m_caps.board == HPSDRHW::HermesLiteRxOnly);
+        const double targetFeedback = feedbackTargetLevel();
         double ddB;
         if (fbLevel <= 256) {
             // Thetis casts the int through double directly:
@@ -2075,7 +2115,7 @@ void PureSignal::autoAttentionTick()
             // mask the -inf path and prevent the HL2 -10 clamp from ever
             // firing on real fbLevel=0 readings (a documented HL2 mode
             // when calcc is mid-dropout).
-            ddB = 20.0 * std::log10(static_cast<double>(fbLevel) / 152.293);
+            ddB = 20.0 * std::log10(static_cast<double>(fbLevel) / targetFeedback);
             if (!isHl2) {
                 if (std::isnan(ddB)) {
                     ddB = 31.1;

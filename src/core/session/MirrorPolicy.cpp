@@ -1336,6 +1336,8 @@ const MirrorPolicy::Entry kEntries[] = {
     { "PureSignalSettings", "requestedTxDelayNs", MirrorDirection::Bidirectional },
     { "PureSignalSettings", "hardwarePeakOverrideEnabled", MirrorDirection::Bidirectional },
     { "PureSignalSettings", "hardwarePeakOverride", MirrorDirection::Bidirectional },
+    { "PureSignalSettings", "feedbackTargetOffsetOverrideEnabled", MirrorDirection::Bidirectional },
+    { "PureSignalSettings", "feedbackTargetOffsetDb", MirrorDirection::Bidirectional },
     { "PureSignalSettings", "lastLoadError", MirrorDirection::Outbound },
 
     // ---- RadioModel (49 entries) ----

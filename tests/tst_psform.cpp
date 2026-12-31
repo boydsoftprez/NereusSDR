@@ -61,6 +61,8 @@
 #include <QScopeGuard>
 #include <QSpinBox>
 
+#include <cmath>
+
 #include "core/PureSignal.h"
 #include "core/session/PureSignalSessionFacade.h"
 #include "core/TxChannel.h"
@@ -118,6 +120,8 @@ private slots:
         QVERIFY(form.findChild<QCheckBox*>(QStringLiteral("chkPSAutoCalEnabled")));
         QVERIFY(form.findChild<QCheckBox*>(QStringLiteral("chkPSRunCalibrationProcessing")));
         QVERIFY(form.findChild<QCheckBox*>(QStringLiteral("chkPSHardwarePeakOverride")));
+        QVERIFY(form.findChild<QCheckBox*>(QStringLiteral("chkPSFBTargetOffsetOverride")));
+        QVERIFY(form.findChild<QSpinBox*>(QStringLiteral("udPSFBTargetOffset")));
 
         // Timing controls
         QVERIFY(form.findChild<QDoubleSpinBox*>(QStringLiteral("udPSMoxDelay")));
@@ -439,6 +443,44 @@ private slots:
         QCOMPARE(settings->autoAttenuate(), false);
         QCOMPARE(settings->hardwarePeakOverrideEnabled(), true);
         QCOMPARE(settings->hardwarePeakOverride(), 0.42);
+    }
+
+    void feedbackTargetOffsetOverrideDefaultsStockAndIsAdjustable()
+    {
+        TxChannel tx(kTxChannelId);
+        PureSignal ps(nullptr, &tx, nullptr, nullptr, nullptr, nullptr);
+        PsForm form(nullptr, &ps);
+        PureSignalSettings* settings = ps.settings();
+        QVERIFY(settings);
+
+        auto* overrideBox = form.findChild<QCheckBox*>(
+            QStringLiteral("chkPSFBTargetOffsetOverride"));
+        auto* offsetSpin = form.findChild<QSpinBox*>(
+            QStringLiteral("udPSFBTargetOffset"));
+        QVERIFY(overrideBox && offsetSpin);
+
+        // Stock Thetis behavior by default: no override, 0 dB offset.
+        QVERIFY(!overrideBox->isChecked());
+        QCOMPARE(offsetSpin->value(), 0);
+        QVERIFY(!offsetSpin->isEnabled());
+        QCOMPARE(ps.feedbackTargetOffsetDb(), 0);
+        QCOMPARE(ps.feedbackTargetLevel(), 152.293);
+
+        overrideBox->setChecked(true);
+        QVERIFY(settings->feedbackTargetOffsetOverrideEnabled());
+        QVERIFY(offsetSpin->isEnabled());
+        QCOMPARE(offsetSpin->value(), 0);
+
+        offsetSpin->setValue(10);
+        QCOMPARE(settings->feedbackTargetOffsetDb(), 10);
+        QCOMPARE(ps.feedbackTargetOffsetDb(), 10);
+        QVERIFY(std::abs(ps.feedbackTargetLevel()
+                         - 152.293 * std::pow(10.0, -0.5)) < 1e-6);
+
+        overrideBox->setChecked(false);
+        QCOMPARE(ps.feedbackTargetOffsetDb(), 0);
+        QCOMPARE(offsetSpin->value(), 0);
+        QVERIFY(!offsetSpin->isEnabled());
     }
 
     void showTwoTonePreferenceEmitsGuiViewIntent()

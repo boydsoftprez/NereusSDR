@@ -397,6 +397,29 @@ private slots:
         QVERIFY(fb->toolTip().startsWith(QStringLiteral("Showing level, ")));
     }
 
+    void feedbackZoneScale_scalesColoursAndTooltip()
+    {
+        // A 10 dB feedback-target offset scales zones by 10^(-10/20):
+        // stock 90/128/181 become ~28/40/57.
+        PsaIndicatorWidget w(nullptr);
+        w.setPsEnabled(true);
+        w.setMox(true);
+        const double scale = std::pow(10.0, -10.0 / 20.0);
+        w.setFeedbackZoneScale(scale);
+        w.setFeedbackLevel(50);
+        QCOMPARE(w.fbBackgroundColor(), kLime);
+        w.setFeedbackLevel(70);
+        QCOMPARE(w.fbBackgroundColor(), kDodgerBlue);
+        w.setFeedbackLevel(35);
+        QCOMPARE(w.fbBackgroundColor(), kYellow);
+        w.setFeedbackLevel(20);
+        QCOMPARE(w.fbBackgroundColor(), kRed);
+        QLabel* fb = w.findChild<QLabel*>(QStringLiteral("lblPSFeedback"));
+        QVERIFY(fb != nullptr);
+        QVERIFY(fb->toolTip().contains(QStringLiteral(
+            "Red 0-28, Yellow 29-40, Green 41-57, Blue 58+")));
+    }
+
     // ── Phase 3M-4 bench-fix Round 2: psInfo() consolidated slot ───────────
 
     void psInfo_withMoxAndCalChanged_showsNumericFeedbackAndLime()

@@ -129,6 +129,7 @@ mw0lge@grange-lane.co.uk
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMouseEvent>
+#include <cmath>
 
 namespace NereusSDR {
 
@@ -232,11 +233,25 @@ void PsaIndicatorWidget::wireToModel()
         m_calibrationDetail = available
             ? tr("Calibrations: %1 / %2 attempts").arg(status.successfulCalibrations)
                 .arg(status.attemptedCalibrations) : QString();
-        psInfo(status.feedbackLevel, status.feedbackLevel > 128 && status.feedbackLevel <= 181,
+        int fbOffsetDb = 0;
+        if (const PureSignalSettings* settings = m_radioModel->pureSignalSettings()) {
+            fbOffsetDb = settings->feedbackTargetOffsetOverrideEnabled()
+                ? settings->feedbackTargetOffsetDb() : 0;
+        }
+        setFeedbackZoneScale(PureSignal::feedbackZoneScaleForOffset(fbOffsetDb));
+        const double scale = m_feedbackZoneScale;
+        psInfo(status.feedbackLevel,
+               status.feedbackLevel > 128.0 * scale && status.feedbackLevel <= 181.0 * scale,
                status.correctionsApplied, false, computeFeedbackColour());
     };
     connect(facade, &PureSignalSessionFacade::statusChanged, this, refresh);
     connect(m_radioModel->pureSignalSettings(), &PureSignalSettings::autoCalEnabledChanged,
+            this, refresh);
+    connect(m_radioModel->pureSignalSettings(),
+            &PureSignalSettings::feedbackTargetOffsetOverrideEnabledChanged,
+            this, refresh);
+    connect(m_radioModel->pureSignalSettings(),
+            &PureSignalSettings::feedbackTargetOffsetDbChanged,
             this, refresh);
     refresh();
 }
@@ -349,6 +364,19 @@ void PsaIndicatorWidget::setHideFeedback(bool on)
         return;
     }
     m_hideFeedback = on;
+    updateDisplay();
+    updateTooltip();
+}
+
+void PsaIndicatorWidget::setFeedbackZoneScale(double scale)
+{
+    if (!std::isfinite(scale) || scale <= 0.0) {
+        scale = 1.0;
+    }
+    if (scale == m_feedbackZoneScale) {
+        return;
+    }
+    m_feedbackZoneScale = scale;
     updateDisplay();
     updateTooltip();
 }
@@ -491,13 +519,14 @@ QColor PsaIndicatorWidget::computeFeedbackColour() const
     //       if (_bInvertRedBlue) return Color.DodgerBlue;
     //       return Color.Red;
     //   }
-    if (m_feedbackLevel > 181) {
+    const double scale = m_feedbackZoneScale;
+    if (m_feedbackLevel > 181.0 * scale) {
         return m_invertRedBlue ? kRed() : kDodgerBlue();
     }
-    if (m_feedbackLevel > 128) {
+    if (m_feedbackLevel > 128.0 * scale) {
         return kLime();
     }
-    if (m_feedbackLevel > 90) {
+    if (m_feedbackLevel > 90.0 * scale) {
         return kYellow();
     }
     return m_invertRedBlue ? kDodgerBlue() : kRed();
@@ -518,9 +547,23 @@ void PsaIndicatorWidget::updateTooltip()
     //       toolTip1.SetToolTip(lblFB,
     //         fb + "Red 0-90, Yellow 91-128, Green 129-181, Blue 182+");
     QString prefix = m_hideFeedback ? QString() : tr("Showing level, ");
-    QString legend = m_invertRedBlue
-        ? tr("Blue 0-90, Yellow 91-128, Green 129-181, Red 182+")
-        : tr("Red 0-90, Yellow 91-128, Green 129-181, Blue 182+");
+    QString legend;
+    if (m_feedbackZoneScale == 1.0) {
+        legend = m_invertRedBlue
+            ? tr("Blue 0-90, Yellow 91-128, Green 129-181, Red 182+")
+            : tr("Red 0-90, Yellow 91-128, Green 129-181, Blue 182+");
+    } else {
+        const int redEnd = static_cast<int>(std::floor(90.0 * m_feedbackZoneScale));
+        const int yellowEnd = static_cast<int>(std::floor(128.0 * m_feedbackZoneScale));
+        const int greenEnd = static_cast<int>(std::floor(181.0 * m_feedbackZoneScale));
+        legend = m_invertRedBlue
+            ? tr("Blue 0-%1, Yellow %2-%3, Green %4-%5, Red %6+")
+                  .arg(redEnd).arg(redEnd + 1).arg(yellowEnd)
+                  .arg(yellowEnd + 1).arg(greenEnd).arg(greenEnd + 1)
+            : tr("Red 0-%1, Yellow %2-%3, Green %4-%5, Blue %6+")
+                  .arg(redEnd).arg(redEnd + 1).arg(yellowEnd)
+                  .arg(yellowEnd + 1).arg(greenEnd).arg(greenEnd + 1);
+    }
     const QString correction = m_psEnabled && m_correctionsApplied
         ? tr("Correction: Applied") : tr("Correction: Off");
     QString tooltip = prefix + legend + QStringLiteral("\n") + correction;

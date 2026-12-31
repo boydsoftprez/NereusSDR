@@ -71,6 +71,9 @@ bool PureSignalSettingsValues::isValid(QString* reason) const
     if (hardwarePeakOverride != 0.0 && !peakValid) {
         return reject(QStringLiteral("Hardware peak override must be zero or a positive finite value."));
     }
+    if (feedbackTargetOffsetDb < 0 || feedbackTargetOffsetDb > 20) {
+        return reject(QStringLiteral("Feedback target offset must be within 0 to 20 dB."));
+    }
     if (reason) reason->clear();
     return true;
 }
@@ -183,6 +186,20 @@ void PureSignalSettings::setHardwarePeakOverride(double value)
     apply(requested);
 }
 
+void PureSignalSettings::setFeedbackTargetOffsetOverrideEnabled(bool value)
+{
+    auto requested = m_values;
+    requested.feedbackTargetOffsetOverrideEnabled = value;
+    apply(requested);
+}
+
+void PureSignalSettings::setFeedbackTargetOffsetDb(int value)
+{
+    auto requested = m_values;
+    requested.feedbackTargetOffsetDb = value;
+    apply(requested);
+}
+
 void PureSignalSettings::setRadioIdentity(const QString& mac)
 {
     m_radioIdentity = AppSettings::normalizedRadioMac(mac);
@@ -237,6 +254,16 @@ bool PureSignalSettings::load()
         if (ok && candidate.isValid()) field = value;
         else rejected.append(leaf);
     };
+    const auto restoreInt = [&](const QString& leaf, int& field) {
+        const QString key = prefix + leaf;
+        if (!app.contains(key)) return;
+        bool ok = false;
+        const int value = app.value(key).toInt(&ok);
+        auto candidate = restored;
+        candidate.feedbackTargetOffsetDb = value;
+        if (ok && candidate.isValid()) field = value;
+        else rejected.append(leaf);
+    };
 
     if (app.contains(prefix + QStringLiteral("AutoCalEnabled"))) {
         restoreBool(QStringLiteral("AutoCalEnabled"), restored.autoCalEnabled);
@@ -250,6 +277,9 @@ bool PureSignalSettings::load()
     restoreDouble(QStringLiteral("MoxDelaySeconds"), restored.moxDelaySeconds);
     restoreDouble(QStringLiteral("LoopDelaySeconds"), restored.loopDelaySeconds);
     restoreDouble(QStringLiteral("RequestedTxDelayNs"), restored.requestedTxDelayNs);
+    restoreBool(QStringLiteral("FeedbackTargetOffsetOverrideEnabled"),
+                restored.feedbackTargetOffsetOverrideEnabled);
+    restoreInt(QStringLiteral("FeedbackTargetOffsetDb"), restored.feedbackTargetOffsetDb);
     // Restore the value before the enabled flag so a valid enabled override
     // is assessed with its stored positive value.
     restoreDouble(QStringLiteral("HardwarePeakOverride"),
@@ -306,6 +336,10 @@ bool PureSignalSettings::save() const
                  settingsBool(m_values.hardwarePeakOverrideEnabled));
     app.setValue(prefix + QStringLiteral("HardwarePeakOverride"),
                  m_values.hardwarePeakOverride);
+    app.setValue(prefix + QStringLiteral("FeedbackTargetOffsetOverrideEnabled"),
+                 settingsBool(m_values.feedbackTargetOffsetOverrideEnabled));
+    app.setValue(prefix + QStringLiteral("FeedbackTargetOffsetDb"),
+                 m_values.feedbackTargetOffsetDb);
     return true;
 }
 
@@ -330,6 +364,13 @@ void PureSignalSettings::publishChanges(const PureSignalSettingsValues& before,
         emit hardwarePeakOverrideEnabledChanged(m_values.hardwarePeakOverrideEnabled);
     if (before.hardwarePeakOverride != m_values.hardwarePeakOverride)
         emit hardwarePeakOverrideChanged(m_values.hardwarePeakOverride);
+    if (before.feedbackTargetOffsetOverrideEnabled
+        != m_values.feedbackTargetOffsetOverrideEnabled) {
+        emit feedbackTargetOffsetOverrideEnabledChanged(
+            m_values.feedbackTargetOffsetOverrideEnabled);
+    }
+    if (before.feedbackTargetOffsetDb != m_values.feedbackTargetOffsetDb)
+        emit feedbackTargetOffsetDbChanged(m_values.feedbackTargetOffsetDb);
     if (configurationEdit) emit configurationChanged();
 }
 
