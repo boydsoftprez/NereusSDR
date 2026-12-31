@@ -6,9 +6,12 @@
 #include "gui/containers/ContainerContentHost.h"
 #include "gui/containers/ContainerContentRegistry.h"
 #include "gui/containers/ContainerDocumentCodec.h"
+#include "gui/containers/ContainerSourceAdapter.h"
 #include "gui/containers/ContainerWorkspaceStore.h"
 #include "gui/containers/ContentPropertyEditor.h"
 #include "gui/meters/WaveformMeterItem.h"
+#include "models/RadioModel.h"
+#include "models/SliceModel.h"
 #include <QComboBox>
 #include <QDir>
 #include <QLineEdit>
@@ -47,6 +50,26 @@ class TestWaveformContainers : public QObject
         QVERIFY(face);
         QCOMPARE(face->viewWindowMs(), 100);
         QCOMPARE(face->waveformKind(), WaveformKind::RawMicrophone);
+    }
+    // Both meters draw in every digital voice mode, and say why in the others.
+    void everyDigitalVoiceModeIsASource()
+    {
+        RadioModel radio;
+        radio.setConnectionStateForTest(ConnectionState::Connected);
+        QVERIFY(radio.addSlice() >= 0);
+        SliceModel* slice = radio.activeSlice();
+        QVERIFY(slice);
+        slice->setStreamIndex(0);
+        QCOMPARE(radio.txBoundSlice(), slice);
+        for (const DSPMode mode : {DSPMode::NORA2, DSPMode::PACE, DSPMode::MONDRIAN, DSPMode::RADE_U}) {
+            slice->setDspMode(mode);
+            QCOMPARE(slice->dspMode(), mode);
+            QVERIFY(ContainerSourceAdapter::waveformRequest(&radio, {}, slice, WaveformKind::DecodedSpeech, {}));
+            QVERIFY(ContainerSourceAdapter::waveformRequest(&radio, {}, radio.txBoundSlice(),
+                                                            WaveformKind::RawMicrophone, {}));
+        }
+        slice->setDspMode(DSPMode::USB);
+        QVERIFY(!ContainerSourceAdapter::waveformRequest(&radio, {}, slice, WaveformKind::DecodedSpeech, {}));
     }
     void documentStoreAndDuplicationRetainAllAxes()
     {

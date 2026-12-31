@@ -2247,6 +2247,8 @@ const QList<ReasonSource>& reasonSources()
          // (parity Task 3): name, the transmit profile's own name.
          {QStringLiteral("radioLabel, slices"), QStringLiteral("slices"), QStringLiteral("cap"),
           QStringLiteral("name"),
+          // Reset vocoder's mode: NORA V2, PACE V1 or MONDRIAN.
+          QStringLiteral("digitalVoiceDisplayName(slice->dspMode())"),
           // R-R3-49 / R-IOS-18: a PA profile's own name.
           QStringLiteral("request.name"),
           // onBandButtonClicked: the band's own label ("40m").

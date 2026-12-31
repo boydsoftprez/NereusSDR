@@ -78,6 +78,7 @@ every applet open to operate a slice.
 | RX applet | Show RX in the **Containers** menu's **Applets** section. | Selected-slice mode, filter, antenna selections, tuning step, balance, attenuation, AGC and offsets. |
 | TX applet | Show TX in the same section. | Transmit slice, drive, tune drive, keying, monitoring, processing, profile and transmit bandwidth. |
 | Phone / CW applet | Show the applet when it is available. | The implemented microphone source, input gain, level/compression displays and phone processing controls. |
+| Digital Voice panel | Show **Digital Voice** in the same section. It is grayed until the slice is in a RADE, NORA V2, PACE V1 or MONDRIAN mode. | Sync, signal, frequency offset, the last station heard, the transmit mode and the profile. See [chapter 15](15-rade-freedv.md). |
 | Rotor applet | Show **Rotor** in the same section. It is always available. | The antenna rotor: **TURN TO** a bearing, **STOP**, **PRESETS**, and **Short path** or **Long path**. With no rotor set up it stays in the panel, its controls grayed with the reason. |
 | Settings window | **File > Settings...** | Detailed parameters and device/Core setup, organized in a page tree. |
 
@@ -107,7 +108,8 @@ check selection and ownership before repeating the change.
    station feature. For example, the amplifier and tuner applets depend on their
    enabled accessory connection. The **Rotor** applet is never grayed in the menu. A checked preference does not make an unavailable
    device appear. An unavailable applet stays in its container, grayed, with
-   the reason under its title.
+   the reason under its title. The panel once called **RADE** is now **Digital
+   Voice**, and is where you left it in a saved layout.
 3. Applets live in containers. A container's header carries **↗**
    (tooltip **Pop out**); click it to move the container, with its applets,
    into its own window. **Pop Out** is also in the container's right-click

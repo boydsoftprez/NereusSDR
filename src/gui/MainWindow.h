@@ -2522,10 +2522,11 @@ private:
     /// the status-bar light and this item never disagree.
     QAction*      m_tnfAction = nullptr;
 
-    // Mode menu actions (16 modes: 12 Thetis + NereusSDR-native
-    // RADE-U / RADE-L from Phase 3R L3 + experimental RADE2-U / RADE2-L;
-    // mutual exclusion via QActionGroup).
-    QAction*      m_modeActions[16]  = {};
+    // Mode menu actions, one for each mode, found by its number: 12 Thetis
+    // modes and the digital voice modes. Mutual exclusion via QActionGroup.
+    std::array<QAction*, kDspModeCount> m_modeActions{};
+    // Checks the action of the slice's mode; none without a slice.
+    void checkModeAction(const SliceModel* slice);
     QActionGroup* m_modeActionGroup  = nullptr;
 
     // AGC menu action group (Task 12)

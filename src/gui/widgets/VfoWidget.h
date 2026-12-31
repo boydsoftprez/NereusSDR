@@ -1150,10 +1150,12 @@ private:
     // Receive plugins phase 2: whether FX can be used follows the Core.
     QMetaObject::Connection m_fxAvailabilityConn;
     QMetaObject::Connection m_radeV2AvailabilityConn;
+    QMetaObject::Connection m_coreModesConn;
     QMetaObject::Connection m_apfShapeConn;
     void refreshRadeV2Modes();
     void updateApfShapeAvailability();
     void refreshRadePolicy();
+    void refreshVoiceRowToolTip();
     QString radeStatusPrefix() const;
 
     // Internal helper — update m_locked + drive Close-strip lock button + emit lockChanged.
@@ -1252,6 +1254,8 @@ private:
     // RADE reason: why the slice's RADE decoder is not working (empty when
     // it is), from SliceModel::radeReasonChanged.
     QString m_radeReason;
+    // The digital voice mode the row's readings belong to.
+    DSPMode m_voiceRowMode{DSPMode::USB};
 
     // Slot wired to SliceModel::snrDbChanged. Updates m_snrValue text
     // + stylesheet color (grey/yellow/green) based on NaN-state and the

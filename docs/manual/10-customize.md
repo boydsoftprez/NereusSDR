@@ -424,7 +424,7 @@ or the optional second-axis selector does not provide missing telemetry.
 
 ### Show the RADE waveforms
 
-**Microphone waveform** and **Decoded speech waveform** are meters for RADE digital voice. In **Containers > Edit Container**, set the container's **Slice** to a slice that is in a RADE mode, select the meter in **Available**, press **Add →**, and set its **Time span**, **Face Height** and **Trace Color** under **Appearance and waveform**. The microphone meter also has **Microphone stage**. They watch audio that is already running and change nothing. A meter on a slice that is not in a RADE mode reads "Select a RADE slice for this waveform". The full procedure, and what each waiting message means, is in [chapter 15](15-rade-freedv.md#watch-the-rade-audio-in-a-container).
+**Microphone waveform** and **Decoded speech waveform** are meters for the digital voice modes. In **Containers > Edit Container**, set the container's **Slice** to a slice that is in RADE, NORA V2, PACE V1 or MONDRIAN, select the meter in **Available**, press **Add →**, and set its **Time span**, **Face Height** and **Trace Color** under **Appearance and waveform**. The microphone meter also has **Microphone stage**. They watch audio that is already running and change nothing. A meter on a slice in any other mode reads "Select a digital voice slice for this waveform". The full procedure, and what each waiting message means, is in [chapter 15](15-rade-freedv.md#watch-the-rade-audio-in-a-container).
 
 ### Adjust the LongPath Filter passband
 

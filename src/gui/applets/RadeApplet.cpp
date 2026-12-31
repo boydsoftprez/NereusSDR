@@ -5,6 +5,9 @@
 // NereusSDR-native applet; see RadeApplet.h for full design notes.
 //
 // Modification history (NereusSDR):
+//   2026-12-31 - The Digital Voice panel: NORA V2, PACE V1 and MONDRIAN
+//                (R-DV-11). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                Claude Code.
 //   2026-12-17 - RADE desktop and Reporter updates. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-05-11 - Created for Phase 3R Task L2 by J.J. Boyd (KG4VCF),
 //                with AI-assisted implementation via Anthropic Claude
@@ -34,9 +37,9 @@
 #include "gui/RadeModeHints.h"
 #include <QGridLayout>
 #include "core/MicProfileManager.h"
-#include "core/RadeChannel.h"
 #include "core/WdspEngine.h"
 #include "core/WdspTypes.h"
+#include "core/voice/DigitalVoiceChannel.h"
 #include "core/session/IStationLink.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
@@ -81,6 +84,21 @@ QString snrColour(double db)
     }
     return (db < kGoodSnrDb) ? QStringLiteral("#e6c200")
                              : QStringLiteral("#4caf50");
+}
+
+// Lists `labels` under Receive or Sideband. RADE has a choice there; the other
+// modes show their one version and sideband.
+void setReceiveItems(QComboBox* picker, const QStringList& labels)
+{
+    QStringList now;
+    for (int row = 0; row < picker->count(); ++row) {
+        now.append(picker->itemText(row));
+    }
+    if (now != labels) {
+        resetItemsBeforeRowChange(picker);
+        picker->clear();
+        picker->addItems(labels);
+    }
 }
 
 }  // namespace
@@ -223,11 +241,11 @@ void RadeApplet::buildUI()
             "color: #556070; border: 1px solid #2a3040; }")
                 .arg(QString::fromLatin1(kRadePurple)));
         row->addStretch(1);
-        auto* analog = new QPushButton(tr("Analog"), body);
-        analog->setObjectName(QStringLiteral("radeAnalogMonitor"));
-        analog->setToolTip(tr("Switch to SSB on this passband. Return to RADE from the Mode menu."));
-        connect(analog, &QPushButton::clicked, this, &RadeApplet::analogMonitorRequested);
-        row->addWidget(analog);
+        m_analogButton = new QPushButton(tr("Analog"), body);
+        m_analogButton->setObjectName(QStringLiteral("radeAnalogMonitor"));
+        m_analogButton->setStyleSheet(QStringLiteral("QPushButton:disabled { color: #556070; }"));
+        connect(m_analogButton, &QPushButton::clicked, this, &RadeApplet::analogMonitorRequested);
+        row->addWidget(m_analogButton);
         row->addWidget(m_resetButton);
         row->addStretch(1);
         bodyLayout->addLayout(row);
@@ -278,14 +296,16 @@ void RadeApplet::buildRadeControls(QWidget* parent)
     };
     grid->setColumnStretch(1, 1);
     m_receiveVersion = makePicker(0, tr("Receive"), QStringLiteral("radeReceiveVersion"));
-    m_receiveVersion->addItems({tr("Auto"), tr("V1"), tr("V2")});
     m_receiveSideband = makePicker(1, tr("Sideband"), QStringLiteral("radeReceiveSideband"));
-    m_receiveSideband->addItems({tr("Auto"), tr("USB"), tr("LSB")});
     m_transmitMode = makePicker(2, tr("Transmit"), QStringLiteral("radeTransmitMode"));
-    for (DSPMode mode : {DSPMode::RADE_U, DSPMode::RADE2_U, DSPMode::RADE_L, DSPMode::RADE2_L}) {
-        m_transmitMode->addItem(radeCompactName(mode), SliceModel::modeName(mode));
+    // RADE's four first, then the other modes.
+    for (const bool rade : {true, false}) {
+        for (const DigitalVoiceChoice& choice : kDigitalVoiceChoices) {
+            if (isRadeDspMode(choice.mode) == rade) {
+                m_transmitMode->addItem(QString::fromLatin1(choice.panelLabel), SliceModel::modeName(choice.mode));
+            }
+        }
     }
-    m_transmitMode->setToolTip(tr("Choose the mode for your next transmission. Auto only changes receive."));
     m_receiveStatus = new QLabel(m_radeControls);
     m_receiveStatus->setObjectName(QStringLiteral("radeReceiveStatus"));
     m_receiveStatus->setWordWrap(true);
@@ -309,20 +329,38 @@ void RadeApplet::buildRadeControls(QWidget* parent)
 void RadeApplet::refreshRadeControls()
 {
     SliceModel* slice = m_boundReceiver.data();
-    const bool offered = slice && slice == m_model->activeSlice() && isRadeDspMode(slice->dspMode())
-        && m_model->radeAutoAvailable();
+    const bool neural = slice && isNeuralVoiceDspMode(slice->dspMode());
+    const bool offered = slice && slice == m_model->activeSlice()
+        && (neural || (isRadeDspMode(slice->dspMode()) && m_model->radeAutoAvailable()));
     m_radeControls->setVisible(offered);
+    m_analogButton->setToolTip(neural
+        ? tr("Switch to USB on this frequency. Return to %1 from the Mode menu.")
+              .arg(digitalVoiceDisplayName(slice->dspMode()))
+        : tr("Switch to SSB on this passband. Return to RADE from the Mode menu."));
     if (!offered) {
         m_matchTarget.clear();
         return;
     }
     const bool editable = canChangeRade(m_model, slice);
-    m_receiveVersion->setEnabled(editable);
-    m_receiveSideband->setEnabled(editable);
+    m_receiveVersion->setEnabled(editable && !neural);
+    m_receiveSideband->setEnabled(editable && !neural);
     m_transmitMode->setEnabled(editable && m_transmitPermitted);
     const QSignalBlocker version(m_receiveVersion);
     const QSignalBlocker sideband(m_receiveSideband);
     const QSignalBlocker transmit(m_transmitMode);
+    for (const DigitalVoiceChoice& entry : kDigitalVoiceChoices) {
+        setChoiceAvailable(m_transmitMode, m_transmitMode->findData(SliceModel::modeName(entry.mode)),
+                           QString::fromLatin1(entry.tip), digitalVoiceUnavailableReason(m_model, entry.mode));
+    }
+    if (neural) {
+        refreshNeuralControls(slice);
+        return;
+    }
+    setReceiveItems(m_receiveVersion, {tr("Auto"), tr("V1"), tr("V2")});
+    setReceiveItems(m_receiveSideband, {tr("Auto"), tr("USB"), tr("LSB")});
+    m_receiveVersion->setToolTip({});
+    m_receiveSideband->setToolTip({});
+    m_transmitMode->setToolTip(tr("Choose the mode for your next transmission. Auto only changes receive."));
     const RadeReceiveChoice choice = RadeReceiveChoice::from(slice);
     m_receiveVersion->setCurrentIndex(choice.version);
     m_receiveSideband->setCurrentIndex(choice.sideband);
@@ -345,6 +383,35 @@ void RadeApplet::refreshRadeControls()
                                            : QStringLiteral("color: #8aa8c0; font-size: 11px;"));
 }
 
+// NORA V2, PACE V1 and MONDRIAN: one version on one sideband, so Receive and
+// Sideband only show it.
+void RadeApplet::refreshNeuralControls(const SliceModel* slice)
+{
+    const DSPMode mode = slice->dspMode();
+    const QString name = digitalVoiceDisplayName(mode);
+    const QString fixed = tr("%1 has one version and always uses USB.").arg(name);
+    const bool lite = mode == DSPMode::MONDRIAN && slice->mondrianLite();
+    setReceiveItems(m_receiveVersion, {lite ? tr("MONDRIAN Lite") : name});
+    setReceiveItems(m_receiveSideband, {tr("USB")});
+    m_receiveVersion->setToolTip(lite
+        ? twoLineTip(tr("This Core is using the small MONDRIAN model. Either its computer is not fast enough "
+                        "for the full one, or the full model's file is missing."))
+        : fixed);
+    m_receiveSideband->setToolTip(fixed);
+    m_transmitMode->setToolTip(tr("Choose the mode for your next transmission."));
+    m_transmitMode->setCurrentIndex(m_transmitMode->findData(SliceModel::modeName(mode)));
+    m_matchTarget.clear();
+    m_matchTransmit->setDown(false);
+    m_matchTransmit->hide();
+    // Why the mode did not start, else what the operator should know about it.
+    const QString attention = slice->radeReason().isEmpty() ? slice->digitalVoiceNotice()
+                                                            : slice->radeReason();
+    m_receiveStatus->setText(attention.isEmpty() ? tr("RX follows TX") : attention);
+    m_receiveStatus->setStyleSheet(attention.isEmpty()
+        ? QStringLiteral("color: #8aa8c0; font-size: 11px;")
+        : QStringLiteral("color: #f4b04b; font-size: 11px;"));
+}
+
 void RadeApplet::applyReceiveChoice()
 {
     SliceModel* slice = m_boundReceiver.data();
@@ -361,9 +428,12 @@ void RadeApplet::selectTransmitMode(const QString& key)
     const QPointer<SliceModel> slice = m_boundReceiver;
     const DSPMode target = SliceModel::modeFromName(key);
     if (m_transmitPermitted && canChangeRade(m_model, slice) && slice == m_model->activeSlice()
-        && isRadeDspMode(slice->dspMode()) && m_model->radeAutoAvailable()
-        && isRadeDspMode(target) && SliceModel::modeName(target) == key && target != slice->dspMode()) {
-        const int policy = slice->radeReceivePolicy();
+        && (isNeuralVoiceDspMode(slice->dspMode())
+            || (isRadeDspMode(slice->dspMode()) && m_model->radeAutoAvailable()))
+        && isDigitalVoiceDspMode(target) && m_model->coreOffersMode(target)
+        && SliceModel::modeName(target) == key && target != slice->dspMode()) {
+        // What RADE listens for is kept from one RADE mode to another.
+        const int policy = isRadeDspMode(target) ? slice->radeReceivePolicy() : 0;
         slice->setDspMode(target);
         if (policy && canChangeRade(m_model, slice) && slice == m_model->activeSlice()
             && slice->dspMode() == target && m_model->radeAutoAvailable()) {
@@ -396,6 +466,7 @@ void RadeApplet::wireSignals()
     connect(m_model, &RadioModel::transmittingChanged, this, &RadeApplet::refreshVersionHint);
     connect(m_model, &RadioModel::connectionStateChanged, this, &RadeApplet::refreshVersionHint);
     connect(m_model, &RadioModel::radeV2AvailabilityChanged, this, &RadeApplet::refreshVersionHint);
+    connect(m_model, &RadioModel::coreModesChanged, this, &RadeApplet::refreshVersionHint);
     bindReceiver();
 
     // Profile combo: populate from MicProfileManager and wire activated.
@@ -449,6 +520,10 @@ void RadeApplet::bindReceiver()
     if (SliceModel* slice = m_boundReceiver.data()) {
         m_receiverConnections = {
             connect(slice, &SliceModel::lastRadeRxCallsignChanged, this, &RadeApplet::refreshLastCallsign),
+            connect(slice, &SliceModel::lastDigitalVoiceGridChanged, this, &RadeApplet::refreshLastCallsign),
+            connect(slice, &SliceModel::digitalVoiceNoticeChanged, this, &RadeApplet::refreshRadeControls),
+            connect(slice, &SliceModel::radeReasonChanged, this, &RadeApplet::refreshRadeControls),
+            connect(slice, &SliceModel::mondrianLiteChanged, this, &RadeApplet::refreshRadeControls),
             connect(slice, &SliceModel::dspModeChanged, this, &RadeApplet::refreshReceiver),
             connect(slice, &SliceModel::radeReceivePolicyChanged, this, &RadeApplet::refreshLastCallsign),
             connect(slice, &SliceModel::radeDetectedModeChanged, this, &RadeApplet::refreshLastCallsign),
@@ -511,6 +586,13 @@ void RadeApplet::acceptVersionHint()
 void RadeApplet::refreshLastCallsign()
 {
     const SliceModel* slice = m_model->activeSlice();
+    if (slice && isNeuralVoiceDspMode(slice->dspMode())) {
+        // PACE V1 can send the grid square after the callsign.
+        const QString heard = (slice->lastRadeRxCallsign() + QLatin1Char(' ')
+                               + slice->lastDigitalVoiceGrid()).trimmed();
+        m_lastDecodedLabel->setText(heard.isEmpty() ? QStringLiteral("--") : heard);
+        return;
+    }
     const bool v1 = radeAutoActive(slice)
         ? (slice->radeDetectedMode().isEmpty()
            || slice->radeDetectedMode() == SliceModel::modeName(DSPMode::RADE_U)
@@ -524,7 +606,7 @@ void RadeApplet::refreshReceiver()
 {
     refreshLastCallsign();
     const SliceModel* active = m_model->activeSlice();
-    m_synced = active && isRadeDspMode(active->dspMode()) && active->radeSynced();
+    m_synced = active && isDigitalVoiceDspMode(active->dspMode()) && active->radeSynced();
     m_lastSnrDb = std::numeric_limits<double>::quiet_NaN();
     m_snrLabel->setText(formatSnr(m_lastSnrDb));
     m_freqOffsetLabel->setText(QStringLiteral("--"));
@@ -535,8 +617,8 @@ void RadeApplet::refreshReceiver()
     repaintSyncIndicator();
     refreshVersionHint();
 
-    // Reset button enabled iff the active slice has a RadeChannel. A remote
-    // window has no RADE channel of its own (the Core runs the vocoder), so
+    // Reset button enabled iff the active slice has a voice channel. A remote
+    // window has no voice channel of its own (the Core runs the vocoder), so
     // it does not look one up; updateTransmitControlAvailability() gives
     // the button its reason there.
     if (!isRemoteModel()) {
@@ -545,7 +627,7 @@ void RadeApplet::refreshReceiver()
         if (slice) {
             const int sliceIdx = slice->sliceIndex();
             if (auto* eng = m_model->wdspEngine()) {
-                hasChannel = (eng->radeChannel(sliceIdx) != nullptr);
+                hasChannel = (eng->voiceChannel(sliceIdx) != nullptr);
             }
         }
         m_resetButton->setEnabled(hasChannel);
@@ -691,7 +773,7 @@ void RadeApplet::onResetVocoderClicked()
     if (!eng) {
         return;
     }
-    if (RadeChannel* ch = eng->radeChannel(slice->sliceIndex())) {
+    if (DigitalVoiceChannel* ch = eng->voiceChannel(slice->sliceIndex())) {
         ch->resetTx();
     }
 }

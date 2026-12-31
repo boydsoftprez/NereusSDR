@@ -87,7 +87,7 @@ MONDRIAN comes in a full and a small ("Lite") model. Both send the same signal, 
 - The receiver decides most of the sound, and sound is the reason to choose MONDRIAN. From 0 dB up, the full receiver scores about 0.1 higher in almost every row of the author's tables (2.99 against 2.90 at 10 dB, on a speech quality scale that runs to about 4.5). On weaker signals they are about the same.
 - The full receiver took 34% of one core on a fast Windows PC (Core Ultra 9 275HX) and 43% on a Pi 5. The small one took 5% and 8%.
 - **How the Core chooses:** the first time MONDRIAN is chosen on a computer, the Core times the full receiver on a short built-in recording, in the background. If it needs half a core or less, the full model is used for receive and transmit, and otherwise the small one. The answer is kept until the app is updated. By these numbers, a PC and a Pi 5 get the full one.
-- When the small one is in use, Receive in the Digital Voice panel says "MONDRIAN Lite", with the tip "This computer is not fast enough for the full model. The signal on the air is the same."
+- When the small one is in use, Receive in the Digital Voice panel says "MONDRIAN Lite", with the tip "This Core is using the small MONDRIAN model. Either its computer is not fast enough for the full one, or the full model's file is missing."
 
 ### 4.2 Working with HamDV
 

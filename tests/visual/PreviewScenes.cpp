@@ -11,6 +11,9 @@
 // transmit scene refuses to run if one exists).
 //
 // Modification history (NereusSDR):
+//   2026-12-31: The digital voice modes: every picker, the flag and the panel
+//               in each state. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//               Claude Code.
 //   2026-12-28: The rename box on Your Cores in each state, the settings of
 //               the rotor, Nereus band and web image items, and the flag's
 //               Mode tab in RADE2 and after it. J.J. Boyd (KG4VCF),
@@ -589,6 +592,7 @@
 #include "models/Band.h"
 #include "core/WdspTypes.h"
 #include "core/WdspEngine.h"
+#include "core/voice/DigitalVoiceChannel.h"
 #include "core/RxChannel.h"
 #include "core/plugins/AudioPlugin.h"
 #include "core/plugins/PluginHost.h"
@@ -619,6 +623,7 @@
 #include "gui/applets/DvkApplet.h"
 #include "gui/applets/EqApplet.h"
 #include "gui/applets/PhoneCwApplet.h"
+#include "gui/applets/RadeApplet.h"
 #include "gui/applets/RoundtableApplet.h"
 #include "gui/applets/TxApplet.h"
 #include "gui/applets/AmpApplet.h"
@@ -6812,9 +6817,16 @@ QMenuBar* titleMenuBar(MainWindow* window)
     return nullptr;
 }
 
-void sceneMenuBar(SceneContext& ctx, const QString& name, const QString& title)
+void sceneMenuBar(SceneContext& ctx, const QString& name, const QString& title,
+                  std::optional<DSPMode> mode = {})
 {
-    runPopupScene(ctx, [name, title](SceneContext& c) {
+    runPopupScene(ctx, [name, title, mode](SceneContext& c) {
+        if (mode) {
+            c.model->activeSlice()->setDspMode(*mode);
+            // The filter buttons of the mode before go (see dropOldButtons).
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            pump(kFinalSettleMs);
+        }
         QMenuBar* bar = titleMenuBar(c.window);
         if (bar == nullptr) {
             c.failure = QStringLiteral("no menu bar with menus");
@@ -17250,6 +17262,274 @@ void sceneFlagModeTab(SceneContext& ctx, const QString& name, DSPMode first, DSP
     }
 }
 
+// ---- digital voice ----------------------------------------------------------
+
+struct VoicePose {
+    const char* name;
+    DSPMode mode;
+    enum State { Idle, Receiving, Transmitting } state{Idle};
+    const char* call{""};
+    const char* grid{""};
+    const char* notice{""};
+    const char* reason{""};
+    bool lite{false};
+    bool tip{false}; // the tip under Receive, or the flag row's
+};
+
+RadeApplet* voicePanelInView(SceneContext& c)
+{
+    auto* panel = c.window->findChild<RadeApplet*>();
+    if (panel == nullptr) {
+        c.failure = QStringLiteral("no Digital Voice panel in the window");
+        return nullptr;
+    }
+    for (QWidget* up = panel->parentWidget(); up != nullptr; up = up->parentWidget()) {
+        if (auto* area = qobject_cast<QScrollArea*>(up)) {
+            area->ensureWidgetVisible(panel, 0, 0);
+            break;
+        }
+    }
+    pump(kFinalSettleMs);
+    return panel;
+}
+
+void shootWidgetTip(SceneContext& c, const QString& name, QWidget* on)
+{
+    const QPoint local = middleOf(on);
+    const QPoint global = globalAt(on, local);
+    shootToolTip(c, name, global, [on, local, global] {
+        QHelpEvent help(QEvent::ToolTip, local, global);
+        QCoreApplication::sendEvent(on, &help);
+    });
+}
+
+void sceneDigitalVoice(SceneContext& ctx, const VoicePose& pose)
+{
+    const QString name = QString::fromLatin1(pose.name);
+    QVector<PanPose> poses = defaultPoses();
+    poses[0].mode = pose.mode;
+    if (isRadeDspMode(pose.mode)) {
+        std::tie(poses[0].filterLo, poses[0].filterHi) = radeSlicePassband(pose.mode);
+    } else if (isNeuralVoiceDspMode(pose.mode)) {
+        std::tie(poses[0].filterLo, poses[0].filterHi) = digitalVoiceAudioPassband(pose.mode);
+    }
+    const bool transmitting = pose.state == VoicePose::Transmitting;
+    runWindowScene(ctx, poses, 0, transmitting ? poseTxBeforeFreeze : std::function<void(SceneContext&)>(),
+                   [&](SceneContext& c) {
+        SliceModel* const slice = c.model->sliceById(0);
+        const int id = slice->sliceIndex();
+        const bool synced = pose.state == VoicePose::Receiving;
+        // The window's own decoder has nothing to say over the pose.
+        if (DigitalVoiceChannel* channel = c.model->wdspEngine()->voiceChannel(id)) {
+            channel->blockSignals(true);
+        }
+        pump(kFinalSettleMs);
+        slice->setRadeReason(QString::fromLatin1(pose.reason));
+        slice->setDigitalVoiceNotice(QString::fromLatin1(pose.notice));
+        slice->setMondrianLite(pose.lite);
+        slice->setLastRadeRxCallsign(QString::fromLatin1(pose.call));
+        slice->setLastDigitalVoiceGrid(QString::fromLatin1(pose.grid));
+        slice->setRadeSynced(synced);
+        emit c.model->radeSyncChanged(id, synced);
+        if (synced) {
+            slice->setSnrDb(12.0);
+            slice->setRadeFreqOffsetHz(3.0);
+            emit c.model->radeSnrChanged(id, 12.0f);
+            emit c.model->radeFreqOffsetChanged(id, 3.0f);
+        }
+        if (transmitting) {
+            if (SpectrumWidget* sw = spectrumFor(c.window, panIdAt(0))) {
+                feedTxPan(sw, poses[0].sliceHz, true, poses[0].filterLo, poses[0].filterHi, kTxPeakDbm,
+                          kTxFloorDbm, kTxSeed);
+            }
+            for (SMeterWidget* meter : allMeters(c)) {
+                meter->setTransmitting(true);
+                meter->setTxMeters(kTxForwardWatts, kTxSwr);
+            }
+        }
+        flagA(c)->showTab(VfoWidget::Tab::Mode);
+        dropOldButtons();
+        if (RadeApplet* panel = voicePanelInView(c)) { panel->setTransmitPermitted(true); }
+    });
+    if (!ctx.failure.isEmpty()) { return; }
+    captureWindow(ctx, name);
+    addDetail(ctx, name + QStringLiteral("--flag"), flagA(ctx));
+    RadeApplet* const panel = voicePanelInView(ctx);
+    if (panel == nullptr) { return; }
+    addDetail(ctx, name + QStringLiteral("--panel"), panel);
+    if (pose.tip) {
+        shootWidgetTip(ctx, name + QStringLiteral("--tip"),
+                       pose.lite || !*pose.notice ? static_cast<QWidget*>(panel->findChild<QComboBox*>("radeReceiveVersion"))
+                                                  : flagA(ctx)->snrLabelForTest());
+    }
+}
+
+// `combo`'s list, and the tip of its NORA V2 row.
+void shootVoiceList(SceneContext& ctx, const QString& name, QWidget* window, QComboBox* combo, const QString& row)
+{
+    if (combo == nullptr) {
+        ctx.failure = QStringLiteral("%1: no list").arg(name);
+        return;
+    }
+    shootComboList(ctx, name, window, combo);
+    const QSet<QWidget*> before = visiblePopups();
+    combo->showPopup();
+    pump(kFinalSettleMs);
+    QWidget* const popup = newPopup(before);
+    const int at = combo->findText(row);
+    if (popup == nullptr || at < 0) {
+        ctx.failure = QStringLiteral("%1: no row \"%2\"").arg(name, row);
+        return;
+    }
+    popup->move(popup->pos() + globalOf(combo) - combo->mapToGlobal(QPoint(0, 0)));
+    QWidget* const rows = combo->view()->viewport();
+    combo->view()->scrollTo(combo->model()->index(at, 0));
+    pump(kFinalSettleMs);
+    const QPoint local = combo->view()->visualRect(combo->model()->index(at, 0)).center();
+    QHelpEvent help(QEvent::ToolTip, local, rows->mapToGlobal(local));
+    QCoreApplication::sendEvent(rows, &help);
+    pump(kFinalSettleMs);
+    if (QWidget* tip = visibleToolTip()) {
+        appendPopupImages(ctx, name + QStringLiteral("-tip"), window, {popup, tip}, tip);
+    } else {
+        ctx.failure = QStringLiteral("%1: the row has no tip").arg(name);
+    }
+    QToolTip::hideText();
+    combo->hidePopup();
+    pump(kFinalSettleMs);
+}
+
+QComboBox* voiceModeList(QWidget* root)
+{
+    for (QComboBox* combo : root->findChildren<QComboBox*>()) {
+        if (combo->isVisible() && combo->findText(QStringLiteral("NORA V2 (USB)")) >= 0) { return combo; }
+    }
+    return nullptr;
+}
+
+void sceneDigitalVoicePickers(SceneContext& ctx, const QString& name, bool olderCore)
+{
+    RadioModel older{RadioModel::Role::Remote};
+    older.setStationConnectionState(ConnectionState::Connected);
+    older.setStationRadeV2Enabled(true);
+    older.setStationRadeAutoEnabled(true);
+    older.addSliceWithStationId(0);
+    const QString row = QStringLiteral("NORA V2 (USB)");
+    VfoWidget* flag = nullptr;
+    const auto putBack = qScopeGuard([&] {
+        if (olderCore && flag != nullptr) { flag->setRadioModel(ctx.model); }
+    });
+    QVector<PanPose> poses = defaultPoses();
+    poses[0].mode = DSPMode::RADE2_U;
+    std::tie(poses[0].filterLo, poses[0].filterHi) = radeSlicePassband(DSPMode::RADE2_U);
+    runWindowScene(ctx, poses, 0, {}, [&](SceneContext& c) {
+        flag = flagA(c);
+        if (olderCore) { flag->setRadioModel(&older); }
+        flag->showTab(VfoWidget::Tab::Mode);
+        dropOldButtons();
+        if (RadeApplet* panel = voicePanelInView(c)) { panel->setTransmitPermitted(true); }
+    });
+    if (!ctx.failure.isEmpty()) { return; }
+    shootVoiceList(ctx, name + QStringLiteral("--flag-list"), ctx.window, voiceModeList(flag), row);
+    if (!olderCore) {
+        RadeApplet* const panel = voicePanelInView(ctx);
+        if (panel == nullptr) { return; }
+        shootVoiceList(ctx, name + QStringLiteral("--transmit-list"), ctx.window,
+                       panel->findChild<QComboBox*>("radeTransmitMode"), QStringLiteral("NORA V2 USB"));
+        for (RxApplet* rx : ctx.window->findChildren<RxApplet*>()) {
+            QComboBox* const modes = voiceModeList(rx);
+            if (modes == nullptr) { continue; }
+            for (QWidget* up = rx->parentWidget(); up != nullptr; up = up->parentWidget()) {
+                if (auto* area = qobject_cast<QScrollArea*>(up)) {
+                    area->ensureWidgetVisible(modes, 0, 0);
+                    break;
+                }
+            }
+            pump(kFinalSettleMs);
+            shootVoiceList(ctx, name + QStringLiteral("--rx-list"), ctx.window, modes, row);
+            return;
+        }
+        ctx.failure = QStringLiteral("no RX panel with a mode list");
+        return;
+    }
+    // The panels of a remote window on that Core, beside each other.
+    SliceModel* const slice = older.activeSlice();
+    slice->setDspMode(DSPMode::RADE2_U);
+    QWidget remote(ctx.window, Qt::Tool);
+    remote.setStyleSheet(QStringLiteral("background: #101014;"));
+    auto* across = new QHBoxLayout(&remote);
+    auto* panel = new RadeApplet(&older, &remote);
+    auto* rx = new RxApplet(slice, &older, &remote);
+    across->addWidget(panel, 0, Qt::AlignTop);
+    across->addWidget(rx, 0, Qt::AlignTop);
+    panel->setTransmitPermitted(true);
+    remote.show();
+    pump(kSettleMs);
+    shootVoiceList(ctx, name + QStringLiteral("--transmit-list"), &remote,
+                   panel->findChild<QComboBox*>("radeTransmitMode"), QStringLiteral("NORA V2 USB"));
+    shootVoiceList(ctx, name + QStringLiteral("--rx-list"), &remote, voiceModeList(rx), row);
+}
+
+// The flag's DSP tab: the filters held off as RADE holds them.
+void sceneDigitalVoiceDsp(SceneContext& ctx, const QString& name, DSPMode mode)
+{
+    QVector<PanPose> poses = defaultPoses();
+    poses[0].mode = mode;
+    runWindowScene(ctx, poses, 0, {}, [&](SceneContext& c) {
+        c.model->sliceById(0)->setRadeReason({});
+        flagA(c)->showTab(VfoWidget::Tab::Dsp);
+        pump(kFinalSettleMs);
+    });
+    if (!ctx.failure.isEmpty()) { return; }
+    addDetail(ctx, name, flagA(ctx));
+    if (QPushButton* snb = buttonWithText(flagA(ctx), QStringLiteral("SNB"))) {
+        shootWidgetTip(ctx, name + QStringLiteral("--tip"), snb);
+    }
+}
+
+void appendDigitalVoiceScenes(QVector<Scene>& scenes)
+{
+    using S = VoicePose;
+    static const VoicePose poses[] = {
+        {"digital-voice-rade2--idle", DSPMode::RADE2_U},
+        {"digital-voice-rade1--receiving", DSPMode::RADE_U, S::Receiving, "W1TLK"},
+        {"digital-voice-rade2--transmitting", DSPMode::RADE2_U, S::Transmitting},
+        {"digital-voice-nora2--idle", DSPMode::NORA2, S::Idle, "", "", "", "", false, true},
+        {"digital-voice-nora2--receiving", DSPMode::NORA2, S::Receiving, "W1TLK", "FN42"},
+        {"digital-voice-nora2--transmitting", DSPMode::NORA2, S::Transmitting, "W1TLK", "FN42"},
+        {"digital-voice-pace--idle", DSPMode::PACE},
+        {"digital-voice-pace--receiving", DSPMode::PACE, S::Receiving, "W1TLK", "FN42"},
+        {"digital-voice-pace--transmitting", DSPMode::PACE, S::Transmitting, "W1TLK", "FN42"},
+        {"digital-voice-mondrian--idle", DSPMode::MONDRIAN},
+        {"digital-voice-mondrian--receiving", DSPMode::MONDRIAN, S::Receiving, "W1TLK", "FN42"},
+        {"digital-voice-mondrian--transmitting", DSPMode::MONDRIAN, S::Transmitting, "W1TLK", "FN42"},
+        {"digital-voice-mondrian--lite", DSPMode::MONDRIAN, S::Receiving, "", "", "", "", true, true},
+        {"digital-voice-nora2--no-callsign", DSPMode::NORA2, S::Idle, "", "",
+         "NORA V2 cannot send your callsign.", "", false, true},
+        {"digital-voice-nora2--not-started", DSPMode::NORA2, S::Idle, "", "", "",
+         "NORA V2 could not start. Its model file is missing or damaged."},
+        {"digital-voice-usb", DSPMode::USB},
+    };
+    for (const VoicePose& pose : poses) {
+        scenes.append({QString::fromLatin1(pose.name), QStringLiteral("1"), false,
+                       [&pose](SceneContext& ctx) { sceneDigitalVoice(ctx, pose); }, true});
+    }
+    for (const bool older : {false, true}) {
+        const QString name = older ? QStringLiteral("digital-voice-older-core") : QStringLiteral("digital-voice-pickers");
+        scenes.append({name, QStringLiteral("1"), false,
+                       [name, older](SceneContext& ctx) { sceneDigitalVoicePickers(ctx, name, older); }, true});
+    }
+    scenes.append({QStringLiteral("digital-voice-menu"), QStringLiteral("2v"), false, [](SceneContext& ctx) {
+        sceneMenuBar(ctx, QStringLiteral("digital-voice-menu"), QStringLiteral("Mode"), DSPMode::NORA2);
+    }, true});
+    for (const DSPMode mode : {DSPMode::RADE2_U, DSPMode::MONDRIAN}) {
+        const QString name = QStringLiteral("digital-voice-%1--dsp")
+            .arg(mode == DSPMode::MONDRIAN ? QStringLiteral("mondrian") : QStringLiteral("rade2"));
+        scenes.append({name, QStringLiteral("1"), false,
+                       [name, mode](SceneContext& ctx) { sceneDigitalVoiceDsp(ctx, name, mode); }, true});
+    }
+}
+
 void appendScreenListScenes(QVector<Scene>& scenes)
 {
     for (const char* const state : {"ready", "not-connected", "not-paired", "older-core", "open", "longest", "canceled"}) {
@@ -17289,6 +17569,7 @@ void appendReleaseScenes(QVector<Scene>& scenes, bool setupPages)
     appendReleaseWindowScenes(added);
     appendFxScenes(added);
     appendScreenListScenes(added);
+    appendDigitalVoiceScenes(added);
     for (const Scene& scene : std::as_const(added)) {
         if (scene.name.startsWith(QLatin1String("dialog-setup-")) == setupPages) { scenes.append(scene); }
     }

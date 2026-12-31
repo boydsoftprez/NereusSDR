@@ -28,6 +28,20 @@
   go, the radio stays keyed until your last word and the end of the
   transmission are out, for at most two seconds in PACE V1 and one second in
   the others. A key pressed before the mode is ready is refused and says why.
+- **NORA V2, PACE V1 and MONDRIAN on the desktop:** choose them from the
+  **Mode** menu, the flag's mode list and the RX panel's list, right after
+  RADE V2. New-slice defaults and the next and previous mode keys offer them
+  too. The flag shows the station's callsign, lock, signal and offset, and
+  both waveform meters work in them. On an older Core they are grayed and say
+  to update it.
+- **The RADE panel is now called Digital Voice** and serves all five modes. It
+  stays where you put it. **Transmit** lists every mode, **Last RX** shows the
+  callsign and grid square, and a line says when a mode cannot send your
+  callsign or could not start.
+- **Next and previous mode keys** step through the RADE modes in the order
+  the lists show them: the USB ones first, then the LSB ones.
+- **TX panel:** the MOX button's tip in the digital voice modes no longer
+  says that the mode cannot transmit.
 - **Update your desktops with the Core.** A desktop from before these modes
   keeps working with an updated Core, but shows a slice in one of them in the
   mode it had before. The phone app shows and chooses them, without the row

@@ -882,6 +882,16 @@ private slots:
         QCOMPARE(tip, QStringLiteral("Manual transmit (MOX)"));
     }
 
+    void tooltipForMode_digitalVoice_returnsManualMox()
+    {
+        for (int mode = 0; mode < kDspModeCount; ++mode) {
+            if (isDigitalVoiceDspMode(static_cast<DSPMode>(mode))) {
+                QCOMPARE(TxApplet::tooltipForMode(static_cast<DSPMode>(mode)),
+                         QStringLiteral("Manual transmit (MOX)"));
+            }
+        }
+    }
+
     void tooltipForMode_am_returnsManualMox()
     {
         const QString tip = TxApplet::tooltipForMode(DSPMode::AM);

@@ -616,10 +616,13 @@ private slots:
         QList<DSPMode> expected = {
             DSPMode::LSB, DSPMode::CWU, DSPMode::CWL, DSPMode::AM, DSPMode::SAM, DSPMode::FM,
             DSPMode::DSB, DSPMode::DIGU, DSPMode::DIGL, DSPMode::DRM, DSPMode::RADE_U,
-            DSPMode::RADE_L,
         };
         if (v2) {
-            expected << DSPMode::RADE2_U << DSPMode::RADE2_L;
+            expected << DSPMode::RADE2_U;
+        }
+        expected << DSPMode::NORA2 << DSPMode::PACE << DSPMode::MONDRIAN << DSPMode::RADE_L;
+        if (v2) {
+            expected << DSPMode::RADE2_L;
         }
         expected << DSPMode::USB;
         for (const DSPMode mode : expected) {

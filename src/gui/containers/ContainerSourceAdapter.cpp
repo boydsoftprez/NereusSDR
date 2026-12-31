@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original read-only source routing; no DSP reads.
 // Modification history (NereusSDR):
+//   2026-12-31 - The waveforms of NORA V2, PACE V1 and MONDRIAN. J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-08 - writeContainerSource: the container source write shared by
 //                 Container Settings and the workspace header's source menu.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -80,7 +82,7 @@ ContainerSourceAdapter::waveformRequest(RadioModel* model, const QJsonObject& co
         return {};
     }
     SliceModel* resolved = slice(model, context, inherited, session);
-    if (!resolved || resolved->streamIndex() < 0 || !isRadeDspMode(resolved->dspMode())) {
+    if (!resolved || resolved->streamIndex() < 0 || !isDigitalVoiceDspMode(resolved->dspMode())) {
         return {};
     }
     if (kind != WaveformKind::DecodedSpeech && resolved != model->txBoundSlice()) {
@@ -117,8 +119,8 @@ WaveformSnapshotPtr ContainerSourceAdapter::waveform(RadioModel* model, const QJ
         unavailable->reason = "Receive source unavailable";
         return unavailable;
     }
-    if (!isRadeDspMode(resolved->dspMode())) {
-        unavailable->reason = "Select a RADE slice for this waveform";
+    if (!isDigitalVoiceDspMode(resolved->dspMode())) {
+        unavailable->reason = "Select a digital voice slice for this waveform";
         return unavailable;
     }
     if (kind != WaveformKind::DecodedSpeech && resolved != model->txBoundSlice()) {

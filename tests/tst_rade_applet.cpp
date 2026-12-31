@@ -81,6 +81,10 @@ private slots:
     void versionHintNeedsAnExplicitClick();
     void versionHintRequiresCurrentReceiver();
     void resetButtonClickInvokesResetTx();
+    void theNewModesShowTheirOneReceiver();
+    void transmitMovesBetweenEveryMode();
+    void theStatusLineSaysWhatNeedsAttention();
+    void anOlderCoreGraysTheNewTransmitEntries();
 };
 
 void TestRadeApplet::initTestCase()
@@ -250,7 +254,7 @@ void TestRadeApplet::autoReceiveKeepsTransmitExplicit()
     QVERIFY(version->isVisibleTo(&applet));
     QCOMPARE(version->currentIndex(), 2);
     QCOMPARE(sideband->currentIndex(), 1);
-    QCOMPARE(transmit->count(), 4);
+    QCOMPARE(transmit->count(), 7);
     QCOMPARE(transmit->currentData().toString(), QStringLiteral("RADE2-U"));
     QSignalSpy dial(slice, &SliceModel::frequencyChanged);
     QSignalSpy tx(&radio, &RadioModel::transmittingChanged);
@@ -384,6 +388,142 @@ void TestRadeApplet::versionHintRequiresCurrentReceiver()
     QVERIFY(mode.isEmpty());
 }
 
+namespace {
+
+struct RemotePanel {
+    RadioModel radio{RadioModel::Role::Remote};
+    SliceModel* slice{nullptr};
+    std::unique_ptr<RadeApplet> applet;
+    QComboBox* version{nullptr};
+    QComboBox* sideband{nullptr};
+    QComboBox* transmit{nullptr};
+    QLabel* status{nullptr};
+
+    RemotePanel(DSPMode mode, const QSet<int>& modes)
+    {
+        radio.setStationConnectionState(ConnectionState::Connected);
+        radio.setStationRadeV2Enabled(true);
+        radio.setStationRadeAutoEnabled(true);
+        radio.setStationModes(modes);
+        radio.addSliceWithStationId(0);
+        slice = radio.activeSlice();
+        slice->setDspMode(mode);
+        applet = std::make_unique<RadeApplet>(&radio);
+        applet->setTransmitPermitted(true);
+        version = applet->findChild<QComboBox*>("radeReceiveVersion");
+        sideband = applet->findChild<QComboBox*>("radeReceiveSideband");
+        transmit = applet->findChild<QComboBox*>("radeTransmitMode");
+        status = applet->findChild<QLabel*>("radeReceiveStatus");
+    }
+};
+
+// The modes an updated Core offers, and those of one from before the new modes.
+QSet<int> modesBelow(int count)
+{
+    QSet<int> modes;
+    for (int mode = 0; mode < count; ++mode) { modes.insert(mode); }
+    return modes;
+}
+const QSet<int> kAllNewModes = modesBelow(kDspModeCount);
+
+}  // namespace
+
+void TestRadeApplet::theNewModesShowTheirOneReceiver()
+{
+    RemotePanel p(DSPMode::NORA2, kAllNewModes);
+    QCOMPARE(p.applet->appletId(), QStringLiteral("RADE"));
+    QCOMPARE(p.applet->appletTitle(), QStringLiteral("Digital Voice"));
+    for (const DSPMode mode : {DSPMode::NORA2, DSPMode::PACE, DSPMode::MONDRIAN}) {
+        p.slice->setDspMode(mode);
+        QCOMPARE(p.slice->dspMode(), mode);
+        const QString name = digitalVoiceDisplayName(mode);
+        const QString tip = QStringLiteral("%1 has one version and always uses USB.").arg(name);
+        for (QComboBox* fixed : {p.version, p.sideband}) {
+            QVERIFY(fixed->isVisibleTo(p.applet.get()));
+            QVERIFY(!fixed->isEnabled());
+            QCOMPARE(fixed->toolTip(), tip);
+        }
+        QCOMPARE(p.version->currentText(), name);
+        QCOMPARE(p.sideband->currentText(), QStringLiteral("USB"));
+        QVERIFY(p.transmit->isEnabled());
+        QCOMPARE(p.transmit->currentText(), name + QStringLiteral(" USB"));
+        QCOMPARE(p.status->text(), QStringLiteral("RX follows TX"));
+    }
+
+    // The small MONDRIAN model says so.
+    p.slice->setMondrianLite(true);
+    QCOMPARE(p.version->currentText(), QStringLiteral("MONDRIAN Lite"));
+    QCOMPARE(p.version->toolTip().simplified(),
+             QStringLiteral("This Core is using the small MONDRIAN model. Either its computer is not "
+                            "fast enough for the full one, or the full model's file is missing."));
+    p.slice->setMondrianLite(false);
+    QCOMPARE(p.version->currentText(), QStringLiteral("MONDRIAN"));
+
+    // Callsign, then PACE's grid square after it.
+    p.slice->setDspMode(DSPMode::PACE);
+    p.slice->setLastRadeRxCallsign(QStringLiteral("A1TEST"));
+    QCOMPARE(p.applet->lastDecodedLabelForTest()->text(), QStringLiteral("A1TEST"));
+    p.slice->setLastDigitalVoiceGrid(QStringLiteral("FN42"));
+    QCOMPARE(p.applet->lastDecodedLabelForTest()->text(), QStringLiteral("A1TEST FN42"));
+
+    // RADE has its choices back.
+    p.slice->setDspMode(DSPMode::RADE_U);
+    QCOMPARE(p.version->count(), 3);
+    QCOMPARE(p.version->currentText(), QStringLiteral("V1"));
+    QVERIFY(p.version->isEnabled());
+    QVERIFY(p.version->toolTip().isEmpty());
+    QCOMPARE(p.sideband->count(), 3);
+    QCOMPARE(p.sideband->currentText(), QStringLiteral("USB"));
+}
+
+void TestRadeApplet::transmitMovesBetweenEveryMode()
+{
+    RemotePanel p(DSPMode::RADE2_U, kAllNewModes);
+    p.slice->setRadeReceivePolicy(1);
+    QStringList labels;
+    for (int row = 0; row < p.transmit->count(); ++row) { labels << p.transmit->itemText(row); }
+    QCOMPARE(labels, QStringList({"RADE V1 USB", "RADE V2 USB", "RADE V1 LSB", "RADE V2 LSB",
+                                  "NORA V2 USB", "PACE V1 USB", "MONDRIAN USB"}));
+    for (const DSPMode mode : {DSPMode::NORA2, DSPMode::MONDRIAN, DSPMode::PACE, DSPMode::RADE_L}) {
+        const int row = p.transmit->findData(SliceModel::modeName(mode));
+        p.transmit->setCurrentIndex(row);
+        emit p.transmit->activated(row);
+        QCOMPARE(p.slice->dspMode(), mode);
+        QCOMPARE(p.slice->radeReceivePolicy(), 0);
+    }
+}
+
+void TestRadeApplet::theStatusLineSaysWhatNeedsAttention()
+{
+    RemotePanel p(DSPMode::NORA2, kAllNewModes);
+    const QString notice = QStringLiteral("NORA V2 cannot send your callsign.");
+    p.slice->setDigitalVoiceNotice(notice);
+    QCOMPARE(p.status->text(), notice);
+    // Why it did not start comes first.
+    const QString reason = QStringLiteral("NORA V2 could not start. Its model file is missing or damaged.");
+    p.slice->setRadeReason(reason);
+    QCOMPARE(p.status->text(), reason);
+    p.slice->setRadeReason({});
+    QCOMPARE(p.status->text(), notice);
+    p.slice->setDigitalVoiceNotice({});
+    QCOMPARE(p.status->text(), QStringLiteral("RX follows TX"));
+}
+
+void TestRadeApplet::anOlderCoreGraysTheNewTransmitEntries()
+{
+    RemotePanel p(DSPMode::RADE_U, modesBelow(16));
+    for (const DSPMode mode : {DSPMode::NORA2, DSPMode::PACE, DSPMode::MONDRIAN}) {
+        const int row = p.transmit->findData(SliceModel::modeName(mode));
+        QVERIFY(row >= 0);
+        const QModelIndex index = p.transmit->model()->index(row, 0);
+        QVERIFY(!p.transmit->model()->flags(index).testFlag(Qt::ItemIsEnabled));
+        QCOMPARE(index.data(Qt::ToolTipRole).toString(),
+                 QStringLiteral("Update the Core to use %1.").arg(digitalVoiceDisplayName(mode)));
+        emit p.transmit->activated(row);
+        QCOMPARE(p.slice->dspMode(), DSPMode::RADE_U);
+    }
+}
+
 void TestRadeApplet::resetButtonClickInvokesResetTx()
 {
     TestRadeApplet::RadioFixture fx;
@@ -402,6 +542,17 @@ void TestRadeApplet::resetButtonClickInvokesResetTx()
     // verifies the dispatch path: accum size remains 0.
     btn->click();
     QCOMPARE(ch->txFeatureAccumSizeForTest(), 0);
+
+    // NORA V2 has a vocoder to reset too, from here and from a remote window.
+    fx.slice->setDspMode(DSPMode::NORA2);
+    QVERIFY(fx.engine->voiceChannel(0));
+    QVERIFY(btn->isEnabled());
+    btn->click();
+    QString reason;
+    QVERIFY2(fx.radio.resetRadeVocoderForStation(&reason), qPrintable(reason));
+    fx.engine->destroyVoiceChannel(0);
+    QVERIFY(!fx.radio.resetRadeVocoderForStation(&reason));
+    QCOMPARE(reason, QStringLiteral("NORA V2 is not running on the Core's active slice."));
 }
 
 QTEST_MAIN(TestRadeApplet)

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Modification history (NereusSDR):
+//   2026-12-31 - The mode walk takes the digital voice modes from the pickers'
+//                table, with NORA V2, PACE V1 and MONDRIAN. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-26 - transmitPressTurnsOff, endCalibration and transmitActionOf. J.J. Boyd
 //                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The peak filter's type, width and gain keys say why on an
@@ -158,6 +161,7 @@ by Chris Codella, W2PA, April 2017.  Indicated by //-W2PA comment lines.
 #include "gui/MainWindow.h"
 #include "gui/PanFloatingWindow.h"
 #include "gui/PanadapterStack.h"
+#include "gui/RadeModeHints.h"
 #include "gui/SpectrumWidget.h"
 #include "gui/containers/ContainerButtonDispatcher.h"
 #include "gui/containers/ContainerWidget.h"
@@ -401,11 +405,18 @@ bool runSliceStep(const QString& id, SliceModel* slice)
 }
 
 // The RX applet's mode list and order (RxApplet.cpp, m_modeCombo).
-constexpr std::array<DSPMode, 15> kModeWalk = {
+constexpr std::array kAnalogModeWalk = {
     DSPMode::USB, DSPMode::LSB, DSPMode::CWU, DSPMode::CWL, DSPMode::AM,
     DSPMode::SAM, DSPMode::FM, DSPMode::DSB, DSPMode::DIGU, DSPMode::DIGL,
-    DSPMode::DRM, DSPMode::RADE_U, DSPMode::RADE_L, DSPMode::RADE2_U, DSPMode::RADE2_L,
+    DSPMode::DRM,
 };
+constexpr auto kModeWalk = [] {
+    std::array<DSPMode, kAnalogModeWalk.size() + std::size(kDigitalVoiceChoices)> walk{};
+    std::size_t at = 0;
+    for (const DSPMode mode : kAnalogModeWalk) { walk[at++] = mode; }
+    for (const DigitalVoiceChoice& choice : kDigitalVoiceChoices) { walk[at++] = choice.mode; }
+    return walk;
+}();
 
 const QString& bandStackNotReadyReason()
 {
@@ -1545,7 +1556,7 @@ void MainWindowHotKeyTargets::walkMode(SliceModel* slice, int direction)
     int at = found != kModeWalk.end() ? static_cast<int>(found - kModeWalk.begin()) : -1;
     for (int tried = 0; tried < count; ++tried) {
         at = steppedIndex(at, direction, count);
-        if (!isRade2DspMode(kModeWalk[at]) || model->radeV2Enabled()) {
+        if (model->coreOffersMode(kModeWalk[at])) {
             slice->setDspMode(kModeWalk[at]);
             return;
         }

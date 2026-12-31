@@ -354,6 +354,7 @@ void MainWindow::setupAndromedaPanel()
                 if (mayChangeSlice && m_modeActionGroup) {
                     auto* menu = new QMenu(this);
                     connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
+                    menu->setToolTipsVisible(true);
                     menu->addActions(m_modeActionGroup->actions());
                     menu->popup(QCursor::pos());
                 }

@@ -9662,12 +9662,17 @@ bool RadioModel::resetRadeVocoderForStation(QString* reason, bool takenOnAir)
     if (!takenOnAir && stationOnAirRefusal(reason)) {
         return false;
     }
-    // RadeApplet::onResetVocoderClicked: the active slice's RADE channel.
+    // RadeApplet::onResetVocoderClicked: the active slice's voice channel.
     SliceModel* const slice = activeSlice();
-    RadeChannel* const channel = (slice != nullptr && m_wdspEngine != nullptr)
-        ? m_wdspEngine->radeChannel(slice->sliceIndex()) : nullptr;
+    DigitalVoiceChannel* const channel = (slice != nullptr && m_wdspEngine != nullptr)
+        ? m_wdspEngine->voiceChannel(slice->sliceIndex()) : nullptr;
     if (channel == nullptr) {
-        if (reason) { *reason = QStringLiteral("RADE is not running on the Core's active slice."); }
+        if (reason) {
+            *reason = slice != nullptr && isNeuralVoiceDspMode(slice->dspMode())
+                ? QStringLiteral("%1 is not running on the Core's active slice.")
+                      .arg(digitalVoiceDisplayName(slice->dspMode()))
+                : QStringLiteral("RADE is not running on the Core's active slice.");
+        }
         return false;
     }
     channel->resetTx();

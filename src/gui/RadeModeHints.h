@@ -2,6 +2,9 @@
 
 // no-port-check: NereusSDR-original guidance for the desktop mode pickers.
 // Modification history (NereusSDR):
+//   2026-12-31 - One table of the digital voice modes for every mode picker, with
+//                NORA V2, PACE V1 and MONDRIAN. J.J. Boyd (KG4VCF), AI-assisted
+//                via Anthropic Claude Code.
 //   2026-12-17 - J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 
 #include "models/SliceModel.h"
@@ -10,25 +13,77 @@
 #include "gui/QtCocoaAccessibleTableCache.h"
 
 #include <QComboBox>
+#include <QStandardItemModel>
 
 namespace NereusSDR {
 
-// freedv/freedv-gui USER_MANUAL.md:314 [@810f8ae]. USB is the starting
-// point on every band. Match LSB explicitly for existing contacts.
-inline QString radeModeHint(DSPMode mode)
+// The digital voice modes as every picker lists them, in this order. The
+// compact VFO, saved modes and CAT keep SliceModel::modeName().
+struct DigitalVoiceChoice {
+    DSPMode mode;
+    const char* label;      // in a list of modes
+    const char* panelLabel; // under Transmit in the Digital Voice panel
+    const char* tip;
+};
+
+// RADE's sideband advice: freedv/freedv-gui USER_MANUAL.md:314 [@810f8ae]. USB
+// is the starting point on every band. Match LSB explicitly for existing contacts.
+inline constexpr DigitalVoiceChoice kDigitalVoiceChoices[] = {
+    {DSPMode::RADE_U, "RADE V1 (USB)", "RADE V1 USB", "USB is recommended on all bands."},
+    {DSPMode::RADE2_U, "RADE V2 (USB)", "RADE V2 USB",
+     "Experimental RADE v2 speech mode. USB is recommended on all bands."},
+    {DSPMode::NORA2, "NORA V2 (USB)", "NORA V2 USB",
+     "Experimental narrow digital voice by N4IP. Made for weak signals. USB on all bands."},
+    {DSPMode::PACE, "PACE V1 (USB)", "PACE V1 USB",
+     "Experimental digital voice by N4IP for the weakest signals. Your voice arrives a little later. "
+     "USB on all bands."},
+    {DSPMode::MONDRIAN, "MONDRIAN (USB)", "MONDRIAN USB",
+     "Experimental wide digital voice by N4IP. Sounds best on good signals. USB on all bands."},
+    {DSPMode::RADE_L, "RADE V1 (LSB)", "RADE V1 LSB", "Use LSB when the other operator uses LSB."},
+    {DSPMode::RADE2_L, "RADE V2 (LSB)", "RADE V2 LSB",
+     "Experimental RADE v2 speech mode. Use LSB when the other operator uses LSB."},
+};
+
+// Why this Core does not have a digital voice mode; empty when it does.
+inline QString digitalVoiceUnavailableReason(const RadioModel* model, DSPMode mode)
 {
-    const QString sideband = isRadeUpperDspMode(mode)
-        ? QStringLiteral("USB is recommended on all bands.")
-        : QStringLiteral("Use LSB when the other operator uses LSB.");
-    return isRade2DspMode(mode) ? QStringLiteral("Experimental RADE v2 speech mode. ") + sideband
-                                : sideband;
+    if (!model || model->coreOffersMode(mode)) { return {}; }
+    return isRadeDspMode(mode) ? QObject::tr("This Core does not offer RADE V2.")
+                               : digitalVoiceNeedsCoreUpdate(mode);
 }
 
-// Only the picker labels change. The compact VFO, saved modes and CAT keep their keys.
-inline QString radePickerLabel(DSPMode mode)
+// The name in "Bypassed during RADE" and the like: RADE's versions share one.
+inline QString digitalVoiceModemName(DSPMode mode)
 {
-    const QString version = isRade2DspMode(mode) ? QStringLiteral("RADE V2") : QStringLiteral("RADE V1");
-    return version + (isRadeUpperDspMode(mode) ? QStringLiteral(" (USB)") : QStringLiteral(" (LSB)"));
+    return isNeuralVoiceDspMode(mode) ? digitalVoiceDisplayName(mode) : QStringLiteral("RADE");
+}
+
+inline QString digitalVoiceBypassTip(DSPMode mode)
+{
+    return QObject::tr("Bypassed during %1 to protect the modem signal. Your settings are saved.")
+        .arg(digitalVoiceModemName(mode));
+}
+
+// A long tip on two lines: a tip is one line however long, and a line break
+// also holds in the Mac's own menus.
+inline QString twoLineTip(QString tip)
+{
+    constexpr qsizetype kOneLineChars = 100;
+    if (tip.size() > kOneLineChars) {
+        if (const qsizetype space = tip.indexOf(QLatin1Char(' '), tip.size() / 2); space > 0) {
+            tip[space] = QLatin1Char('\n');
+        }
+    }
+    return tip;
+}
+
+// Grays a row of a list, with the reason as its tip, or gives it back its own.
+inline void setChoiceAvailable(QComboBox* combo, int row, const QString& tip, const QString& reason)
+{
+    combo->setItemData(row, reason.isEmpty() ? twoLineTip(tip) : reason, Qt::ToolTipRole);
+    if (auto* items = qobject_cast<QStandardItemModel*>(combo->model())) {
+        if (QStandardItem* item = items->item(row)) { item->setEnabled(reason.isEmpty()); }
+    }
 }
 
 inline QString selectedModeKey(const QComboBox* combo)
@@ -115,36 +170,39 @@ inline void selectManualMode(SliceModel* slice, DSPMode mode)
     }
 }
 
-// Group USB choices first. Keep LSB accessible without a menu bar.
+// RADE Auto, then the table, at the end of a mode list. RADE V2 and RADE Auto
+// are listed while the Core offers them; NORA V2, PACE V1 and MONDRIAN always,
+// grayed with the reason on a Core without them.
 // Call under a signal blocker on capability changes.
-inline void refreshRadeChoices(QComboBox* combo, bool enableV2, bool enableAuto)
+inline void refreshDigitalVoiceChoices(QComboBox* combo, const RadioModel* model, bool enableV2)
 {
-    for (DSPMode mode : {DSPMode::RADE_U, DSPMode::RADE_L, DSPMode::RADE2_U, DSPMode::RADE2_L}) {
-        const QString key = SliceModel::modeName(mode);
+    int position = combo->findData(kRadeAutoKey);
+    if (position < 0) { position = combo->findData(SliceModel::modeName(kDigitalVoiceChoices[0].mode)); }
+    if (position < 0) { position = combo->count(); }
+    // Puts the row at `position`, or takes it out. True when it is there.
+    const auto place = [combo, &position](const QString& key, const QString& label, bool listed) {
         const int row = combo->findData(key);
-        if (isRade2DspMode(mode) && !enableV2) {
-            if (row >= 0) {
-                resetItemsBeforeRowChange(combo);
-                combo->removeItem(row);
-            }
-        } else if (row < 0) {
-            const int position = mode == DSPMode::RADE2_U
-                ? combo->findData(SliceModel::modeName(DSPMode::RADE_L)) : combo->count();
-            resetItemsBeforeRowChange(combo);
-            combo->insertItem(position, radePickerLabel(mode), key);
-            combo->setItemData(position, radeModeHint(mode), Qt::ToolTipRole);
+        if (listed == (row >= 0)) { return listed; }
+        resetItemsBeforeRowChange(combo);
+        if (listed) {
+            combo->insertItem(position, label, key);
+        } else {
+            combo->removeItem(row);
         }
+        return listed;
+    };
+    if (place(kRadeAutoKey, QObject::tr("RADE Auto"), model && model->radeAutoAvailable())) {
+        combo->setItemData(position++, QObject::tr("Search both versions and sidebands on receive. "
+                                                   "Choose transmit separately in the Digital Voice panel."),
+                           Qt::ToolTipRole);
     }
-    const int row = combo->findData(kRadeAutoKey);
-    if (enableAuto && row < 0) {
-        const int position = combo->findData(SliceModel::modeName(DSPMode::RADE_U));
-        resetItemsBeforeRowChange(combo);
-        combo->insertItem(position, QObject::tr("RADE Auto"), kRadeAutoKey);
-        combo->setItemData(position, QObject::tr("Search both versions and sidebands on receive. "
-                                               "Choose transmit separately in the RADE panel."), Qt::ToolTipRole);
-    } else if (!enableAuto && row >= 0) {
-        resetItemsBeforeRowChange(combo);
-        combo->removeItem(row);
+    for (const DigitalVoiceChoice& choice : kDigitalVoiceChoices) {
+        const bool listed = !isRade2DspMode(choice.mode) || enableV2;
+        if (place(SliceModel::modeName(choice.mode), QString::fromLatin1(choice.label), listed)) {
+            setChoiceAvailable(combo, position++, QString::fromLatin1(choice.tip),
+                               isNeuralVoiceDspMode(choice.mode)
+                                   ? digitalVoiceUnavailableReason(model, choice.mode) : QString());
+        }
     }
 }
 

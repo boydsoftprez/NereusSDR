@@ -270,6 +270,8 @@ desktop build. Those are different from the explicit unbuilt surfaces above.
 
 **VAX**: Virtual audio channels for routing receive and transmit sound to digital-mode software on the computer running those channels.
 
-**RADE**: A digital voice mode with receive decoding and a Core transmit vocoder. Select **RADE-U** or **RADE-L** for the appropriate sideband, then use the RADE applet for profile and decode status. The experimental **RADE2-U** and **RADE2-L** modes are available by default on updated Cores.
+**RADE**: A digital voice mode with receive decoding and a Core transmit vocoder. Select **RADE-U** or **RADE-L** for the appropriate sideband, then use the **Digital Voice** panel for profile and decode status. The experimental **RADE2-U** and **RADE2-L** modes are available by default on updated Cores.
+
+**NORA V2**, **PACE V1**, **MONDRIAN**: Experimental digital voice modes by N4IP, on USB on every band. The flag names them **NORA2**, **PACE** and **MONDRIAN**. See [chapter 15](15-rade-freedv.md#use-nora-v2-pace-v1-and-mondrian).
 
 **TXcontrol**: Ownership held by the desktop window that is allowed to control transmit. TCI transmit requires this ownership.

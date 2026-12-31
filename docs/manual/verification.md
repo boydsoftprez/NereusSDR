@@ -55,7 +55,7 @@ Design boards, a class name or a disabled placeholder alone are insufficient.
 | Receive/DSP/filters | RX applet, DSP Setup pages/options, filter-preset store/editor, DSP asset dialog and model/runtime gates. |
 | TX/profiles/voice | TX/Phone-CW applets, TX Input, transmit/DSP Setup pages, TX Profile editor and Mic Profile Manager. |
 | Mobile connection/operation/sharing | `ios/NereusApp/Connect`, `Main`, `Band`, `Modes`, `Shared`, `Session`, `Audio`, `Setup`, `Tools` and `Radio`; Core descriptions and command/readback handlers. |
-| Digital/RADE/spots | VAX/TCI pages and routers, RADE applet, reporter clients, Spot Hub and phone tool pages. |
+| Digital/RADE/spots | VAX/TCI pages and routers, Digital Voice panel, reporter clients, Spot Hub and phone tool pages. |
 | Hardware/calibration/accessories | Hardware tab registration and board capabilities; ALEX, HL2, OC, PA, PureSignal, diversity, PGXL/TGXL/RF-Kit handlers and phone tool limits. |
 | Display/support | Display/Appearance pages, spectrum input handlers, container/MMIO designer and meter sources; diagnostics, logs, support and backup/import handlers. |
 

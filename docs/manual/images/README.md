@@ -261,3 +261,14 @@ copies, not preserved originals.
 | `logbook-iphone-entry.png` | iPhone `entry-worked` |
 | `logbook-iphone-offer.png` | iPhone `phone-up-offer` |
 | `logbook-ipad.png` | iPad `side-contacts` |
+
+## Digital voice, 31 December 2026
+
+Two pictures of the desktop's digital voice screens, taken offscreen on Windows
+with a disposable profile and no radio. Each is the unmodified PNG of the named
+scene in the `mac-1512x869@2` profile.
+
+| Original | Preview scene | State |
+| --- | --- | --- |
+| [desktop-digital-voice-modes-original.png](desktop-digital-voice-modes-original.png) | `digital-voice-pickers` | The mode list of the VFO flag, open in RADE V2. Every mode is offered. |
+| [desktop-digital-voice-panel-original.png](desktop-digital-voice-panel-original.png) | `digital-voice-pace--receiving` | The Digital Voice panel in PACE V1 with a made-up station (W1TLK, FN42), locked at 12 dB and 3 Hz. No radio connected. |

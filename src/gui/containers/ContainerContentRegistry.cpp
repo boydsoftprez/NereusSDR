@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original content catalog and lossless meter adapter.
 // Modification history (NereusSDR):
+//   2026-12-31 - The RADE panel is titled Digital Voice; its type is unchanged.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-28 - The logbook's panels start off (firstLaunchEntry).
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - "Text" and "Text box", two ready-made text overlays; the
@@ -548,7 +550,7 @@ QVector<ContentDescriptor> ContainerContentRegistry::descriptors() const {
     add(QStringLiteral("applet:Display"), QStringLiteral("Display"), ContentGroup::Panels, true);
     add(QStringLiteral("applet:TX"), QStringLiteral("TX"), ContentGroup::Panels, true);
     add(QStringLiteral("applet:PHCW"), QStringLiteral("Phone / CW"), ContentGroup::Panels, true);
-    add(QStringLiteral("applet:RADE"), QStringLiteral("RADE"), ContentGroup::Panels, true);
+    add(QStringLiteral("applet:RADE"), QStringLiteral("Digital Voice"), ContentGroup::Panels, true);
     add(QStringLiteral("applet:vax"), QStringLiteral("VAX"), ContentGroup::Panels, true);
     add(QStringLiteral("applet:pure_signal"), QStringLiteral("PureSignal"), ContentGroup::Panels, true);
     add(QStringLiteral("applet:mod_monitor"), QStringLiteral("AM Mod Monitor"), ContentGroup::Panels, true);

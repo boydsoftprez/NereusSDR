@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31 - NORA V2, PACE V1 and MONDRIAN in the mode list, grayed with the
+//                reason on a Core without them. J.J. Boyd (KG4VCF), AI-assisted
+//                via Anthropic Claude Code.
 //   2026-12-26 - Picking a slice in another mode shows that mode's filter
 //                 presets. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
@@ -316,6 +319,7 @@
 #include <QPushButton>
 #include <QSlider>
 #include <QSpinBox>
+#include <QStandardItemModel>
 #include <QStackedWidget>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -411,7 +415,7 @@ RxApplet::RxApplet(SliceModel* slice, RadioModel* model, QWidget* parent)
     const auto refreshRadeV2Modes = [this] {
         const QSignalBlocker block(m_modeCombo);
         const bool enabled = m_model && m_model->radeV2Enabled();
-        refreshRadeChoices(m_modeCombo, enabled, m_model && m_model->radeAutoAvailable());
+        refreshDigitalVoiceChoices(m_modeCombo, m_model, enabled);
         if (m_slice) {
             syncModeChoice();
             if (isRade2DspMode(m_slice->dspMode())) { rebuildFilterButtons(m_slice->dspMode()); }
@@ -420,7 +424,9 @@ RxApplet::RxApplet(SliceModel* slice, RadioModel* model, QWidget* parent)
     refreshRadeV2Modes();
     if (m_model) {
         connect(m_model, &RadioModel::radeV2AvailabilityChanged, this, refreshRadeV2Modes);
+        connect(m_model, &RadioModel::coreModesChanged, this, refreshRadeV2Modes);
         connect(m_model, &RadioModel::radeV2AvailabilityChanged, this, [this] { pushStateToCopies(); });
+        connect(m_model, &RadioModel::coreModesChanged, this, [this] { pushStateToCopies(); });
     }
 
 
@@ -963,7 +969,7 @@ void RxApplet::buildUi()
     {
         m_modeCombo = new QComboBox(this);
         m_modeCombo->setFixedHeight(20);
-        // RADE rows use stable keys and are added by refreshRadeChoices.
+        // RADE rows use stable keys and are added by refreshDigitalVoiceChoices.
         m_modeCombo->addItems({
             QStringLiteral("USB"), QStringLiteral("LSB"),
             QStringLiteral("CWU"), QStringLiteral("CWL"),
@@ -3217,6 +3223,13 @@ void syncCombo(const QComboBox* from, QComboBox* to)
             to->addItem(from->itemText(i), from->itemData(i));
             to->setItemData(i, from->itemData(i, Qt::ToolTipRole), Qt::ToolTipRole);
         }
+    }
+    // A grayed row and its reason, as the source has them.
+    const auto* source = qobject_cast<const QStandardItemModel*>(from->model());
+    auto* copy = qobject_cast<QStandardItemModel*>(to->model());
+    for (int i = 0; source && copy && i < from->count(); ++i) {
+        to->setItemData(i, from->itemData(i, Qt::ToolTipRole), Qt::ToolTipRole);
+        copy->item(i)->setEnabled(source->item(i)->isEnabled());
     }
     to->setCurrentIndex(from->currentIndex());
     to->setPlaceholderText(from->placeholderText());

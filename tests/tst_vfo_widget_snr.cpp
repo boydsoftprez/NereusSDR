@@ -51,6 +51,8 @@ private slots:
     void snrHiddenInNonRadeMode();
     void snrVisibleInRadeLower();
     void radeReasonReadsOffWithTheReasonAsItsTooltip();
+    void theNewModesNameThemselvesUntilACallsign();
+    void theNoticeIsTheRowsToolTip();
 };
 
 namespace {
@@ -218,6 +220,42 @@ void TestVfoWidgetSnr::radeReasonReadsOffWithTheReasonAsItsTooltip() {
     QVERIFY2(second.radeRowTextForTest().endsWith(QStringLiteral("</font> off")),
              qPrintable(second.radeRowTextForTest()));
     QCOMPARE(second.radeRowToolTipForTest(), reason);
+}
+
+// NORA V2, PACE V1 and MONDRIAN: the row starts with the mode's name, then
+// the callsign, and another mode's readings are not carried over.
+void TestVfoWidgetSnr::theNewModesNameThemselvesUntilACallsign() {
+    SliceModel slice;
+    VfoWidget vfo;
+    seedRadeMode(&vfo, &slice);
+    slice.setSnrDb(12.0);
+    for (const DSPMode mode : {DSPMode::NORA2, DSPMode::PACE, DSPMode::MONDRIAN}) {
+        slice.setDspMode(mode);
+        vfo.setMode(mode);
+        QVERIFY(vfo.snrLabelForTest()->isVisibleTo(&vfo));
+        QVERIFY2(vfo.radeRowTextForTest().contains(digitalVoiceDisplayName(mode)),
+                 qPrintable(vfo.radeRowTextForTest()));
+        QVERIFY(!vfo.radeRowTextForTest().contains(QStringLiteral("dB")));
+    }
+    vfo.setRadeCallsign(QStringLiteral("A1TEST"));
+    slice.setSnrDb(9.0);
+    QVERIFY(vfo.radeRowTextForTest().contains(QStringLiteral("A1TEST")));
+    QVERIFY(vfo.radeRowTextForTest().contains(QStringLiteral("9dB")));
+    QVERIFY(!vfo.radeRowTextForTest().contains(QStringLiteral("MONDRIAN")));
+}
+
+void TestVfoWidgetSnr::theNoticeIsTheRowsToolTip() {
+    SliceModel slice;
+    VfoWidget vfo;
+    slice.setDspMode(DSPMode::NORA2);
+    vfo.setSlice(&slice);
+    vfo.setMode(DSPMode::NORA2);
+    const QString notice = QStringLiteral("NORA V2 cannot send your callsign.");
+    slice.setDigitalVoiceNotice(notice);
+    QCOMPARE(vfo.radeRowToolTipForTest(), notice);
+    QVERIFY(!vfo.radeRowTextForTest().contains(QStringLiteral("off")));
+    slice.setDigitalVoiceNotice({});
+    QVERIFY(vfo.radeRowToolTipForTest().isEmpty());
 }
 
 QTEST_MAIN(TestVfoWidgetSnr)
