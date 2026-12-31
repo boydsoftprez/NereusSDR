@@ -22,6 +22,7 @@ private slots:
     void ringBufferDropsOldest();
     void clearEmits();
     void addsFromMultipleSources();
+    void updatesARowInPlace();
 };
 
 static RxDecode makeDecode(const QString& call,
@@ -94,6 +95,26 @@ void TestRxDecodeModel::addsFromMultipleSources() {
     QCOMPARE(all[1].source, QStringLiteral("WSJT-X"));
     QCOMPARE(all[2].source, QStringLiteral("rade_text"));
     QCOMPARE(all[2].callsign, QStringLiteral("VK3FOO"));
+}
+
+void TestRxDecodeModel::updatesARowInPlace() {
+    RxDecodeModel m(/*maxSize=*/2);
+    const quint64 first = m.addDecode(makeDecode("W1AW", 14.236, 0, "PACE V1", "voice_text"));
+    const quint64 second = m.addDecode(makeDecode("G4XXX", 14.074, 3, "FT8", "WSJT-X"));
+    QVERIFY(first != 0 && first != second);
+    QSignalSpy added(&m, &RxDecodeModel::decodeAdded);
+    QSignalSpy updated(&m, &RxDecodeModel::decodeUpdated);
+    QVERIFY(m.updatePayload(first, "W1AW FN31"));
+    QCOMPARE(m.decodes().size(), 2);
+    QCOMPARE(m.decodes().first().payload, QStringLiteral("W1AW FN31"));
+    QCOMPARE(updated.count(), 1);
+    QCOMPARE(updated.first().first().value<RxDecode>().rowId, first);
+    QVERIFY(m.updatePayload(first, "W1AW FN31"));  // nothing new
+    QCOMPARE(updated.count(), 1);
+    QCOMPARE(added.count(), 0);
+    m.addDecode(makeDecode("DL2RD", 14.074, 5, "FT8", "WSJT-X"));
+    QVERIFY(!m.updatePayload(first, "W1AW"));  // dropped as the oldest
+    QCOMPARE(updated.count(), 1);
 }
 
 QTEST_GUILESS_MAIN(TestRxDecodeModel)

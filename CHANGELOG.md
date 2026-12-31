@@ -34,6 +34,9 @@
   too. The flag shows the station's callsign, lock, signal and offset, and
   both waveform meters work in them. On an older Core they are grayed and say
   to update it.
+- **NORA V2, PACE V1 and MONDRIAN in the logbook:** a contact is logged as
+  digital voice, and an empty comment is filled with the mode's name. You can
+  change it before you log the contact.
 - **The RADE panel is now called Digital Voice** and serves all five modes. It
   stays where you put it. **Transmit** lists every mode, **Last RX** shows the
   callsign and grid square, and a line says when a mode cannot send your

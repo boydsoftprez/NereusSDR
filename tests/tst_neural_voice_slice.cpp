@@ -461,6 +461,81 @@ private slots:
         QVERIFY(!rig.slice->radeSynced());
     }
 
+    // One over is one row of the decode log, however often its station is read.
+    void anOverIsOneRowInTheLog()
+    {
+        const auto script = std::make_shared<Script>();
+        openScripts(script);
+        Rig rig;
+        QVERIFY(rig.setUp());
+        rig.slice->setFrequency(14236000.0);
+        rig.slice->setDspMode(DSPMode::PACE);
+        const auto rows = [&rig] {
+            QStringList out;
+            for (const RxDecode& row : rig.radio.rxDecodeModel()->decodes()) {
+                out.append(row.payload);
+            }
+            return out;
+        };
+        const auto sync = [&rig](bool on) { rig.radio.onRadeSyncChanged(rig.id, on); };
+        const auto read = [&rig](const QString& callsign, const QString& grid = {}) {
+            rig.radio.onRadeTextDecoded(rig.id, callsign, grid);
+        };
+        const QString w1aw = kW1aw.first;
+        const QString full = w1aw + QLatin1Char(' ') + kW1aw.second;
+
+        // The grid square follows the callsign, also as the signal goes.
+        sync(true);
+        read(w1aw);
+        QCOMPARE(rows(), QStringList{w1aw});
+        sync(false);
+        read(w1aw, kW1aw.second);
+        QCOMPARE(rows(), QStringList{full});
+        // Read again after a short fade, at first without its grid square.
+        sync(true);
+        read(w1aw);
+        read(w1aw, kW1aw.second);
+        QCOMPARE(rows(), QStringList{full});
+        // A later over.
+        sync(false);
+        rig.radio.ageRadeSyncDropForTest(rig.id, 2000);
+        sync(true);
+        read(w1aw);
+        QCOMPARE(rows(), (QStringList{full, w1aw}));
+        // One that follows with no loss of signal.
+        read({});
+        read(w1aw);
+        QCOMPARE(rows().size(), 3);
+        // One after a signal in which nobody was named.
+        sync(false);
+        sync(true);
+        sync(false);
+        sync(true);
+        read(w1aw);
+        QCOMPARE(rows().size(), 4);
+        // Another station, and the first one after it.
+        read(kK1jt.first);
+        read(w1aw);
+        QCOMPARE(rows().size(), 6);
+        // Another frequency, and another mode.
+        rig.slice->setFrequency(14240000.0);
+        read(w1aw);
+        QCOMPARE(rows().size(), 7);
+        rig.slice->setDspMode(DSPMode::NORA2);
+        read(w1aw);
+        QCOMPARE(rows().size(), 8);
+        // A cleared log gets the station again.
+        rig.radio.rxDecodeModel()->clear();
+        read(w1aw);
+        read(w1aw, kW1aw.second);
+        QCOMPARE(rows(), QStringList{full});
+        // RADE has a row for each report, as before.
+        rig.slice->setDspMode(DSPMode::RADE_U);
+        read(w1aw);
+        read(w1aw);
+        QCOMPARE(rows().size(), 3);
+    }
+
     void oneModeReplacesAnother()
     {
         const auto script = std::make_shared<Script>();

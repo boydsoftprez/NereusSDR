@@ -87,6 +87,11 @@ RadioNow RadioNow::from(const std::optional<WavelogRadio>& radio)
     } else if (mode.startsWith(u"RADE")) {
         out.mode = QStringLiteral("DIGITALVOICE");
         out.submode = QStringLiteral("FREEDV");
+    } else if (mode == u"NORA2" || mode == u"PACE" || mode == u"MONDRIAN") { // ADIF has no name for any of them.
+        out.mode = QStringLiteral("DIGITALVOICE");
+        out.comment = mode == u"NORA2" ? QStringLiteral("NORA V2")
+            : mode == u"PACE"          ? QStringLiteral("PACE V1")
+                                       : QStringLiteral("MONDRIAN 1");
     } else if (mode != u"SPEC") {
         out.mode = mode;
     }
@@ -197,7 +202,8 @@ void ContactInProgress::type(const QString& adifName, const QString& value)
     }
     // Taking a value out counts. With nothing there, the field is untouched again.
     const bool expected = field == u"SRX_STRING" && !m_contestRun->expected(m_call, m_earlier).isEmpty();
-    if (value.isEmpty() && !isReport(field) && !expected && m_fromSpot.value(field).isEmpty()
+    const bool named = field == u"COMMENT" && !modeComment().isEmpty();
+    if (value.isEmpty() && !isReport(field) && !expected && !named && m_fromSpot.value(field).isEmpty()
         && m_fromLog.value(field).isEmpty() && m_fromQrz.value(field).isEmpty()) {
         m_typed.remove(field);
     } else {
@@ -276,6 +282,7 @@ ContactInProgress::Origin ContactInProgress::origin(const QString& adifName) con
     if (field == u"FREQ") { return value(field).isEmpty() ? Origin::Empty : Origin::Radio; }
     if (m_typed.contains(field)) { return Origin::Typed; }
     if (isReport(field)) { return Origin::Radio; }
+    if (field == u"COMMENT" && !modeComment().isEmpty()) { return Origin::Radio; }
     if (!m_fromSpot.value(field).isEmpty()) { return Origin::Spot; }
     if (!m_fromLog.value(field).isEmpty()) { return Origin::Log; }
     return m_fromQrz.value(field).isEmpty() ? Origin::Empty : Origin::Qrz;
@@ -298,6 +305,7 @@ QString ContactInProgress::value(const QString& adifName) const
         return in == u"CW" || in == u"DATA" ? QStringLiteral("599") : QStringLiteral("59");
     }
     if (field == u"SRX_STRING") { return m_contestRun->expected(m_call, m_earlier); }
+    if (field == u"COMMENT") { return modeComment(); }
     if (const QString spotted = m_fromSpot.value(field); !spotted.isEmpty()) { return spotted; }
     const QString logged = m_fromLog.value(field);
     return logged.isEmpty() ? m_fromQrz.value(field) : logged;
@@ -306,7 +314,7 @@ QString ContactInProgress::value(const QString& adifName) const
 void ContactInProgress::setRadio(const RadioNow& radio)
 {
     if (radio == m_radio) { return; }
-    if (radio.mode != m_radio.mode || radio.submode != m_radio.submode) {
+    if (radio.mode != m_radio.mode || radio.submode != m_radio.submode || radio.comment != m_radio.comment) {
         m_otherMode.clear();
         if (m_replaced) { m_replaced->otherMode.clear(); }
     }
@@ -464,7 +472,7 @@ void ContactInProgress::log()
     put("QSO_DATE", at.toString(QStringLiteral("yyyyMMdd")));
     put("TIME_ON", at.toString(QStringLiteral("HHmmss")));
     for (const char* field : {"FREQ", "BAND", "MODE", "SUBMODE", "RST_SENT", "RST_RCVD", "NAME", "GRIDSQUARE", "QTH",
-                              "STATE", "CNTY", "POTA_REF", "SOTA_REF"}) {
+                              "STATE", "CNTY", "POTA_REF", "SOTA_REF", "COMMENT"}) {
         put(QString::fromLatin1(field), value(QString::fromLatin1(field)));
     }
     if (picksMode()) { // Picked by the name operators use, and saved as ADIF has it.

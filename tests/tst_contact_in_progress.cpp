@@ -5,6 +5,7 @@
 #include "fakes/FakeLogbookAccess.h"
 #include "models/logbook/ActivationInProgress.h"
 #include "models/logbook/ContactInProgress.h"
+#include "models/SliceModel.h"
 
 #include <QSemaphore>
 #include <QScopeGuard>
@@ -79,6 +80,7 @@ private slots:
         QCOMPARE(on(7030000, "SAM").mode, "AM");
         QCOMPARE(on(7180000, "RADE2-L").mode, "DIGITALVOICE");
         QCOMPARE(on(7180000, "RADE2-L").submode, "FREEDV");
+        QCOMPARE(on(7180000, "RADE2-L").comment, "");
         QCOMPARE(on(7180000, "SPEC").mode, "");
         QCOMPARE(on(7180000, "DSB").mode, "SSB");
     }
@@ -115,6 +117,8 @@ private slots:
         QTest::addColumn<QString>("submode");
         QTest::addColumn<QString>("report");
         QTest::newRow("RADE as it is") << "RADE2-U" << "" << "DIGITALVOICE" << "FREEDV" << "59";
+        QTest::newRow("NORA V2 as it is") << "NORA2" << "" << "DIGITALVOICE" << "" << "59";
+        QTest::newRow("PACE V1 to USB") << "PACE" << "USB" << "SSB" << "USB" << "59";
         QTest::newRow("RADE to USB") << "RADE2-U" << "USB" << "SSB" << "USB" << "59";
         QTest::newRow("USB to FreeDV") << "USB" << "FREEDV" << "DIGITALVOICE" << "FREEDV" << "59";
         QTest::newRow("USB to SSB") << "USB" << "SSB" << "SSB" << "" << "59";
@@ -178,6 +182,83 @@ private slots:
         QCOMPARE(entry.value("SUBMODE"), "USB");
         entry.goBack();
         QVERIFY(picked());
+    }
+
+    // ADIF has no name for these modes, so an empty comment gets it.
+    void namesTheDigitalVoiceModeInTheComment_data()
+    {
+        QTest::addColumn<QString>("radio");
+        QTest::addColumn<QString>("submode");
+        QTest::addColumn<QString>("comment");
+        QTest::newRow("NORA V2") << SliceModel::modeName(DSPMode::NORA2) << "" << "NORA V2";
+        QTest::newRow("PACE V1") << SliceModel::modeName(DSPMode::PACE) << "" << "PACE V1";
+        QTest::newRow("MONDRIAN") << SliceModel::modeName(DSPMode::MONDRIAN) << "" << "MONDRIAN 1";
+        QTest::newRow("RADE") << SliceModel::modeName(DSPMode::RADE_U) << "FREEDV" << "";
+    }
+    void namesTheDigitalVoiceModeInTheComment()
+    {
+        QFETCH(QString, radio);
+        QFETCH(QString, submode);
+        QFETCH(QString, comment);
+        Desk desk;
+        ContactInProgress& entry = desk.entry;
+        entry.setRadio(on(14236000, radio));
+        QString saved;
+        const auto save = [&](const QString& call) {
+            entry.setCall(call);
+            entry.log();
+            QTRY_VERIFY(!entry.isSaving());
+            for (const LogContact& row : desk.rows()) {
+                if (row.field("CALL") != call) { continue; }
+                QCOMPARE(row.field("MODE"), "DIGITALVOICE");
+                QCOMPARE(row.field("SUBMODE"), submode);
+                saved = row.field("COMMENT");
+            }
+        };
+        QCOMPARE(entry.value("COMMENT"), comment);
+        QCOMPARE(entry.origin("COMMENT"), comment.isEmpty() ? Origin::Empty : Origin::Radio);
+        save("K1ABCD");
+        QCOMPARE(saved, comment);
+        // The next contact starts with it again, and what is typed wins.
+        QCOMPARE(entry.value("COMMENT"), comment);
+        entry.type("COMMENT", "Good copy");
+        save("K2ABCD");
+        QCOMPARE(saved, "Good copy");
+        // Taken out, it stays out for that contact.
+        entry.type("COMMENT", "");
+        save("K3ABCD");
+        QCOMPARE(saved, "");
+        QCOMPARE(entry.value("COMMENT"), comment);
+    }
+
+    void theFilledCommentFollowsTheMode()
+    {
+        ContactInProgress entry;
+        entry.setRadio(on(14236000, "NORA2"));
+        QCOMPARE(entry.value("COMMENT"), "NORA V2");
+        entry.setRadio(on(14236000, "PACE"));
+        QCOMPARE(entry.value("COMMENT"), "PACE V1");
+        // The contact is in a mode of the operator's choice, until the radio's changes.
+        entry.type("MODE", "USB");
+        QCOMPARE(entry.value("COMMENT"), "");
+        entry.setRadio(on(14236000, "MONDRIAN"));
+        QCOMPARE(entry.value("SUBMODE"), "");
+        QCOMPARE(entry.value("COMMENT"), "MONDRIAN 1");
+        entry.setRadio(on(14236000, "RADE-U"));
+        QCOMPARE(entry.value("COMMENT"), "");
+        entry.setRadio(on(14236000, "NORA2"));
+        QCOMPARE(entry.value("COMMENT"), "NORA V2");
+        entry.setRadio(on(14236000, "USB"));
+        QCOMPARE(entry.value("COMMENT"), "");
+        // Typed before or after, it is the operator's.
+        entry.type("COMMENT", "Mobile");
+        entry.setRadio(on(14236000, "NORA2"));
+        QCOMPARE(entry.value("COMMENT"), "Mobile");
+        entry.type("COMMENT", "NORA V2, mobile");
+        entry.setRadio(on(14236000, "PACE"));
+        entry.setRadio(on(14236000, "USB"));
+        QCOMPARE(entry.value("COMMENT"), "NORA V2, mobile");
+        QCOMPARE(entry.origin("COMMENT"), Origin::Typed);
     }
 
     // Neither pick turns into the other.

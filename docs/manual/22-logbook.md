@@ -116,6 +116,12 @@ contact is logged, when you clear the form, or when the radio changes mode. In
 DIGU and DIGL you have to choose the mode, such as FT8, because the radio does
 not know which one it is. That choice stays for the next contact.
 
+NORA V2, PACE V1 and MONDRIAN are logged as **Digital voice**, because log files
+have no name of their own for them. If you leave **Comment** empty, it is filled
+with **NORA V2**, **PACE V1** or **MONDRIAN 1**, and you can change or delete it
+before you log the contact. It follows the radio when you change mode. A comment
+you typed is never changed.
+
 **Esc** or **Clear** empties the form without saving. If a spot replaces what
 you had typed, **Go back to** that callsign brings it back.
 

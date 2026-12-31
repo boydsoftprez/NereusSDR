@@ -6055,6 +6055,14 @@ public:
     // FIRST, worker constructed second) and assert the bindings still reach
     // it. Non-owning, exactly like the production m_dspWorker.
     void attachDspWorkerForTest(RxDspWorker* w);
+    // As if the slice's digital voice signal had gone `ms` earlier than it did.
+    void ageRadeSyncDropForTest(int sliceId, int ms)
+    {
+        const auto dropped = m_radeSyncDropAt.find(sliceId);
+        if (dropped != m_radeSyncDropAt.end()) {
+            *dropped = dropped->addMSecs(-ms);
+        }
+    }
     // The same, with `thread` registered as the worker's running thread the
     // way the connect path registers m_dspThread, so the receive lane
     // quiesces the worker from the lane (runOnDspWorkerFromLane) exactly as
@@ -10582,6 +10590,20 @@ private:
     // debounce-by-sync-loss-duration).
     QHash<int, QDateTime> m_radeSyncDropAt;
     static constexpr int kRadeSyncDropClearDebounceMs = 2000;
+
+    // NORA V2, PACE V1 and MONDRIAN: the RxDecodeModel row of the over each
+    // slice hears. The same station read again in that over updates the row.
+    struct VoiceOverRow {
+        quint64 rowId{0};
+        QString callsign;
+        QString mode;
+        QString payload;
+        qint64  hz{0};
+        // Read since the signal last came up. A row is carried over one fade,
+        // not over a signal in which the station was never named.
+        bool    named{false};
+    };
+    QHash<int, VoiceOverRow> m_voiceOverRows;
 
     // 2026-07-27 (ANAN-G2E lockup): discovery quiet period after any
     // teardown.  Must outlast (a) the radio's stop-transition settling

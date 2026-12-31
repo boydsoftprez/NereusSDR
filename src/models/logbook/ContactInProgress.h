@@ -34,6 +34,7 @@ struct NEREUS_CORE_EXPORT RadioNow {
     bool known{false};
     qint64 rxHz{0}; // Where it listens, when that is somewhere else. 0 when not.
     double lowHz{0}, highHz{0}; // The edges of its slice's filter, on the air. Equal when not known.
+    QString comment; // The mode's own name where ADIF has none for it. Fills an empty COMMENT.
     bool operator==(const RadioNow&) const = default;
     static RadioNow from(const std::optional<WavelogRadio>& radio);
 };
@@ -179,6 +180,8 @@ private:
     // was named until it is saved.
     QPair<QString, QString> modeNow() const;
     QString group() const;
+    // What fills an empty COMMENT, while the contact is in the radio's mode.
+    QString modeComment() const { return m_otherMode.isEmpty() ? m_radio.comment : QString(); }
     LogEntry entryNow() const;
     void save(const ChangeSet& set);
     void askLog();

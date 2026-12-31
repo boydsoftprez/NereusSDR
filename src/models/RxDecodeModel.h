@@ -28,9 +28,10 @@ struct RxDecode {
     double    freqMhz{0.0};
     int       snr{0};
     QString   mode;        // e.g. "FT8", "FT4", "RADE"
-    QString   source;      // "rade_text" or "WSJT-X"
+    QString   source;      // "rade_text", "voice_text" or "WSJT-X"
     QDateTime utcTime;
     QString   payload;     // raw decoded text
+    quint64   rowId{0};    // given by addDecode(); 0 before that
 };
 
 // NEW class - no upstream equivalent.
@@ -48,15 +49,20 @@ public:
     QVector<RxDecode> decodes() const { return m_decodes; }
 
 public slots:
-    void addDecode(const RxDecode& decode);
+    // Returns the new row's rowId.
+    quint64 addDecode(const RxDecode& decode);
+    // Replaces the payload of a row that is still held. False when it is gone.
+    bool updatePayload(quint64 rowId, const QString& payload);
     void clear();
 
 signals:
     void decodeAdded(const RxDecode& decode);
+    void decodeUpdated(const RxDecode& decode);
     void cleared();
 
 private:
     int               m_maxSize;
+    quint64           m_lastRowId{0};
     QVector<RxDecode> m_decodes;
 };
 

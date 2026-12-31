@@ -21310,17 +21310,36 @@ void RadioModel::onNeuralVoiceStation(SliceModel* slice, const QString& callsign
     // since the channel reports the next over's start after it.
     slice->setLastDigitalVoiceGrid(grid);
     slice->setLastRadeRxCallsign(callsign);
+    const int sliceId = slice->sliceIndex();
     if (callsign.isEmpty()) {
+        m_voiceOverRows.remove(sliceId);  // another over began
         return;
+    }
+    const QString mode = digitalVoiceDisplayName(slice->dspMode());
+    const QString payload =
+        grid.isEmpty() ? callsign : QStringLiteral("%1 %2").arg(callsign, grid);
+    const qint64 hz = qRound64(slice->frequency());
+    const auto row = m_voiceOverRows.find(sliceId);
+    if (row != m_voiceOverRows.end() && row->callsign == callsign && row->mode == mode
+        && row->hz == hz) {
+        row->named = true;
+        // The grid square may come later than the callsign, and a second
+        // reading may lack one that the row has.
+        if (!grid.isEmpty()) {
+            row->payload = payload;
+        }
+        if (m_rxDecodeModel->updatePayload(row->rowId, row->payload)) {
+            return;
+        }
     }
     RxDecode decode;
     decode.callsign = callsign;
-    decode.mode     = digitalVoiceDisplayName(slice->dspMode());
+    decode.mode     = mode;
     decode.source   = QStringLiteral("voice_text");
     decode.utcTime  = QDateTime::currentDateTimeUtc();
     decode.freqMhz  = slice->frequency() / 1.0e6;
-    decode.payload  = grid.isEmpty() ? callsign : QStringLiteral("%1 %2").arg(callsign, grid);
-    m_rxDecodeModel->addDecode(decode);
+    decode.payload  = payload;
+    m_voiceOverRows.insert(sliceId, {m_rxDecodeModel->addDecode(decode), callsign, mode, payload, hz, true});
 }
 
 bool RadioModel::radeSynced(int sliceId) const
@@ -21475,6 +21494,19 @@ void RadioModel::onRadeSyncChanged(int sliceId, bool synced)
         if (heard && isNeuralVoiceDspMode(heard->dspMode())) {
             heard->setLastRadeRxCallsign({});
             heard->setLastDigitalVoiceGrid({});
+            // Its row in the decode log is kept over a short fade only.
+            const auto row = m_voiceOverRows.find(sliceId);
+            if (row != m_voiceOverRows.end()) {
+                const QDateTime droppedAt = m_radeSyncDropAt.value(sliceId);
+                if (!row->named
+                    || (droppedAt.isValid()
+                        && droppedAt.msecsTo(QDateTime::currentDateTimeUtc())
+                            >= kRadeSyncDropClearDebounceMs)) {
+                    m_voiceOverRows.erase(row);
+                } else {
+                    row->named = false;
+                }
+            }
         }
         // Rising edge: if we have a drop timestamp AND it's been long
         // enough, treat this as a "new transmission" event and clear
