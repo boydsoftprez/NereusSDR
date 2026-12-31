@@ -394,7 +394,7 @@ static int false_(over *o) {
     int n = ++o->nsh; o->SL[o->nsl++] = top;
     if (n >= 25 && !o->proved) { if (sh_best(o, 25) < .28 + .02) return 1; o->proved = 1; }
     if (o->njk >= 3 && o->JK[(o->njk - 1) % 16] - o->JK[(o->njk - 3) % 16] < 170) return 1;      /* three jumps in 20 s: nothing real does that */
-    return (n == 50 && sh_best(o, 50) < .28) || (o->nsl == 100 && sl_mean(o, 100) < .515);
+    return (n == 50 && sh_best(o, 50) < .28) || (o->nsl == 100 && o->quiet && sl_mean(o, 100) < .515);      /* a radio's filter that cuts into the 600 Hz smears the known symbols and brings a real signal under .515 too: so only when vanished() misses it as well */
 }
 /* Is the signal still there? When its closing chirps are lost (a crash on them, a fade), what follows is noise or somebody else, and must not be heard. Clues of the last 16 frames, none of which knows how strong anything is:
    the known symbols against the whole frame's energy, at the best of four arrivals, at all of them, and from frame to frame; how unequal the voice symbols are after the equalizer (two ways) and how sure it thinks they are; the share false_() looks at; the strength the known symbols show.

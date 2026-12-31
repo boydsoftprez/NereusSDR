@@ -8,7 +8,7 @@
 //
 //   NORA V2, MONDRIAN: the author's own test programs, unchanged
 //     (data/voice/*/test_*.c), built with `main` under another name.
-//   PACE V1: the `check` step of its c/Makefile [@af21d2c]. It writes
+//   PACE V1: the `check` step of its c/Makefile [@d779651]. It writes
 //     speech.wav as an over with the callsign W1AW through 16-bit audio,
 //     receives it, and looks for "heard W1AW". Done here through the same
 //     library calls as its command line program.

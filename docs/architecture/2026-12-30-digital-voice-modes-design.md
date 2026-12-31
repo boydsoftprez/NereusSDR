@@ -71,12 +71,12 @@ Then show each station's exact digital voice mode in Roundtable (RADE V1, RADE V
 | Sends the callsign | in pauses of the voice and at the end | at both ends of an over, and in pauses | all through the over |
 | End of an over | 4904 samples, 613 ms | 9600 to 11520 samples measured, 1.2 to 1.44 s; 14400 (1.8 s) at most | 1610 samples, 201 ms |
 | Name on the HamDV map | `NORAV2` | `PACEV1` | `MONDRIAN1` |
-| Source | [nora-vocoder](https://github.com/ibelinp/nora-vocoder) `7b4b3d1b`, folder `v2` | [pace-vocoder](https://github.com/ibelinp/pace-vocoder) `af21d2c` (1.0.2) | [mondrian-vocoder](https://github.com/ibelinp/mondrian-vocoder) `e99a1733` |
+| Source | [nora-vocoder](https://github.com/ibelinp/nora-vocoder) `7b4b3d1b`, folder `v2` | [pace-vocoder](https://github.com/ibelinp/pace-vocoder) `d779651c` (1.0.3) | [mondrian-vocoder](https://github.com/ibelinp/mondrian-vocoder) `e99a1733` |
 | Model files | `nora2.bin`, 6.9 MB | `pace.bin`, 6.9 MB | `mondrian.bin`, 15.5 MB, and `mondrian_lite.bin`, 3.2 MB |
 
 Mode numbers are only ever added at the end (`src/core/WdspTypes.h:185-215`), because they are saved and sent between devices. Each mode hears only its own signal: none hears another, NORA V1 or RADE.
 
-PACE's 1K filter was checked with the author's receiver on this PC, on simulated steady signals at 5, -4 and -8 dB. It reported the same signal quality through 1000 to 2000 Hz as through 300 to 2700 Hz.
+PACE's 1K filter was checked with the author's receiver on this PC, on simulated steady signals at 5, -4 and -8 dB. It reported the same signal quality through 1000 to 2000 Hz as through 300 to 2700 Hz. The author's advice since 1.0.3 is to keep at least 1100 to 1900 Hz on receive, which it does with 100 Hz to spare on each side.
 
 PACE V1 was first published on 2026-12-30. The author's program and its repository can still change quickly, so the pinned version is checked again just before the release.
 
