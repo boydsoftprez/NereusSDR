@@ -61,6 +61,9 @@
 // =========================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-31 - The WebSocket, its framing and its reconnects moved to
+//                SocketIoReporter; what is sent is unchanged. J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-27 - With a profile, freedv.log is the profile's own.
 //                J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
@@ -114,7 +117,6 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
-#include <QUrl>
 #include <cmath>
 
 namespace NereusSDR {
@@ -128,38 +130,9 @@ constexpr int kMaxQsyMessageLength = 1024;
 } // namespace
 
 FreeDVReporterClient::FreeDVReporterClient(QObject* parent)
-    : QObject(parent)
-    , m_pingTimer(new QTimer(this))
-    , m_reconnectTimer(new QTimer(this))
-    , m_serverUrl(QString::fromLatin1(DefaultWsUrl))
+    : SocketIoReporter(QString::fromLatin1(DefaultWsUrl), QStringLiteral("FreeDVReporterClient:"),
+                       true, parent)
 {
-#ifdef HAVE_WEBSOCKETS
-    // From AetherSDR src/core/FreeDvClient.cpp:14-39 [@0cd4559]
-    m_ws = new QWebSocket(QString(), QWebSocketProtocol::VersionLatest, this);
-    connect(m_ws, &QWebSocket::connected, this, &FreeDVReporterClient::onWsConnected);
-    connect(m_ws, &QWebSocket::disconnected, this, &FreeDVReporterClient::onWsDisconnected);
-    connect(m_ws, &QWebSocket::textMessageReceived, this, &FreeDVReporterClient::onWsTextMessage);
-#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
-    connect(m_ws, &QWebSocket::errorOccurred, this, &FreeDVReporterClient::onWsError);
-#else
-    connect(m_ws, QOverload<QAbstractSocket::SocketError>::of(&QWebSocket::error),
-            this, &FreeDVReporterClient::onWsError);
-#endif
-#endif
-
-    m_pingTimer->setSingleShot(false);
-    m_reconnectTimer->setSingleShot(true);
-    connect(m_reconnectTimer, &QTimer::timeout, this, &FreeDVReporterClient::onReconnectTimer);
-
-    // Engine.IO ping keepalive. Reply handled in handleEngineIO.
-    // From AetherSDR src/core/FreeDvClient.cpp:34-38 [@0cd4559]
-    connect(m_pingTimer, &QTimer::timeout, this, [this] {
-#ifdef HAVE_WEBSOCKETS
-        if (m_ws && m_ws->state() == QAbstractSocket::ConnectedState) {
-            sendText(QStringLiteral("2"));  // client-side Engine.IO Ping
-        }
-#endif
-    });
 }
 
 FreeDVReporterClient::~FreeDVReporterClient()
@@ -177,11 +150,6 @@ void FreeDVReporterClient::setIdentity(const QString& callsign, const QString& g
     m_version = version;
 }
 
-void FreeDVReporterClient::setServerUrl(const QString& url)
-{
-    m_serverUrl = url;
-}
-
 // 2026-12-27: with a profile the file is the profile's own
 // (AppSettings::profileFilePath), so it is not another profile's to empty.
 QString FreeDVReporterClient::logFilePath() const
@@ -195,7 +163,7 @@ QString FreeDVReporterClient::logFilePath() const
 
 void FreeDVReporterClient::startConnection()
 {
-    if (m_connected.load()) return;
+    if (isConnected()) return;
 
     qCDebug(lcSpots) << "FreeDVReporterClient: connecting to" << m_serverUrl;
 
@@ -211,42 +179,24 @@ void FreeDVReporterClient::startConnection()
     }
 
     m_stations.clear();
-    m_intentionalDisconnect = false;
-    m_reconnectAttempts = 0;
-
-#ifdef HAVE_WEBSOCKETS
-    if (m_ws) {
-        m_ws->open(QUrl(m_serverUrl));
-    }
-#else
-    qCWarning(lcSpots) << "FreeDVReporterClient: built without Qt6::WebSockets;"
-                       << "live connections are disabled.";
-    emit connectionError(QStringLiteral("Qt6::WebSockets not available"));
-#endif
+    openConnection();
 }
 
 void FreeDVReporterClient::stopConnection()
 {
-    m_intentionalDisconnect = true;
-    m_pingTimer->stop();
-    m_reconnectTimer->stop();
+    closeConnection();
+}
 
-#ifdef HAVE_WEBSOCKETS
-    if (m_ws && m_ws->state() != QAbstractSocket::UnconnectedState) {
-        m_ws->close();
-    }
-#endif
-
-    m_connected.store(false);
+void FreeDVReporterClient::onConnectionGone()
+{
     m_stations.clear();
-    emit disconnected();
 }
 
 void FreeDVReporterClient::requestQSY(const QString& targetSid, quint64 freqHz,
                                       const QString& message)
 {
     // From freedv-gui src/reporting/FreeDVReporter.cpp:104-119 [@77e793a]
-    if (!m_connected.load()) return;
+    if (!isConnected()) return;
 
     QJsonObject obj;
     obj["dest_sid"] = targetSid;
@@ -269,8 +219,8 @@ void FreeDVReporterClient::updateMessage(const QString& message)
     m_statusMessage = message;
     qCInfo(lcSpots) << "FreeDVReporterClient::updateMessage:"
                     << message
-                    << "(connected=" << m_connected.load() << ")";
-    if (!m_connected.load()) return;
+                    << "(connected=" << isConnected() << ")";
+    if (!isConnected()) return;
 
     QJsonObject obj;
     obj["message"] = message;
@@ -294,7 +244,7 @@ void FreeDVReporterClient::setFrequency(quint64 freqHz, const QString& sideband)
     // `lastFrequency_ = frequency` at :667 [@77e793a].
     m_lastFrequency = freqHz;
     m_lastSideband = FreeDVStation::reportedSideband(sideband);
-    if (!m_connected.load()) return;
+    if (!isConnected()) return;
 
     QJsonObject obj;
     // qint64 cast: QJSON has no native uint64; freqHz fits safely in
@@ -331,7 +281,7 @@ void FreeDVReporterClient::sendRxReport(const QString& callsign,
     // An earlier port added a `callsign.isEmpty()` short-circuit that
     // blocked Path B silently; re-porting to match upstream verbatim
     // semantics so both paths emit identically.
-    if (!m_connected.load()) {
+    if (!isConnected()) {
         return;
     }
 
@@ -359,7 +309,7 @@ void FreeDVReporterClient::setTransmitting(bool tx, const QString& mode)
     // at :684-685 [@77e793a].
     m_lastTxMode = mode;
     m_lastTxState = tx;
-    if (!m_connected.load()) return;
+    if (!isConnected()) return;
 
     QJsonObject obj;
     obj["mode"] = mode;
@@ -382,7 +332,7 @@ void FreeDVReporterClient::setHiddenFromView(bool hidden)
     // the server has forgotten our state, so we re-emit freq_change /
     // tx_report / message_update -- matching upstream :726-728.
     m_hiddenFromView = hidden;
-    if (!m_connected.load()) return;
+    if (!isConnected()) return;
 
     QJsonArray arr;
     arr.append(hidden ? QStringLiteral("hide_self")
@@ -405,258 +355,105 @@ void FreeDVReporterClient::setHiddenFromView(bool hidden)
     }
 }
 
-// ── WebSocket slots ─────────────────────────────────────────────────────
+// ── What SocketIoReporter asks for ──────────────────────────────────────
 
-void FreeDVReporterClient::onWsConnected()
+void FreeDVReporterClient::sendSignOn()
 {
-    // Engine.IO open packet will arrive as the first text message;
-    // we send the Socket.IO Connect from handleEngineIO type '0'
-    // (handshake completes on receipt, not on TCP up).
-    // From AetherSDR src/core/FreeDvClient.cpp:92-96 [@0cd4559]
-    qCDebug(lcSpots) << "FreeDVReporterClient: WebSocket connected";
+    // Send Socket.IO Connect with view OR report auth depending on
+    // whether we have a callsign + grid identity to publish.
+    //
+    // Wire payload from freedv-gui FreeDVReporter.cpp:295-309
+    // [@77e793a]:
+    //   isValidForReporting() == false -> {"role":"view", proto}
+    //   isValidForReporting() == true  -> {"role":"report",
+    //                                      "callsign":..., "grid_square":...,
+    //                                      "version":..., "rx_only":bool,
+    //                                      "os":..., "protocol_version":2}
+    //
+    // Phase 3R K-bench (bench feedback): the NereusSDR FreeDV
+    // Reporter client originally shipped view-only with the
+    // comment "reporter mode is a 3M-x follow-up". That meant our
+    // station never appeared on qso.freedv.org. This commit
+    // upgrades view -> report when setIdentity() has been called
+    // with a non-empty callsign + grid pair.
+    QJsonObject auth;
+    const bool canReport =
+        !m_callsign.isEmpty() && !m_gridSquare.isEmpty();
+    if (canReport) {
+        auth["role"] = QStringLiteral("report");
+        auth["callsign"] = m_callsign;
+        auth["grid_square"] = m_gridSquare;
+        auth["version"] = m_version.isEmpty()
+                              ? QStringLiteral("NereusSDR")
+                              : m_version;
+        // rx_only: NereusSDR can TX RADE per Phase 3R K-bench, so
+        // default to false. Future enhancement: expose this as a
+        // user setting (e.g. for SWL-only ops).
+        auth["rx_only"] = false;
+        // os: NereusSDR is cross-platform; report the host OS so
+        // other operators can see what we're running.
+        auth["os"] = osName();
+    } else {
+        auth["role"] = QStringLiteral("view");
+    }
+    auth["protocol_version"] = 2;
+    qCInfo(lcSpots).noquote()
+        << "FreeDVReporterClient: auth payload role="
+        << auth["role"].toString()
+        << "callsign=" << m_callsign
+        << "grid=" << m_gridSquare;
+    sendText(QStringLiteral("40") + QString::fromUtf8(
+        QJsonDocument(auth).toJson(QJsonDocument::Compact)));
 }
 
-void FreeDVReporterClient::onWsDisconnected()
+void FreeDVReporterClient::onSocketIoAccepted()
 {
-    // From AetherSDR src/core/FreeDvClient.cpp:98-115 [@0cd4559]
-    m_connected.store(false);
-    m_pingTimer->stop();
-    m_stations.clear();
+    // Socket.IO Connect ACK -- "0{"sid":"..."}"
+    markConnected();
+    qCInfo(lcSpots) << "FreeDVReporterClient: Socket.IO connected, "
+                       "msg=" << m_statusMessage
+                    << "hidden=" << m_hiddenFromView;
+    emit rawLineReceived(QStringLiteral("Connected to ") + m_serverUrl);
+    emit connected();
 
-    if (m_intentionalDisconnect) {
-        qCDebug(lcSpots) << "FreeDVReporterClient: disconnected (intentional)";
-        return;
+    // Phase 3R K-bench (2026-05-11 bench): upstream relies on the
+    // server emitting `connection_successful` and then pushes
+    // cached freq/tx/message inside that handler
+    // (FreeDVReporter.cpp:424-433 [@77e793a]). The qso.freedv.org
+    // server has been observed to skip that event for role=report
+    // sessions on the bench, leaving the cached message unsent.
+    // Push it here too, on the Socket.IO Connect ACK, so the
+    // dashboard always sees our message. Idempotent if the
+    // connection_successful event does later fire and re-pushes.
+    if (m_hiddenFromView) {
+        QJsonArray arr;
+        arr.append(QStringLiteral("hide_self"));
+        sendText(QStringLiteral("42")
+                 + QString::fromUtf8(
+                     QJsonDocument(arr).toJson(QJsonDocument::Compact)));
+    } else if (!m_statusMessage.isEmpty()) {
+        QJsonObject obj;
+        obj["message"] = m_statusMessage;
+        QJsonArray arr;
+        arr.append(QStringLiteral("message_update"));
+        arr.append(obj);
+        sendText(QStringLiteral("42")
+                 + QString::fromUtf8(
+                     QJsonDocument(arr).toJson(QJsonDocument::Compact)));
+        qCInfo(lcSpots) << "FreeDVReporterClient: pushed cached message"
+                        << m_statusMessage << "on Socket.IO ACK";
     }
-
-    // Auto-reconnect with exponential backoff.
-    // From AetherSDR src/core/FreeDvClient.cpp:107-113 [@0cd4559] — original
-    // pattern is `1 << m_reconnectAttempts`. NereusSDR fix: clamp shift count
-    // to avoid signed-int UB. The backoff saturates at MaxReconnectDelayMs
-    // well before 30 attempts, so capping has no behavioral effect on a
-    // healthy connection.
-    const int shiftBits = std::min(m_reconnectAttempts, 30);
-    int delay = std::min(InitialReconnectDelayMs * (1 << shiftBits),
-                         MaxReconnectDelayMs);
-    qCDebug(lcSpots) << "FreeDVReporterClient: disconnected, reconnecting in" << delay << "ms";
-    emit rawLineReceived(QString("--- Disconnected, reconnecting in %1s ---").arg(delay / 1000));
-    m_reconnectTimer->start(delay);
-    // iPhone plan Task 22 (NereusSDR addition): the Core's spot source host
-    // shows the drop and the retry.
-    emit connectionLost(delay);
 }
 
-void FreeDVReporterClient::onWsError(QAbstractSocket::SocketError err)
+void FreeDVReporterClient::onSocketIoEvent(const QJsonArray& arr)
 {
-    // From AetherSDR src/core/FreeDvClient.cpp:117-123 [@0cd4559]
-    Q_UNUSED(err);
-#ifdef HAVE_WEBSOCKETS
-    QString msg = m_ws ? m_ws->errorString() : QStringLiteral("(unknown)");
-#else
-    QString msg = QStringLiteral("(WebSockets disabled)");
-#endif
-    qCWarning(lcSpots) << "FreeDVReporterClient: WebSocket error:" << msg;
-    emit connectionError(msg);
-}
+    if (arr.size() < 2) return;
 
-void FreeDVReporterClient::onReconnectTimer()
-{
-    // From AetherSDR src/core/FreeDvClient.cpp:125-131 [@0cd4559]
-    if (m_intentionalDisconnect) return;
-    m_reconnectAttempts++;
-    qCDebug(lcSpots) << "FreeDVReporterClient: reconnect attempt" << m_reconnectAttempts;
-#ifdef HAVE_WEBSOCKETS
-    if (m_ws) {
-        m_ws->open(QUrl(m_serverUrl));
-    }
-#endif
-}
-
-void FreeDVReporterClient::onWsTextMessage(const QString& message)
-{
-    // From AetherSDR src/core/FreeDvClient.cpp:135-139 [@0cd4559]
-    if (message.isEmpty()) return;
-    handleEngineIO(message);
-}
-
-void FreeDVReporterClient::sendText(const QString& msg)
-{
-    m_lastSentForTest = msg;
-#ifdef HAVE_WEBSOCKETS
-    if (m_ws && m_ws->state() == QAbstractSocket::ConnectedState) {
-        m_ws->sendTextMessage(msg);
-    }
-#endif
-}
-
-// ── Engine.IO / Socket.IO framing ───────────────────────────────────────
-//
-// Wire protocol authority: freedv-gui ships its own SocketIoClient
-// (src/util/SocketIoClient.cpp [@77e793a]) which we do not port (it
-// uses the websocketpp 3rd-party library and its own thread). Qt
-// structure: AetherSDR src/core/FreeDvClient.cpp:141-219 [@0cd4559]
-// already implemented the same Engine.IO v4 / Socket.IO v4 state
-// machine on top of QWebSocket. We follow the AetherSDR shape with
-// freedv-gui-faithful event dispatch.
-
-void FreeDVReporterClient::handleEngineIO(const QString& raw)
-{
-    // From AetherSDR src/core/FreeDvClient.cpp:141-179 [@0cd4559]
-    if (raw.isEmpty()) return;
-    QChar type = raw.at(0);
-
-    if (type == '0') {
-        // Engine.IO Open: server sends JSON with sid, pingInterval,
-        // pingTimeout. Parse pingInterval and start the keepalive
-        // timer, then respond with Socket.IO Connect.
-        QJsonDocument doc = QJsonDocument::fromJson(raw.mid(1).toUtf8());
-        QJsonObject obj = doc.object();
-        m_pingIntervalMs = obj.value(QStringLiteral("pingInterval")).toInt(25000);
-        m_pingTimer->start(m_pingIntervalMs);
-
-        // Send Socket.IO Connect with view OR report auth depending on
-        // whether we have a callsign + grid identity to publish.
-        //
-        // Wire payload from freedv-gui FreeDVReporter.cpp:295-309
-        // [@77e793a]:
-        //   isValidForReporting() == false -> {"role":"view", proto}
-        //   isValidForReporting() == true  -> {"role":"report",
-        //                                      "callsign":..., "grid_square":...,
-        //                                      "version":..., "rx_only":bool,
-        //                                      "os":..., "protocol_version":2}
-        //
-        // Phase 3R K-bench (bench feedback): the NereusSDR FreeDV
-        // Reporter client originally shipped view-only with the
-        // comment "reporter mode is a 3M-x follow-up". That meant our
-        // station never appeared on qso.freedv.org. This commit
-        // upgrades view -> report when setIdentity() has been called
-        // with a non-empty callsign + grid pair.
-        QJsonObject auth;
-        const bool canReport =
-            !m_callsign.isEmpty() && !m_gridSquare.isEmpty();
-        if (canReport) {
-            auth["role"] = QStringLiteral("report");
-            auth["callsign"] = m_callsign;
-            auth["grid_square"] = m_gridSquare;
-            auth["version"] = m_version.isEmpty()
-                                  ? QStringLiteral("NereusSDR")
-                                  : m_version;
-            // rx_only: NereusSDR can TX RADE per Phase 3R K-bench, so
-            // default to false. Future enhancement: expose this as a
-            // user setting (e.g. for SWL-only ops).
-            auth["rx_only"] = false;
-            // os: NereusSDR is cross-platform; report the host OS so
-            // other operators can see what we're running.
-#if defined(Q_OS_MACOS)
-            auth["os"] = QStringLiteral("macOS");
-#elif defined(Q_OS_WIN)
-            auth["os"] = QStringLiteral("Windows");
-#elif defined(Q_OS_LINUX)
-            auth["os"] = QStringLiteral("Linux");
-#else
-            auth["os"] = QStringLiteral("Unknown");
-#endif
-        } else {
-            auth["role"] = QStringLiteral("view");
-        }
-        auth["protocol_version"] = 2;
-        qCInfo(lcSpots).noquote()
-            << "FreeDVReporterClient: auth payload role="
-            << auth["role"].toString()
-            << "callsign=" << m_callsign
-            << "grid=" << m_gridSquare;
-        sendText(QStringLiteral("40") + QString::fromUtf8(
-            QJsonDocument(auth).toJson(QJsonDocument::Compact)));
-        return;
-    }
-
-    if (type == '2') {
-        // Engine.IO Ping -> reply with Pong
-        sendText(QStringLiteral("3"));
-        return;
-    }
-
-    if (type == '3') {
-        // Engine.IO Pong -- response to our keepalive ping
-        return;
-    }
-
-    if (type == '4') {
-        // Engine.IO Message -- contains Socket.IO payload
-        handleSocketIO(raw.mid(1));
-        return;
-    }
-    // type '6' = noop, others = ignore
-}
-
-void FreeDVReporterClient::handleSocketIO(const QString& payload)
-{
-    // From AetherSDR src/core/FreeDvClient.cpp:181-219 [@0cd4559]
-    if (payload.isEmpty()) return;
-
-    QChar sioType = payload.at(0);
-
-    if (sioType == '0') {
-        // Socket.IO Connect ACK -- "0{"sid":"..."}"
-        m_connected.store(true);
-        m_reconnectAttempts = 0;
-        qCInfo(lcSpots) << "FreeDVReporterClient: Socket.IO connected, "
-                           "msg=" << m_statusMessage
-                        << "hidden=" << m_hiddenFromView;
-        emit rawLineReceived(QStringLiteral("Connected to ") + m_serverUrl);
-        emit connected();
-
-        // Phase 3R K-bench (2026-05-11 bench): upstream relies on the
-        // server emitting `connection_successful` and then pushes
-        // cached freq/tx/message inside that handler
-        // (FreeDVReporter.cpp:424-433 [@77e793a]). The qso.freedv.org
-        // server has been observed to skip that event for role=report
-        // sessions on the bench, leaving the cached message unsent.
-        // Push it here too, on the Socket.IO Connect ACK, so the
-        // dashboard always sees our message. Idempotent if the
-        // connection_successful event does later fire and re-pushes.
-        if (m_hiddenFromView) {
-            QJsonArray arr;
-            arr.append(QStringLiteral("hide_self"));
-            sendText(QStringLiteral("42")
-                     + QString::fromUtf8(
-                         QJsonDocument(arr).toJson(QJsonDocument::Compact)));
-        } else if (!m_statusMessage.isEmpty()) {
-            QJsonObject obj;
-            obj["message"] = m_statusMessage;
-            QJsonArray arr;
-            arr.append(QStringLiteral("message_update"));
-            arr.append(obj);
-            sendText(QStringLiteral("42")
-                     + QString::fromUtf8(
-                         QJsonDocument(arr).toJson(QJsonDocument::Compact)));
-            qCInfo(lcSpots) << "FreeDVReporterClient: pushed cached message"
-                            << m_statusMessage << "on Socket.IO ACK";
-        }
-        return;
-    }
-
-    if (sioType == '2') {
-        // Socket.IO Event -- "2["event_name",{...}]"
-        QString json = payload.mid(1);
-        QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8());
-        if (!doc.isArray()) return;
-        QJsonArray arr = doc.array();
-        if (arr.size() < 2) return;
-
-        QString eventName = arr[0].toString();
-        if (eventName == QStringLiteral("bulk_update")) {
-            onBulkUpdate(arr[1].toArray());
-        } else {
-            handleEvent(eventName, arr[1].toObject());
-        }
-        return;
-    }
-
-    if (sioType == '1') {
-        // Socket.IO Disconnect
-        qCDebug(lcSpots) << "FreeDVReporterClient: server disconnected us";
-        m_connected.store(false);
-        return;
+    QString eventName = arr[0].toString();
+    if (eventName == QStringLiteral("bulk_update")) {
+        onBulkUpdate(arr[1].toArray());
+    } else {
+        handleEvent(eventName, arr[1].toObject());
     }
 }
 
@@ -699,7 +496,7 @@ void FreeDVReporterClient::onQsyRequest(const QJsonObject& data)
     const QString callsign = data.value(QStringLiteral("callsign")).toString().trimmed();
     const qint64 hz = data.value(QStringLiteral("frequency")).toInteger();
     const QJsonValue message = data.value(QStringLiteral("message"));
-    if (!m_connected.load() || !message.isString()
+    if (!isConnected() || !message.isString()
         || !validQsyRequest(callsign, hz, message.toString())) {
         return;
     }

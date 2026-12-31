@@ -68,7 +68,7 @@ import Testing
 
     @Test func newestCapabilitiesSitWhereTheSurfacePinsThem() throws {
         let capabilities = try #require(try Self.surface()["capabilities"] as? [[String: Any]])
-        #expect(capabilities.count == 139)
+        #expect(capabilities.count == 140)
         #expect(capabilities[69]["value"] == nil, "The loopback capture cannot advertise a live TX watch value")
         // The merged b44d638 surface inserts diversityControlVersion after
         // diversityPatternVersion. Capture b20ad1186 also includes the existing
@@ -159,7 +159,9 @@ import Testing
             // build info, which moves to 138.
             (136, "rxPluginsVersion", "i64"),
             (137, "logbookVersion", "i64"),
-            (138, "coreBuildInfo", "utf8"),
+            // The HamDV map (feature `hamdv` 1) after the logbook; the build info moves to 139.
+            (138, "stationHamdvVersion", "i64"),
+            (139, "coreBuildInfo", "utf8"),
         ]
         // Core trunk b26112687: sliceAccessVersion reads 3 (the Core's own
         // slice can be taken); nothing moved.
@@ -183,7 +185,7 @@ import Testing
             #expect((capabilities[index]["value"] as? NSNumber)?.intValue == 1)
         }
         #expect((capabilities[137]["value"] as? NSNumber)?.intValue == 2)
-        #expect(Set(capabilities.compactMap { $0["name"] as? String }).count == 139)
+        #expect(Set(capabilities.compactMap { $0["name"] as? String }).count == 140)
         for entry in expected {
             try #require(capabilities.count > entry.index)
             #expect(capabilities[entry.index]["name"] as? String == entry.name, "\(entry.name)")

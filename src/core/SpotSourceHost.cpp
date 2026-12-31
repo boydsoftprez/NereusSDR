@@ -128,6 +128,8 @@
 // */
 //
 // Modification history (NereusSDR):
+//   2026-12-31  J.J. Boyd / KG4VCF  The HamDV map (R-DV-14). AI-assisted
+//                                    via Anthropic Claude Code.
 //   2026-10-03  J.J. Boyd / KG4VCF  Keep UTC handling compatible with Qt 6.4.
 //                                    AI tooling: OpenAI Codex.
 //   2026-09-26  J.J. Boyd / KG4VCF  Created (parity Task 19, R-IOS-25,
@@ -200,6 +202,8 @@
 #include "core/DxccColorProvider.h"
 #include "core/FreeDVReporterClient.h"
 #include "core/GreatCircle.h"
+#include "core/HamDvReporterBridge.h"
+#include "core/HamDvReporterClient.h"
 #include "models/FreeDVStationModel.h"
 #include "core/LogCategories.h"
 #include "core/PotaClient.h"
@@ -213,6 +217,8 @@
 #include "models/SpotModel.h"
 
 #include <QDateTime>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QTimeZone>
 #include <cmath>
 
@@ -224,6 +230,7 @@ const QString SpotSourceHost::kPota = QStringLiteral("pota");
 const QString SpotSourceHost::kFreedvReporter = QStringLiteral("freedvReporter");
 const QString SpotSourceHost::kPskReporter = QStringLiteral("pskReporter");
 const QString SpotSourceHost::kRoundtable = QStringLiteral("roundtable");
+const QString SpotSourceHost::kHamdv = QStringLiteral("hamdv");
 const QString SpotSourceHost::kWsjtx = QStringLiteral("wsjtx");
 const QString SpotSourceHost::kSpotCollector = QStringLiteral("spotCollector");
 
@@ -231,6 +238,7 @@ const QString SpotSourceHost::kOff = QStringLiteral("off");
 const QString SpotSourceHost::kConnecting = QStringLiteral("connecting");
 const QString SpotSourceHost::kConnected = QStringLiteral("connected");
 const QString SpotSourceHost::kError = QStringLiteral("error");
+const QString SpotSourceHost::kWaiting = QStringLiteral("waiting");
 
 namespace {
 
@@ -578,6 +586,15 @@ void SpotSourceHost::restoreAutoStart(Placement placement)
         }
     }
 
+    // The HamDV map (R-DV-14): off until the operator turns Auto-Start on.
+    if (station && m_hamdv && settingIsTrue(QStringLiteral("HamDvAutoStart"))) {
+        QString reason;
+        if (!startHamdv(&reason)) {
+            qCInfo(lcDsp) << "HamDV map auto-start skipped:" << reason;
+            m_hamdvBridge->stop(reason);
+        }
+    }
+
     // PSK Reporter: send-only.  Identity refreshed from User/* fall-
     // back chain.  2026-05-12 bench fix: if PskReporterAutoStart is
     // True, arm the 5-minute auto-send timer now: source-first port
@@ -856,6 +873,9 @@ SpotSourceHost::~SpotSourceHost()
     if (m_roundtableObserver != 0) {
         AppSettings::instance().removeWriteObserver(m_roundtableObserver);
     }
+    if (m_hamdvObserver != 0) {
+        AppSettings::instance().removeWriteObserver(m_hamdvObserver);
+    }
 }
 
 void SpotSourceHost::setRoundtableClient(RoundtableClient* client)
@@ -997,6 +1017,223 @@ void SpotSourceHost::applyRoundtableStationInfo()
     setSource(kRoundtable, kOff, reason);
 }
 
+// ── The HamDV map (R-DV-14, stationHamdvVersion 1) ───────────────────────
+
+void SpotSourceHost::setHamdv(HamDvReporterClient* client, HamDvReporterBridge* bridge)
+{
+    m_hamdv = client;
+    m_hamdvBridge = bridge;
+    if (client == nullptr || bridge == nullptr) {
+        return;
+    }
+    connect(bridge, &HamDvReporterBridge::stateChanged, this, &SpotSourceHost::emitHamdvChanged);
+    connect(client, &HamDvReporterClient::sent, this, &SpotSourceHost::addHamdvSent);
+    if (m_hamdvObserver == 0) {
+        // Whoever writes them, a window's Setup included: the choice and the
+        // message take effect at once, and a running connection signs on
+        // again when the callsign or grid square changes.
+        m_hamdvObserver = AppSettings::instance().addWriteObserver([this](const QString& key) {
+            static const QStringList kKeys{
+                QStringLiteral("HamDvAutoStart"), QStringLiteral("HamDvReporter/Message"),
+                QStringLiteral("FreeDvReporter/Callsign"),
+                QStringLiteral("FreeDvReporter/GridSquare"), QStringLiteral("User/Callsign"),
+                QStringLiteral("User/GridSquare"), QStringLiteral("StationCallsign")};
+            if (m_hamdvSettingsPending || !kKeys.contains(key)) {
+                return;
+            }
+            m_hamdvSettingsPending = true;
+            QMetaObject::invokeMethod(this, [this] {
+                m_hamdvSettingsPending = false;
+                readHamdvSettings();
+            }, Qt::QueuedConnection);
+        });
+    }
+    readHamdvSettings();
+}
+
+void SpotSourceHost::emitHamdvChanged()
+{
+    emit sourcesChanged();
+    emit sourceChanged(kHamdv);
+}
+
+void SpotSourceHost::readHamdvSettings()
+{
+    if (m_hamdv.isNull() || m_hamdvBridge.isNull()) {
+        return;
+    }
+    const bool autoStart = settingIsTrue(QStringLiteral("HamDvAutoStart"));
+    const QString message = HamDvReporterClient::cutMessage(
+        AppSettings::instance().value(QStringLiteral("HamDvReporter/Message")).toString());
+    if (autoStart != m_localHamdv.autoStart || message != m_localHamdv.message) {
+        m_localHamdv.autoStart = autoStart;
+        m_localHamdv.message = message;
+        m_hamdv->setMessage(message);
+        emitHamdvChanged();
+    }
+    if (m_hamdvBridge->isStarted()
+        && (freedvCallsign() != m_hamdvCallsign || freedvGridSquare() != m_hamdvGrid)) {
+        QString reason;
+        m_hamdvBridge->stop();
+        if (!startHamdv(&reason)) {
+            m_hamdvBridge->stop(reason);
+        }
+    }
+}
+
+bool SpotSourceHost::startHamdv(QString* reason)
+{
+    const auto refuse = [reason](const QString& why) {
+        if (reason != nullptr) {
+            *reason = why;
+        }
+        return false;
+    };
+    if (m_hamdv.isNull() || m_hamdvBridge.isNull()) {
+        return refuse(QStringLiteral("The Core does not run the HamDV map."));
+    }
+    const QString call = freedvCallsign();
+    const QString grid = freedvGridSquare();
+    if (call.isEmpty() || grid.isEmpty()) {
+        return refuse(QStringLiteral("Enter your callsign and grid square in Spot Hub first."));
+    }
+    if (m_hamdvBridge->isStarted()) {
+        return true;
+    }
+    m_hamdvCallsign = call;
+    m_hamdvGrid = grid;
+    m_hamdv->setIdentity(call, grid, m_localHamdv.message, reporterVersion());
+    m_hamdvBridge->start();
+    return true;
+}
+
+bool SpotSourceHost::stopHamdv(QString* reason)
+{
+    if (m_hamdvBridge.isNull()) {
+        if (reason != nullptr) {
+            *reason = QStringLiteral("The Core does not run the HamDV map.");
+        }
+        return false;
+    }
+    m_hamdvBridge->stop();
+    return true;
+}
+
+bool SpotSourceHost::setHamdvAutoStart(bool on, QString* reason)
+{
+    if (m_hamdv.isNull()) {
+        if (reason != nullptr) {
+            *reason = QStringLiteral("The Core does not run the HamDV map.");
+        }
+        return false;
+    }
+    auto& s = AppSettings::instance();
+    s.setValue(QStringLiteral("HamDvAutoStart"),
+               on ? QStringLiteral("True") : QStringLiteral("False"));
+    s.saveInBackground();
+    readHamdvSettings();
+    return true;
+}
+
+bool SpotSourceHost::setHamdvMessage(const QString& text, QString* reason)
+{
+    if (m_hamdv.isNull()) {
+        if (reason != nullptr) {
+            *reason = QStringLiteral("The Core does not run the HamDV map.");
+        }
+        return false;
+    }
+    auto& s = AppSettings::instance();
+    s.setValue(QStringLiteral("HamDvReporter/Message"), HamDvReporterClient::cutMessage(text));
+    s.saveInBackground();
+    readHamdvSettings();
+    return true;
+}
+
+void SpotSourceHost::addHamdvSent(const QString& text)
+{
+    QJsonArray log = QJsonDocument::fromJson(m_localHamdv.sentLog.toUtf8()).array();
+    log.prepend(QJsonObject{
+        {QStringLiteral("utc"), QDateTime::currentDateTimeUtc().toString(Qt::ISODate)},
+        {QStringLiteral("text"), text}});
+    while (log.size() > kHamdvSentLogMax) {
+        log.removeLast();
+    }
+    m_localHamdv.sentLog = QString::fromUtf8(QJsonDocument(log).toJson(QJsonDocument::Compact));
+    emitHamdvChanged();
+}
+
+QString SpotSourceHost::hamdvState() const
+{
+    if (forwardsStationSources()) {
+        return m_stationHamdv.state.isEmpty() ? kOff : m_stationHamdv.state;
+    }
+    switch (m_hamdvBridge ? m_hamdvBridge->state() : HamDvReporterBridge::State::Off) {
+    case HamDvReporterBridge::State::Waiting:    return kWaiting;
+    case HamDvReporterBridge::State::Connecting: return kConnecting;
+    case HamDvReporterBridge::State::Connected:  return kConnected;
+    case HamDvReporterBridge::State::Error:      return kError;
+    case HamDvReporterBridge::State::Off:        break;
+    }
+    return kOff;
+}
+
+QString SpotSourceHost::hamdvText() const
+{
+    const QString text = forwardsStationSources() ? m_stationHamdv.text
+        : m_hamdvBridge ? m_hamdvBridge->text() : QString();
+    return text.isEmpty() ? QStringLiteral("Stopped") : text;
+}
+
+bool SpotSourceHost::forwardHamdv(const QByteArray& verb, const QVariantMap& args)
+{
+    if (!m_forwarder) {
+        return false; // this window reports to the map itself
+    }
+    QString reason;
+    if (!m_hamdvForwarder) {
+        reason = QStringLiteral("Not connected to the Core, so the HamDV request was not sent.");
+    } else if (m_hamdvForwarder(verb, args, &reason)) {
+        return true;
+    }
+    emit sourceRefused(kHamdv, reason);
+    return true;
+}
+
+void SpotSourceHost::requestHamdvStart()
+{
+    QString reason;
+    if (!forwardHamdv("hamdv.start", {}) && !startHamdv(&reason)) {
+        emit sourceRefused(kHamdv, reason);
+    }
+}
+
+void SpotSourceHost::requestHamdvStop()
+{
+    QString reason;
+    if (!forwardHamdv("hamdv.stop", {}) && !stopHamdv(&reason)) {
+        emit sourceRefused(kHamdv, reason);
+    }
+}
+
+void SpotSourceHost::requestHamdvAutoStart(bool on)
+{
+    QString reason;
+    if (!forwardHamdv("hamdv.setAutoStart", {{QStringLiteral("on"), on}})
+        && !setHamdvAutoStart(on, &reason)) {
+        emit sourceRefused(kHamdv, reason);
+    }
+}
+
+void SpotSourceHost::requestHamdvMessage(const QString& text)
+{
+    QString reason;
+    if (!forwardHamdv("hamdv.setMessage", {{QStringLiteral("text"), text}})
+        && !setHamdvMessage(text, &reason)) {
+        emit sourceRefused(kHamdv, reason);
+    }
+}
+
 bool SpotSourceHost::freedvReporterHidden() const
 {
     return forwardsStationSources() ? m_stationFreedvHidden : m_freedvHidden;
@@ -1004,6 +1241,9 @@ bool SpotSourceHost::freedvReporterHidden() const
 
 QString SpotSourceHost::state(const QString& source) const
 {
+    if (source == kHamdv) {
+        return hamdvState();
+    }
     const bool station = forwardsStationSources() && isStationSource(source);
     const auto& table = station ? m_station : m_local;
     const auto it = table.constFind(source);
@@ -1012,6 +1252,9 @@ QString SpotSourceHost::state(const QString& source) const
 
 QString SpotSourceHost::text(const QString& source) const
 {
+    if (source == kHamdv) {
+        return hamdvText();
+    }
     const bool station = forwardsStationSources() && isStationSource(source);
     const auto& table = station ? m_station : m_local;
     return table.value(source).text;
@@ -1020,6 +1263,9 @@ QString SpotSourceHost::text(const QString& source) const
 bool SpotSourceHost::isRunning(const QString& source) const
 {
     const QString s = state(source);
+    if (source == kHamdv) {
+        return s != kOff;
+    }
     return s == kConnected || s == kConnecting;
 }
 
@@ -1042,6 +1288,30 @@ bool SpotSourceHost::applyStationValue(const QByteArray& propertyName, const QVa
             m_stationFreedvHidden = value.toBool();
             emit sourcesChanged();
             emit sourceChanged(kFreedvReporter);
+        }
+        return true;
+    }
+    if (propertyName.startsWith("hamdv")) {
+        HamdvValues next = m_stationHamdv;
+        if (propertyName == "hamdvAutoStart") {
+            if (value.typeId() != QMetaType::Bool) {
+                return false;
+            }
+            next.autoStart = value.toBool();
+        } else {
+            QString* const field = propertyName == "hamdvState" ? &next.state
+                : propertyName == "hamdvText"                   ? &next.text
+                : propertyName == "hamdvMessage"                ? &next.message
+                : propertyName == "hamdvSentLog"                ? &next.sentLog
+                                                                : nullptr;
+            if (field == nullptr || value.typeId() != QMetaType::QString) {
+                return false;
+            }
+            *field = value.toString();
+        }
+        if (next != m_stationHamdv) {
+            m_stationHamdv = next;
+            emitHamdvChanged();
         }
         return true;
     }
@@ -1068,6 +1338,10 @@ bool SpotSourceHost::applyStationValue(const QByteArray& propertyName, const QVa
 
 void SpotSourceHost::clearStationValues()
 {
+    if (m_stationHamdv != HamdvValues{}) {
+        m_stationHamdv = {};
+        emitHamdvChanged();
+    }
     if (m_station.isEmpty() && !m_stationFreedvHidden) {
         return;
     }
@@ -1098,6 +1372,11 @@ void SpotSourceHost::reportStationRefusal(const QString& source, const QString& 
 void SpotSourceHost::setFreedvForwarder(FreedvForwarder forwarder)
 {
     m_freedvForwarder = std::move(forwarder);
+}
+
+void SpotSourceHost::setHamdvForwarder(FreedvForwarder forwarder)
+{
+    m_hamdvForwarder = std::move(forwarder);
 }
 
 // ── The Spot Hub's buttons ───────────────────────────────────────────────

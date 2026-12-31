@@ -690,6 +690,11 @@
             "value": 2
         },
         {
+            "kind": "i64",
+            "name": "stationHamdvVersion",
+            "value": 1
+        },
+        {
             "kind": "utf8",
             "name": "coreBuildInfo",
             "value": "{\"productVersion\":\"0.5.2\",\"sourceTag\":\"link-surface@fixture\"}"
@@ -4034,6 +4039,48 @@
             "capabilityVersion": 1,
             "minMinor": 11,
             "verb": "freedv.setHidden"
+        },
+        {
+            "arguments": [
+            ],
+            "capability": "stationHamdvVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "hamdv.start"
+        },
+        {
+            "arguments": [
+            ],
+            "capability": "stationHamdvVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "hamdv.stop"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "bool",
+                    "name": "on",
+                    "optional": false
+                }
+            ],
+            "capability": "stationHamdvVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "hamdv.setAutoStart"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "text",
+                    "optional": false
+                }
+            ],
+            "capability": "stationHamdvVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "hamdv.setMessage"
         },
         {
             "arguments": [
@@ -9601,6 +9648,36 @@
                     "kind": "utf8",
                     "name": "roundtableText",
                     "ordinal": 12
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "hamdvState",
+                    "ordinal": 13
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "hamdvText",
+                    "ordinal": 14
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "bool",
+                    "name": "hamdvAutoStart",
+                    "ordinal": 15
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "hamdvMessage",
+                    "ordinal": 16
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "hamdvSentLog",
+                    "ordinal": 17
                 }
             ]
         },
@@ -11706,6 +11783,7 @@
             "Pota",
             "PskReporter",
             "FreeDv",
+            "HamDv",
             "Roundtable",
             "User/",
             "Notch",

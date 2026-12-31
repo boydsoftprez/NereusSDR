@@ -900,7 +900,10 @@ std::optional<QList<QByteArray>> liveSessionWire(
                                   // Roundtable plan Task 11:
                                   // stationRoundtableVersion and
                                   // `roundtable`.
-                                  {"roundtable", 2}})));
+                                  {"roundtable", 2},
+                                  // R-DV-14: stationHamdvVersion and
+                                  // spotSources' hamdv properties.
+                                  {"hamdv", 1}})));
     clientEnd->sendText(SessionMessages::encode(SessionMessages::authRequest({}, block)));
 
     // The loopback delivers on later event-loop turns, as a socket would.
@@ -1043,6 +1046,8 @@ QJsonArray captureCapabilities()
     caps.outputPinsVersion = 1;
     // Sent to a paired device that declared logbook 2.
     caps.logbookVersion = 2;
+    // Sent to a peer that declared hamdv.
+    caps.stationHamdvVersion = 1;
     caps.nnrLoadWarningVersion = 1;
     // NSDC v2: sent to a peer that declared displayCodec 2.
     caps.displayCodecVersion = 2;

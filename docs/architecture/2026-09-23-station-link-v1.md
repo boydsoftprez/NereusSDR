@@ -1225,6 +1225,15 @@ verb, no `Roundtable/` setting (section 8) and no `roundtableState` or
 `roundtableText` on `spotSources`. The station does not declare it; the
 desktop's remote window does.
 
+**`hamdv` 1** (R-DV-14): the client shows the Core's reports to the HamDV
+map. A peer at agreed minor 11 that declares it is sent
+`stationHamdvVersion` (section 6.3) and `spotSources`' five `hamdv`
+properties (section 7.1), and may send the `hamdv.*` verbs (section 9.1). A
+peer that does not declare it sees exactly the wire it was built for: no
+entry, no property, no `HamDv` setting (section 8), and the verbs are refused
+"Update this app to use HamDV.". The station does not declare it; the
+desktop's remote window does.
+
 **`sessionHolder` 1** (iPhone app plan Task 71; the several-devices
 design, ruling 10.1): the Core admits up to four devices at once (section
 5.1). A client declares it only together with `deviceAuth` 1 or later, and
@@ -1444,6 +1453,7 @@ table.
 | `outputPinsVersion` | 1 |
 | `rxPluginsVersion` | 1 |
 | `logbookVersion` | 2 |
+| `stationHamdvVersion` | 1 |
 
 <!-- /surface -->
 
@@ -2465,6 +2475,13 @@ When a feature is off, its version is 0:
   `logbook.exchange.v2` (section 9.1). The session protocol minor did not
   change. With no entry a device shares contacts through
   `logbook.exchange.v1`, which adds contacts and never changes one.
+- `stationHamdvVersion`: optional, sent at 1 only at agreed minor 11 to a
+  peer whose hello declared `hamdv` 1, on a Core that runs its own radio. It
+  follows `logbookVersion` (or the last entry before it when that is absent)
+  and comes immediately before `coreBuildInfo`. At 1 the Core reports to the
+  HamDV map: it sends `spotSources`' `hamdv` properties (section 7.1) and
+  takes the `hamdv.*` verbs (section 9.1). Against a Core that sends no entry
+  a window says "Update the Core to use HamDV.".
 
 - `mediaTunnelVersion` (Task 29 step 2b): 1 when media is on, after every
   previously emitted minor-11 entry (including conditional transmit
@@ -2878,7 +2895,8 @@ declared `hfAutoControl`;
 media is available and the Core's `RemoteDisplayCodecV2` setting is on;
 `stationRoundtableVersion` only for a peer that declared `roundtable` on a
 Core that runs Roundtable; `logbookVersion` only for a paired device that
-declared `logbook` 2. A
+declared `logbook` 2; `stationHamdvVersion` only for a peer that declared
+`hamdv`. A
 client ignores a capability it does not know
 (`StationCapabilities::fromUpdates`).
 
@@ -3105,7 +3123,8 @@ older window sees only the values it was built for.
 | 136 | `outputPinsVersion` | `i64` |
 | 137 | `rxPluginsVersion` | `i64` |
 | 138 | `logbookVersion` | `i64` |
-| 139 | `coreBuildInfo` | `utf8` |
+| 139 | `stationHamdvVersion` | `i64` |
+| 140 | `coreBuildInfo` | `utf8` |
 
 <!-- /surface -->
 
@@ -3752,7 +3771,7 @@ resume below 250 ms remains independent of warning presentation.
 | 177 | `digitalVoiceNotice` | `utf8` | outbound |  |
 | 178 | `mondrianLite` | `bool` | outbound |  |
 
-**SpotSourceHost** (13 properties)
+**SpotSourceHost** (18 properties)
 
 | Ordinal | Property | Wire kind | Direction | Enum values |
 | --- | --- | --- | --- | --- |
@@ -3769,6 +3788,11 @@ resume below 250 ms remains independent of warning presentation.
 | 10 | `freedvReporterHidden` | `bool` | outbound |  |
 | 11 | `roundtableState` | `utf8` | outbound |  |
 | 12 | `roundtableText` | `utf8` | outbound |  |
+| 13 | `hamdvState` | `utf8` | outbound |  |
+| 14 | `hamdvText` | `utf8` | outbound |  |
+| 15 | `hamdvAutoStart` | `bool` | outbound |  |
+| 16 | `hamdvMessage` | `utf8` | outbound |  |
+| 17 | `hamdvSentLog` | `utf8` | outbound |  |
 
 **StationCatModel** (7 properties)
 
@@ -4339,7 +4363,19 @@ Notes on the keys:
   Spot Hub FreeDV row show them. These three are sent after
   `pskReporterText`, so an older peer's property ordinals are unchanged,
   and are sent to every peer that gets `spotSources`; one that does not
-  know them ignores them.
+  know them ignores them. With `stationHamdvVersion` 1 the HamDV map comes
+  last, after Roundtable's two, and only to a peer that declared `hamdv` 1.
+  `hamdvState` is `off`, `waiting` (started, with no radio connected or no
+  slice in NORA V2, PACE V1 or MONDRIAN), `connecting`, `connected` or
+  `error`. `hamdvText` always says it in words a window shows as they are:
+  "Stopped", or the reason the Core's own start was skipped; "Waiting for a
+  slice in NORA V2, PACE V1 or MONDRIAN" or "Waiting for the radio to
+  connect"; "Connecting", or "Lost the connection. Trying again in N s.";
+  "Connected"; or why it failed. `hamdvAutoStart` (bool) and `hamdvMessage`
+  are the two settings. `hamdvSentLog` is a JSON array of what was sent,
+  newest first and at most 20: `utc` (ISO 8601, ending in Z) and `text`. A
+  station heard is one entry for as long as it is heard, though it is
+  reported every second.
 - **`ioBoard` `outputs`.** The HL2 I/O board's output pins, one bit per
   output (o0 in bit 0), as the Core last read them back from the board's
   output register (169 at 0x1d on I2C bus 1): after `setIoBoardOutput`,
@@ -6769,6 +6805,7 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
 | 2. prefix | `Pota` | station |
 | 2. prefix | `PskReporter` | station |
 | 2. prefix | `FreeDv` | station |
+| 2. prefix | `HamDv` | station |
 | 2. prefix | `Roundtable` | station |
 | 2. prefix | `User/` | station |
 | 2. prefix | `Notch` | station |
@@ -6869,6 +6906,12 @@ Roundtable.", and they change only through the `roundtable.*` verbs
 `Hidden` key is missing stays hidden; only `Hidden` `"False"` takes it
 live. A peer that did not declare `roundtable` 1 is sent no `Roundtable/`
 key, in its settings snapshot or as a change.
+
+The HamDV map's settings are the Core's, by the prefix `HamDv`:
+`HamDvAutoStart` (`"False"` when not set) and `HamDvReporter/Message`. A
+write of either takes effect at once, as do the callsign and grid square,
+which are FreeDV Reporter's: a running connection signs on again. A peer that
+did not declare `hamdv` 1 is sent neither.
 
 ### 8.1 Snapshot and write-through
 
@@ -7322,6 +7365,10 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
 | `freedv.setMessage` | `text` utf8 | `stationFreedvVersion` | 1 | 11 |
 | `freedv.sendQsy` | `callsign` utf8, `frequencyHz` i64 | `stationFreedvVersion` | 1 | 11 |
 | `freedv.setHidden` | `on` bool | `stationFreedvVersion` | 1 | 11 |
+| `hamdv.start` | none | `stationHamdvVersion` | 1 | 11 |
+| `hamdv.stop` | none | `stationHamdvVersion` | 1 | 11 |
+| `hamdv.setAutoStart` | `on` bool | `stationHamdvVersion` | 1 | 11 |
+| `hamdv.setMessage` | `text` utf8 | `stationHamdvVersion` | 1 | 11 |
 | `support.collect` | none | `supportBundleVersion` | 1 | 11 |
 | `support.setLogCategories` | `categories` utf8 | `supportBundleVersion` | 1 | 11 |
 | `nnr.setDiagnostics` | `sliceId` i64, `testMode` i64, `outputMode` i64 | `nnrVersion` | 1 | 5 |
@@ -8565,6 +8612,18 @@ These command groups need a sentence beyond the table:
   shared setting. A session ending ends the turn button it was holding.
   The arguments and reasons are in
   [remote rotor control version 1](2026-10-07-remote-rotor-control-v1.md).
+- **The Core's reports to the HamDV map** (R-DV-14, `stationHamdvVersion` 1),
+  from a peer at agreed minor 11 that declared `hamdv` 1 (otherwise "Update
+  this app to use HamDV."). `hamdv.start` and `hamdv.stop` start and stop
+  them; the Core connects only while a radio is connected and a slice is in
+  NORA V2, PACE V1 or MONDRIAN, and reports the first such slice made.
+  `hamdv.setAutoStart` (`on` bool) and `hamdv.setMessage` (`text` utf8, one
+  line, cut at 100 characters; empty clears it) save the setting. Starting
+  what runs and stopping what does not change nothing. None touches the
+  radio, so each is answered on and off the air. Refusals: "Enter your
+  callsign and grid square in Spot Hub first." (`hamdv.start`), "The Core
+  does not run the HamDV map." and "The Core could not read this request.".
+  `spots.connect` does not know the map.
 - **Frequency Roundtable** (`stationRoundtableVersion` 2). A peer declaring
   `roundtable` 2 receives the version 2 capability; version 1 peers retain
   their existing capability and records. `roundtable.readAt` selects an

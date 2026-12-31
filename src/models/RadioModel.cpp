@@ -20,6 +20,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31 - wireHamDvReporter: what the HamDV map is told
+//                (R-DV-14). J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-12-31 - coreOffersMode, and which MONDRIAN model a slice runs
 //                (R-DV-10, R-DV-17). J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
@@ -2358,6 +2361,8 @@ mw0lge@grange-lane.co.uk
 #include "core/SpotCollectorClient.h"
 #include "core/PotaClient.h"
 #include "core/FreeDVReporterClient.h"
+#include "core/HamDvReporterBridge.h"
+#include "core/HamDvReporterClient.h"
 #include "core/FreeDVRadeReporterBridge.h"
 #include "core/PskReporterClient.h"
 #include "core/SpotSourceHost.h"
@@ -5668,6 +5673,22 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
             }
             return outcome.sent;
         });
+        // R-DV-14 (stationHamdvVersion 1): so are the HamDV map's.
+        m_spotSourceHost->setHamdvForwarder(
+            [this](const QByteArray& verb, const QVariantMap& args, QString* reason) {
+            if (m_station == nullptr) {
+                if (reason != nullptr) {
+                    *reason = QStringLiteral("Not connected to the Core, so the HamDV request "
+                                             "was not sent.");
+                }
+                return false;
+            }
+            const IStationLink::CommandOutcome outcome = m_station->requestHamdv(verb, args);
+            if (!outcome.sent && reason != nullptr) {
+                *reason = outcome.reason;
+            }
+            return outcome.sent;
+        });
         // The Core computes distance and heading from its own grid; a
         // remote window keeps what the Core's stream says (B7.3).
         m_freeDvStationModel->setComputesDistance(false);
@@ -5691,6 +5712,7 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     // window; SpotSourceHost starts it from the Roundtable/* settings.
     if (m_role == Role::Local) {
         wireRoundtable();
+        wireHamDvReporter();
     }
 
     // ── Phase 3R-bridge: RADE Path B (sync-only) rx_report upload ─────────
@@ -7262,6 +7284,65 @@ static QString roundtableModeOf(DSPMode mode)
         break;
     }
     return {};
+}
+
+// R-DV-14: the HamDV map's reports. They only look at what the slices and the
+// key already announce; nothing here is asked before the station transmits.
+void RadioModel::wireHamDvReporter()
+{
+    m_hamDvReporter = std::make_unique<HamDvReporterClient>();
+    const auto look = [this]() {
+        HamDvReporterBridge::Station station;
+        station.radioConnected = isConnected();
+        station.transmitting = isTransmitting();
+        // The first one made (m_slices is in creation order).
+        for (const SliceModel* slice : m_slices) {
+            if (slice == nullptr || !isNeuralVoiceDspMode(slice->dspMode())) {
+                continue;
+            }
+            const int id = slice->sliceIndex();
+            // Playing the past, a slice is still where it was live.
+            const std::optional<qint64> liveHz = m_recordingService
+                ? m_recordingService->rewoundLiveFrequencyHz(id) : std::nullopt;
+            station.sliceId = id;
+            station.hz = static_cast<quint64>(liveHz.value_or(std::llround(slice->frequency())));
+            station.mode = digitalVoiceWireName(slice->dspMode());
+            station.sliceTransmitting = station.transmitting && slice == txBoundSlice();
+            station.live = !liveHz.has_value();
+            station.synced = m_radeSyncedSlices.value(id, false);
+            station.callsign = slice->lastRadeRxCallsign();
+            break;
+        }
+        return station;
+    };
+    m_hamDvBridge = std::make_unique<HamDvReporterBridge>(m_hamDvReporter.get(), look);
+    m_spotSourceHost->setHamdv(m_hamDvReporter.get(), m_hamDvBridge.get());
+
+    HamDvReporterBridge* const bridge = m_hamDvBridge.get();
+    const auto watch = [bridge](SliceModel* slice) {
+        if (slice == nullptr) {
+            return;
+        }
+        connect(slice, &SliceModel::frequencyChanged, bridge, &HamDvReporterBridge::refreshSoon,
+                Qt::UniqueConnection);
+        connect(slice, &SliceModel::dspModeChanged, bridge, &HamDvReporterBridge::refreshSoon,
+                Qt::UniqueConnection);
+    };
+    for (SliceModel* slice : slices()) {
+        watch(slice);
+    }
+    connect(this, &RadioModel::sliceAdded, bridge, [this, bridge, watch](int) {
+        for (SliceModel* slice : slices()) {
+            watch(slice);
+        }
+        bridge->refreshSoon();
+    });
+    connect(this, &RadioModel::sliceRemoved, bridge, &HamDvReporterBridge::refreshSoon);
+    connect(this, &RadioModel::connectionStateChanged, bridge, &HamDvReporterBridge::refreshSoon);
+    connect(this, &RadioModel::transmittingChanged, bridge, &HamDvReporterBridge::refreshSoon);
+    // Both edges, so a short gap between two signals is seen.
+    connect(this, &RadioModel::radeSyncChanged, bridge, [bridge](int, bool) { bridge->refresh(); });
+    connect(this, &RadioModel::radeSnrChanged, bridge, &HamDvReporterBridge::onSnr);
 }
 
 void RadioModel::wireRoundtable()

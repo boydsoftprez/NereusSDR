@@ -758,6 +758,10 @@ QList<MirrorUpdate> StationCapabilities::toUpdates() const
     if (logbookVersion > 0) {
         updates.append(intEntry("logbookVersion", logbookVersion));
     }
+    // R-DV-14: only for a peer that declared hamdv.
+    if (stationHamdvVersion > 0) {
+        updates.append(intEntry("stationHamdvVersion", stationHamdvVersion));
+    }
     if (coreBuildInfo) {
         const QByteArray json = coreBuildInfo->toJson();
         if (!json.isEmpty()) updates.append(stringEntry("coreBuildInfo", QString::fromUtf8(json)));
@@ -799,6 +803,7 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
     int stationRoundtableEntries = 0;
     int bandStackEntries = 0;
     int logbookEntries = 0;
+    int hamdvEntries = 0;
     int recordingsEntries = 0;
     int zeroBeatEntries = 0;
     int rxPluginsEntries = 0;
@@ -855,6 +860,10 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
         } else if (u.name == "logbookVersion") {
             const qlonglong version = u.value.typeId() == QMetaType::LongLong ? u.value.toLongLong() : 0;
             caps.logbookVersion = ++logbookEntries == 1 && u.ordinal == 0 && u.kind == MirrorWireKind::Int64
+                && version > 0 && version <= 65535 ? static_cast<int>(version) : 0;
+        } else if (u.name == "stationHamdvVersion") {
+            const qlonglong version = u.value.typeId() == QMetaType::LongLong ? u.value.toLongLong() : 0;
+            caps.stationHamdvVersion = ++hamdvEntries == 1 && u.ordinal == 0 && u.kind == MirrorWireKind::Int64
                 && version > 0 && version <= 65535 ? static_cast<int>(version) : 0;
         } else if (u.name == "nnrLoadWarningVersion") {
             if (++nnrLoadWarningEntries == 1 && u.ordinal == 0

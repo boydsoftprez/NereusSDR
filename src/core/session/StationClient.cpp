@@ -1161,6 +1161,9 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     // `roundtable` object, its room streams and the roundtable.* verbs;
     // stationRoundtableVersion 1).
     m_declaredFeatures.insert(QByteArrayLiteral("roundtable"), 2);
+    // R-DV-14: this window shows the Core's reports to the HamDV map
+    // (stationHamdvVersion 1).
+    m_declaredFeatures.insert(QByteArrayLiteral("hamdv"), 1);
     // Band stack plan Task 4: this window shows the Core's band stack (the
     // `bandStack` object and the bandStack.* verbs; bandStackVersion 1).
     m_declaredFeatures.insert(QByteArrayLiteral("bandStack"), 1);
@@ -6643,6 +6646,9 @@ StationClient::CommandOutcome StationClient::sendCommand(const QByteArray& verb,
     if (verb.startsWith("freedv.")) {
         pending.spotSource = SpotSourceHost::kFreedvReporter;
     }
+    if (verb.startsWith("hamdv.")) {
+        pending.spotSource = SpotSourceHost::kHamdv;
+    }
     if ((verb == "requestStreamCtunPinned" || verb == "requestStreamCentre")
         && !m_radioModel.isNull()) {
         if (SliceModel* slice = m_radioModel->sliceById(sliceId)) {
@@ -7525,6 +7531,30 @@ StationClient::CommandOutcome StationClient::requestFreedv(const QByteArray& ver
         return {false, QStringLiteral("This app does not know that FreeDV Reporter request.")};
     }
     return sendCommand(verb, -1, arguments, QStringLiteral("the FreeDV Reporter request"));
+}
+
+bool StationClient::stationHamdvAvailable() const
+{
+    return spotSourcesAvailable() && m_capabilities.stationHamdvVersion >= 1;
+}
+
+StationClient::CommandOutcome StationClient::requestHamdv(const QByteArray& verb,
+                                                          const QVariantMap& args)
+{
+    if (!stationHamdvAvailable()) {
+        return {false, stationLinkReady() ? stationHamdvUnavailableReason()
+                                          : QStringLiteral("Not connected to the Core, so the "
+                                                           "HamDV request was not sent.")};
+    }
+    QList<MirrorUpdate> arguments;
+    if (verb == "hamdv.setAutoStart") {
+        arguments.append(boolArgument("on", args.value(QStringLiteral("on")).toBool()));
+    } else if (verb == "hamdv.setMessage") {
+        arguments.append(stringArgument("text", args.value(QStringLiteral("text")).toString()));
+    } else if (verb != "hamdv.start" && verb != "hamdv.stop") {
+        return {false, QStringLiteral("This app does not know that HamDV request.")};
+    }
+    return sendCommand(verb, -1, arguments, QStringLiteral("the HamDV request"));
 }
 
 bool StationClient::txModMonitorAvailable() const
@@ -9759,7 +9789,7 @@ void StationClient::handleCommandResult(const SessionMessage& message)
     // Parity Task 19: a spot source's refusal is shown on its Spot Hub tab;
     // a record subscription's is only logged (the window asks by itself).
     const bool spotRequest = pending.verb.startsWith("spots.")
-        || pending.verb.startsWith("freedv.");
+        || pending.verb.startsWith("freedv.") || pending.verb.startsWith("hamdv.");
     // Parity Task 21: a radio request's refusal is shown on This Core.
     const bool radioRequest = pending.verb == "station.selectRadio"
         || pending.verb == "station.rescanRadios" || pending.verb == "station.setRadioModel"

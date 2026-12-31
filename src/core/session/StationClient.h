@@ -1715,6 +1715,10 @@ public:
     /// Verbs freedv.setMessage, freedv.sendQsy and freedv.setHidden; a
     /// refusal is shown as the Core's other refusals are.
     CommandOutcome requestFreedv(const QByteArray& verb, const QVariantMap& args) override;
+    /// R-DV-14: spotSourcesAvailable() and stationHamdvVersion at least 1.
+    bool stationHamdvAvailable() const override;
+    /// Verbs hamdv.*; a refusal goes to the spot source host.
+    CommandOutcome requestHamdv(const QByteArray& verb, const QVariantMap& args) override;
     /// Parity Task 22 (R-R3-49): minor 11 and supportBundleVersion at least
     /// 1 on a ready session.
     bool supportBundleAvailable() const override;

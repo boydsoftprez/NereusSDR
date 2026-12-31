@@ -1686,6 +1686,12 @@ bool isRoundtableSettingsKey(const QString& key)
     return key.startsWith(QLatin1String("Roundtable/"), Qt::CaseInsensitive);
 }
 
+// R-DV-14: the Core's HamDV settings, sent only to a peer that declared hamdv.
+bool isHamdvSettingsKey(const QString& key)
+{
+    return key.startsWith(QLatin1String("HamDv"), Qt::CaseInsensitive);
+}
+
 bool isRoundtableStream(const QString& stream)
 {
     return stream == QLatin1String(RoundtableModel::kRoomsStream)
@@ -2039,6 +2045,12 @@ constexpr PeerOnlyProperty kPeerOnlyProperties[] = {
     // peer that gets Roundtable (StationServer::peerGetsRoundtable).
     {"SpotSourceHost", "spotSources", false, "roundtableState", "roundtable"},
     {"SpotSourceHost", "spotSources", false, "roundtableText", "roundtable"},
+    // R-DV-14 (stationHamdvVersion 1): the HamDV map.
+    {"SpotSourceHost", "spotSources", false, "hamdvState", "hamdv"},
+    {"SpotSourceHost", "spotSources", false, "hamdvText", "hamdv"},
+    {"SpotSourceHost", "spotSources", false, "hamdvAutoStart", "hamdv"},
+    {"SpotSourceHost", "spotSources", false, "hamdvMessage", "hamdv"},
+    {"SpotSourceHost", "spotSources", false, "hamdvSentLog", "hamdv"},
     // CW transmit (R-CW-03, R-CW-48): the CW settings (transmitSettingsVersion
     // 16), so an older app's transmit schema, snapshot and deltas keep their
     // bytes.
@@ -7193,6 +7205,14 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
                     : QStringLiteral("This Core cannot share Roundtable with this app."), {}));
             break;
         }
+        // R-DV-14: the hamdv.* verbs, for a peer that declared hamdv.
+        if (message.commandVerb.startsWith("hamdv.")
+            && !peerGetsFeatureProperties(transport, QByteArrayLiteral("hamdv"))) {
+            send(transport, SessionMessages::commandResult(
+                message.commandVerb, message.commandId, false,
+                QStringLiteral("Update this app to use HamDV."), {}));
+            break;
+        }
         if (message.commandVerb == "notifyStationSpotClick"
             && (it->agreedMinor < kRadioIdentitySessionProtocolMinor || stationTciVersion() < 3)) {
             send(transport, SessionMessages::commandResult(
@@ -9394,10 +9414,14 @@ bool StationServer::sendCapabilitiesAndSettingsSnapshot(SessionTransport* transp
     QList<MirrorUpdate> entries;
     entries.reserve(snapshot.size());
     const bool roundtableSettings = peerGetsRoundtable(transport);
+    const bool hamdvSettings = peerGetsFeatureProperties(transport, QByteArrayLiteral("hamdv"));
     for (auto it = snapshot.cbegin(); it != snapshot.cend(); ++it) {
         // Roundtable plan Task 11: the Roundtable/ keys only to a peer
         // that gets Roundtable.
         if (!roundtableSettings && isRoundtableSettingsKey(it.key())) {
+            continue;
+        }
+        if (!hamdvSettings && isHamdvSettingsKey(it.key())) {
             continue;
         }
         entries.append(
@@ -11173,6 +11197,11 @@ void StationServer::sendToPeer(SessionTransport* transport, const SessionMessage
     if (message.kind == SessionMessageKind::SettingsValue
         && isRoundtableSettingsKey(QString::fromUtf8(message.objectKey))
         && !peerGetsRoundtable(transport)) {
+        return;
+    }
+    if (message.kind == SessionMessageKind::SettingsValue
+        && isHamdvSettingsKey(QString::fromUtf8(message.objectKey))
+        && !peerGetsFeatureProperties(transport, QByteArrayLiteral("hamdv"))) {
         return;
     }
     switch (message.kind) {
@@ -16660,6 +16689,9 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
                 caps.waveNodeUsbVersion = meter && meter->available(false) ? 1 : 0;
             }
             caps.logbookVersion = peerGetsLogbook(transport) ? LogbookFacade::kVersion : 0;
+            caps.stationHamdvVersion =
+                peerGetsFeatureProperties(transport, QByteArrayLiteral("hamdv"))
+                    && recordStreamVersion() >= 1 && m_radioModel->hamDvReporter() != nullptr ? 1 : 0;
             caps.nnrLoadWarningVersion =
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("nnrLoadWarning")) ? 1 : 0;
             // Display codec v2 (NSDC v2): for a minor-11 peer that declared

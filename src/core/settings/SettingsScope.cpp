@@ -511,6 +511,9 @@ const Rule kPrefixes[] = {
     { "Pota", SettingsScope::Station },
     { "PskReporter", SettingsScope::Station },
     { "FreeDv", SettingsScope::Station }, // FreeDvReporter/* and FreeDvSpot*
+    // R-DV-14: the Core reports to the HamDV map (HamDvAutoStart and
+    // HamDvReporter/Message).
+    { "HamDv", SettingsScope::Station },
     // Roundtable plan Task 11 (design 10.1, 10.3): the Core runs Roundtable
     // and keeps its settings (Roundtable/AutoStart, AwayChoice,
     // HighlightMentions, Callsign, GridSquare, FirstRunAnswer, Hidden,

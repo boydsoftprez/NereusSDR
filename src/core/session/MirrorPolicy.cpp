@@ -1220,6 +1220,13 @@ const MirrorPolicy::Entry kEntries[] = {
     // peer that declared roundtable 1 (StationServer kPeerOnlyProperties).
     { "SpotSourceHost", "roundtableState", MirrorDirection::Outbound },
     { "SpotSourceHost", "roundtableText", MirrorDirection::Outbound },
+    // R-DV-14 (stationHamdvVersion 1): the HamDV map, only to a peer that
+    // declared hamdv; changed only through the hamdv.* verbs.
+    { "SpotSourceHost", "hamdvState", MirrorDirection::Outbound },
+    { "SpotSourceHost", "hamdvText", MirrorDirection::Outbound },
+    { "SpotSourceHost", "hamdvAutoStart", MirrorDirection::Outbound },
+    { "SpotSourceHost", "hamdvMessage", MirrorDirection::Outbound },
+    { "SpotSourceHost", "hamdvSentLog", MirrorDirection::Outbound },
 
     // iPhone app Task 71 (R-IOS-02, sessionHolderVersion 1): who is on the
     // Core, read-only. It changes only as devices come, go, go away and act.

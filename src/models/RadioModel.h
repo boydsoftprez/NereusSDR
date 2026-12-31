@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31 - what the HamDV map is told
+//                (R-DV-14). J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-12-31 - coreOffersMode: the modes the Core lists (R-DV-10).
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-31 - NORA V2, PACE V1 and MONDRIAN transmit: one encoder thread,
@@ -1311,6 +1314,8 @@ class WsjtxClient;
 class SpotCollectorClient;
 class PotaClient;
 class FreeDVReporterClient;
+class HamDvReporterBridge;
+class HamDvReporterClient;
 class FreeDVRadeReporterBridge;
 class PskReporterClient;
 class SpotSourceHost;
@@ -4457,6 +4462,11 @@ public:
     PotaClient*           pota()                const { return m_pota.get(); }
     FreeDVReporterClient* freeDvReporter()      const { return m_freeDvReporter.get(); }
     PskReporterClient*    pskReporter()         const { return m_pskReporter.get(); }
+    // R-DV-14: the HamDV map's client and what drives it, on a model that
+    // runs its own radio (a Core, an Everything desktop); null in a remote
+    // window, which opens no connection of its own.
+    HamDvReporterClient*  hamDvReporter()       const { return m_hamDvReporter.get(); }
+    HamDvReporterBridge*  hamDvReporterBridge() const { return m_hamDvBridge.get(); }
     // Parity Task 19 (R-IOS-25): the spot sources' starts and stops.
     SpotSourceHost*       spotSourceHost()      const { return m_spotSourceHost.get(); }
     // Roundtable plan Task 10 (R-RT-12): the Core's Roundtable connection
@@ -10563,6 +10573,11 @@ private:
     // 1971-1996 [@77e793a]. Path A (callsign-decoded via EOO) is
     // separately driven by RadioModel::onRadeTextDecoded.
     std::unique_ptr<FreeDVRadeReporterBridge> m_radeReporterBridge;
+    // R-DV-14: the reports to the HamDV map (Role::Local only), started and
+    // stopped through m_spotSourceHost.
+    std::unique_ptr<HamDvReporterClient> m_hamDvReporter;
+    std::unique_ptr<HamDvReporterBridge> m_hamDvBridge;
+    void wireHamDvReporter();
 
     // Monotonic index passed to SpotModel::applySpotStatus on every adapter
     // dispatch. Increments once per emitted spot regardless of source.

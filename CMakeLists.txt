@@ -1377,6 +1377,10 @@ set(CORE_SOURCES
     src/core/DxClusterClient.cpp
     src/core/WsjtxClient.cpp
     src/core/FreeDVReporterClient.cpp
+    # R-DV-14: the reports to the HamDV map.
+    src/core/SocketIoReporter.cpp
+    src/core/HamDvReporterClient.cpp
+    src/core/HamDvReporterBridge.cpp
     src/core/FreeDVRadeReporterBridge.cpp
     src/core/PskReporterClient.cpp
     # Roundtable plan Task 10 (R-RT-1, R-RT-6, R-RT-12 to R-RT-14): the

@@ -420,12 +420,18 @@ private slots:
 
     // ── Roundtable (Roundtable plan Task 10) ────────────────────────────
 
-    void roundtablesPropertiesComeLast()
+    void newerPropertiesComeLast()
     {
-        // No older peer's property ordinals move.
+        // No older peer's property ordinals move: the HamDV map's after
+        // Roundtable's.
         const QMetaObject& meta = SpotSourceHost::staticMetaObject;
-        const int count = meta.propertyCount();
+        const int count = meta.propertyCount() - 5;
         QVERIFY(count >= 3);
+        QCOMPARE(QByteArray(meta.property(count).name()), QByteArray("hamdvState"));
+        QCOMPARE(QByteArray(meta.property(count + 1).name()), QByteArray("hamdvText"));
+        QCOMPARE(QByteArray(meta.property(count + 2).name()), QByteArray("hamdvAutoStart"));
+        QCOMPARE(QByteArray(meta.property(count + 3).name()), QByteArray("hamdvMessage"));
+        QCOMPARE(QByteArray(meta.property(count + 4).name()), QByteArray("hamdvSentLog"));
         QCOMPARE(QByteArray(meta.property(count - 1).name()), QByteArray("roundtableText"));
         QCOMPARE(QByteArray(meta.property(count - 2).name()), QByteArray("roundtableState"));
         QCOMPARE(QByteArray(meta.property(count - 3).name()), QByteArray("freedvReporterHidden"));

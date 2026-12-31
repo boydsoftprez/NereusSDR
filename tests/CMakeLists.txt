@@ -10985,6 +10985,12 @@ nereus_add_test(tst_freedv_reporter_station
     fakes/RemoteWindowHarness.cpp
     EXTRA_LABELS session)
 target_compile_definitions(tst_freedv_reporter_station PRIVATE NEREUS_BUILD_TESTS)
+# R-DV-14: the HamDV map's reports, at the Core and from a remote window. A
+# stand-in server on 127.0.0.1 only.
+nereus_add_test(tst_hamdv_reporter
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS session)
+target_compile_definitions(tst_hamdv_reporter PRIVATE NEREUS_BUILD_TESTS)
 # Remote-window parity Task 22 / iPhone plan Task 25 (R-R3-49, R-IOS-18,
 # B6.4): the support bundle's ZIP, its 2 MiB cap and its secrets scan, and a
 # window's bundle with the Core's under core/. Temporary files only.

@@ -91,6 +91,21 @@ When several labels overlap at one frequency on desktop, a `+N` badge represents
 
 For FreeDV station status, filtering, messages and QSY, use [Chapter 15](15-rade-freedv.md). A reporter's incoming station list is distinct from the spot marker overlay described here.
 
+## Report to the HamDV map
+
+HamDV is a public map of stations using NORA V2, PACE V1 and MONDRIAN, at `hamdv.rfcake.com`. The Core can report your station there. It is off until you start it, and your RADE slices are never sent to it.
+
+The map is public. It shows your callsign, grid, frequency, message and who you hear, while a slice is in NORA V2, PACE V1 or MONDRIAN. The callsign and grid square are the ones in Spot Hub's **Settings**; without them it does not start.
+
+Once started, the Core connects while a radio is connected and a slice is in one of the three modes, and disconnects when that ends. With several such slices it reports the first one you made. It sends:
+
+* Your frequency, about seven seconds after you stop tuning, or at once when you transmit or change bands.
+* Your mode, and when you start and stop transmitting.
+* A station you hear, once a second while its signal lasts, with its callsign when the receiver has read it. Nothing is sent while you transmit or for two seconds after.
+* Your status message, up to 100 characters.
+
+If the connection is lost, the Core tries again after 5 seconds, then waits longer each time, up to a minute.
+
 ## Look up a callsign on QRZ
 
 The **QRZ** panel shows a station's record from QRZ.com. Show it with **Containers > Applets > QRZ**. It is on the desktop only.

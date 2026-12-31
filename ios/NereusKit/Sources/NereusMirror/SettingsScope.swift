@@ -103,6 +103,8 @@ public enum SettingsScope: Sendable, Equatable {
         Rule(text: "Pota", scope: .station),
         Rule(text: "PskReporter", scope: .station),
         Rule(text: "FreeDv", scope: .station),
+        // The Core reports to the HamDV map.
+        Rule(text: "HamDv", scope: .station),
         // The Core runs Roundtable, so its answers are the Core's.
         Rule(text: "Roundtable/InspectorScale/", scope: .operatorLocal),
         Rule(text: "Roundtable/InspectorHeight/", scope: .operatorLocal),

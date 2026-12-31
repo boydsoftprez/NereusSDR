@@ -1086,6 +1086,15 @@ public:
     virtual CommandOutcome requestFreedv(const QByteArray& /*verb*/, const QVariantMap& /*args*/)
     { return { false, stationFreedvUnavailableReason() }; }
 
+    // R-DV-14 (stationHamdvVersion 1): the Core reports to the HamDV map.
+    // `verb` is hamdv.start, hamdv.stop, hamdv.setAutoStart (`on`) or
+    // hamdv.setMessage (`text`).
+    static QString stationHamdvUnavailableReason()
+    { return QStringLiteral("Update the Core to use HamDV."); }
+    virtual bool stationHamdvAvailable() const { return false; }
+    virtual CommandOutcome requestHamdv(const QByteArray& /*verb*/, const QVariantMap& /*args*/)
+    { return { false, stationHamdvUnavailableReason() }; }
+
     // Remote-window parity Task 22 / the iPhone app plan's Task 25 (R-R3-49,
     // R-IOS-18, supportBundleVersion 1): the Core's support bundle, its log
     // and its logging categories. requestSupportBundle sends

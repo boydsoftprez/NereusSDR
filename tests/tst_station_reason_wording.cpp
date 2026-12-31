@@ -2072,7 +2072,10 @@ const QList<ReasonSource>& reasonSources()
           QStringLiteral("startFreedvWith"), QStringLiteral("setFreedvHidden"),
           // Roundtable plan Task 12: Roundtable's start (the reason it did
           // not start: no Roundtable, or a callsign it can't use).
-          QStringLiteral("startRoundtableWith")},
+          QStringLiteral("startRoundtableWith"),
+          // The HamDV map's start and its two settings (R-DV-14).
+          QStringLiteral("startHamdv"), QStringLiteral("stopHamdv"),
+          QStringLiteral("setHamdvAutoStart"), QStringLiteral("setHamdvMessage")},
          {}, 16,
          {QStringLiteral("wanted"),
           // The operator's own callsign, as entered.
@@ -2713,6 +2716,9 @@ const QList<AppSideReason>& appSideReasons()
          "a remote window's own reason when its Core cannot take the request"},
         // R-IOS-26 (iPhone plan Task 22): the Core's FreeDV Reporter.
         {"src/core/session/IStationLink.h", "stationFreedvUnavailableReason",
+         "a remote window's own reason when its Core cannot take the request"},
+        // R-DV-14: the Core's reports to the HamDV map.
+        {"src/core/session/IStationLink.h", "stationHamdvUnavailableReason",
          "a remote window's own reason when its Core cannot take the request"},
         {"src/core/session/IStationLink.h", "stationTciServerUnavailableReason",
          "a remote window's own reason when its Core cannot manage its TCI apps"},
