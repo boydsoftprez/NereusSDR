@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Modification history (NereusSDR):
+//   2026-12-31 - The mode form offers the digital voice modes. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-18 - Exercise assigned, locked and inhibited panel controls.
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 #include "core/AppSettings.h"
@@ -18,6 +20,7 @@
 #include <QCheckBox>
 #include <QLabel>
 #include <QLayout>
+#include <QMenu>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -428,6 +431,40 @@ private slots:
         panel->control(2, 36, 1); // Shifted 17 m button.
         panel->control(2, 36, 0);
         QCOMPARE(bandFromFrequency(slice->frequency()), Band::Band17m);
+    }
+
+    // The panel's Mode form is the Mode menu's own entries at the pointer.
+    void theModeFormOffersTheDigitalVoiceModes()
+    {
+        AppSettings::instance().setValue(QStringLiteral("Controller/Andromeda/Enabled"), QStringLiteral("False"));
+        AppSettings::instance().setValue(QStringLiteral("Controller/Andromeda/Transport"), QStringLiteral("USB"));
+        MainWindow window{RemoteStationOptions{}, nullptr, MainWindow::ConnectionStartup::Deferred};
+        auto* panel = window.findChild<AndromedaPanel*>();
+        QVERIFY(panel);
+        auto* radio = window.radioModel();
+        radio->setBoardForTest(HPSDRHW::Saturn);
+        radio->configureStreamPool(5, 5, 192000);
+        radio->setConnectionStateForTest(ConnectionState::Connected);
+        auto* slice = radio->sliceById(radio->addSlice(QStringLiteral("pan-0")));
+        QVERIFY(slice);
+        window.hotKeyBindings()->setEnabled(true);
+        const std::tuple<QString, DSPMode> modes[] = {{QStringLiteral("NORA V2 (USB)"), DSPMode::NORA2},
+                                                      {QStringLiteral("PACE V1 (USB)"), DSPMode::PACE},
+                                                      {QStringLiteral("MONDRIAN (USB)"), DSPMode::MONDRIAN}};
+        for (const auto& [label, mode] : modes) {
+            panel->control(2, 31, 2);  // Held: the mode form.
+            panel->control(2, 31, 0);
+            auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            QVERIFY(menu);
+            QAction* entry = nullptr;
+            for (QAction* action : menu->actions()) {
+                if (action->text() == label) { entry = action; }
+            }
+            QVERIFY(entry && entry->isEnabled());
+            QTest::mouseClick(menu, Qt::LeftButton, Qt::NoModifier, menu->actionGeometry(entry).center());
+            QCOMPARE(slice->dspMode(), mode);
+            QVERIFY(!QApplication::activePopupWidget());
+        }
     }
 
     void panelCyclesOffsetsAndHonoursTransmitInhibit()

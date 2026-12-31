@@ -35,6 +35,8 @@
 #include "gui/setup/NewSliceDefaultsPage.h"
 #include "gui/widgets/VfoWidget.h"
 #include "core/WdspTypes.h"
+#include "gui/applets/RadeApplet.h"
+#include "models/NewSliceDefaults.h"
 #include "models/SliceModel.h"
 
 using namespace NereusSDR;
@@ -235,6 +237,16 @@ QComboBox* comboListing(QWidget& panel, const QString& label)
     return nullptr;
 }
 
+// The filter buttons of the flag's mode page or of the RX panel.
+QList<QPushButton*> filterButtons(const QWidget& panel)
+{
+    QList<QPushButton*> found;
+    for (QPushButton* button : panel.findChildren<QPushButton*>()) {
+        if (button->isCheckable() && button->toolTip().contains(QStringLiteral(" Hz to "))) { found.append(button); }
+    }
+    return found;
+}
+
 bool rowEnabled(const QComboBox* combo, int row)
 {
     return combo->model()->flags(combo->model()->index(row, 0)).testFlag(Qt::ItemIsEnabled);
@@ -258,9 +270,15 @@ void TestModeMenuRade::everyPickerListsTheNewModesAfterRadeV2()
     vfo.setMode(slice->dspMode());
     connect(slice, &SliceModel::dspModeChanged, &vfo, &VfoWidget::setMode);
     connect(&vfo, &VfoWidget::modeChanged, slice, &SliceModel::setDspMode);
+    connect(&vfo, &VfoWidget::filterChanged, slice, &SliceModel::setFilter);
+    connect(slice, &SliceModel::filterChanged, &vfo, &VfoWidget::setFilter);
     RxApplet rx(slice, &radio);
+    QWidget container;
+    // The mode list as a container's own copy.
+    QWidget* copy = rx.createModeSection(&container);
     NewSliceDefaultsPage defaults(&radio);
-    for (QWidget* panel : QList<QWidget*>{&vfo, &rx, &defaults}) {
+    const auto putBack = qScopeGuard([] { NewSliceDefaults::reset(); });
+    for (QWidget* panel : QList<QWidget*>{&vfo, &rx, copy, &defaults}) {
         QComboBox* combo = comboListing(*panel, QStringLiteral("NORA V2 (USB)"));
         QVERIFY(combo);
         int row = combo->findText(QStringLiteral("RADE V2 (USB)"));
@@ -272,10 +290,25 @@ void TestModeMenuRade::everyPickerListsTheNewModesAfterRadeV2()
             QVERIFY(rowEnabled(combo, row));
             if (panel == &defaults) {
                 QCOMPARE(combo->itemData(row).toInt(), static_cast<int>(entry.mode));
+                combo->setCurrentIndex(row);
+                QCOMPARE(NewSliceDefaults::modeChoice(), static_cast<int>(entry.mode));
                 continue;
             }
             combo->setCurrentIndex(row);
             QVERIFY(slice->dspMode() == entry.mode);
+            if (panel != copy) {
+                // The mode's one filter, pressed after the filter was changed.
+                QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+                const QList<QPushButton*> filters = filterButtons(*panel);
+                QCOMPARE(filters.size(), 1);
+                const auto [low, high] = digitalVoiceAudioPassband(entry.mode);
+                slice->setFilter(300, 2700);
+                QVERIFY(!filters.first()->isChecked());
+                filters.first()->click();
+                QCOMPARE(slice->filterLow(), low);
+                QCOMPARE(slice->filterHigh(), high);
+                QVERIFY(filters.first()->isChecked());
+            }
             QPushButton* tab = nullptr;
             for (QPushButton* button : vfo.findChildren<QPushButton*>()) {
                 if (button->text() == QLatin1String(entry.key)) { tab = button; }
@@ -368,6 +401,23 @@ void TestModeMenuRade::mainWindowOffersTheNewModes()
         QVERIFY(analog->isEnabled());
         QCOMPARE(analog->text(),
                  QStringLiteral("Monitor %1 in analog").arg(QString::fromLatin1(entry.name)));
+        // To USB on the same frequency and back, from the menu and from the panel.
+        const double dial = slice->frequency();
+        auto* panelButton = window.findChild<RadeApplet*>()->findChild<QPushButton*>(
+            QStringLiteral("radeAnalogMonitor"));
+        QVERIFY(panelButton);
+        analog->trigger();
+        QCOMPARE(slice->dspMode(), DSPMode::USB);
+        QCOMPARE(slice->frequency(), dial);
+        analog->trigger();
+        QCOMPARE(slice->dspMode(), entry.mode);
+        QTRY_VERIFY(panelButton->isEnabled());
+        panelButton->click();
+        QCOMPARE(slice->dspMode(), DSPMode::USB);
+        QCOMPARE(slice->frequency(), dial);
+        // The panel is gray in USB, so the way back is the Mode menu.
+        analog->trigger();
+        QCOMPARE(slice->dspMode(), entry.mode);
     }
     // Outside the digital voice modes the panel says what it needs, from the start.
     MainWindow fresh({}, nullptr, MainWindow::ConnectionStartup::Deferred);

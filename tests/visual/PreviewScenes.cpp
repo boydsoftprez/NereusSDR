@@ -7418,9 +7418,11 @@ struct WindowRoundtable {
 
     // Digital voice design 8.2 and 8.3: seven stations on 14.225, one in each
     // mode, one whose mode is not known, and you; the one called `talker` is on
-    // the air in `voice`. A second frequency holds two more.
+    // the air in `voice`. A second frequency holds two more. With `usbHz` your
+    // slice is in USB there, so the server keeps you in that frequency's USB
+    // group and lists you on no digital voice frequency.
     static constexpr qint64 kVoiceHz = 14225000;
-    void voices(const QString& talker, const QString& voice, const QString& yourVoice)
+    void voices(const QString& talker, const QString& voice, const QString& yourVoice, qint64 usbHz = 0)
     {
         rt.live(false);
         if (model == nullptr) {
@@ -7452,6 +7454,7 @@ struct WindowRoundtable {
         QJsonArray members;
         QJsonObject onAir;
         for (int i = 0; i < stations.size(); ++i) {
+            if (i == 1 && usbHz > 0) { continue; }
             QJsonObject member = stations.at(i).toObject();
             if (member.value(QStringLiteral("keyed")).toBool()) {
                 onAir = member;
@@ -7472,20 +7475,27 @@ struct WindowRoundtable {
             return QJsonObject{{QStringLiteral("id"), id},
                                {QStringLiteral("band"), QStringLiteral("20m")},
                                {QStringLiteral("hz"), id.section(QLatin1Char('-'), 1).toLongLong()},
-                               {QStringLiteral("family"), QStringLiteral("fdvu")},
+                               {QStringLiteral("family"), id.section(QLatin1Char('-'), 0, 0)},
                                {QStringLiteral("state"), state},
                                {QStringLiteral("talkers"), QJsonArray{on}},
                                {QStringLiteral("stations"), list}};
         };
-        model->applyRooms(QJsonObject{
-            {QStringLiteral("frequencyVersion"), 1},
-            {QStringLiteral("rooms"),
-             QJsonArray{summary(home, QStringLiteral("talking"), talker, stations),
-                        summary(other, QStringLiteral("quiet"), {},
-                                QJsonArray{station(other, QStringLiteral("x"), QStringLiteral("W2QQQ"), 14240000,
-                                                   QStringLiteral("RADEV1")),
-                                           station(other, QStringLiteral("y"), QStringLiteral("N4QRY"), 14240000,
-                                                   QStringLiteral("MONDRIAN1"))})}}});
+        QJsonArray rooms{summary(other, QStringLiteral("quiet"), {},
+                                 QJsonArray{station(other, QStringLiteral("x"), QStringLiteral("W2QQQ"), 14240000,
+                                                    QStringLiteral("RADEV1")),
+                                            station(other, QStringLiteral("y"), QStringLiteral("N4QRY"), 14240000,
+                                                    QStringLiteral("MONDRIAN1"))})};
+        if (usbHz > 0) {
+            const QString usb = QStringLiteral("usb-%1").arg(usbHz);
+            QJsonObject you = stations.at(1).toObject();
+            stations.removeAt(1);
+            you.insert(QStringLiteral("sourceRoom"), usb);
+            you.insert(QStringLiteral("hz"), usbHz);
+            you.insert(QStringLiteral("family"), QStringLiteral("usb"));
+            rooms.append(summary(usb, QStringLiteral("quiet"), {}, QJsonArray{you}));
+        }
+        rooms.prepend(summary(home, QStringLiteral("talking"), talker, stations));
+        model->applyRooms(QJsonObject{{QStringLiteral("frequencyVersion"), 1}, {QStringLiteral("rooms"), rooms}});
         const QJsonObject turn{{QStringLiteral("id"), kTurn},
                                {QStringLiteral("kind"), QStringLiteral("talking")},
                                {QStringLiteral("hz"), kVoiceHz},
@@ -13023,7 +13033,8 @@ void appendLogbookScenes(QVector<Scene>& scenes)
                 ctx.failure = QStringLiteral("%1: the invented log could not be filled").arg(name);
                 return;
             }
-            const QString mode = name.endsWith(QStringLiteral("-rade")) ? QStringLiteral("RADE2-U") : QStringLiteral("USB");
+            const QString mode = name.endsWith(QStringLiteral("-rade")) ? QStringLiteral("RADE2-U")
+                : name.endsWith(QStringLiteral("-nora2")) ? QStringLiteral("NORA2") : QStringLiteral("USB");
             const WavelogSync::Reader reader = [radio, mode] {
                 return radio ? std::optional<WavelogRadio>(WavelogRadio{{14250300, mode, 'A'}, std::nullopt})
                              : std::nullopt;
@@ -13175,6 +13186,7 @@ void appendLogbookScenes(QVector<Scene>& scenes)
     });
     add(QStringLiteral("look-logbook-asks-mode"), names.first(), true, true);
     add(QStringLiteral("look-logbook-operate-rade"), names.first(), true, true);
+    add(QStringLiteral("look-logbook-operate-nora2"), names.first(), true, true);
     add(QStringLiteral("look-logbook-no-panels"), names.first(), false, false);
     // The QSO Log panel at its narrowest: in two modes, with another mode
     // picked, and without a radio.
@@ -17709,7 +17721,7 @@ void sceneRoundtableVoice(SceneContext& ctx, const VoiceCardPose& pose)
         runWindowScene(ctx, poses, 0, [&](SceneContext&) {
             slice->setRadeReceivePolicy(pose.radePolicy);
             rt.voices(QString::fromLatin1(pose.talker), QString::fromLatin1(pose.voice),
-                      digital ? digitalVoiceWireName(pose.sliceMode) : QString());
+                      digital ? digitalVoiceWireName(pose.sliceMode) : QString(), digital ? 0 : pose.sliceHz);
         });
         SpectrumWidget* const pan = panOne(ctx);
         if (!ctx.failure.isEmpty() || pan == nullptr) { return; }
