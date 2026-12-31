@@ -198,6 +198,7 @@
                                         "cfcCompressionJson",
                                         "cfcPostEqBandGainJson",
                                         "cfcParaEqData",
+                                        "cpdrOn",
                                         "cpdrLevelDb",
                                         "cessbOn",
                                         "filterLow",
@@ -1522,6 +1523,36 @@
             },
             "saved": {
                 "CFCParaEQData": "H4sIAAAAAAACAN3WQWvCMBgG4Ht_hXjW0q9N2jrGbrsLHkVCWrNa0HR2LajF_75UMRM3ZIf4HgwU0u89PJDDy9d5A3OGmdRLkVetboYvA0pH5-lHrbat0vlebOROrA59lgRB8Dsu9Tm-RMW6yuRaFNIEy-wq-JS13KimLnOhtmbe1K26RFWpmy8zm5_--9PZ2w14jdn4R4t8zm7CHiM_jBi38-PonxCF3DcfQ3mhfePHWxHQYkCLA60YaCVAKwVaE6BFARIjJIasDkJ2ByHLg5DtQcj6IBf9cbotvKP3OnufvnVPuUKM2d9vEfrmKeIH7BCuwbtN4BqLkBhDYhyJxUgsQWIpEpsgsfvLhHONoBq0RAjaIgStEYL2CEGLhJw0iV0qvgFpYnMjkxAAAA"
+            }
+        },
+        {
+            "delta": {
+                "key": "transmit",
+                "properties": [
+                    {
+                        "kind": "bool",
+                        "name": "cpdrOn",
+                        "ordinal": 23,
+                        "value": true
+                    }
+                ],
+                "type": "delta"
+            },
+            "field": "cpdrOn",
+            "restored": {
+                "key": "transmit",
+                "properties": [
+                    {
+                        "kind": "bool",
+                        "name": "cpdrOn",
+                        "ordinal": 23,
+                        "value": true
+                    }
+                ],
+                "type": "delta"
+            },
+            "saved": {
+                "CompanderOn": "True"
             }
         },
         {

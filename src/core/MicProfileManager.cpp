@@ -11,6 +11,10 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-29 - CompanderOn (PROC on/off) is profile content, as in
+//                 Thetis setup.cs:3629 and 9341 [v2.10.3.15]. A profile saved
+//                 or exported without it leaves PROC as it is. Brian Sutton
+//                 (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-10-13 - Notify profile consumers when the MAC scope changes to
 //                 an existing bank, preserving same-scope load idempotence.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
@@ -108,7 +112,7 @@ QString activeKey(const QString& mac)
 }
 
 // ---------------------------------------------------------------------------
-// 100 live-field keys captured per profile.  Order matches the table in the
+// 101 live-field keys captured per profile.  Order matches the table in the
 // chunk-F + 3M-3a-i / ii / iii task specs (tools/script-friendly: sorted by
 // group).
 //   15 mic/VOX/MON            (3M-1c F; the eight two-tone keys left
@@ -198,12 +202,11 @@ const QStringList& liveKeyList()
         // ALC (2 keys) — database.cs:4592-4594 [v2.10.3.13].
         QStringLiteral("ALC_MaximumGain"),
         QStringLiteral("ALC_Decay"),
-        // ── 3M-3a-ii G — CFC + CPDR + CESSB + PhRot (41 keys) ─────────────
+        // ── 3M-3a-ii G — CFC + CPDR + CESSB + PhRot (42 keys) ─────────────
         // Bundles the new TransmitModel TX-chain properties added in Batch 2
         // and ports the CFC / CPDR / CESSB / PhRot columns byte-for-byte from
         // the 21 Thetis factory TX profiles in database.cs:AddTXProfileTable
-        // [v2.10.3.13].  cpdrOn is intentionally NOT bundled — it is global
-        // console state, not per-profile (see brief).
+        // [v2.10.3.13].
         // Phase Rotator (4) — database.cs:4726-4730 [v2.10.3.13].
         QStringLiteral("CFCPhaseRotatorEnabled"),
         QStringLiteral("CFCPhaseReverseEnabled"),
@@ -247,8 +250,8 @@ const QStringList& liveKeyList()
         QStringLiteral("CFCEqFreq9"),
         // CFC blob (1) — database.cs:4768 [v2.10.3.13]; opaque, forward-compat.
         QStringLiteral("CFCParaEQData"),
-        // CPDR (1) — database.cs:4580 [v2.10.3.13].  cpdrOn is global
-        // console state, not bundled here.
+        // CPDR (2) — From Thetis database.cs:4339,4583-4584 [v2.10.3.15].
+        QStringLiteral("CompanderOn"),
         QStringLiteral("CompanderLevel"),
         QStringLiteral("AM_Carrier_Level"),
         // CESSB (1) — database.cs:4689 [v2.10.3.13].
@@ -547,6 +550,7 @@ const std::vector<FactoryProfile>& factoryProfiles()
             {QStringLiteral("TXEQEnabled"),    QStringLiteral("False")},  // database.cs:6163
             {QStringLiteral("TXEQPreamp"),     QStringLiteral("-6")},     // database.cs:6164
             {QStringLiteral("MicGain"),        QStringLiteral("20")},     // database.cs:6189
+            {QStringLiteral("CompanderOn"),    QStringLiteral("True")},   // From Thetis database.cs:6212 [v2.10.3.15]
             {QStringLiteral("CompanderLevel"), QStringLiteral("5")},      // database.cs:6188
         });
     // ── D-104+EQ (database.cs:6384-6606) ──────────────────────────────
@@ -591,6 +595,7 @@ const std::vector<FactoryProfile>& factoryProfiles()
             {QStringLiteral("TXEQPreamp"),     QStringLiteral("0")},
             {QStringLiteral("MicGain"),        QStringLiteral("10")},     // database.cs:6876
             {QStringLiteral("Lev_On"),         QStringLiteral("False")},  // database.cs:6879
+            {QStringLiteral("CompanderOn"),    QStringLiteral("True")},   // From Thetis database.cs:6908 [v2.10.3.15]
             {QStringLiteral("CompanderLevel"), QStringLiteral("3")},      // database.cs:6875
         });
     // ── HC4-5 (database.cs:7071-7293) ─────────────────────────────────
@@ -617,6 +622,7 @@ const std::vector<FactoryProfile>& factoryProfiles()
             {QStringLiteral("TXEQEnabled"),    QStringLiteral("False")},
             {QStringLiteral("TXEQPreamp"),     QStringLiteral("0")},
             {QStringLiteral("MicGain"),        QStringLiteral("10")},  // database.cs:7334
+            {QStringLiteral("CompanderOn"),    QStringLiteral("True")},   // From Thetis database.cs:7372 [v2.10.3.15]
             {QStringLiteral("CompanderLevel"), QStringLiteral("5")},   // database.cs:7333
         });
     // ── PR40+W2IHY (database.cs:7529-7751) ────────────────────────────
@@ -643,6 +649,7 @@ const std::vector<FactoryProfile>& factoryProfiles()
             {QStringLiteral("TXEQEnabled"),    QStringLiteral("False")},
             {QStringLiteral("TXEQPreamp"),     QStringLiteral("0")},
             {QStringLiteral("MicGain"),        QStringLiteral("10")},  // database.cs:7792
+            {QStringLiteral("CompanderOn"),    QStringLiteral("True")},   // From Thetis database.cs:7836 [v2.10.3.15]
             {QStringLiteral("CompanderLevel"), QStringLiteral("3")},   // database.cs:7791
         });
 
@@ -669,6 +676,7 @@ const std::vector<FactoryProfile>& factoryProfiles()
     static const QHash<QString, QVariant> kPr781EqCpdrOverrides = mergeOverrides(
         eqPr781EqCpdr(),
         {
+            {QStringLiteral("CompanderOn"),    QStringLiteral("True")},   // From Thetis database.cs:8300 [v2.10.3.15]
             {QStringLiteral("FilterLow"),   QStringLiteral("100")},   // From Thetis database.cs:8217 [v2.10.3.13]
             {QStringLiteral("FilterHigh"),  QStringLiteral("3200")},  // From Thetis database.cs:8218 [v2.10.3.13]
             {QStringLiteral("TXEQEnabled"), QStringLiteral("True")},   // database.cs:8224
@@ -1156,6 +1164,7 @@ const QList<ImportKeyCheck>& importKeyChecks()
         {"CFCPreComp", ImportCheck::Property, "cfcPrecompDb", nullptr},
         {"CFCPostEqGain", ImportCheck::Property, "cfcPostEqGainDb", nullptr},
         {"CFCParaEQData", ImportCheck::Property, "cfcParaEqData", nullptr},
+        {"CompanderOn", ImportCheck::Switch, nullptr, "PROC"},
         {"CompanderLevel", ImportCheck::Property, "cpdrLevelDb", nullptr},
         {"AM_Carrier_Level", ImportCheck::Property, "amCarrierLevel", nullptr},
         {"CESSB_On", ImportCheck::Switch, nullptr, "CESSB"},
@@ -1341,6 +1350,9 @@ bool MicProfileManager::importProfile(const QString& rawName,
         for (const QString& key : radioWiringKeys()) {
             merged.insert(key, live.value(key));
         }
+        // A file from before PROC on/off was profile content leaves PROC as
+        // it is (the file's own value, when it has one, replaces this below).
+        merged.insert(QStringLiteral("CompanderOn"), live.value(QStringLiteral("CompanderOn")));
     }
     for (auto it = portable.constBegin(); it != portable.constEnd(); ++it) {
         if (known.contains(it.key())) {
@@ -1683,7 +1695,7 @@ QHash<QString, QVariant> MicProfileManager::defaultProfileValues()
     out.insert(QStringLiteral("ALC_MaximumGain"), QStringLiteral("3"));      // database.cs:4592
     out.insert(QStringLiteral("ALC_Decay"),      QStringLiteral("10"));      // database.cs:4594
 
-    // ── 3M-3a-ii G — CFC + CPDR + CESSB + PhRot defaults (41 keys) ───────
+    // ── 3M-3a-ii G — CFC + CPDR + CESSB + PhRot defaults (42 keys) ───────
     // From Thetis database.cs:4724-4768 [v2.10.3.13] (the "Default" factory
     // profile row, which is also the bundle-default baseline) +
     // database.cs:4580 (CompanderLevel) + database.cs:4689 (CESSB_On).
@@ -1716,7 +1728,11 @@ QHash<QString, QVariant> MicProfileManager::defaultProfileValues()
     out.insert(QStringLiteral("CFCEqFreq9"), QStringLiteral("10000"));  // database.cs:4766
     // CFC blob (1) — opaque, forward-compat for imported Thetis profiles.
     out.insert(QStringLiteral("CFCParaEQData"), QString());                          // database.cs:4768
-    // CPDR (1)
+    // CPDR (2). Thetis ships its own "Default" with the compressor on
+    // (database.cs:4583 [v2.10.3.15]: dr["CompanderOn"] = true;). Ours stays
+    // off, as TransmitModel starts, so choosing Default does not begin to
+    // compress a voice that NereusSDR has always sent uncompressed.
+    out.insert(QStringLiteral("CompanderOn"),    QStringLiteral("False"));           // NereusSDR-original
     out.insert(QStringLiteral("CompanderLevel"), QStringLiteral("2"));               // database.cs:4580
     out.insert(QStringLiteral("AM_Carrier_Level"), QStringLiteral("100"));           // database.cs AddTXProfileTable AM_Carrier_Level
     // CESSB (1)
@@ -1803,7 +1819,7 @@ QHash<QString, QVariant> MicProfileManager::captureLiveValues(const TransmitMode
     out.insert(QStringLiteral("ALC_MaximumGain"), QString::number(tx->txAlcMaxGain()));
     out.insert(QStringLiteral("ALC_Decay"),       QString::number(tx->txAlcDecay()));
 
-    // ── 3M-3a-ii G — CFC + CPDR + CESSB + PhRot live capture (41 keys) ─────────
+    // ── 3M-3a-ii G — CFC + CPDR + CESSB + PhRot live capture (42 keys) ─────────
     // Bundle keys + defaults match Batch 4 (commit 2b3219e); see
     // src/core/MicProfileManager.cpp:135-188 for the kKeys list and
     // defaultProfileValues() for baseline values.  TM getter/setter names
@@ -1836,7 +1852,10 @@ QHash<QString, QVariant> MicProfileManager::captureLiveValues(const TransmitMode
     }
     // CFC blob (1) — opaque QString fits QVariant directly.
     out.insert(QStringLiteral("CFCParaEQData"), tx->cfcParaEqData());
-    // CPDR (1) — cpdrOn is global console state, NOT bundled.
+    // CPDR (2). From Thetis setup.cs:3629 [v2.10.3.15]:
+    //   dr["CompanderOn"] = console.CPDR;
+    out.insert(QStringLiteral("CompanderOn"),
+               tx->cpdrOn() ? QStringLiteral("True") : QStringLiteral("False"));
     out.insert(QStringLiteral("CompanderLevel"), QString::number(tx->cpdrLevelDb()));
     out.insert(QStringLiteral("AM_Carrier_Level"), QString::number(tx->amCarrierLevel()));
     // CESSB (1)
@@ -1952,7 +1971,7 @@ void MicProfileManager::applyValuesToModel(const QHash<QString, QVariant>& value
     tx->setTxAlcMaxGain(take(QStringLiteral("ALC_MaximumGain"), QStringLiteral("3")).toInt());
     tx->setTxAlcDecay(take(QStringLiteral("ALC_Decay"), QStringLiteral("10")).toInt());
 
-    // ── 3M-3a-ii G — CFC + CPDR + CESSB + PhRot apply-to-model (41 keys) ─────
+    // ── 3M-3a-ii G — CFC + CPDR + CESSB + PhRot apply-to-model (42 keys) ─────
     // Bundle keys + defaults match Batch 4 (commit 2b3219e); see
     // src/core/MicProfileManager.cpp:135-188 for the kKeys list and
     // defaultProfileValues() for baseline values.  TM getter/setter names
@@ -1995,7 +2014,15 @@ void MicProfileManager::applyValuesToModel(const QHash<QString, QVariant>& value
     // CFC blob (1) — opaque QString; empty default per database.cs:4768.
     tx->setCfcParaEqData(take(QStringLiteral("CFCParaEQData"), QString()));
     tx->endCfcProfileRestore();
-    // CPDR (1) — cpdrOn is global console state, NOT applied here.
+    // CPDR (2). From Thetis setup.cs:9341-9342 [v2.10.3.15]:
+    //   console.CPDR = (bool)dr["CompanderOn"];
+    //   console.CPDRLevel = (int)dr["CompanderLevel"];
+    // NereusSDR-original: profiles saved before 2026-12-29 have no
+    // CompanderOn. They leave PROC as it is until they are saved again.
+    const auto companderOn = values.constFind(QStringLiteral("CompanderOn"));
+    if (companderOn != values.constEnd()) {
+        tx->setCpdrOn(companderOn->toString() == QLatin1String("True"));
+    }
     tx->setCpdrLevelDb(take(QStringLiteral("CompanderLevel"), QStringLiteral("2")).toInt());
     tx->setAmCarrierLevel(take(QStringLiteral("AM_Carrier_Level"), QStringLiteral("100")).toInt());
     // CESSB (1)

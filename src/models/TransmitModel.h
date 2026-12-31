@@ -2291,23 +2291,22 @@ public:
     //     cfcParaEqData           (QString)          — CFCParaEQData (opaque blob)
     //
     //   CPDR (2):
-    //     cpdrOn      (bool)  — global console state, NOT in TXProfile
+    //     cpdrOn      (bool)  — CompanderOn
     //     cpdrLevelDb (int)   — CompanderLevel
     //
     //   CESSB (1):
     //     cessbOn (bool)      — CESSB_On
     //
     // Defaults sourced from Thetis database.cs:4724-4768 [v2.10.3.13]
-    // (TXProfile factory) except cpdrOn which comes from console.cs:36430
-    // [v2.10.3.13] (SetGeneralSetting → OtherButtonId.COMP — global console
-    // state).  WDSP boot default for compressor.run is 0 (TXA.c:253).
+    // (TXProfile factory) except cpdrOn, off as the WDSP boot default for
+    // compressor.run is 0 (TXA.c:253).
     //
     // Range clamps from Thetis Designer (setup.Designer.cs and
     // frmCFCConfig.Designer.cs [v2.10.3.13]).
     //
-    // 14 of these 15 properties round-trip via TXProfile bundle (Batch 4).
-    // cpdrOn lives outside the profile (global console state) — persisted at
-    // hardware/<mac>/tx/cpdr/on, not in the per-profile namespace.
+    // All 15 properties round-trip via the TXProfile bundle; cpdrOn as in
+    // Thetis setup.cs:3629 and 9341 [v2.10.3.15]. The live cpdrOn persists at
+    // hardware/<mac>/tx/cpdr/on, the profiles' copies under CompanderOn.
 
     // ── Phase Rotator getters ─────────────────────────────────────────────
     bool phaseRotatorEnabled() const noexcept { return m_phaseRotatorEnabled; }
@@ -2333,7 +2332,7 @@ public:
     const QString& cfcParaEqData() const noexcept { return m_cfcParaEqData; }
 
     // ── CPDR getters ──────────────────────────────────────────────────────
-    /// CPDR global on/off (NOT in TXProfile).  See header comment.
+    /// CPDR on/off (CompanderOn in a TX profile).  See header comment.
     bool cpdrOn() const noexcept       { return m_cpdrOn; }
     int  cpdrLevelDb() const noexcept  { return m_cpdrLevelDb; }
 
@@ -3520,7 +3519,7 @@ private:
     // ── CFC / CPDR / CESSB / Phase Rotator (3M-3a-ii Batch 2) ────────────
     //
     // Defaults sourced from Thetis database.cs:4724-4768 [v2.10.3.13]
-    // (TXProfile factory) except cpdrOn (console.cs:36430 — global).
+    // (TXProfile factory) except cpdrOn (off, as WDSP TXA.c:253).
 
     // Phase Rotator.  database.cs:4726-4730 [v2.10.3.13].
     bool m_phaseRotatorEnabled = false;  // dr["CFCPhaseRotatorEnabled"] = false;
@@ -3564,9 +3563,8 @@ private:
     bool m_projectingPairedCfc = false;
     quint64 m_cfcProfileGeneration = 0;
 
-    // CPDR.  cpdrOn is global console state (NOT in TXProfile) — Thetis
-    // wires it via SetGeneralSetting(0, OtherButtonId.COMP, ...) at
-    // console.cs:36430 [v2.10.3.13].  WDSP boot default
+    // CPDR.  cpdrOn is saved in TX profiles as CompanderOn (Thetis
+    // setup.cs:3629 [v2.10.3.15]).  WDSP boot default
     // txa[ch].compressor.run = 0 (TXA.c:253 [v2.10.3.13]).
     bool m_cpdrOn      = false;
     // CPDR level: database.cs:4339 + 4580 [v2.10.3.13]:

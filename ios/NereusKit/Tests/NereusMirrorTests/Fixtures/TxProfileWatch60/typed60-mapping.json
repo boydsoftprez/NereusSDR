@@ -341,6 +341,14 @@
     ]
   },
   {
+    "id": "cpdrOn",
+    "kind": "bool",
+    "ordinal": 23,
+    "saved_keys": [
+      "CompanderOn"
+    ]
+  },
+  {
     "id": "cpdrLevelDb",
     "kind": "i64",
     "ordinal": 24,

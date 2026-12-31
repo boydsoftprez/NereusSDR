@@ -9,7 +9,7 @@
 //   setup.cs:9615-9656 [v2.10.3.13] — btnTXProfileDelete_Click
 //
 // NereusSDR collapses the Thetis many-table TXProfile schema (~206 columns
-// in DB.ds.Tables["TXProfile"]) to the live-fields-only subset (100 keys:
+// in DB.ds.Tables["TXProfile"]) to the live-fields-only subset (101 keys:
 // mic/VOX/MON, EQ, TX EQ blob, Leveler, ALC, CFC/CPDR/CESSB/PhRot,
 // FilterLow/High, DEXP; see liveKeyList() in MicProfileManager.cpp).
 // Two-tone is not profile content: Thetis TX profiles carry no two-tone
@@ -88,6 +88,10 @@
 //                 the command id; claimStationRequest replaces
 //                 setStationExportSaveWaiting. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Claude Code.
+//   2026-12-29 - CompanderOn (PROC on/off) is profile content, as in
+//                 Thetis setup.cs:3629 and 9341 [v2.10.3.15]. A profile saved
+//                 or exported without it leaves PROC as it is. Brian Sutton
+//                 (W4KZO), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 // no-port-check: NereusSDR-original file; Thetis-derived handler logic
@@ -352,7 +356,7 @@ private:
     void removeProfileKeys(const QString& name);
 
     /// Capture current TransmitModel state into a live-field key→value hash.
-    /// 100 keys (the liveKeyList() in MicProfileManager.cpp; no two-tone);
+    /// 101 keys (the liveKeyList() in MicProfileManager.cpp; no two-tone);
     /// matches defaultProfileValues() in shape.
     static QHash<QString, QVariant> captureLiveValues(const TransmitModel* tx);
 

@@ -226,16 +226,16 @@ name and inspect the key values. The editor warns about unsaved edits: **Yes**
 saves them to the old profile before switching, **No** discards them, and
 **Cancel** keeps the current profile active.
 
-The saved snapshot includes microphone source/gain and board mic options, line-in settings, VOX/DEXP values, Anti-VOX gain, TX monitor volume, TX filter low/high cutoffs, AM carrier level, TX EQ and parametric EQ data, TX Leveler, TX ALC limits, CFC and its band data, CPDR level, CESSB, and phase-rotator settings. The Anti-VOX enable and time constant are not included. Neither are the two-tone test values, which are one setting under **File > Settings... > Test > Two-Tone IMD** that a profile never saves or restores. It does not include all console DSP settings: global TX EQ implementation settings such as **Nc**, **Mp**, **Cutoff**, and **Wintype** are not per-profile, and neither is the global CPDR enable switch. PureSignal correction enable/calibration is managed separately. RF power, antenna, PA calibration, and TX holder are outside this profile snapshot. Do not treat changing the profile as a complete station backup.
+The saved snapshot includes microphone source/gain and board mic options, line-in settings, VOX/DEXP values, Anti-VOX gain, TX monitor volume, TX filter low/high cutoffs, AM carrier level, TX EQ and parametric EQ data, TX Leveler, TX ALC limits, CFC and its band data, **PROC** on/off and level (CPDR), CESSB, and phase-rotator settings. The Anti-VOX enable and time constant are not included. Neither are the two-tone test values, which are one setting under **File > Settings... > Test > Two-Tone IMD** that a profile never saves or restores. It does not include all console DSP settings: global TX EQ implementation settings such as **Nc**, **Mp**, **Cutoff**, and **Wintype** are not per-profile. PureSignal correction enable/calibration is managed separately. RF power, antenna, PA calibration, and TX holder are outside this profile snapshot. Do not treat changing the profile as a complete station backup.
 
 After changing a value, the editor marks the current profile as modified. If you change **Active profile** in the editor, answer the **Unsaved Profile Changes** prompt: **Yes** saves the current live values back under the current name before loading the next profile; **No** discards those unsaved changes and loads the next profile; **Cancel** returns the selector to the previous name. Use **Save...** to save the current values, overwrite the same name after confirmation, or save the values under a new name. Changes from the TX applet selector apply immediately; use the editor's save prompt or **Save...** workflow when you need to preserve edits. Verify the new active profile name and its key TX Filter/processor values after switching.
 
-After any recall, separately check **PROC** on **Phone/CW** and **Enable** in
-the **CPDR** group on **File > Settings... > DSP > CFC**. CPDR enable is global
-console state and is not restored by profile recall, although its level is
-stored in the profile. If CESSB is enabled, CPDR must also be enabled for
-CESSB to act. Also recheck global TX EQ implementation fields (**Nc**, **Mp**,
-**Cutoff**, **Wintype**) and Anti-VOX enable/time constant if your task depends
+Recalling a profile turns **PROC** on or off as it was when the profile was
+saved. A profile saved, or exported to a file, by version 2026.12.3 or earlier
+has only the level: recalling it leaves **PROC** as it is. Set **PROC** as you
+want it and save the profile again to store it. If CESSB is enabled, CPDR
+(**PROC**) must also be enabled for CESSB to act. After a recall, recheck
+global TX EQ implementation fields (**Nc**, **Mp**, **Cutoff**, **Wintype**) and Anti-VOX enable/time constant if your task depends
 on them; those are outside the saved profile. To roll back, select the prior
 working profile, verify its accepted active name and stored values, then
 restore these excluded global states deliberately and verify them on their
@@ -318,13 +318,12 @@ is not ready to key, record settings and defer the audible comparison.
    against the saved chain. Save a named copy before changing the CFC
    editor's 5/10/18-band layout, because explicit Apply resets both curves.
    Check the dashboard state and compare both phrases. CESSB needs **CPDR Enable** in **DSP > CFC** as well as CESSB's
-   profile state; check both after recall because CPDR enable is global and
-   omitted from the profile. Do not infer successful CESSB from its saved
-   checkbox alone.
+   profile state; check both after recall. Do not infer successful CESSB from
+   its saved checkbox alone.
 9. Recall the saved working profile from the TX applet selector and wait for
    its reported active name. Inspect microphone source, TX filter, EQ mode and
-   curve, DEXP/leveler/CFC/phase/CESSB states, and CPDR level. Then explicitly
-   restore and verify global **CPDR Enable**, global EQ implementation values,
+   curve, DEXP/leveler/CFC/phase/CESSB states, and **PROC** state and level. Then explicitly
+   restore and verify global EQ implementation values,
    and any Anti-VOX enable/time constant the station requires. This checks
    both the profile snapshot and its excluded state without claiming a
    calibrated on-air result.

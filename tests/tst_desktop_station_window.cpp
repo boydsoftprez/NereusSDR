@@ -4216,8 +4216,9 @@ int main(int argc, char** argv)
     // (tests/CMakeLists.txt), 6 to 11 s each run two at a time at load 10
     // to 18; the rest as tst_desktop_station_window (9 s). _layout alone
     // took 53 to 115 s on GitHub's Linux runner and once ran past 120 s
-    // (PR 809), so its wideband flag cases are _wideband (2026-11-25). The
-    // limit is not raised.
+    // (PR 809), so its wideband flag cases are _wideband (2026-11-25).
+    // _keying took 107 and 110 s there on 2026-12-29, so half of it is
+    // _keying2. The limit is not raised.
     const std::optional<QStringList> arguments = NereusSDR::TestFunctionGroups::arguments(
         test.metaObject(), app.arguments(), "NEREUS_DESKTOP_STATION_WINDOW_GROUP",
         {{QStringLiteral("host"),
@@ -4235,8 +4236,9 @@ int main(int argc, char** argv)
          {QStringLiteral("keying"),
           {QStringLiteral("appletAndContainerAskWithoutOptimisticKey"),
            QStringLiteral("hostTuneReleasePressClearsTheButton"),
-           QStringLiteral("hostPanelTuneConsent"),
-           QStringLiteral("hostPanelLostAtTuneAcceptance"),
+           QStringLiteral("hostPanelTuneConsent")}},
+         {QStringLiteral("keying2"),
+          {QStringLiteral("hostPanelLostAtTuneAcceptance"),
            QStringLiteral("hostTwoToneAsksTheTakeQuestion"),
            QStringLiteral("hostVoxFollowsTheTransmitHolder")}},
          {QStringLiteral("layout"),

@@ -200,6 +200,8 @@ const QList<TxProfileWatchField> kTxProfileWatchFields{
          QStringLiteral("CFCPostEqGain9")}},
     {"cfcParaEqData", MirrorWireKind::Utf8,
         {QStringLiteral("CFCParaEQData")}},
+    {"cpdrOn", MirrorWireKind::Bool,
+        {QStringLiteral("CompanderOn")}},
     {"cpdrLevelDb", MirrorWireKind::Int64,
         {QStringLiteral("CompanderLevel")}},
     {"cessbOn", MirrorWireKind::Bool,
@@ -388,7 +390,7 @@ private slots:
         // AddTXProfileTable [v2.10.3.15]), so it never joins the watch.
         for (const QByteArray& excluded : {QByteArray("voxGainScalar"), QByteArray("micSource"),
                  QByteArray("lineInGain"), QByteArray("txEqNc"), QByteArray("txEqMp"),
-                 QByteArray("txEqCtfmode"), QByteArray("txEqWintype"), QByteArray("cpdrOn"),
+                 QByteArray("txEqCtfmode"), QByteArray("txEqWintype"),
                  QByteArray("txEqCurve"), QByteArray("cfcProfile"),
                  QByteArray("twoToneFreq1"), QByteArray("twoToneFreq2"),
                  QByteArray("twoToneLevel"), QByteArray("twoTonePower"),
@@ -586,7 +588,7 @@ private slots:
             QCOMPARE(savedStrings.size(), field.savedKeys.size());
             QVERIFY(manager->saveProfile("Edited", &tx));
             const QHash<QString, QVariant> captured = storedProfile("Edited");
-            QCOMPARE(captured.size(), 100);
+            QCOMPARE(captured.size(), 101);
             QJsonObject saved;
             for (int i = 0; i < field.savedKeys.size(); ++i) {
                 const QString key = field.savedKeys.at(i);

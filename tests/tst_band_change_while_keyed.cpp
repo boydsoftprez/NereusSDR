@@ -22,6 +22,7 @@
 #include <cmath>
 #include <memory>
 
+#include "TestFunctionGroups.h"
 #include "core/AppSettings.h"
 #include "core/HpsdrModel.h"
 #include "core/MoxController.h"
@@ -489,5 +490,23 @@ private slots:
     }
 };
 
-QTEST_MAIN(TstBandChangeWhileKeyed)
+int main(int argc, char** argv)
+{
+    QApplication app(argc, argv);
+    app.setAttribute(Qt::AA_Use96Dpi, true);
+    TstBandChangeWhileKeyed test;
+    QTEST_SET_MAIN_SOURCE_PATH
+    // Hosted Linux CI, 2026-12-29: every case builds its own window; 71 s of
+    // ctest's 120 s on one run, and past it on the next two with every case
+    // still passing. The two functions run per protocol and the two on a Core
+    // have an entry each (tests/CMakeLists.txt); any other function runs in
+    // the test's own.
+    const std::optional<QStringList> arguments = NereusSDR::TestFunctionGroups::arguments(
+        test.metaObject(), app.arguments(), "NEREUS_BAND_CHANGE_KEYED_GROUP",
+        {{QStringLiteral("local"), {QStringLiteral("localPanFollowsABandChange"),
+                                   QStringLiteral("localSmallMoveKeepsTheFlagInView")}},
+         {QStringLiteral("remote"), {QStringLiteral("remotePanFollowsABandChange"),
+                                   QStringLiteral("remoteSmallMoveKeepsTheFlagInView")}}});
+    return arguments ? QTest::qExec(&test, *arguments) : 1;
+}
 #include "tst_band_change_while_keyed.moc"

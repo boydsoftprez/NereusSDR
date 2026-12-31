@@ -307,16 +307,16 @@ private slots:
         for (const QString& key : kTwoToneKeys) {
             QVERIFY2(!defs.contains(key), qPrintable(key));
         }
-        // 100 keys total: 15 mic/VOX/MON (3M-1c, less AntiVox_Source_VAX
+        // 101 keys total: 15 mic/VOX/MON (3M-1c, less AntiVox_Source_VAX
         // dropped in the 3M-3a-iv Option A refactor and the eight two-tone
         // keys that left profiles on 2026-10-09) + 27 EQ/Lev/ALC
         // (3M-3a-i G) + 1 TXParaEQData (3M-3a-ii follow-up Batch 6) +
-        // 41 CFC/CPDR/CESSB/PhRot (3M-3a-ii G) +
+        // 42 CFC/CPDR/CESSB/PhRot (3M-3a-ii G; CompanderOn 2026-12-29) +
         // 2 FilterLow/FilterHigh (Plan 4 Cluster A D1) +
         // 2 line_in_gain/user_dig_out (P1 full-parity Task 2.4) +
         // 11 DEXP envelope/ratios/look-ahead/SCF (3M-3a-iii Tasks 7-10) +
         // 1 EQUseLegacy (R-R3-49 parity Task 4).
-        QCOMPARE(defs.size(), 100);
+        QCOMPARE(defs.size(), 101);
     }
 
     // ─────────────────────────────────────────────────────────────────────
