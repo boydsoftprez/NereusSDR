@@ -1253,6 +1253,16 @@ nothing sees exactly the wire it was built for. A client never sends a
 message kind or verb the station has not advertised, in `features` or in
 its capabilities.
 
+**`appOpened` 1** (New Slice settings at startup): the app was just
+opened, and this is its first sign-in to this Core since. The Core then
+applies its New Slice settings (`NewSlice/`) to the slices the device
+controls, whether they were held, saved, adopted or never left; each keeps
+its frequency, mode and filter. A client must not declare it when it
+redials after a dropped link, so its slices stay as they were. No
+capability answers it, and a Core that does not know it ignores it. The
+station does not declare it. The desktop's remote window declares it until
+its first completed session with a Core.
+
 **`band2m` 1** (R-IOS-26, R-R3-49; JJ's ruling 2026-09-28): the client
 knows 2 m as a band of its own. Band numbers on the link are the desktop's
 `Band` values: 0 160 m to 10 6 m, 11 GEN, 12 WWV, 13 XVTR, 14 to 26 the

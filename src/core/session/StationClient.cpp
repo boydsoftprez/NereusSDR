@@ -682,6 +682,9 @@
 //   2026-11-05: hot keys plan Task 4: this window's MOX key ending reaches
 //               the model. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //               Claude Code.
+//   2026-12-31: declares appOpened on the first sign-in to a Core since
+//               the app opened. Brian Sutton (W4KZO), AI-assisted via
+//               Anthropic Claude Code.
 //   2026-12-28: The Core names typed CW's sender in hexadecimal; it is
 //               compared in the form of this window's own id. J.J. Boyd
 //               (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -3552,6 +3555,7 @@ void StationClient::onTransportText(const QByteArray& wire)
         // reconcileSlicesAgainstStation().
         reconcileSlicesAgainstStation();
         m_handshakeComplete = true;
+        m_coresJoinedSinceOpen.insert(m_stationIdentity);
         if (m_radioModel && m_capabilitiesThisSession && remoteSliceAccessAvailable()
             && m_capabilities.diversityControlVersion >= 2) {
             m_radioModel->setStationDiversityController(thisDeviceWireId());
@@ -4185,6 +4189,7 @@ bool StationClient::signIn(const SessionMessage& hello)
             }
         }
         m_declaredSessionHolder = m_declaresSessionHolder;
+        declareAppOpened(features);
         send(SessionMessages::hello(m_agreedMajor, kSessionProtocolMinor, m_localSettingsSchema,
                                     peerNameForThisProcess(), m_supportedMajors, features));
         // Hello delivery can synchronously retire a temporary rename's authority.
@@ -4244,6 +4249,7 @@ bool StationClient::signIn(const SessionMessage& hello)
         }
         m_declaredSessionHolder = true;
     }
+    declareAppOpened(features);
     send(SessionMessages::hello(m_agreedMajor, kSessionProtocolMinor, m_localSettingsSchema,
                                 peerNameForThisProcess(), m_supportedMajors, features));
     send(m_enrollingIdentity.isEmpty() ? SessionMessages::authRequest(m_token)
@@ -4253,6 +4259,14 @@ bool StationClient::signIn(const SessionMessage& hello)
     m_signedInWithDeviceKey = false;
     m_enrolledDeviceKey = false;
     return true;
+}
+
+void StationClient::declareAppOpened(QHash<QByteArray, int>& features) const
+{
+    if (m_sessionPurpose == SessionPurpose::Ordinary
+        && !m_coresJoinedSinceOpen.contains(m_stationIdentity)) {
+        features.insert(QByteArrayLiteral("appOpened"), 1);
+    }
 }
 
 bool StationClient::stationDeclares(const QByteArray& feature, int minVersion) const

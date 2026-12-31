@@ -750,6 +750,22 @@ private slots:
         QVERIFY(RemoteWindowHarness::useIsolatedProfile(QStringLiteral("remote-window-harness")));
     }
 
+    // New Slice settings at startup: the window tells the Core it was just
+    // opened on its first sign-in, and not when it redials a dropped link.
+    void onlyTheFirstSignInSaysTheAppWasOpened()
+    {
+        RemoteWindowHarness h;
+        QVERIFY(h.start());
+        h.startStartupConnection();
+        QTRY_VERIFY_WITH_TIMEOUT(h.client()->isHandshakeComplete(), 10000);
+        QVERIFY(h.server().peerDeclares(h.coreLink(), QByteArrayLiteral("appOpened"), 1));
+        h.dropLink();
+        QTRY_VERIFY_WITH_TIMEOUT(h.acceptedConnections() == 2
+                                 && h.client()->isHandshakeComplete(), 10000);
+        QVERIFY(h.server().peerDeclares(h.coreLink(), QByteArrayLiteral("remoteTx"), 1));
+        QVERIFY(!h.server().peerDeclares(h.coreLink(), QByteArrayLiteral("appOpened"), 1));
+    }
+
     void init()
     {
         QVERIFY(RemoteWindowHarness::clearIsolatedProfile());

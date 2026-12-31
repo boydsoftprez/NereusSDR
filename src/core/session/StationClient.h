@@ -2161,6 +2161,11 @@ private:
     /// Task 78: this session's hello declared sessionHolder 1.
     bool m_declaredSessionHolder = false;
     bool m_declaresSessionHolder = true;
+    /// The Cores (by identity; empty for one known by token only) this app
+    /// has completed a session with since it opened. The first sign-in to
+    /// each declares appOpened 1; a redial after a dropped link does not.
+    QSet<QByteArray> m_coresJoinedSinceOpen;
+    void declareAppOpened(QHash<QByteArray, int>& features) const;
     QString m_tokenSessionHolderIdForTest;
     // Recording plan Task 11 fix round 2: the Core's name for this window
     // (as voiceKeyer.sending's deviceId), from the answer to its own
