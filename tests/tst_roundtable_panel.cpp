@@ -24,6 +24,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31 - The window lists a frequency under its band. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-31 - The digital voice modes' purple is a data color. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-19 - Test scoped slice ownership and portable mentions.
@@ -3364,6 +3366,34 @@ private slots:
         QVERIFY(!(rooms->item(0)->flags() & Qt::ItemIsSelectable));
         QVERIFY(rooms->item(1)->text().startsWith(QStringLiteral("7.185.000  LSB  ·  YOU · A")));
         QVERIFY(rooms->item(2)->text().startsWith(QStringLiteral("7.249.000  LSB")));
+    }
+
+    // A frequency from the directory names no band: it is listed under the band
+    // it lies in, and under Other only outside every band.
+    void windowListsAFrequencyUnderItsBand()
+    {
+        Posed p;
+        p.link.frequency = true;
+        QJsonArray rooms;
+        for (const qint64 hz : {7185000LL, 14225000LL, 14236000LL, 15000000LL}) {
+            const QString id = QStringLiteral("fdvu-%1").arg(hz);
+            const QJsonObject station{{"sourceRoom", id}, {"ref", "s"}, {"callsign", "W1TLK"}, {"hz", hz},
+                                      {"family", "fdvu"}, {"keyed", false}, {"voice", "NORAV2"}};
+            rooms.append(QJsonObject{{"id", id}, {"family", "fdvu"}, {"state", "quiet"},
+                                     {"stations", QJsonArray{station}}});
+        }
+        p.model.applyRooms(QJsonObject{{"frequencyVersion", 1}, {"rooms", rooms}});
+        RoundtableWindow window(&p.model);
+        window.resize(800, 600);
+        window.show();
+        settle();
+        const auto* list = child<QListWidget>(&window, QStringLiteral("roundtableRoomList"));
+        QStringList headings;
+        for (int i = 0; i < list->count(); ++i) {
+            if (list->item(i)->flags() == Qt::NoItemFlags) { headings.append(list->item(i)->text()); }
+        }
+        QCOMPARE(headings, QStringList({"40M", "20M", "Other"}));
+        QCOMPARE(list->count(), 7);
     }
 
     void windowWidePresetAndSavedGeometry()

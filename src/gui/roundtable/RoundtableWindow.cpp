@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31: A frequency with no band of its own is listed under the band it
+//               lies in, not under Other. J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
 //   2026-12-31: Digital voice frequencies list their stations by mode.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-03: One word for a double (overlay design D8). J.J. Boyd (KG4VCF),
@@ -29,6 +32,7 @@
 #include "gui/roundtable/RoundtableWindow.h"
 
 #include "core/AppSettings.h"
+#include "core/roundtable/RoundtableWire.h"
 #include "gui/StyleConstants.h"
 #include "gui/roundtable/RoundtablePanel.h"
 #include "gui/roundtable/RoundtableTagLayout.h"
@@ -388,7 +392,9 @@ void RoundtableWindow::rebuildList()
     for (const QJsonObject& summary : std::as_const(rooms)) {
         const QString id = summary.value(QStringLiteral("id")).toString();
         const qint64 hz = summary.value(QStringLiteral("hz")).toInteger();
-        const QString roomBand = summary.value(QStringLiteral("band")).toString();
+        // A frequency gathered from the directory names no band. Outside every
+        // band both the table and the server say "other".
+        const QString roomBand = summary.value(QStringLiteral("band")).toString(RoundtableWire::bandOf(hz));
         const QString family = summary.value(QStringLiteral("family")).toString(
             id.left(std::max<qsizetype>(0, id.indexOf(QLatin1Char('-')))));
         QStringList talkers;
@@ -405,7 +411,7 @@ void RoundtableWindow::rebuildList()
         if (firstRoom || roomBand != band) {
             firstRoom = false;
             band = roomBand;
-            rows.append(Row{QString(), band.isEmpty() ? QStringLiteral("Other") : band.toUpper(), QString(),
+            rows.append(Row{QString(), band == QLatin1String("other") ? QStringLiteral("Other") : band.toUpper(), QString(),
                             QVariant()});
         }
         QString line = QStringLiteral("%1  %2").arg(frequencyText(hz), familyText(family));
