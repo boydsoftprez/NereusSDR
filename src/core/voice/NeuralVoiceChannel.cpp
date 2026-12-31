@@ -311,7 +311,7 @@ void NeuralVoiceChannel::Engine::note(const VoiceStatus& now, int samples8k, RxR
         sync = now.sync;
         item.sync = now.sync;
         if (sync) {
-            // The slice forgot the station when the signal went. One the
+            // The slice forgets the station when a signal starts. One the
             // library still names is the same over, and is reported again.
             callsignSent.clear();
             gridSent.clear();
@@ -330,6 +330,10 @@ void NeuralVoiceChannel::Engine::note(const VoiceStatus& now, int samples8k, RxR
     // is new, and again if the grid square follows it later. The library
     // clears it when the next over begins, and then it is new again.
     if (now.callsign.isEmpty()) {
+        if (now.sync && !changed && !callsignSent.isEmpty()) {
+            // The next over began with no loss of signal in between.
+            item.station.emplace();
+        }
         callsignSent.clear();
         gridSent.clear();
     } else if (now.callsign != callsignSent || (!now.grid.isEmpty() && now.grid != gridSent)) {
@@ -637,13 +641,21 @@ void NeuralVoiceChannel::resetRx()
     if (m_rxWorker) {
         m_rxWorker->bridge()->setReceiveRevision(revision);
     }
+    const QPointer<NeuralVoiceChannel> alive(this);
     if (m_synced.exchange(false)) {
         emit syncChanged(false);
+    }
+    if (alive) {
+        emit receiverRestarted();
     }
 }
 
 void NeuralVoiceChannel::deliver(const RxReport& report, quint32 revision)
 {
+    // Reports come in the order they were made: one decoder thread posts them
+    // to this thread's event queue, and in an item the signal's start or end
+    // goes before the station. So a callsign of one over never comes after the
+    // start of the next.
     // What listens may start the receiver over, or close the channel.
     const QPointer<NeuralVoiceChannel> self(this);
     const auto current = [&self, revision] {

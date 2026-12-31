@@ -297,8 +297,9 @@ private slots:
         QVERIFY2(std::abs(offset) < 20.0, qPrintable(QString::number(offset)));
         QVERIFY2(shown.contains(kW1aw.first), qPrintable(shown.join(QLatin1Char(','))));
         QVERIFY2(grids.contains(kW1aw.second), qPrintable(grids.join(QLatin1Char(','))));
-        QVERIFY(rig.slice->lastRadeRxCallsign().isEmpty());
-        QVERIFY(rig.slice->lastDigitalVoiceGrid().isEmpty());
+        // The station stays after its over.
+        QCOMPARE(rig.slice->lastRadeRxCallsign(), kW1aw.first);
+        QCOMPARE(rig.slice->lastDigitalVoiceGrid(), kW1aw.second);
 
         shown.clear();
         audio = over(mode, kK1jt);
@@ -323,8 +324,86 @@ private slots:
         QVERIFY(rig.peakSince(from) > kAudible);
     }
 
-    // The name goes with the signal. After a fade it comes back when the
-    // library still gives it, and not when it gives none.
+    // MONDRIAN's library goes on giving the last callsign. It is gone from
+    // the slice once the second signal has started.
+    void theFirstNameIsNotTheSeconds_data()
+    {
+        QTest::addColumn<double>("gap");
+        QTest::newRow("0.5 s") << 0.5;
+        QTest::newRow("1.5 s") << 1.5;
+    }
+    void theFirstNameIsNotTheSeconds()
+    {
+        QFETCH(double, gap);
+        Rig rig;
+        QVERIFY(rig.setUp());
+        rig.slice->setDspMode(DSPMode::MONDRIAN);
+        QTRY_VERIFY_WITH_TIMEOUT(rig.radio.voiceModeReady(rig.id), 30000);
+        std::vector<QStringList> overs;  // what the slice showed from each start on
+        connect(rig.slice, &SliceModel::radeSyncedChanged, this, [&](bool synced) {
+            if (synced) {
+                overs.push_back({rig.slice->lastRadeRxCallsign()});
+            }
+        });
+        connect(rig.slice, &SliceModel::lastRadeRxCallsignChanged, this,
+                [&](const QString& callsign) {
+                    if (!overs.empty()) {
+                        overs.back().append(callsign);
+                    }
+                });
+        std::vector<float> audio = noise(0.5);
+        append(audio, over(DSPMode::MONDRIAN, kW1aw));
+        append(audio, noise(gap));
+        append(audio, over(DSPMode::MONDRIAN, kK1jt));
+        append(audio, noise(2.0));
+        Air air(audio);
+        QVERIFY(rig.feed(air));
+        QCOMPARE(overs.size(), size_t(2));
+        QVERIFY(overs[0].contains(kW1aw.first));
+        QCOMPARE(overs[1].first(), QString());
+        QVERIFY2(!overs[1].contains(kW1aw.first), qPrintable(overs[1].join(QLatin1Char(','))));
+        // After a gap of under a second the library may not read the second
+        // callsign during this over; none is shown then.
+        const QString last = rig.slice->lastRadeRxCallsign();
+        QVERIFY2(last == kK1jt.first || (gap < 1.0 && last.isEmpty()), qPrintable(last));
+    }
+
+    void aNameReadAsTheOverEndsStays_data()
+    {
+        QTest::addColumn<DSPMode>("mode");
+        QTest::newRow("NORA V2") << DSPMode::NORA2;
+        QTest::newRow("PACE V1") << DSPMode::PACE;
+    }
+    void aNameReadAsTheOverEndsStays()
+    {
+        QFETCH(DSPMode, mode);
+        const auto script = std::make_shared<Script>();
+        VoiceStatus now;
+        script->onStep = [&now](int, std::vector<float>&, VoiceStatus& status) { status = now; };
+        openScripts(script);
+        Rig rig;
+        QVERIFY(rig.setUp());
+        rig.slice->setDspMode(mode);
+        QTRY_VERIFY(rig.radio.voiceModeReady(rig.id));
+        now.sync = true;
+        QVERIFY(rig.feedUntilSynced());
+        // In the last piece, the signal already gone.
+        now = {};
+        now.callsign = kW1aw.first;
+        now.grid = kW1aw.second;
+        QVERIFY(rig.feedTone(400));
+        QVERIFY(!rig.slice->radeSynced());
+        QCOMPARE(rig.slice->lastRadeRxCallsign(), kW1aw.first);
+        QCOMPARE(rig.slice->lastDigitalVoiceGrid(), kW1aw.second);
+        now = {};
+        now.sync = true;
+        QVERIFY(rig.feedUntilSynced());
+        QVERIFY(rig.slice->lastRadeRxCallsign().isEmpty());
+        QVERIFY(rig.slice->lastDigitalVoiceGrid().isEmpty());
+    }
+
+    // The name stays when the signal goes, and the next signal clears it.
+    // After a fade it comes back when the library still gives it.
     void aFadeAndTheNextStation()
     {
         const auto script = std::make_shared<Script>();
@@ -354,18 +433,27 @@ private slots:
         QVERIFY(step(true, kW1aw));
         QCOMPARE(shown(), kW1aw);
         QVERIFY(step(false, kW1aw));
-        QCOMPARE(shown(), none);
-        QVERIFY(step(true, kW1aw));
         QCOMPARE(shown(), kW1aw);
-        QVERIFY(step(false, kW1aw));
+        QStringList names;
+        const auto watch = connect(rig.slice, &SliceModel::lastRadeRxCallsignChanged, this,
+                                   [&](const QString& callsign) { names.append(callsign); });
+        QVERIFY(step(true, kW1aw));
+        disconnect(watch);
+        QCOMPARE(names, (QStringList{QString(), kW1aw.first}));
+        QCOMPARE(shown(), kW1aw);
+        QVERIFY(step(false, none));
+        QCOMPARE(shown(), kW1aw);
         QVERIFY(step(true, none));
         QCOMPARE(shown(), none);
         QVERIFY(step(true, {kK1jt.first, {}}));
         QCOMPARE(shown(), (Station{kK1jt.first, {}}));
-        // Read as the over ends: logged, not shown.
+        // The next over follows with no loss of signal.
+        QVERIFY(step(true, none));
+        QCOMPARE(shown(), none);
+        // Read as the over ends: logged and shown.
         const qsizetype rows = rig.radio.rxDecodeModel()->decodes().size();
         QVERIFY(step(false, kN4ip));
-        QCOMPARE(shown(), none);
+        QCOMPARE(shown(), kN4ip);
         QCOMPARE(rig.radio.rxDecodeModel()->decodes().size(), rows + 1);
         QVERIFY(step(true, kW1aw));
         rig.slice->setDspMode(DSPMode::NORA2);
@@ -453,8 +541,9 @@ private slots:
     void theReceiverStartsOver()
     {
         const auto script = std::make_shared<Script>();
-        script->onStep = [](int, std::vector<float>&, VoiceStatus& status) {
-            status.sync = true;
+        std::atomic<bool> signal{true};
+        script->onStep = [&signal](int, std::vector<float>&, VoiceStatus& status) {
+            status.sync = signal;
             status.callsign = kW1aw.first;
         };
         openScripts(script);
@@ -482,8 +571,17 @@ private slots:
         QCOMPARE(script->steps.load(), steps);
         emit rig.radio.moxController()->moxStateChanged(false);
         QVERIFY(!rig.slice->radeSynced());
+        QVERIFY(rig.slice->lastRadeRxCallsign().isEmpty());
         QVERIFY(rig.feedUntilSynced());
         QCOMPARE(script->rxResets.load(), resets + 1);
+
+        // The signal went before the frequency change.
+        signal = false;
+        QVERIFY(rig.feedTone(400));
+        QVERIFY(!rig.slice->radeSynced());
+        QCOMPARE(rig.slice->lastRadeRxCallsign(), kW1aw.first);
+        rig.slice->setFrequency(rig.slice->frequency() + 3000.0);
+        QVERIFY(rig.slice->lastRadeRxCallsign().isEmpty());
     }
 
     // R-DV-14: the 240 ms late limit, in the mixer. A decoder 173 ms behind

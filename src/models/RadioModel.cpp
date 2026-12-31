@@ -21181,6 +21181,12 @@ void RadioModel::wireNeuralVoiceChannel(int sliceId, NeuralVoiceChannel* channel
         beginRadeStart(sliceId);
         endRadeStart(sliceId, RadeStartFault::ModelDamaged);
     });
+    // After a frequency change or the slice's own over, also when the signal
+    // had gone before it.
+    connect(channel, &NeuralVoiceChannel::receiverRestarted, slice, [slice]() {
+        slice->setLastRadeRxCallsign({});
+        slice->setLastDigitalVoiceGrid({});
+    });
     const quint64 serial = installRadeRxRoute(sliceId, channel, slice);
     // What was heard before is another station's. After the slice's own over
     // the channel starts over by itself (setRxGated).
@@ -21224,14 +21230,12 @@ bool RadioModel::voiceModeReady(int sliceId) const
 void RadioModel::onNeuralVoiceStation(SliceModel* slice, const QString& callsign,
                                       const QString& grid)
 {
+    // Also one read after the signal went: it is of the over that just ended,
+    // since the channel reports the next over's start after it.
+    slice->setLastDigitalVoiceGrid(grid);
+    slice->setLastRadeRxCallsign(callsign);
     if (callsign.isEmpty()) {
         return;
-    }
-    // One read as the over ends is not shown: the next signal may be another
-    // station's.
-    if (slice->radeSynced()) {
-        slice->setLastDigitalVoiceGrid(grid);
-        slice->setLastRadeRxCallsign(callsign);
     }
     RxDecode decode;
     decode.callsign = callsign;
@@ -21387,15 +21391,15 @@ void RadioModel::onRadeSyncChanged(int sliceId, bool synced)
     if (!synced) {
         // Falling edge: record drop timestamp for the next rising edge.
         m_radeSyncDropAt[sliceId] = QDateTime::currentDateTimeUtc();
-        // NORA V2, PACE V1 and MONDRIAN name the station during its over, so
-        // the name goes with the signal and comes back with it when it is
-        // still the same over.
-        SliceModel* const slice = sliceById(sliceId);
-        if (slice && isNeuralVoiceDspMode(slice->dspMode())) {
-            slice->setLastRadeRxCallsign({});
-            slice->setLastDigitalVoiceGrid({});
-        }
     } else {
+        // NORA V2, PACE V1 and MONDRIAN: the station stays when its signal
+        // goes, as its name may be read only then. The next signal clears it
+        // at once; the decoder names the station again if it is the same over.
+        SliceModel* const heard = sliceById(sliceId);
+        if (heard && isNeuralVoiceDspMode(heard->dspMode())) {
+            heard->setLastRadeRxCallsign({});
+            heard->setLastDigitalVoiceGrid({});
+        }
         // Rising edge: if we have a drop timestamp AND it's been long
         // enough, treat this as a "new transmission" event and clear
         // the slice's cached speaker callsign.

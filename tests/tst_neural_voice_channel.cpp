@@ -200,6 +200,48 @@ private slots:
         QCOMPARE(heard.callsigns(), QStringList{kK1jt.first});
     }
 
+    // An over whose callsign is not read does not get the last station's.
+    void anUnnamedOverHasNoName_data() { addModes(); }
+    void anUnnamedOverHasNoName()
+    {
+        QFETCH(DSPMode, mode);
+        NeuralVoiceChannel channel(mode);
+        QVERIFY(openAndWait(channel, modelOf(mode)));
+        Heard heard(channel);
+        std::vector<float> audio = noise(0.5);
+        append(audio, over(mode, kK1jt));
+        append(audio, noise(1.5));
+        listen(channel, audio);
+        QCOMPARE(heard.callsigns(), QStringList{kK1jt.first});
+        heard.stations.clear();
+        heard.syncs.clear();
+        audio = over(mode, {});
+        append(audio, noise(2.0));
+        listen(channel, audio);
+        QVERIFY(!heard.syncs.empty() && heard.syncs.front());
+        QCOMPARE(heard.callsigns(), QStringList{});
+    }
+
+    // PACE V1: the same station again, its start missed, so that its callsign
+    // is read only as the over ends.
+    void theSameCallsignAtTheEndCounts()
+    {
+        NeuralVoiceChannel channel(DSPMode::PACE);
+        QVERIFY(openAndWait(channel, modelOf(DSPMode::PACE)));
+        Heard heard(channel);
+        const std::vector<float>& whole = over(DSPMode::PACE, kK1jt);
+        std::vector<float> audio = noise(0.5);
+        append(audio, whole);
+        append(audio, noise(1.5));
+        listen(channel, audio);
+        QCOMPARE(heard.callsigns(), QStringList{kK1jt.first});
+        heard.stations.clear();
+        audio.assign(whole.begin() + 2 * 24000, whole.end());
+        listen(channel, audio);
+        listen(channel, noise(2.0));
+        QCOMPARE(heard.callsigns(), QStringList{kK1jt.first});
+    }
+
     // Tuned away in the middle of an over, onto the start of another.
     void resetRxStartsClean_data() { addModes(); }
     void resetRxStartsClean()

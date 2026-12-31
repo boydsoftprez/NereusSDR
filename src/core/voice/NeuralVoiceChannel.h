@@ -95,6 +95,8 @@ signals:
     void opened();
     // The model file is missing or damaged.
     void openFailed();
+    // resetRx() was called: what was heard before is over.
+    void receiverRestarted();
 
 private:
     struct Engine;

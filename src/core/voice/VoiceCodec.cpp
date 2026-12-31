@@ -47,6 +47,7 @@ struct Nora {
     // nora2_rx_reset() leaves it, and the next lock clears it (rx.inc:454-462
     // and 724), so in between it is the last station's.
     static constexpr bool kResetKeepsCallsign = true;
+    static constexpr bool kOldCallsignReturns = false;
 };
 
 struct Pace {
@@ -67,6 +68,9 @@ struct Pace {
     // Kept after the over until the next one begins, and cleared then.
     static constexpr bool kKeepsCallsign = false;
     static constexpr bool kResetKeepsCallsign = false;
+    // After an over whose callsign was not read, the status has the one from
+    // before again (pace.c:275).
+    static constexpr bool kOldCallsignReturns = true;
 };
 
 struct Mondrian {
@@ -89,6 +93,7 @@ struct Mondrian {
     // The receiver never forgets the last callsign it read.
     static constexpr bool kKeepsCallsign = true;
     static constexpr bool kResetKeepsCallsign = false;
+    static constexpr bool kOldCallsignReturns = false;
 };
 
 // A receiver that keeps the last callsign is reset after this long without a
@@ -145,6 +150,24 @@ public:
         speech16k.assign(m_rxOut.begin(), m_rxOut.begin() + got);
         if constexpr (Api::kResetKeepsCallsign) {
             m_syncSinceReset = m_syncSinceReset || libraryStatus().sync != 0;
+        }
+        if constexpr (Api::kOldCallsignReturns) {
+            // Each callsign read is an event too: one read as the over ends
+            // counts, also when it is the same as before.
+            bool read = false;
+            pace_event event;
+            while (pace_modem_event(m_handle.get(), &event) != 0) {
+                read = read || event.call[0] != '\0';
+            }
+            const typename Api::Status now = libraryStatus();
+            if (now.sync != 0 && now.callsign[0] == '\0') {
+                m_oldCallsign = m_lastCallsign;
+            } else if (read || m_oldCallsign != now.callsign) {
+                m_oldCallsign.clear();
+            }
+            if (now.callsign[0] != '\0') {
+                m_lastCallsign = QByteArray(now.callsign);
+            }
         }
         if constexpr (Api::kKeepsCallsign) {
             const typename Api::Status now = libraryStatus();
@@ -207,8 +230,8 @@ private:
     std::vector<float> m_rxOut;
     int m_samplesWithoutSync{0};
     bool m_syncSinceReset{false};
-    // kKeepsCallsign: the last callsign the library gave, and the one that
-    // was there when the signal being followed was found.
+    // kKeepsCallsign and kOldCallsignReturns: the last callsign the library
+    // gave, and the one from before the over being followed, or the last one.
     bool m_followed{false};
     QByteArray m_lastCallsign;
     QByteArray m_oldCallsign;

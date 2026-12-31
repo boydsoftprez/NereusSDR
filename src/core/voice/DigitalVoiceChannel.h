@@ -133,6 +133,8 @@ signals:
 
     // The station heard: callsign and Maidenhead grid square. The grid is
     // empty when it was not heard; FreeDV's end-of-over frame has none.
+    // Both empty in NORA V2, PACE V1 and MONDRIAN: another over began, and its
+    // station is not known yet.
     void rxTextDecoded(const QString& callsign, const QString& grid);
 
 protected:

@@ -63,7 +63,8 @@ inline std::vector<float> wordsOf(DSPMode mode, const Station& station)
     return said;
 }
 
-// A whole over as 24 kHz mono, made once per mode and station.
+// A whole over as 24 kHz mono, made once per mode and station. A station with
+// no callsign sends none.
 inline const std::vector<float>& over(DSPMode mode, const Station& station)
 {
     static std::map<std::pair<int, QString>, std::vector<float>> made;
@@ -72,7 +73,7 @@ inline const std::vector<float>& over(DSPMode mode, const Station& station)
         return audio;
     }
     const std::unique_ptr<VoiceCodec> codec = VoiceCodec::open(mode, modelOf(mode));
-    if (!codec || !codec->setTxId(station.first, station.second)) {
+    if (!codec || (!station.first.isEmpty() && !codec->setTxId(station.first, station.second))) {
         return audio;
     }
     std::vector<float> modem;
