@@ -21,6 +21,9 @@
 //                ranges from ControlRanges, a band with no free receiver
 //                is not used, and Follow is -1 for every row. J.J. Boyd
 //                (KG4VCF), AI tooling Claude Code / Opus 5.5.
+//   2026-12-31 - The slice made at startup takes these settings too
+//                (applyToStartingSlice). Brian Sutton (W4KZO), AI-assisted
+//                via Anthropic Claude Code.
 // =================================================================
 
 #include "core/ControlRanges.h"
@@ -146,6 +149,19 @@ public:
     // no receiver can be given to that band, so the slice stays where it
     // was copied to.
     static void apply(SliceModel& slice, const SliceModel* seed, bool useBand = true);
+
+    // The slice made at startup. With `restored` true its saved state is
+    // already on it: it keeps its frequency, mode and filter, and the
+    // receiver rows that name a value replace the saved one. Lock and mute
+    // apply only when On, and RIT and XIT not at all: the Setup page stores
+    // Off for a row nobody touched, so Off must not undo a saved lock, mute
+    // or offset. With `restored` false nothing was saved, and it opens as a
+    // new slice with none to copy.
+    static void applyToStartingSlice(SliceModel& slice, bool restored);
+
+private:
+    // AGC, noise, squelch, step and volume: the rows with no tuning in them.
+    static void applyReceiverRows(SliceModel& slice);
 };
 
 } // namespace NereusSDR

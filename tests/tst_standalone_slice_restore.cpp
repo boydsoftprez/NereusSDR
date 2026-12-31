@@ -4,6 +4,8 @@
 // J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // 2026-11-06 - A desktop brings back every slice from the radio's saved layout.
 // J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude.
+// 2026-12-31 - The slice made at startup takes the New Slice settings.
+// Brian Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 //
 // tst_standalone_slice_restore.cpp
 //
@@ -37,6 +39,7 @@
 #undef private
 #include "gui/MainWindow.h"
 #include "models/Band.h"
+#include "models/NewSliceDefaults.h"
 #include "models/SliceModel.h"
 #include "MultiDeviceHarness.h"
 #include "core/RadioConnection.h"
@@ -854,6 +857,87 @@ private slots:
         QCOMPARE(after.slices().size(), 1);
         QVERIFY(after.sliceById(1) == nullptr);
         QCOMPARE(slicesInRecord(), QList<int>({0}));
+    }
+
+    // The New Slice settings reach the slice made at startup. It returns to
+    // its last tuning, and a row left on "same as the slice" keeps its save.
+    void theStartingSliceTakesTheNewSliceSettings()
+    {
+        saveLetterAOn40WithOwn20();
+        auto& settings = AppSettings::instance();
+        settings.setValue(QStringLiteral("Slice0/AfGain"), 33);
+        settings.setValue(QStringLiteral("Slice0/Muted"), QStringLiteral("True"));
+        NewSliceDefaults::setBandChoice(static_cast<int>(Band::Band15m));
+        NewSliceDefaults::setModeChoice(static_cast<int>(DSPMode::CWU));
+        NewSliceDefaults::setAgcModeChoice(static_cast<int>(AGCMode::Slow));
+        NewSliceDefaults::setAutoAgcChoice(NewSliceDefaults::SwitchPolicy::On);
+        NewSliceDefaults::setAgcTChoice(-42);
+        NewSliceDefaults::setNrChoice(static_cast<int>(NrSlot::NR2));
+        NewSliceDefaults::setNbChoice(static_cast<int>(NbMode::NB2));
+        NewSliceDefaults::setStepChoice(500);
+        // What the page stores for a row nobody touched.
+        NewSliceDefaults::setMuteChoice(NewSliceDefaults::SwitchPolicy::Off);
+
+        RadioModel model;
+        connectDesktop(model, 2, 5, {kPan0});
+        SliceModel* a = model.sliceById(0);
+        QVERIFY(a);
+        QCOMPARE(a->frequency(), 7074000.0);
+        QCOMPARE(a->dspMode(), DSPMode::LSB);
+        QCOMPARE(a->agcMode(), AGCMode::Slow);
+        QCOMPARE(a->agcThreshold(), -42);
+        QVERIFY(a->autoAgcEnabled());
+        QCOMPARE(a->activeNr(), NrSlot::NR2);
+        QCOMPARE(a->nbMode(), NbMode::NB2);
+        QCOMPARE(a->stepHz(), 500);
+        QCOMPARE(a->afGain(), 33);
+        QVERIFY(a->muted());
+
+        // The bands it is not on keep their own memory.
+        model.flushPendingSettingsSave();
+        QCOMPARE(settings.value(QStringLiteral("Slice0/Band20m/AgcThreshold")).toInt(), -77);
+        QCOMPARE(settings.value(QStringLiteral("Slice0/Band20m/Frequency")).toDouble(), 14074000.0);
+    }
+
+    // A slice wired to the radio turns AUTO off when AGC-T moves. A saved
+    // AUTO, or one chosen for new slices, must outlive the AGC-T row.
+    void theAgcTRowLeavesAutoOnForAWiredSlice()
+    {
+        SliceModel slice;
+        slice.setAutoAgcEnabled(true);
+        connect(&slice, &SliceModel::agcThresholdChanged, &slice,
+                [&slice](int) { slice.setAutoAgcEnabled(false); });
+        NewSliceDefaults::setAgcTChoice(-42);
+        NewSliceDefaults::applyToStartingSlice(slice, true);
+        QCOMPARE(slice.agcThreshold(), -42);
+        QVERIFY(slice.autoAgcEnabled());
+    }
+
+    // Nothing saved: the starting slice opens as a new slice does, band and
+    // mode included, in place of the built-in defaults.
+    void aFirstRunOpensOnTheNewSliceBandAndMode()
+    {
+        NewSliceDefaults::setBandChoice(static_cast<int>(Band::Band40m));
+        NewSliceDefaults::setModeChoice(static_cast<int>(DSPMode::CWU));
+        NewSliceDefaults::setAfGainChoice(27);
+        RadioModel model;
+        connectDesktop(model, 2, 5, {kPan0});
+        SliceModel* a = model.sliceById(0);
+        QVERIFY(a);
+        QCOMPARE(bandFromFrequency(a->frequency()), Band::Band40m);
+        QCOMPARE(a->dspMode(), DSPMode::CWU);
+        QCOMPARE(a->afGain(), 27);
+    }
+
+    // Connecting again keeps the slice as the operator has it now.
+    void aReconnectDoesNotApplyTheNewSliceSettings()
+    {
+        NewSliceDefaults::setAfGainChoice(27);
+        RadioModel model;
+        connectDesktop(model, 2, 5, {kPan0});
+        model.sliceById(0)->setAfGain(61);
+        connectDesktop(model, 2, 5, {kPan0});
+        QCOMPARE(model.sliceById(0)->afGain(), 61);
     }
 
     // A closed A: the window starts on what was open, on its letter.

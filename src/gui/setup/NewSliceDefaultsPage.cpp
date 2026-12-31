@@ -71,7 +71,8 @@ NewSliceDefaultsPage::NewSliceDefaultsPage(RadioModel* model, QWidget* parent)
            "its default choice follows the slice you are on. Lock, mute, RIT "
            "and XIT still start off until you change them. These settings "
            "belong to the Core, so every window on this Core opens a new "
-           "slice the same way."),
+           "slice the same way. The slice that opens at startup uses them "
+           "too, but returns to its last frequency, mode and filter."),
         this);
     intro->setWordWrap(true);
     intro->setObjectName(QStringLiteral("newSliceIntro"));

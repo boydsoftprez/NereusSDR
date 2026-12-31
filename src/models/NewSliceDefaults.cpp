@@ -17,6 +17,9 @@
 //                ranges from ControlRanges, a band with no free receiver
 //                is not used, and Follow is -1 for every row. J.J. Boyd
 //                (KG4VCF), AI tooling Claude Code / Opus 5.5.
+//   2026-12-31 - The slice made at startup takes these settings too
+//                (applyToStartingSlice). Brian Sutton (W4KZO), AI-assisted
+//                via Anthropic Claude Code.
 // =================================================================
 
 #include "NewSliceDefaults.h"
@@ -584,61 +587,7 @@ void NewSliceDefaults::apply(SliceModel& slice, const SliceModel* seed, bool use
         slice.setFilter(edges.first, edges.second);
     }
 
-    const int agc = agcModeChoice();
-    if (agc != kFollowSlice) {
-        slice.setAgcMode(static_cast<AGCMode>(agc));
-    }
-    const SwitchPolicy autoAgc = autoAgcChoice();
-    if (autoAgc == SwitchPolicy::On) {
-        slice.setAutoAgcEnabled(true);
-    } else if (autoAgc == SwitchPolicy::Off || agc != kFollowSlice) {
-        // An AGC mode the operator named is that mode, not AUTO riding it.
-        slice.setAutoAgcEnabled(false);
-    }
-
-    // The receive panel's AGC-T slider sets the AGC threshold, so this row
-    // does too, and both show the same number.
-    const int agcT = agcTChoice();
-    if (agcT != kAgcTFollow) {
-        slice.setAgcThreshold(agcT);
-    }
-    const int autoOffset = autoAgcOffsetChoice();
-    if (autoOffset != kAutoAgcOffsetFollow) {
-        slice.setAutoAgcOffset(static_cast<double>(autoOffset));
-    }
-
-    const int nr = nrChoice();
-    if (nr != kFollowSlice) {
-        slice.setActiveNr(static_cast<NrSlot>(nr));
-        applyCustomNr(slice, nr);
-    }
-    const bool seedAnf = seed && seed->anfEnabled();
-    if (anfChoice() != SwitchPolicy::FollowSlice) {
-        applySwitch(anfChoice(), seedAnf, [&](bool on) { slice.setAnfEnabled(on); });
-    }
-
-    const int nb = nbChoice();
-    if (nb != kFollowSlice) {
-        slice.setNbMode(static_cast<NbMode>(nb));
-    }
-    const bool seedSnb = seed && seed->snbEnabled();
-    if (snbChoice() != SwitchPolicy::FollowSlice) {
-        applySwitch(snbChoice(), seedSnb, [&](bool on) { slice.setSnbEnabled(on); });
-    }
-    if (squelchChoice() == SwitchPolicy::Off) {
-        slice.setSsqlEnabled(false);
-        slice.setAmsqEnabled(false);
-        slice.setFmsqEnabled(false);
-    }
-
-    const int step = stepChoice();
-    if (step != kFollowSlice) {
-        slice.setStepHz(step);
-    }
-    const int af = afGainChoice();
-    if (af != kFollowSlice) {
-        slice.setAfGain(af);
-    }
+    applyReceiverRows(slice);
 
     const bool seedLock = seed && seed->locked();
     applySwitch(lockChoice(), seedLock, [&](bool on) { slice.setLocked(on); });
@@ -662,6 +611,82 @@ void NewSliceDefaults::apply(SliceModel& slice, const SliceModel* seed, bool use
     } else {
         slice.setXitEnabled(false);
         slice.setXitHz(0);
+    }
+}
+
+void NewSliceDefaults::applyToStartingSlice(SliceModel& slice, bool restored)
+{
+    if (!restored) {
+        apply(slice, nullptr);
+        return;
+    }
+    applyReceiverRows(slice);
+    if (lockChoice() == SwitchPolicy::On) {
+        slice.setLocked(true);
+    }
+    if (muteChoice() == SwitchPolicy::On) {
+        slice.setMuted(true);
+    }
+}
+
+void NewSliceDefaults::applyReceiverRows(SliceModel& slice)
+{
+    const int agc = agcModeChoice();
+    if (agc != kFollowSlice) {
+        slice.setAgcMode(static_cast<AGCMode>(agc));
+    }
+    const SwitchPolicy autoAgc = autoAgcChoice();
+    bool autoOn = slice.autoAgcEnabled();
+    if (autoAgc == SwitchPolicy::On) {
+        autoOn = true;
+    } else if (autoAgc == SwitchPolicy::Off || agc != kFollowSlice) {
+        // An AGC mode the operator named is that mode, not AUTO riding it.
+        autoOn = false;
+    }
+
+    // The receive panel's AGC-T slider sets the AGC threshold, so this row
+    // does too, and both show the same number.
+    const int agcT = agcTChoice();
+    if (agcT != kAgcTFollow) {
+        slice.setAgcThreshold(agcT);
+    }
+    // After the threshold: on a slice already wired to RadioModel, setting
+    // the threshold turns AUTO off, as dragging AGC-T does.
+    slice.setAutoAgcEnabled(autoOn);
+    const int autoOffset = autoAgcOffsetChoice();
+    if (autoOffset != kAutoAgcOffsetFollow) {
+        slice.setAutoAgcOffset(static_cast<double>(autoOffset));
+    }
+
+    const int nr = nrChoice();
+    if (nr != kFollowSlice) {
+        slice.setActiveNr(static_cast<NrSlot>(nr));
+        applyCustomNr(slice, nr);
+    }
+    if (anfChoice() != SwitchPolicy::FollowSlice) {
+        slice.setAnfEnabled(anfChoice() == SwitchPolicy::On);
+    }
+
+    const int nb = nbChoice();
+    if (nb != kFollowSlice) {
+        slice.setNbMode(static_cast<NbMode>(nb));
+    }
+    if (snbChoice() != SwitchPolicy::FollowSlice) {
+        slice.setSnbEnabled(snbChoice() == SwitchPolicy::On);
+    }
+    if (squelchChoice() == SwitchPolicy::Off) {
+        slice.setSsqlEnabled(false);
+        slice.setAmsqEnabled(false);
+        slice.setFmsqEnabled(false);
+    }
+
+    const int step = stepChoice();
+    if (step != kFollowSlice) {
+        slice.setStepHz(step);
+    }
+    const int af = afGainChoice();
+    if (af != kFollowSlice) {
+        slice.setAfGain(af);
     }
 }
 

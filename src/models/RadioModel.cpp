@@ -30127,8 +30127,9 @@ void RadioModel::loadSliceState(SliceModel* slice)
     //   3. bandFromFrequency on the slice's default freq — startup fallback
     //      when neither (1) nor (2) is available (fresh install).
     Band currentBand = Band::Band20m;
-    if (auto lastBand = SliceModel::loadLastBandFromSettings(slice->sliceIndex())) {
-        currentBand = *lastBand;
+    const auto savedBand = SliceModel::loadLastBandFromSettings(slice->sliceIndex());
+    if (savedBand) {
+        currentBand = *savedBand;
     } else if (!m_panadapters.isEmpty()) {
         currentBand = m_panadapters.first()->band();
     } else {
@@ -30145,6 +30146,15 @@ void RadioModel::loadSliceState(SliceModel* slice)
     // modes' filters. The slice stays due a save, which writes what it holds now.
     if (slice->sliceIndex() == m_startingSliceAwaitingLoad) {
         m_startingSliceAwaitingLoad = -1;
+        // Setup > General > New Slice covers the slice made at startup too.
+        // Over a saved slice it changes the receiver's settings and leaves
+        // the tuning; with nothing saved the slice opens as a new one. Only
+        // here: a reconnect keeps the slices it has as they are.
+        NewSliceDefaults::applyToStartingSlice(*slice, savedBand.has_value());
+        if (!savedBand) {
+            currentBand = bandFromFrequency(slice->frequency());
+            m_lastBand = hasPerBandState(currentBand) ? currentBand : Band::GEN;
+        }
         m_pendingBandSettings.remove(slice->sliceIndex());
     }
 
