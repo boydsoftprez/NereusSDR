@@ -39,7 +39,10 @@
 // Anthropic Claude Code.
 // 2026-12-12: Keep each room layout's measured first row visible at its minimum.
 // J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+// 2026-12-31: The switch to the talker's digital voice mode, on your own frequency too.
+// J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
+import NereusModels
 import SwiftUI
 
 /// The open Roundtable sheet's top edge on the band, in the band's points
@@ -374,7 +377,7 @@ struct RoundtableSheet: View {
             return max(0, fullHeight - (bandHeight * Detent.half.top).rounded())
         }
         return Self.smallest(roomTop: roomTop, firstStationBottom: firstStationBottom,
-                             tuneBar: viewing ? tuneBarHeight : 0, composer: composerHeight)
+                             tuneBar: tuneBarHeight, composer: composerHeight)
     }
 
     private var currentTop: CGFloat {
@@ -530,15 +533,21 @@ struct RoundtableSheet: View {
                                                         viewing: viewing, keyed: transmit.ptt.transmitting, linkUp: linkUp,
                                                         panLevel: panLevel, showsBack: false, showsTune: false,
                                                         onTune: { _, _ in }, onBack: back)),
-                               // Your own frequency has no Tune: the room takes its height.
-                               frequencyFoot: viewing ? AnyView(
+                               // Your own frequency has no Tune: with no switch the room takes its height.
+                               frequencyFoot: AnyView(
                                 RoundtableFrequencyTuneBar(roundtable: roundtable, slices: slices, contextId: room.id,
                                                            keyed: transmit.ptt.transmitting, linkUp: linkUp,
+                                                           showsTune: viewing,
                                                            onTune: { hz, family in
                                                                slices.tune(toHz: hz, family: family)
                                                                close()
+                                                           },
+                                                           onSwitch: { offer in
+                                                               slices.switchVoice(offer, transmitting: transmit.ptt.transmitting) {
+                                                                   if roundtable.isViewing { back() }
+                                                               }
                                                            })
-                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tuneBarHeight = $0 }) : nil,
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tuneBarHeight = $0 }),
                                showsEarlier: Self.showsEarlier(detent, bandHeight: bandHeight, viewing: viewing),
                                viewing: viewing)
                 // Measure with this room's identity, even if the model has
@@ -669,9 +678,20 @@ struct RoundtableInspectorBar: View {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text("Roundtable").font(.system(size: 14, weight: .bold)).foregroundStyle(RoundtableColours.bright)
                             .fixedSize()
-                        ownHead.fixedSize()
+                        ownHead().fixedSize()
                     }
-                    ownHead
+                    if roundtable.room.map({ VoiceModeNames.isDigital(family: $0.family) }) == true {
+                        // "Digital voice" is long. The count goes first: the list below has it too.
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text("Roundtable").font(.system(size: 14, weight: .bold)).foregroundStyle(RoundtableColours.bright)
+                                .fixedSize()
+                            ownHead(showsCount: false).fixedSize()
+                        }
+                        ownHead().fixedSize()
+                        ownHead(showsCount: false)
+                    } else {
+                        ownHead()
+                    }
                 }
                 .layoutPriority(1)
             }
@@ -701,9 +721,10 @@ struct RoundtableInspectorBar: View {
 
     /// Who the frequency's own list counts, as the view below does, before its stream names them.
     @ViewBuilder
-    private var ownHead: some View {
+    private func ownHead(showsCount: Bool = true) -> some View {
         if let room = roundtable.room {
-            RoundtableRoomHead(room: room, stations: roundtable.cardData(context: room.id).onFrequency.count)
+            RoundtableRoomHead(room: room, stations: roundtable.cardData(context: room.id).onFrequency.count,
+                               showsCount: showsCount)
         }
     }
 
@@ -727,6 +748,7 @@ struct RoundtableRoomHead: View {
     let room: RoundtableModel.Room
     /// Who the frequency's own list counts, before its stream names them.
     var stations: Int? = nil
+    var showsCount = true
 
     private var count: Int { stations ?? room.members.count }
 
@@ -738,8 +760,10 @@ struct RoundtableRoomHead: View {
             Text(RoundtableText.modeLabel(room.family))
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(RoundtableColours.you)
-            Text("\(count) station\(count == 1 ? "" : "s")")
-                .font(.system(size: 11)).foregroundStyle(RoundtableColours.dim)
+            if showsCount {
+                Text("\(count) station\(count == 1 ? "" : "s")")
+                    .font(.system(size: 11)).foregroundStyle(RoundtableColours.dim)
+            }
             if room.members.first(where: \.you)?.away == true {
                 Text("AWAY").font(.system(size: 11, weight: .bold)).foregroundStyle(RoundtableColours.dim)
             }

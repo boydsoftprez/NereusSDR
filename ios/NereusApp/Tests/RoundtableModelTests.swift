@@ -1038,6 +1038,32 @@ struct RoundtableModelTests {
         await model.disconnect()
     }
 
+    @Test("a station's, a member's and a talker's digital voice mode are read as sent")
+    func voiceIsRead() async throws {
+        let id = "usb-14200000"
+        func tagged(_ record: LinkMessage.RecordBatch.Record, _ voice: LinkJSON) -> LinkMessage.RecordBatch.Record {
+            var record = record
+            record.fields["voice"] = voice
+            return record
+        }
+        var turn = FakeStation.roundtableTurn(id: 5, start: 900, end: nil)
+        turn.fields["talkers"] = .array([.object(["ref": .string("a/1"), "callsign": .string("W1TLK"), "nth": .number(1),
+                                                  "voice": .string("NORAV2")])])
+        var summary = FakeStation.roundtableSummary(id: id, members: 1)
+        guard case .object(var station) = FakeStation.roundtableStation(ref: "a/1", callsign: "W1TLK", sourceRoom: id,
+                                                                       hz: 14_200_000, family: "fdvu") else { return }
+        station["voice"] = .string("PACEV1")
+        summary["stations"] = .array([.object(station)])
+        let (_, fake, rt, _) = try await connected()
+        try await fake.deliverRoundtable(.init(rooms: [summary], roomRecords: [id: [
+            tagged(FakeStation.roundtableMember(ref: "a/1", callsign: "W1TLK", seq: 0), .string("MONDRIAN1")),
+            tagged(FakeStation.roundtableMember(ref: "b/2", callsign: "K1OLD", seq: 1), .null), turn,
+        ]], sliceRooms: [0: id]))
+        #expect(await settle { rt.room?.now.first?.talkers.first?.voice == "NORAV2" })
+        #expect(rt.room?.members.map(\.voice) == ["MONDRIAN1", nil])
+        #expect(rt.rooms.first?.stations.map(\.voice) == ["PACEV1"])
+    }
+
     @Test("mode families and path preferences preserve protocol meaning")
     func frequencyFamiliesAndPathDefaults() async throws {
         #expect(RoundtableModel.family(ofMode: "SAM") == "am")
@@ -1045,7 +1071,7 @@ struct RoundtableModelTests {
         #expect(RoundtableModel.family(ofMode: "CWU") == "cw")
         #expect(RoundtableModel.family(ofMode: "unrecognised") == nil)
         // A slice's mode reaches this as the catalog's label; the wire says FDVU.
-        for label in ["RADE-U", "RADE2-U", "FDVU"] { #expect(RoundtableModel.family(ofMode: label) == "fdvu") }
+        for label in ["RADE-U", "RADE2-U", "FDVU", "NORA2", "PACE", "MONDRIAN"] { #expect(RoundtableModel.family(ofMode: label) == "fdvu") }
         for label in ["RADE-L", "RADE2-L", "FDVL"] { #expect(RoundtableModel.family(ofMode: label) == "fdvl") }
         let (model, _, rt, _) = try await connected()
         #expect(rt.distanceUnits == "mi" && rt.showBearing)

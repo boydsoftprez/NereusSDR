@@ -323,6 +323,78 @@ struct BandSlicesModelTests {
         #expect(model.refusal?.text == Self.foreignWords)
     }
 
+    /// The offer to switch slice A to `mode` at `hz`.
+    private func voiceOffer(_ mode: Int, hz: Int64) -> RoundtableVoiceSwitch {
+        RoundtableVoiceSwitch(shown: true, enabled: true, text: "", tip: "", target: mode, hz: hz)
+    }
+
+    @Test("Roundtable's switch writes the talker's mode, then the frequency, and nothing that keys")
+    func roundtableSwitchWritesModeThenFrequency() async {
+        let (model, store, outbox, _, _) = await makeAnsweredModel()
+        #expect(await settle { model.active != nil })
+        let before = outbox.messages.count
+        var switched = 0
+        model.switchVoice(voiceOffer(16, hz: 7_249_000), transmitting: false) { switched += 1 }
+        #expect(await settle { lastWrite(outbox, "dspMode")?.properties.first?.value == .enumeration(16) })
+        // Both wait for the Core to keep the mode.
+        #expect(lastWrite(outbox, "frequency") == nil && switched == 0)
+        #expect(await answerWrite(store, outbox, "dspMode", accepted: true, reason: ""))
+        #expect(await settle { lastWrite(outbox, "frequency")?.properties.first?.value == .f64(7_249_000) })
+        #expect(switched == 1)
+        #expect(await answerWrite(store, outbox, "frequency", accepted: true, reason: ""))
+        #expect(await settle { model.active?.mode == 16 && model.active?.slice.frequencyHz == 7_249_000 })
+        // The next talker is on the same frequency: the mode alone.
+        model.switchVoice(voiceOffer(18, hz: 7_249_000), transmitting: false) { switched += 1 }
+        #expect(await settle { lastWrite(outbox, "dspMode")?.properties.first?.value == .enumeration(18) })
+        #expect(await answerWrite(store, outbox, "dspMode", accepted: true, reason: ""))
+        #expect(await settle { switched == 2 })
+        for _ in 0..<100 { await Task.yield() }
+        let sent = outbox.messages.dropFirst(before).map { message -> String in
+            if case .propertyWrite(let write) = message {
+                return write.key + " " + write.properties.map(\.name).joined(separator: ",")
+            }
+            return "\(message)"
+        }
+        #expect(sent == ["slice:0 dspMode", "slice:0 frequency", "slice:0 dspMode"])
+    }
+
+    @Test("Roundtable's switch ends a RADE receive choice that hears another version")
+    func roundtableSwitchEndsReceiveChoice() async {
+        let (model, store, outbox, _, _) = await makeAnsweredModel()
+        store.apply(.delta(LinkMessage.Delta(key: "slice:0", properties: [
+            .init(name: "dspMode", value: .i64(12)), .init(name: "radeReceivePolicy", value: .i64(9)),
+        ])))
+        #expect(await settle { model.active?.mode == 12 && model.active?.radeReceivePolicy == 9 })
+        model.switchVoice(voiceOffer(12, hz: 7_236_400), transmitting: false)
+        #expect(await settle { lastWrite(outbox, "radeReceivePolicy")?.properties.first?.value == .i64(0) })
+        #expect(lastWrite(outbox, "dspMode") == nil && lastWrite(outbox, "frequency") == nil)
+    }
+
+    @Test("Roundtable's switch asks again as it is pressed: keyed, locked, refused or not offered moves nothing")
+    func roundtableSwitchRefuses() async {
+        let (model, store, outbox, _, _) = await makeAnsweredModel()
+        #expect(await settle { model.active != nil })
+        model.switchVoice(voiceOffer(16, hz: 7_249_000), transmitting: true)
+        model.switchVoice(voiceOffer(99, hz: 7_249_000), transmitting: false)
+        var gray = voiceOffer(16, hz: 7_249_000)
+        gray.enabled = false
+        model.switchVoice(gray, transmitting: false)
+        store.apply(.delta(LinkMessage.Delta(key: "slice:0", properties: [.init(name: "locked", value: .bool(true))])))
+        #expect(await settle { model.active?.locked == true })
+        model.switchVoice(voiceOffer(16, hz: 7_249_000), transmitting: false)
+        for _ in 0..<100 { await Task.yield() }
+        #expect(lastWrite(outbox, "dspMode") == nil && lastWrite(outbox, "frequency") == nil)
+        store.apply(.delta(LinkMessage.Delta(key: "slice:0", properties: [.init(name: "locked", value: .bool(false))])))
+        #expect(await settle { model.active?.locked == false })
+        // The Core refuses the mode: its words show, and the slice stays put.
+        var switched = false
+        model.switchVoice(voiceOffer(16, hz: 7_249_000), transmitting: false) { switched = true }
+        #expect(await answerWrite(store, outbox, "dspMode", accepted: false, reason: Self.foreignWords))
+        #expect(await settle { model.refusal?.text == Self.foreignWords })
+        for _ in 0..<100 { await Task.yield() }
+        #expect(lastWrite(outbox, "frequency") == nil && !switched)
+    }
+
     @Test("a Tune with no mode to reach the family says so and moves nothing")
     func roundtableTuneWithNoCatalogMovesNothing() async {
         let (model, _, outbox, _, _) = makeModel()

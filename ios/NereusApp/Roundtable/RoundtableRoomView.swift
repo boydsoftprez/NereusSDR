@@ -22,7 +22,10 @@
 // J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-11-18: The room's scroll content is a named space, for the sheet's smallest
 // height. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-31: Digital voice: the family by that name, and each station's mode.
+// J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
+import NereusModels
 import SwiftUI
 import UIKit
 
@@ -165,7 +168,13 @@ enum RoundtableText {
     }
 
     static func modeLabel(_ family: String) -> String {
-        family == "fdvl" || family == "fdvu" ? "FreeDV" : family.uppercased()
+        VoiceModeNames.isDigital(family: family) ? "Digital voice" : family.uppercased()
+    }
+
+    /// A station's digital voice mode in words, "FreeDV" when not known; nil outside digital voice.
+    static func voice(_ wireName: String?, family: String) -> String? {
+        VoiceModeNames.isDigital(family: family)
+            ? VoiceModeNames.display(wireName: VoiceModeNames.known(wireName: wireName, family: family)) : nil
     }
 
     /// What the connection line says, and its colour's meaning.
@@ -292,7 +301,12 @@ enum RoundtableReadings {
         if last.kind == "doubled" { return (chosen.historical ? "Last double" : "Double") + " · combined RF" }
         let lead = chosen.historical ? "Last talker: " : "Talking: "
         if last.kind == "unknown" { return lead + "Unknown signal" }
-        return lead + last.talkers.map { RoundtableText.withNth($0.callsign, $0.nth) }.joined(separator: " + ")
+        let who = last.talkers.map { RoundtableText.withNth($0.callsign, $0.nth) }.joined(separator: " + ")
+        guard last.talkers.count == 1,
+              let voice = RoundtableText.voice(RoundtableTagLayout.talkerVoice(of: last, in: room), family: room.family) else {
+            return lead + who
+        }
+        return lead + who + " \u{00B7} " + voice
     }
 
     /// The section's title: whose readings these are.
@@ -821,6 +835,10 @@ struct RoundtableRoomView: View {
                             .font(.system(size: 15, weight: .bold).monospaced())
                             .foregroundStyle(RoundtableColours.bright)
                             .lineLimit(1)
+                        if let voice = RoundtableText.voice(RoundtableTagLayout.talkerVoice(of: turn, in: room), family: room.family) {
+                            Text(voice).font(.system(size: 12, weight: .semibold)).foregroundStyle(RoundtableColours.voice)
+                                .lineLimit(1).fixedSize()
+                        }
                         Text(first?.grid ?? gridOf(first?.ref)).font(.system(size: 11)).foregroundStyle(RoundtableColours.dim)
                         Spacer(minLength: 4)
                         Text("talking \(clock)").font(.system(size: 12, weight: .semibold).monospacedDigit())
@@ -911,8 +929,10 @@ struct RoundtableRoomView: View {
             .padding(.bottom, compact ? 0 : 2)
             if rows.isEmpty {
                 Text(room.members.contains { !$0.you }
-                     ? room.members.filter { !$0.you }.map { RoundtableText.withNth($0.callsign, $0.nth) }
-                        .joined(separator: ", ")
+                     ? room.members.filter { !$0.you }.map { member in
+                         RoundtableText.withNth(member.callsign, member.nth)
+                             + (RoundtableText.voice(member.voice, family: room.family).map { " " + $0 } ?? "")
+                     }.joined(separator: ", ")
                      : "Nobody else is here. Your readings of the next talker will appear here.")
                     .font(.system(size: 12))
                     .foregroundStyle(RoundtableColours.dim)
@@ -994,11 +1014,19 @@ struct RoundtableRoomView: View {
                 if member.you {
                     Circle().fill(RoundtableColours.you).frame(width: 6, height: 6)
                 }
-                Text(member.you ? "You" : RoundtableText.withNth(member.callsign, member.nth))
-                    .font(.system(size: 12, weight: .bold).monospaced())
-                    .foregroundStyle(tint)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(member.you ? "You" : RoundtableText.withNth(member.callsign, member.nth))
+                        .font(.system(size: 12, weight: .bold).monospaced())
+                        .foregroundStyle(tint)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    if let voice = RoundtableText.voice(member.voice, family: room.family) {
+                        Text(voice).font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(stale ? RoundtableColours.stale : RoundtableColours.voice)
+                            // The columns stay in line on the narrowest phone.
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                }
                 if member.away {
                     tag("AWAY")
                 }
@@ -1164,6 +1192,11 @@ struct RoundtableRoomView: View {
                 .foregroundStyle(yours ? RoundtableColours.you : unknown ? RoundtableColours.unknown
                                  : RoundtableColours.text)
                 .lineLimit(1)
+            if turn.kind != "doubled", !unknown || yours,
+               let voice = RoundtableText.voice(RoundtableTagLayout.talkerVoice(of: turn, in: room), family: room.family) {
+                Text(voice).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(RoundtableColours.voice)
+                    .lineLimit(1).fixedSize()
+            }
             if let named {
                 Text(named)
                     .font(.system(size: 11)).foregroundStyle(RoundtableColours.dim).lineLimit(1)

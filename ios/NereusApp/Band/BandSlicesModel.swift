@@ -97,6 +97,8 @@ final class BandSlicesModel: ObservableObject {
         /// What the flag's RADE row reads while the slice is in a digital
         /// voice mode (spec section 5.1 item 4); nil in every other mode.
         var rade: RadeReception? = nil
+        /// What a RADE slice listens for (`radeReceivePolicy`): 0 its own mode, 1 to 9 the operator's choice.
+        var radeReceivePolicy = 0
         /// Who controls the slice (R-IOS-42): this phone, or another device
         /// or nobody while this phone listens to it.
         var control: Control = .here
@@ -566,15 +568,32 @@ final class BandSlicesModel: ObservableObject {
             tap(to: Double(hz))
             return
         }
-        writeModeThenTune(mode, hz: Double(hz), sliceId: entry.id)
+        writeThenTune("dspMode", .enumeration(Int64(mode)), hz: Double(hz), sliceId: entry.id)
+    }
+
+    /// Roundtable's switch to the talker's digital voice mode: the active slice's
+    /// mode, then its frequency when that differs, once the Core has kept the mode.
+    /// What the offer read may have changed since, so it is asked again here. It
+    /// writes these two and nothing else: it never keys or unkeys. `switched` runs
+    /// when the Core has kept the mode.
+    func switchVoice(_ offer: RoundtableVoiceSwitch, transmitting: Bool, switched: @escaping @MainActor () -> Void = {}) {
+        guard offer.enabled, let mode = offer.target, offer.hz > 0, !transmitting, let entry = active,
+              isTunable(entry), catalog?.offeredModes.contains(where: { $0.id == mode }) == true else { return }
+        let hz = Int64(entry.slice.frequencyHz.rounded()) == offer.hz ? nil : Double(offer.hz)
+        if entry.mode == mode {
+            // The slice sends this mode and listens for another: only what it listens for is wrong.
+            writeThenTune("radeReceivePolicy", .int(0), hz: hz, sliceId: entry.id, kept: switched)
+        } else {
+            writeThenTune("dspMode", .enumeration(Int64(mode)), hz: hz, sliceId: entry.id, kept: switched)
+        }
     }
 
     static let familyUnreachableText = "This Core has not offered the mode for that frequency, so the slice stayed where it is."
 
-    private func writeModeThenTune(_ mode: Int, hz: Double, sliceId: Int) {
+    private func writeThenTune(_ property: String, _ value: MirrorValue, hz: Double?, sliceId: Int,
+                               kept: @escaping @MainActor () -> Void = {}) {
         let key = "slice:\(sliceId)"
-        let value = MirrorValue.enumeration(Int64(mode))
-        let edit = store.hold(key, property: "dspMode", value: value)
+        let edit = store.hold(key, property: property, value: value)
         let noteEdit = directOutcomeOwner.begin()
         waitingModeForTune = noteEdit
         // Once only, on the answer or a late one, and only while this is still the
@@ -583,11 +602,12 @@ final class BandSlicesModel: ObservableObject {
             guard let self, outcome.accepted, outcome.isCurrent, self.waitingModeForTune == noteEdit,
                   self.activeSliceId == sliceId else { return }
             self.waitingModeForTune = nil
-            self.tap(to: hz)
+            if let hz { self.tap(to: hz) }
+            kept()
         }
         let store = store
         Task { [weak self] in
-            let outcome = await store.write(key, property: "dspMode", value: value, edit: edit,
+            let outcome = await store.write(key, property: property, value: value, edit: edit,
                                             onLateOutcome: { [weak self] outcome in
                 guard let self, self.directOutcomeOwner.isCurrent(noteEdit) else { return }
                 self.note(outcome)
@@ -1594,6 +1614,7 @@ final class BandSlicesModel: ObservableObject {
                               mode: mode >= 0 ? mode : nil,
                               rade: Self.radeReception(object, modeLabel: modeLabel,
                                                           radeStatus: radeStatus, radeReason: radeReason),
+                              radeReceivePolicy: object["radeReceivePolicy"]?.number.map { Int($0) } ?? 0,
                               control: control(access[id], devices: devices), access: access[id],
                               takeRefusal: takeRefusal(access[id], version: accessVersion, devices: devices),
                               streamIndex: object["streamIndex"]?.number.map { Int($0) } ?? -1,

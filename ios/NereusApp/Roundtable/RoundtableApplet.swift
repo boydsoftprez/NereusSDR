@@ -17,6 +17,8 @@
 // 2026-11-16: Recording plan Task 19, the optional Recordings panel, under the
 //   S-Meter.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-31: The talker's digital voice mode, and the switch to it.
+// J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 import SwiftUI
 
@@ -243,6 +245,11 @@ struct RoundtableAppletRoom: View {
                                         onTune: { hz, family in
                                             slices.tune(toHz: hz, family: family)
                                             Task { await roundtable.backToSlice() }
+                                        },
+                                        onSwitch: { offer in
+                                            slices.switchVoice(offer, transmitting: keyed) {
+                                                if roundtable.isViewing { Task { await roundtable.backToSlice() } }
+                                            }
                                         },
                                         onBack: { Task { await roundtable.backToSlice() } }))
     }
@@ -510,7 +517,13 @@ struct RoundtableWideRow: View {
                     .foregroundStyle(row.base.quiet ? RoundtableColours.dim : RoundtableColours.bright)
                     .fixedSize()
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(row.who).font(.system(size: 12, weight: .semibold)).foregroundStyle(whoColour)
+                    HStack(spacing: 5) {
+                        Text(row.who).font(.system(size: 12, weight: .semibold)).foregroundStyle(whoColour)
+                        if let voice = row.voice {
+                            Text(voice).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(RoundtableColours.voice)
+                                .layoutPriority(row.base.quiet ? 0 : 1)
+                        }
+                    }
                     Text(row.sub).font(.system(size: 10, weight: .medium)).foregroundStyle(RoundtableColours.dim)
                 }
                 .lineLimit(1)

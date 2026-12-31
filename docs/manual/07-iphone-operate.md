@@ -170,6 +170,19 @@ station.
 
 *The report is for 7.225 MHz. The flag above it still shows 7.2364 MHz. This iPhone simulator uses sample stations and an empty waterfall.*
 
+On a frequency marked **Digital voice**, each station's mode follows its
+callsign: **RADE V1**, **RADE V2**, **NORA V2**, **PACE V1** or
+**MONDRIAN**. **FreeDV** means the station has not said which one it is in.
+On the band, the talker's mode is under the callsign.
+
+When the talker is in a mode your slice does not hear, the button at the
+bottom reads, for example, **Switch slice A to NORA V2**. Tap it to change
+your slice's mode, and its frequency if the talker is on another one. It does
+not key the radio. The button is there on your own frequency too, and goes
+away once your slice hears the talker's mode. While it is grayed, the line
+under it says why, such as **Slice A is locked** or **Update the Core to use
+NORA V2.**
+
 Drag the handle at the top of the sheet to set its height. This device
 remembers where you left it. Tap the handle to switch between that height
 and the full sheet. As the sheet rises, [**LIVE** and **SAVE** move up

@@ -51,7 +51,9 @@
   each callsign on your line, in the details, on the flag, in the Roundtable
   windows and on the website, and the details list everyone by mode. When the
   talker is in a mode your slice does not hear, **Tune slice A here** becomes
-  **Switch slice A to NORA V2** (or whichever mode it is).
+  **Switch slice A to NORA V2** (or whichever mode it is). The iPhone and iPad
+  show the modes and have the same button, on your own frequency too, with the
+  reason under it while it is grayed. This needs the app's next build.
 - **The RADE panel is now called Digital Voice** and serves all five modes. It
   stays where you put it. **Transmit** lists every mode, **Last RX** shows the
   callsign and grid square, and a line says when a mode cannot send your

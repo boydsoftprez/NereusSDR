@@ -220,6 +220,8 @@ enum RoundtableColours {
     static let you = Color(red: 0x00 / 255, green: 0xD4 / 255, blue: 0xFF / 255)
     static let talking = Color(red: 0x4C / 255, green: 0xAF / 255, blue: 0x6A / 255)
     static let unknown = Color(red: 0xD8 / 255, green: 0xA5 / 255, blue: 0x5F / 255)
+    /// A digital voice mode's name: the band's own RADE purple.
+    static let voice = BandColours.radeMode
     static let doubled = Color(red: 0xE0 / 255, green: 0x6C / 255, blue: 0x6E / 255)
     static let quiet = Color(red: 0x84 / 255, green: 0x84 / 255, blue: 0x8B / 255)
     static let stale = Color(red: 0x84 / 255, green: 0x84 / 255, blue: 0x8B / 255)
@@ -230,6 +232,11 @@ enum RoundtableColours {
     /// How much of a state's marking shows while you are hidden (the
     /// desktop's kRoundtableDimmedAlpha).
     static let dimmedOpacity = 0.45
+
+    /// The colour of a talker's mode: grey once the talker is past or the link dropped.
+    static func voice(_ card: RoundtableCardData, dimmed: Bool = false) -> Color {
+        card.frozen || card.kind == .lastTalker ? dim : dimmed ? voice.opacity(dimmedOpacity) : voice
+    }
 
     /// A state's colour while you are hidden: the same colour, dimmed.
     static func dimmed(_ glyph: RoundtableFlagLine.Glyph) -> Color {

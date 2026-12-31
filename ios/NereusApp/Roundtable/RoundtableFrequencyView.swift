@@ -13,6 +13,8 @@
 // messages take the room. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-11-18: The first station row's bottom goes up to the phone's sheet, whose
 // smallest height shows down to it. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-31: Digital voice: each station's mode, and a switch to the talker's mode in
+// Tune's place. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 import NereusModels
 import SwiftUI
@@ -130,6 +132,9 @@ struct RoundtableFrequencyView: View {
     var banner: AnyView? = nil
     /// Off where the Tune is pinned outside the scrolling head. Your own frequency has none.
     var showsTune = true
+    /// Takes Tune's place while the talker is in a mode your slice does not hear.
+    var voiceSwitch = RoundtableVoiceSwitch()
+    var onSwitch: () -> Void = {}
     let onTune: () -> Void
     let onBack: () -> Void
 
@@ -190,7 +195,9 @@ struct RoundtableFrequencyView: View {
                 caption("On frequency \u{00B7} \(data.onFrequency.count)", trailing: "Tuned", colour: RoundtableColours.dim)
                 people
                 readings
-                if showsTune && viewing {
+                if showsTune && voiceSwitch.shown {
+                    RoundtableVoiceSwitchButton(offer: voiceSwitch, action: onSwitch)
+                } else if showsTune && viewing {
                     tuneButton
                 }
             }
@@ -211,6 +218,15 @@ struct RoundtableFrequencyView: View {
                 .foregroundStyle(whoColour)
                 .lineLimit(1)
                 .truncationMode(.tail)
+            if let voice = data.voiceText, data.kind != .lastTalker {
+                // The callsign gives way, never the mode.
+                Text(voice)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(RoundtableColours.voice(data))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .accessibilityIdentifier("roundtableViewVoice")
+            }
             // A dropped link has no live clock (D7).
             if isLive && !data.frozen, let clock = RoundtableTagLayout.cardClockText(data) {
                 Text(clock)
@@ -260,14 +276,30 @@ struct RoundtableFrequencyView: View {
                                             size: RoundtableTagLayout.glyphSize)
                             .saturation(data.frozen ? 0.15 : 1)
                             .frame(width: 11)
-                        // A call that does not fit is cut, never overlapped.
-                        Text(person.you ? "You" : person.name)
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(person.keyed && !data.frozen ? RoundtableColours.text : Self.personText)
-                            .lineLimit(1)
-                            .fixedSize()
-                            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-                            .clipped()
+                        if let voice = data.voiceText(of: person) {
+                            // The mode stands right after the call, which gives way to it.
+                            Text(person.you ? "You" : person.name)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(person.keyed && !data.frozen ? RoundtableColours.text : Self.personText)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                            Text(voice)
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(data.frozen ? RoundtableColours.dim : RoundtableColours.voice)
+                                .lineLimit(1)
+                                .fixedSize()
+                                .accessibilityIdentifier("roundtableViewPersonVoice")
+                            Spacer(minLength: 0)
+                        } else {
+                            // A call that does not fit is cut, never overlapped.
+                            Text(person.you ? "You" : person.name)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(person.keyed && !data.frozen ? RoundtableColours.text : Self.personText)
+                                .lineLimit(1)
+                                .fixedSize()
+                                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                                .clipped()
+                        }
                         if person.keyed {
                             Text("keyed")
                                 .font(.system(size: 10, weight: .medium))
@@ -346,49 +378,70 @@ struct RoundtableFrequencyTuneButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text("Tune slice \(sliceLetter) here")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Color.white)
-                .frame(maxWidth: .infinity, minHeight: 28)
-                .background(Self.tuneFill, in: RoundedRectangle(cornerRadius: WorkspacePalette.chipRadius))
-                .overlay(RoundedRectangle(cornerRadius: WorkspacePalette.chipRadius).strokeBorder(Self.tuneEdge, lineWidth: 1))
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-                .opacity(canTune ? 1 : 0.45)
+            Self.face("Tune slice \(sliceLetter) here", enabled: canTune)
         }
         .buttonStyle(.plain)
         .disabled(!canTune)
         .accessibilityIdentifier("roundtableViewTune")
     }
+
+    /// The one blue button at the foot of a frequency's view, whatever it says.
+    static func face(_ text: String, enabled: Bool) -> some View {
+        Text(text)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(Color.white)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, minHeight: 28)
+            .background(tuneFill, in: RoundedRectangle(cornerRadius: WorkspacePalette.chipRadius))
+            .overlay(RoundedRectangle(cornerRadius: WorkspacePalette.chipRadius).strokeBorder(tuneEdge, lineWidth: 1))
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            .opacity(enabled ? 1 : 0.45)
+    }
 }
 
 /// Tune pinned above the composer, so a half-height sheet always reaches it while
 /// the view scrolls behind. Only a view of another frequency has one: on your
-/// own, the hosts leave the bar out and the room takes its height.
+/// own, the bar takes no height and the room has it. The switch to the talker's
+/// digital voice mode takes Tune's place on either while it applies.
 struct RoundtableFrequencyTuneBar: View {
     @ObservedObject var roundtable: RoundtableModel
     @ObservedObject var slices: BandSlicesModel
     let contextId: String
     let keyed: Bool
     let linkUp: Bool
+    /// Off on your own frequency, which has only the switch.
+    var showsTune = true
     let onTune: (Int64, String) -> Void
+    let onSwitch: (RoundtableVoiceSwitch) -> Void
 
     var body: some View {
         let data = roundtable.cardData(context: contextId)
         let active = slices.active
-        RoundtableFrequencyTuneButton(
-            sliceLetter: active?.slice.letter ?? "A",
-            canTune: RoundtableFrequencyHost.canTune(data, active: active, keyed: keyed,
-                                                     tunable: active.map(slices.isTunable) ?? false, linkUp: linkUp,
-                                                     modes: slices.catalog?.offeredModes ?? []),
-            action: { onTune(data.hz, data.family) })
-            .padding(.horizontal, 10)
-            .background(RoundtableColours.ground)
-            .overlay(alignment: .top) {
-                Rectangle().fill(RoundtableTagLayer.listRule).frame(height: 1)
+        let offer = RoundtableVoiceSwitch.offer(data, slices: slices, transmitting: keyed, linkUp: linkUp)
+        VStack(spacing: 0) {
+            if showsTune || offer.shown {
+                Group {
+                    if offer.shown {
+                        RoundtableVoiceSwitchButton(offer: offer) { onSwitch(offer) }
+                    } else {
+                        RoundtableFrequencyTuneButton(
+                            sliceLetter: active?.slice.letter ?? "A",
+                            canTune: RoundtableFrequencyHost.canTune(data, active: active, keyed: keyed,
+                                                                     tunable: active.map(slices.isTunable) ?? false, linkUp: linkUp,
+                                                                     modes: slices.catalog?.offeredModes ?? []),
+                            action: { onTune(data.hz, data.family) })
+                    }
+                }
+                .padding(.horizontal, 10)
+                .background(RoundtableColours.ground)
+                .overlay(alignment: .top) {
+                    Rectangle().fill(RoundtableTagLayer.listRule).frame(height: 1)
+                }
+                // A container, so the room's own identifier does not replace the button's.
+                .accessibilityElement(children: .contain)
             }
-            // A container, so the room's own identifier does not replace the button's.
-            .accessibilityElement(children: .contain)
+        }
     }
 }
 
@@ -464,6 +517,7 @@ struct RoundtableFrequencyHost: View {
     /// Off where the caller pins a RoundtableFrequencyTuneBar instead.
     var showsTune = true
     let onTune: (Int64, String) -> Void
+    var onSwitch: (RoundtableVoiceSwitch) -> Void = { _ in }
     let onBack: () -> Void
 
     /// Whether Tune can act on this card from this slice.
@@ -492,6 +546,8 @@ struct RoundtableFrequencyHost: View {
             let data = roundtable.cardData(context: contextId)
             let active = slices.active
             let sliceHz = active.map { Int64($0.slice.frequencyHz.rounded()) }
+            let offer = showsTune ? RoundtableVoiceSwitch.offer(data, slices: slices, transmitting: keyed, linkUp: linkUp)
+                : RoundtableVoiceSwitch()
             let dbm = keyed || data.frozen ? nil : panLevel?(data.hz, data.family)
             RoundtableFrequencyView(
                 data: data, viewing: viewing,
@@ -503,7 +559,7 @@ struct RoundtableFrequencyHost: View {
                 panDbm: dbm,
                 panPeak: dbm.map { panPeak($0, hz: data.hz, now: Int64(context.date.timeIntervalSince1970 * 1000)) },
                 reconnecting: roundtable.linkState == .reconnecting, showsBack: showsBack,
-                banner: banner?(data), showsTune: showsTune, onTune: { onTune(data.hz, data.family) }, onBack: onBack)
+                banner: banner?(data), showsTune: showsTune, voiceSwitch: offer, onSwitch: { onSwitch(offer) }, onTune: { onTune(data.hz, data.family) }, onBack: onBack)
         }
     }
 }
@@ -524,6 +580,7 @@ struct RoundtableFrequencyPopover: View {
     /// Opens the first-run question's form sheet.
     let askFirstRun: () -> Void
     let onTune: (Int64, String) -> Void
+    let onSwitch: (RoundtableVoiceSwitch) -> Void
     /// Back to your own frequency, in place.
     let onBack: () -> Void
     let onClose: () -> Void
@@ -561,10 +618,11 @@ struct RoundtableFrequencyPopover: View {
                                                                 viewing: viewing, keyed: keyed,
                                                                 linkUp: linkUp, panLevel: panLevel, showsBack: false,
                                                                 showsTune: false, onTune: { _, _ in }, onBack: onBack)),
-                                       // Your own frequency has no Tune: the room takes its height.
-                                       frequencyFoot: viewing ? AnyView(
+                                       // Your own frequency has no Tune: with no switch the room takes its height.
+                                       frequencyFoot: AnyView(
                                         RoundtableFrequencyTuneBar(roundtable: roundtable, slices: slices, contextId: room.id,
-                                                                   keyed: keyed, linkUp: linkUp, onTune: onTune)) : nil,
+                                                                   keyed: keyed, linkUp: linkUp, showsTune: viewing,
+                                                                   onTune: onTune, onSwitch: onSwitch)),
                                        showsEarlier: !viewing, viewing: viewing)
                         // As the sheet: your own frequency's id changes with every tune step.
                         .id(viewing ? room.id : RoundtableFrequencyView.ownViewId)

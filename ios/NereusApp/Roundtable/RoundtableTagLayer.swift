@@ -35,7 +35,10 @@
 // 2026-11-18: The card keeps its place while data changes: under or beside is chosen
 // for a full card, and "No readings" and "+N more" each take a reading row's height.
 // J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-31: Digital voice: the card names its talker's mode, and the card data
+// carries each station's. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
+import NereusModels
 import SwiftUI
 import UIKit
 
@@ -151,6 +154,8 @@ struct RoundtableCardPlan: Equatable {
     /// Keyed names not drawn.
     var moreKeyed: Int
     var showsMoreKeyed: Bool
+    /// The one talker's digital voice mode, on its own line under the callsign.
+    var hasVoice = false
     /// The card's note line ("Reconnecting", "Double ended 3s ago").
     var hasNote: Bool
     /// A last double's names.
@@ -169,6 +174,7 @@ struct RoundtableCardPlan: Equatable {
     static let headHeight: CGFloat = 16
     static let nameLine: CGFloat = 14
     static let noteLine: CGFloat = 11
+    static let voiceLine: CGFloat = 12
     /// Its rule, 2 points of padding and a line.
     static let captionHeight: CGFloat = 14
     /// A 12 point line, 1 point and the meter.
@@ -199,6 +205,7 @@ struct RoundtableCardPlan: Equatable {
             }
             add(block)
         }
+        if hasVoice { add(Self.voiceLine) }
         if hasPastNames { add(Self.noteLine) }
         if hasNote { add(Self.noteLine) }
         if hasCaption { add(Self.captionHeight) }
@@ -268,6 +275,8 @@ struct RoundtableCardData: Equatable {
         var you: Bool
         /// `member.hz - viewed hz`.
         var offsetHz: Int64
+        /// Its digital voice mode as the server names it, when this app knows the name.
+        var voice: String? = nil
     }
 
     var kind: Kind = .quiet
@@ -294,6 +303,23 @@ struct RoundtableCardData: Equatable {
     /// Each station in this frequency's neighborhood: the stream's members, or
     /// until it arrives the directory's (D22).
     var onFrequency: [Person] = []
+    /// The mode of the one talker the head names, as ``Person/voice``.
+    var voice: String? = nil
+
+    /// A digital voice frequency: stations are shown with their mode.
+    var digital: Bool { VoiceModeNames.isDigital(family: family) }
+
+    /// The mode the head shows beside its one talker; nil with nobody or several
+    /// named, and outside digital voice.
+    var voiceText: String? {
+        let named = kind == .you || ((kind == .talking || kind == .lastTalker) && !keyed.isEmpty)
+        return digital && named ? VoiceModeNames.display(wireName: voice) : nil
+    }
+
+    /// A listed station's mode; nil outside digital voice.
+    func voiceText(of person: Person) -> String? {
+        digital ? VoiceModeNames.display(wireName: person.voice) : nil
+    }
 }
 
 /// Each listener's held peak (overlay design D12): client side, per source room,
@@ -804,6 +830,15 @@ enum RoundtableTagLayout {
         }
     }
 
+    /// The known mode of a turn's one talker: the turn's own word, else the member's.
+    static func talkerVoice(of turn: RoundtableModel.Turn, in view: RoundtableModel.Room) -> String? {
+        let named = turn.talkers.compactMap { VoiceModeNames.known(wireName: $0.voice, family: view.family) }.first
+        if let named { return named }
+        let ids = talkerIds(of: turn, in: view)
+        return view.members.lazy.filter { ids.contains($0.id) }
+            .compactMap { VoiceModeNames.known(wireName: $0.voice, family: view.family) }.first
+    }
+
     /// The member ids of a turn's current talkers, in the turn's source room.
     static func talkerIds(of turn: RoundtableModel.Turn, in view: RoundtableModel.Room) -> Set<String> {
         Set(participants(of: turn, in: view).compactMap { talker in
@@ -830,27 +865,40 @@ enum RoundtableTagLayout {
     static func nearbyOnAir(hz: Int64, family: String,
                             rows: [RoundtableModel.RoomSummary]) -> (state: String, names: [String], members: Int64)? {
         let near = rows.filter { $0.family == family && abs($0.hz - hz) <= nearbyHz }
-        var best: RoundtableModel.RoomSummary?
-        for row in near where row.stations.contains(where: \.keyed) {
-            if let current = best, abs(current.hz - hz) <= abs(row.hz - hz) { continue }
-            best = row
-        }
-        guard let best, let talker = best.stations.first(where: \.keyed) else { return nil }
+        guard let best = nearestKeyed(hz: hz, near: near), let talker = best.stations.first(where: \.keyed) else { return nil }
         let members = near.reduce(Int64(0)) { $0 + $1.members }
         if best.state == "doubled" { return ("doubled", best.keyedNames, members) }
         return ("talking", [RoundtableText.withNth(talker.callsign, talker.nth)], members)
     }
 
+    private static func nearestKeyed(hz: Int64, near: [RoundtableModel.RoomSummary]) -> RoundtableModel.RoomSummary? {
+        var best: RoundtableModel.RoomSummary?
+        for row in near where row.stations.contains(where: \.keyed) {
+            if let current = best, abs(current.hz - hz) <= abs(row.hz - hz) { continue }
+            best = row
+        }
+        return best
+    }
+
+    /// The mode of a frequency's one keyed station, as the directory has it.
+    static func talkerVoice(of summary: RoundtableModel.RoomSummary) -> String? {
+        let keyed = summary.stations.filter(\.keyed)
+        guard summary.state != "doubled", keyed.count == 1 else { return nil }
+        return VoiceModeNames.known(wireName: keyed[0].voice, family: summary.family)
+    }
+
     /// A frequency's state and names from the directory alone: its own row, or with
     /// nothing on it, what is on the air within the window (D3).
     private static func directoryTruth(summary: RoundtableModel.RoomSummary,
-                                       rows: [RoundtableModel.RoomSummary]) -> (state: String, names: [String]) {
+                                       rows: [RoundtableModel.RoomSummary])
+        -> (state: String, names: [String], voice: String?) {
         let settled = summary.state == "doubled" || summary.state == "unknown"
             || (summary.state == "talking" && !summary.keyedNames.isEmpty)
         if !settled, let nearby = nearbyOnAir(hz: summary.hz, family: summary.family, rows: rows) {
-            return (nearby.state, nearby.names)
+            let near = rows.filter { $0.family == summary.family && abs($0.hz - summary.hz) <= nearbyHz }
+            return (nearby.state, nearby.names, nearestKeyed(hz: summary.hz, near: near).flatMap(talkerVoice(of:)))
         }
-        return (summary.state, summary.keyedNames)
+        return (summary.state, summary.keyedNames, talkerVoice(of: summary))
     }
 
     /// The tag's card, by the truth rules above. A frequency whose stream has
@@ -904,7 +952,8 @@ enum RoundtableTagLayout {
                 let at = member.hz ?? hz
                 guard abs(at - hz) <= nearbyHz, seen.insert(member.id).inserted else { return nil }
                 return .init(name: RoundtableText.withNth(member.callsign, member.nth), keyed: member.keyed,
-                             you: member.you, offsetHz: at - hz)
+                             you: member.you, offsetHz: at - hz,
+                             voice: VoiceModeNames.known(wireName: member.voice, family: family))
             }
         }
         return directory.compactMap { station in
@@ -912,7 +961,8 @@ enum RoundtableTagLayout {
                 return nil
             }
             return .init(name: RoundtableText.withNth(station.callsign, station.nth), keyed: station.keyed,
-                         you: false, offsetHz: station.hz - hz)
+                         you: false, offsetHz: station.hz - hz,
+                         voice: VoiceModeNames.known(wireName: station.voice, family: family))
         }
     }
 
@@ -951,6 +1001,7 @@ enum RoundtableTagLayout {
                 case "talking" where !truth.names.isEmpty:
                     card.kind = .talking
                     card.keyed = truth.names
+                    card.voice = truth.voice
                 case "unknown":
                     card.kind = .unknown
                 default:
@@ -969,6 +1020,10 @@ enum RoundtableTagLayout {
                 member.you && member.ref == talker.ref && member.sourceRoom == (talker.sourceRoom ?? turn.sourceRoom)
             }
         }.map { RoundtableText.withNth($0.callsign, $0.nth) }
+        // The one talker's mode: as the turn says, else as the station itself does.
+        if !doubled, turn.kind != "unknown" {
+            card.voice = talkerVoice(of: turn, in: known)
+        }
         if chosen.historical {
             card.kind = doubled ? .lastDouble : .lastTalker
             card.endedAgo = max(0, now - (turn.end ?? now))
@@ -1053,7 +1108,8 @@ enum RoundtableTagLayout {
         case .unknown:
             return "Unknown"
         case .you:
-            return narrow ? "You" : "You \u{00B7} on the air"
+            // In digital voice your mode stands there; the cyan dot says you are on the air.
+            return narrow || card.digital ? "You" : "You \u{00B7} on the air"
         case .lastDouble:
             return "Last double"
         case .talking, .lastTalker, .quiet:
@@ -1154,6 +1210,7 @@ enum RoundtableTagLayout {
         var keyedYou: String?
         var hasNote: Bool
         var frozen: Bool
+        var hasVoice: Bool
     }
 
     @MainActor
@@ -1205,7 +1262,7 @@ enum RoundtableTagLayout {
         return RoundtableCardPlan(width: width, narrow: narrow, tight: width < cardTightBelow, rows: rows,
                                   moreRows: card.rows.count - rows, showsMoreRows: true, names: names,
                                   namesInRow: inRow, namesGap: namesGap, moreKeyed: 0, showsMoreKeyed: true,
-                                  hasNote: card.note != nil,
+                                  hasVoice: card.voiceText != nil, hasNote: card.note != nil,
                                   hasPastNames: card.kind == .lastDouble && !card.keyed.isEmpty,
                                   hasCaption: true, hasEmptyLine: card.rows.isEmpty)
     }
@@ -1246,7 +1303,8 @@ enum RoundtableTagLayout {
     static func cardPlan(_ card: RoundtableCardData, width: CGFloat, room: CGFloat,
                          format: RoundtableSignalFormat = .dbm) -> RoundtableCardPlan? {
         let key = PlanKey(width: width, room: room, rowCount: card.rows.count, format: format, kind: card.kind,
-                          keyed: card.keyed, keyedYou: card.keyedYou, hasNote: card.note != nil, frozen: card.frozen)
+                          keyed: card.keyed, keyedYou: card.keyedYou, hasNote: card.note != nil, frozen: card.frozen,
+                          hasVoice: card.voiceText != nil)
         if let known = planCache[key] { return known }
         if planCache.count >= planCacheMax { planCache.removeAll() }
         planComputations += 1
@@ -1269,6 +1327,7 @@ enum RoundtableTagLayout {
             { if frozen { $0.hasCaption = false } else { $0.showsMoreRows = false } },
             { $0.hasNote = false },
             { $0.hasPastNames = false },
+            { $0.hasVoice = false },
         ]
         for lose in losses {
             lose(&plan)
@@ -1321,7 +1380,7 @@ enum RoundtableTagLayout {
 
         // The place is chosen for a full card, not this one: readings arriving and
         // going, a new talker or a double never move it to the other place.
-        let probe = placeProbe(hz: card.hz)
+        let probe = placeProbe(hz: card.hz, family: card.family)
         let flagFoot = flags.map(\.maxY).max() ?? top
         let underRoom = foot - max(flagFoot + cardEdgeGap, top)
         let underRows = rowsThatFit(probe, width: full, room: underRoom)
@@ -1406,11 +1465,13 @@ enum RoundtableTagLayout {
 
     /// What a place is judged by: a talker's card with every reading row it can
     /// show. Only the pan's geometry (flags, keep-outs, dial, foot, width) then
-    /// decides under or beside, and the strip's width.
-    static func placeProbe(hz: Int64) -> RoundtableCardData {
+    /// decides under or beside, and the strip's width. In digital voice it has the
+    /// talker's mode line too.
+    static func placeProbe(hz: Int64, family: String = "") -> RoundtableCardData {
         let row = RoundtableCardData.Row(call: "", dbm: meterFloorDbm, age: 0, km: nil, bearing: nil, offsetHz: 0,
                                          you: false, old: false, peak: nil)
-        return RoundtableCardData(kind: .talking, hz: hz, rows: Array(repeating: row, count: cardRowCap))
+        return RoundtableCardData(kind: .talking, hz: hz, keyed: [""], rows: Array(repeating: row, count: cardRowCap),
+                                  family: family)
     }
 
     /// The card's rect (`.null` when it fits nowhere), its rows, the readings it
@@ -1835,7 +1896,8 @@ struct RoundtableTagLayer: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(tag.map { accessibilityLabel(RoundtableTagPlacement(left: 0, width: 0, roomIds: [$0.roomId]), tags: [$0]) } ?? "Roundtable")
+        .accessibilityLabel((tag.map { accessibilityLabel(RoundtableTagPlacement(left: 0, width: 0, roomIds: [$0.roomId]), tags: [$0]) } ?? "Roundtable")
+            + (card.voiceText.map { ". Mode: " + $0 } ?? ""))
         .accessibilityHint(canView ? "Opens this frequency in Roundtable and tunes nothing"
             : tag?.card != nil && readReports != nil ? "Offers Read reports, signal display and Tune slice \(sliceLetter) here"
             : "Tunes slice \(sliceLetter) there")
@@ -2188,6 +2250,7 @@ struct RoundtableCardView: View {
             VStack(alignment: .leading, spacing: RoundtableCardPlan.gap) {
                 head
                 if plan.names > 0 || (plan.moreKeyed > 0 && plan.showsMoreKeyed) { names }
+                if plan.hasVoice, let voice = card.voiceText { voiceLine(voice) }
                 if plan.hasPastNames {
                     noteText(card.keyed.map { RoundtableTagLayout.cardName($0, in: card) }.joined(separator: " + "))
                 }
@@ -2299,6 +2362,16 @@ struct RoundtableCardView: View {
             }
         }
         .padding(.bottom, RoundtableCardPlan.gap)
+    }
+
+    /// A long callsign keeps the head's whole width: the mode is under it.
+    private func voiceLine(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(RoundtableColours.voice(card, dimmed: dimmed))
+            .lineLimit(1)
+            .frame(height: RoundtableCardPlan.voiceLine, alignment: .leading)
+            .accessibilityIdentifier("roundtableCardVoice")
     }
 
     private func noteText(_ text: String) -> some View {

@@ -710,6 +710,10 @@ struct MainScreen: View {
                                            onTune: { hz, family in
                                                main.slices.tune(toHz: hz, family: family)
                                                closeRoundtable()
+                                           }, onSwitch: { offer in
+                                               main.slices.switchVoice(offer, transmitting: transmit.ptt.transmitting) {
+                                                   if roundtable.isViewing { returnToOwn() }
+                                               }
                                            }, onBack: { toggleRoundtable(target: .own) }, onClose: closeRoundtable)
                     .padding(.vertical, Self.roundtablePopoverInset)
                     .padding(.trailing, Self.roundtablePopoverTrailing)

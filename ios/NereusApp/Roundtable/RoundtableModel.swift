@@ -26,6 +26,8 @@
 // 2026-11-15: set the history note only when it changes, so a read that
 // changes nothing announces nothing. J.J. Boyd (KG4VCF), AI-assisted via
 // Claude Code (Opus 5.5).
+// 2026-12-31: Each station's digital voice mode, and NORA V2, PACE V1 and MONDRIAN in the
+// upper sideband digital voice family. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 import Combine
 import Foundation
@@ -93,6 +95,8 @@ final class RoundtableModel: ObservableObject {
         var keyed: Bool
         var away: Bool
         var joining: Bool
+        /// Its digital voice mode as the server names it; nil when not known.
+        var voice: String? = nil
         var id: String { sourceRoom + "/" + ref }
     }
 
@@ -145,6 +149,8 @@ final class RoundtableModel: ObservableObject {
         var sourceRoom: String? = nil
         var slice: Int64? = nil
         var bearingDeg: Int64? = nil
+        /// As ``Station/voice``.
+        var voice: String? = nil
         var id: String { (sourceRoom.map { $0 + "/" } ?? "") + ref }
     }
 
@@ -155,6 +161,8 @@ final class RoundtableModel: ObservableObject {
         var hz: Int64? = nil
         var grid: String? = nil
         var sourceRoom: String? = nil
+        /// As ``Station/voice``, when the turn began.
+        var voice: String? = nil
         var identity: String? { ref.map { (sourceRoom.map { $0 + "/" } ?? "") + $0 } }
     }
 
@@ -1246,7 +1254,7 @@ final class RoundtableModel: ObservableObject {
         // The catalog's labels (SliceModel::modeName) reach this for a slice; the
         // wire's names are FDVL and FDVU.
         case "FDVL", "RADE-L", "RADE2-L": "fdvl"
-        case "FDVU", "RADE-U", "RADE2-U": "fdvu"
+        case "FDVU", "RADE-U", "RADE2-U", "NORA2", "PACE", "MONDRIAN": "fdvu"
         default: nil
         }
     }
@@ -1537,7 +1545,8 @@ final class RoundtableModel: ObservableObject {
                       keyed: flag(fields["keyed"]) ?? false, software: text(fields["software"]) ?? "",
                       softwareVersion: text(fields["softwareVersion"]) ?? "", you: flag(fields["you"]) ?? false,
                       reading: nil, hz: whole(fields["hz"]), sourceRoom: text(fields["sourceRoom"]),
-                      slice: whole(fields["slice"]), bearingDeg: bearing(fields["bearingDeg"]))
+                      slice: whole(fields["slice"]), bearingDeg: bearing(fields["bearingDeg"]),
+                      voice: text(fields["voice"]))
     }
 
     private static func turn(_ fields: [String: LinkJSON]) -> Turn? {
@@ -1549,7 +1558,8 @@ final class RoundtableModel: ObservableObject {
             for case .object(let talker) in entries {
                 talkers.append(Talker(ref: text(talker["ref"]), callsign: text(talker["callsign"]) ?? "",
                                       nth: whole(talker["nth"]) ?? 1, hz: whole(talker["hz"]),
-                                      grid: text(talker["grid"]), sourceRoom: text(talker["sourceRoom"])))
+                                      grid: text(talker["grid"]), sourceRoom: text(talker["sourceRoom"]),
+                                      voice: text(talker["voice"])))
             }
         }
         return Turn(id: id, kind: text(fields["kind"]) ?? "", talkers: talkers, start: whole(fields["start"]) ?? 0,
@@ -1582,7 +1592,8 @@ final class RoundtableModel: ObservableObject {
             return Station(ref: ref, sourceRoom: source, slice: slice, hz: hz, family: family,
                            callsign: text(fields["callsign"]) ?? "", nth: whole(fields["nth"]) ?? 1,
                            grid: text(fields["grid"]), keyed: flag(fields["keyed"]) ?? false,
-                           away: flag(fields["away"]) ?? false, joining: flag(fields["joining"]) ?? false)
+                           away: flag(fields["away"]) ?? false, joining: flag(fields["joining"]) ?? false,
+                           voice: text(fields["voice"]))
         }
     }
 

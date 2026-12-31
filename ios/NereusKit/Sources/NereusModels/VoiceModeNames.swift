@@ -30,6 +30,45 @@ public enum VoiceModeNames {
         neural.first { $0.label == label }.flatMap { display(modeId: $0.id) }
     }
 
+    /// The names Roundtable's server sends, each with its mode, in the order
+    /// lists show them. RADE's are the upper sideband modes; the lower
+    /// sideband's come one after.
+    private static let wire: [(name: String, modeId: Int)] = [
+        ("NORAV2", 16), ("PACEV1", 17), ("MONDRIAN1", 18), ("RADEV2", 14), ("RADEV1", 12),
+    ]
+
+    /// What a station in digital voice reads as when its exact mode is not known.
+    public static let unknownVoice = "FreeDV"
+
+    /// Whether a Roundtable mode family is digital voice.
+    public static func isDigital(family: String) -> Bool {
+        family == "fdvu" || family == "fdvl"
+    }
+
+    /// The `dspMode` a Roundtable mode name stands for in `family`; nil for a
+    /// name this app does not know there. Only RADE has a lower sideband form.
+    public static func modeId(wireName: String?, family: String) -> Int? {
+        guard isDigital(family: family), let id = wire.first(where: { $0.name == wireName })?.modeId else {
+            return nil
+        }
+        guard family == "fdvl" else { return id }
+        return id < 16 ? id + 1 : nil
+    }
+
+    /// `wireName` when this app knows it in `family`, else nil: a name from the
+    /// air that is not one of ours goes no further.
+    public static func known(wireName: String?, family: String) -> String? {
+        modeId(wireName: wireName, family: family) == nil ? nil : wireName
+    }
+
+    /// The words for a Roundtable mode name, "FreeDV" when missing or unknown.
+    public static func display(wireName: String?) -> String {
+        wire.first { $0.name == wireName }.flatMap { display(modeId: $0.modeId) } ?? unknownVoice
+    }
+
+    /// The words above in the order lists show them, the unknown one last.
+    public static let displayOrder = wire.map { display(wireName: $0.name) } + [unknownVoice]
+
     /// Why a mode of ``neural`` cannot be chosen on a Core from before it.
     public static func needsCoreUpdate(modeId: Int) -> String? {
         neural.contains { $0.id == modeId } ? display(modeId: modeId).map { "Update the Core to use \($0)." } : nil
