@@ -1192,6 +1192,7 @@ set(CORE_SOURCES
     src/core/RadeRxWorker.cpp
     # NORA V2, PACE V1 and MONDRIAN on a slice, and what they share with RADE.
     src/core/voice/DigitalVoiceChannel.cpp
+    src/core/voice/MondrianModelChoice.cpp
     src/core/voice/NeuralVoiceChannel.cpp
     src/core/voice/VoiceCodec.cpp
     src/core/RadeText.cpp

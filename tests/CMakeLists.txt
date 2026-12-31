@@ -12810,6 +12810,9 @@ if(TEST tst_neural_voice_channel)
     set_tests_properties(tst_neural_voice_channel PROPERTIES TIMEOUT 300)
 endif()
 
+# R-DV-17: the full or the small MONDRIAN model, by what this computer can run.
+nereus_add_test(tst_mondrian_model_choice CORE_ONLY)
+
 # --------------------------------------------------------------------------
 # Aggregate "all_tests" target  (2026-05-26 KG4VCF dev-loop fix, from PR #291)
 # --------------------------------------------------------------------------

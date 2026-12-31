@@ -7024,6 +7024,7 @@ They change only through their objects and commands; a raw
 | `hardware/<mac>/slices/<n>/nnr/...` | slice properties, `nnr.*` commands | generic (below) |
 | `StationLabel` | `station.rename` | "This Core keeps its own name. Update this app to rename it." |
 | `StationKeyBackupAcknowledged` | `station.acknowledgeKeyBackup` | generic (below) |
+| `MondrianModel`, `MondrianModelVersion` | nothing: the Core measures its own computer | generic (below) |
 
 Matching is case-insensitive. The reasons in the table are plain operator
 wording. `StationLabel` is empty until the first rename, and while it is
