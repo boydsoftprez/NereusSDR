@@ -117,10 +117,13 @@ void HamDvReporterClient::start()
     if (m_link != Link::Off && !m_intentionalDisconnect) {
         return;
     }
-    m_failure.clear();
-    m_wasConnected = false;
     const QUrl url(m_serverUrl);
     const QString refusal = refusalToConnectTo(url);
+    if (!refusal.isEmpty() && m_link == Link::Error && m_linkText == refusal) {
+        return;  // said already; the bridge asks ten times a second
+    }
+    m_failure.clear();
+    m_wasConnected = false;
     if (!refusal.isEmpty()) {
         qCWarning(lcSpots) << "HamDvReporterClient:" << refusal;
         setLink(Link::Error, refusal);

@@ -12,6 +12,7 @@
 #include "HamDvStandIn.h"
 #include "MultiDeviceHarness.h"
 
+#include <QRegularExpression>
 #include <QSignalSpy>
 #include <QUdpSocket>
 
@@ -173,6 +174,10 @@ private slots:
             client.start();
             QCOMPARE(client.link(), HamDvReporterClient::Link::Error);
             client.retryNowForTest();
+            QCOMPARE(client.link(), HamDvReporterClient::Link::Error);
+            // Said once, however often the bridge asks.
+            QTest::failOnWarning(QRegularExpression(QStringLiteral("reports only to a server")));
+            client.start();
             QCOMPARE(client.link(), HamDvReporterClient::Link::Error);
         }
     }
