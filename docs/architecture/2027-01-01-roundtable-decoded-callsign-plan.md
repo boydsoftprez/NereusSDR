@@ -67,11 +67,18 @@ Roundtable. This file records it.
 - Produces: on a turn whose `kind` is `unknown`, and on a summary whose `state` is `unknown`, the optional JSON object `decoded` = `{"callsign": "VA3WTB", "mode": "PACE V1"}`. Absent when there is no name. `callsign` is never empty; `mode` may not be empty either.
 
 **The rule for when a name belongs to a turn.** All times are the Core's own clock
-(`nowMs()`) at the moment the Core saw the event, never compared with the server's.
-- For each slice the model keeps the current over: dial in Hz, family, mode, callsign (empty until decoded), whether the signal is still there, when it was lost.
+at the moment the Core saw the event (`steadyMs()`, which a change of the computer's time
+does not move), never compared with the server's. A wrong callsign is worse than
+"Unknown": where two rules disagree, no name.
+- For each slice the model keeps the current over: dial in Hz, family, mode, callsign (empty until decoded), when it began, whether the signal is still there, when it was lost.
 - An over starts when the decoder finds a signal, or reports a new over (the empty callsign). Its callsign is then empty, and a live unknown turn there that showed the last over's name goes back to no `decoded`.
 - A turn matches an over when its family is the slice's and its `hz` is within 1000 Hz of the slice's dial. Check that against how unknown turns and frequency contexts carry `hz` in rooms; if an unknown turn carries a room center instead of the dial, use the turn's frequency context or source room as `chooseTurn` does, and say so in the report. An unknown turn's `hz` is its room's center (`rooms.py:442`), so a turn whose `sourceRoom` is the slice's own room matches too.
-- On a decode: the name goes to the matching live unknown turn; with none live, to the matching unknown turn that ended at most 3000 ms ago.
+- On a decode: the name goes to the matching live unknown turn; with none live, to the matching unknown turn that ended at most 3000 ms ago, only if that turn has no name and the over began before the turn ended. A name that another over gave is never replaced.
+- Nothing is named while a `talking` or `doubled` turn is open in the matching room (the slice's own, or one within 1000 Hz, same family). A turn in its 3 s `ending` wait is still open.
+- An over whose matching room has such a turn open while its signal is there is the signed-in station's: it never names an unknown turn, and live turns it named lose the name. When a signed-in station's turn opens, a live unknown turn there, or one that ended at most 3000 ms ago, loses the name if it is that station's own callsign.
+- 4500 ms after the signal went, a turn still live loses the name that over gave, and that over does not give it back (the server ends an unknown turn 3 s after the last reading, and readings go out once a second). An ended turn keeps its name.
+- When any slice's decoder finds a signal, the live turns it matches lose a name that came from a slice whose signal has gone.
+- A live unknown turn that loses its name is offered to the other slices' overs, as if it had just appeared.
 - When an unknown turn first appears: it takes the matching over's name if that signal is still there. If the signal was lost at most 2000 ms ago, it takes it only if that over has not named a turn yet.
 - Once a turn has ended its name stays on it (last talker, earlier turns).
 - A retune beyond 1000 Hz, a mode change or the slice going away ends the over. Names already on ended turns stay; a live turn there loses its name.

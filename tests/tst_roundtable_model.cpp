@@ -329,7 +329,11 @@ struct Decoding {
         RoundtableModel::setClockForTest([this] { return now; });
         tune(7160000);
     }
-    ~Decoding() { RoundtableModel::setClockForTest([] { return qint64(2000); }); }
+    ~Decoding()
+    {
+        RoundtableModel::setClockForTest([] { return qint64(2000); });
+        RoundtableModel::setSteadyClockForTest({});
+    }
 
     static QString room(qint64 hz) { return QStringLiteral("fdvu-%1").arg(hz); }
 
@@ -381,9 +385,45 @@ struct Decoding {
             ? decoded.value("callsign").toString() + QLatin1Char('/') + decoded.value("mode").toString()
             : QStringLiteral("none");
     }
-    void decode(const char* callsign, const char* mode = "PACE V1")
+    void decode(const char* callsign, const char* mode = "PACE V1", int slice = 0)
     {
-        p.local.noteDecodedCallsign(0, QLatin1String(callsign), QLatin1String(mode));
+        p.local.noteDecodedCallsign(slice, QLatin1String(callsign), QLatin1String(mode));
+    }
+    void signal(bool present, int slice = 0) { p.local.noteDecoderSignal(slice, present); }
+    // Slices 0 and up, all in PACE V1, on these dials.
+    void tuneAll(const QList<qint64>& dials)
+    {
+        QList<RoundtableSliceState> slices;
+        for (const qint64 hz : dials) {
+            RoundtableSliceState slice;
+            slice.id = int(slices.size());
+            slice.hz = hz;
+            slice.mode = QStringLiteral("FDVU");
+            slice.voice = QStringLiteral("PACEV1");
+            slices.append(slice);
+        }
+        p.coreState.setSlices(slices);
+        p.local.setDecoderSlices(slices);
+    }
+    static QJsonObject talking(qint64 id, qint64 hz, const char* callsign)
+    {
+        return {{"id", id}, {"kind", "talking"}, {"hz", hz}, {"sourceRoom", room(hz)}, {"start", id * 100},
+                {"end", QJsonValue::Null}, {"names", QJsonArray{}}, {"heard", 3},
+                {"talkers", QJsonArray{QJsonObject{{"ref", "w"}, {"callsign", callsign}}}}};
+    }
+    // Signed-in `callsign` keys: an open unknown turn ends at that moment.
+    void key(qint64 id, const char* callsign, qint64 hz = 7160000)
+    {
+        QJsonArray turns;
+        if (!live.isEmpty()) {
+            QJsonObject unknown = live.first().toObject();
+            unknown.insert("end", now);
+            ended.prepend(unknown);
+            turns.append(unknown);
+        }
+        live = {talking(id, hz, callsign)};
+        turns.append(live.first());
+        emit p.client.roomDeltaReceived(QJsonObject{{"room", room(hz)}, {"turns", turns}});
     }
 };
 
@@ -1019,10 +1059,206 @@ private slots:
             d.tune(7160000, QStringLiteral("RADEV1"));
             d.p.local.noteDecoderSignal(0, true);
             d.open(1);
+            d.now += 1000;
             d.p.local.noteDecoderSignal(0, false);
             d.end();
             d.now += late;
             d.decode("W5ABC", "RADE V1");
+            QCOMPARE(d.name(1), named ? QStringLiteral("W5ABC/RADE V1") : QStringLiteral("none"));
+        }
+    }
+
+    void anEndedTurnIsNamedOnlyByItsOwnOver()
+    {
+        // K1ABC's turn ended with its name; the next station is read before
+        // the server opens a turn for it.
+        Decoding d;
+        d.signal(true);
+        d.open(1);
+        d.decode("K1ABC");
+        d.now += 5000;
+        d.signal(false);
+        d.end();
+        d.now += 300;
+        d.signal(true);
+        d.now += 500;
+        d.decode("K2XYZ");
+        QCOMPARE(d.name(1), QStringLiteral("K1ABC/PACE V1"));
+        d.open(2);
+        QCOMPARE(d.name(1), QStringLiteral("K1ABC/PACE V1"));
+        QCOMPARE(d.name(2), QStringLiteral("K2XYZ/PACE V1"));
+
+        // The ended turn had no name: still not the next station's.
+        Decoding unnamed;
+        unnamed.signal(true);
+        unnamed.open(1);
+        unnamed.now += 5000;
+        unnamed.signal(false);
+        unnamed.end();
+        unnamed.signal(true);
+        unnamed.now += 500;
+        unnamed.decode("K2XYZ");
+        QCOMPARE(unnamed.name(1), QStringLiteral("none"));
+    }
+
+    void aSignedInTalkerNeverNamesTheUnknownTurnItEnded()
+    {
+        {
+            Decoding d;
+            d.open(1);
+            d.now += 1000;
+            d.signal(true);
+            d.now += 200;
+            d.key(2, "W1AW");
+            d.now += 1000;
+            d.decode("W1AW");
+            QCOMPARE(d.name(1), QStringLiteral("none"));
+            QCOMPARE(d.name(2), QStringLiteral("none"));
+        }
+        // Read just before the server says who it is, its signal still there
+        // or already gone.
+        for (const bool gone : {false, true}) {
+            Decoding d;
+            d.open(1);
+            d.now += 1000;
+            d.signal(true);
+            d.decode("W1AW");
+            d.signal(!gone);
+            if (!gone) { d.decode("W1AW"); }
+            QCOMPARE(d.name(1), QStringLiteral("W1AW/PACE V1"));
+            d.now += 200;
+            d.key(2, "W1AW");
+            QCOMPARE(d.name(1), QStringLiteral("none"));
+            QCOMPARE(d.name(2), QStringLiteral("none"));
+            d.decode("W1AW");
+            QCOMPARE(d.name(1), QStringLiteral("none"));
+        }
+        // Another station's name stays on the turn that W1AW ended.
+        Decoding other;
+        other.signal(true);
+        other.open(1);
+        other.decode("K1ABC");
+        other.now += 5000;
+        other.signal(false);
+        other.key(2, "W1AW");
+        other.signal(true);
+        other.decode("W1AW");
+        QCOMPARE(other.name(1), QStringLiteral("K1ABC/PACE V1"));
+    }
+
+    void aSignedInTalkersOverNamesNoUnknownTurn()
+    {
+        {
+            Decoding d;
+            d.send(7160000);
+            d.signal(true);
+            d.key(1, "W1AW");
+            d.decode("W1AW");
+            d.now += 5000;
+            d.end();
+            d.signal(false);
+            d.now += 1000;
+            d.open(2);
+            QCOMPARE(d.name(2), QStringLiteral("none"));
+            // A new over starts clean.
+            d.signal(true);
+            d.decode("K1ABC");
+            QCOMPARE(d.name(2), QStringLiteral("K1ABC/PACE V1"));
+        }
+        // W1AW in the slice's own room, an unknown turn in a neighbor.
+        Decoding d;
+        d.send(7160000);
+        d.key(1, "W1AW");
+        d.signal(true);
+        d.decode("W1AW");
+        d.live = {};
+        d.ended = {};
+        d.open(2, 7160800);
+        QCOMPARE(d.name(2, 7160800), QStringLiteral("none"));
+        d.decode("W1AW");
+        QCOMPARE(d.name(2, 7160800), QStringLiteral("none"));
+    }
+
+    void aLiveTurnLosesItsNameOnceTheSignalHasGone()
+    {
+        // The real 4.5 s timer: one turn still live, one that ended first.
+        Decoding d;
+        d.tuneAll({7160000, 7170000});
+        for (const int slice : {0, 1}) {
+            d.signal(true, slice);
+            d.open(slice + 1, 7160000 + slice * 10000);
+            d.decode(slice == 0 ? "K1ABC" : "K2XYZ", "PACE V1", slice);
+            d.signal(false, slice);
+        }
+        QSignalSpy changed(&d.p.local, &RoundtableModel::roomChanged);
+        d.now += 3000;
+        d.end(7170000);
+        QCOMPARE(d.name(1), QStringLiteral("K1ABC/PACE V1"));
+        changed.clear();
+        d.now += 1500;
+        QTRY_COMPARE_WITH_TIMEOUT(d.name(1), QStringLiteral("none"), 20000);
+        QCOMPARE(changed.size(), 1);
+        QCOMPARE(d.name(2, 7170000), QStringLiteral("K2XYZ/PACE V1"));
+        // It does not come back with that over, only with a new one.
+        d.decode("K1ABC");
+        QCOMPARE(d.name(1), QStringLiteral("none"));
+        d.signal(true);
+        d.decode("K1ABC");
+        QCOMPARE(d.name(1), QStringLiteral("K1ABC/PACE V1"));
+    }
+
+    void anotherSlicesSignalClearsTheNameOfOneThatWent()
+    {
+        for (const bool stillHeard : {true, false}) {
+            Decoding d;
+            d.tuneAll({7160000, 7160000});
+            d.signal(true, 0);
+            d.open(1);
+            d.decode("K1ABC", "PACE V1", 0);
+            if (!stillHeard) { d.signal(false, 0); }
+            d.now += 500;
+            d.signal(true, 1);
+            QCOMPARE(d.name(1), stillHeard ? QStringLiteral("K1ABC/PACE V1") : QStringLiteral("none"));
+            if (!stillHeard) {
+                d.decode("K1ABC", "PACE V1", 0);  // read late: not given back
+                QCOMPARE(d.name(1), QStringLiteral("none"));
+            }
+        }
+    }
+
+    void aNameOneSliceLosesComesFromTheOther()
+    {
+        for (const int retuned : {0, 1}) {
+            Decoding d;
+            d.tuneAll({7160000, 7160000});
+            d.open(1);
+            for (const int slice : {0, 1}) {
+                d.signal(true, slice);
+                d.decode("VA3WTB", "PACE V1", slice);
+            }
+            d.tuneAll({retuned == 0 ? 7180000 : 7160000, retuned == 1 ? 7180000 : 7160000});
+            QCOMPARE(d.name(1), QStringLiteral("VA3WTB/PACE V1"));
+        }
+    }
+
+    void aWallClockSetBackNamesNothingWrong()
+    {
+        for (const auto& [late, named] : {std::pair{2000, true}, std::pair{4000, false}}) {
+            qint64 steady = 50'000;
+            Decoding d;
+            RoundtableModel::setSteadyClockForTest([&steady] { return steady; });
+            d.signal(true);
+            d.open(1);
+            steady += 1000;
+            d.signal(false);
+            d.end();
+            steady += late;
+            d.now -= 3000;  // the wall clock is set back
+            d.decode("W5ABC", "RADE V1");
+            QCOMPARE(d.name(1), named ? QStringLiteral("W5ABC/RADE V1") : QStringLiteral("none"));
+            // An over that began after the turn ended, however the clock reads.
+            d.signal(true);
+            d.decode("K1ABC");
             QCOMPARE(d.name(1), named ? QStringLiteral("W5ABC/RADE V1") : QStringLiteral("none"));
         }
     }

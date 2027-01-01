@@ -57,6 +57,7 @@
 #include <QWebSocket>
 #include <QWebSocketServer>
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 
@@ -614,16 +615,15 @@ private slots:
         const qsizetype before = receivedMessages(peer).size();
         peer->sendText(SessionMessages::encode(
             SessionMessages::settingsRemove(QStringLiteral("Roundtable/Hidden"))));
-        NEREUS_TRY_VERIFY(receivedMessages(peer).size() > before);
-        bool removeRefused = false;
-        const QList<SessionMessage> after = receivedMessages(peer).mid(before);
-        for (const SessionMessage& m : after) {
-            if (m.kind == SessionMessageKind::SettingsReject
-                && m.objectKey == QByteArrayLiteral("Roundtable/Hidden")) {
-                removeRefused = true;
-            }
-        }
-        QVERIFY(removeRefused);
+        // Other messages may come first under load: wait for the reject.
+        const auto removeRefused = [peer, before] {
+            const QList<SessionMessage> after = receivedMessages(peer).mid(before);
+            return std::any_of(after.cbegin(), after.cend(), [](const SessionMessage& m) {
+                return m.kind == SessionMessageKind::SettingsReject
+                    && m.objectKey == QByteArrayLiteral("Roundtable/Hidden");
+            });
+        };
+        NEREUS_TRY_VERIFY(removeRefused());
 
         QTest::qWait(150);
         QVERIFY(core.state()->hidden());

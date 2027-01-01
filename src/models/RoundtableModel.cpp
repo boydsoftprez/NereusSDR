@@ -26,8 +26,10 @@
 //               a room's frequency in the last 24 hours (design 8.6).
 //               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2027-01-01: The callsign this station's own radio decoded goes on the
-//               unknown turn it belongs to, as `decoded`. J.J. Boyd
-//               (KG4VCF), AI-assisted via Anthropic Claude Code.
+//               unknown turn it belongs to, as `decoded`; never a signed-in
+//               talker's, an ended turn's next station's, or one whose
+//               signal has gone from a live turn. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "models/RoundtableModel.h"
@@ -44,6 +46,7 @@
 #include <QJsonValue>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 
 namespace NereusSDR {
@@ -94,6 +97,17 @@ std::function<qint64()>& testClock()
     return clock;
 }
 
+std::function<qint64()>& steadyTestClock()
+{
+    static std::function<qint64()> clock;
+    return clock;
+}
+
+bool isKnownTalk(const QString& kind)
+{
+    return kind == QLatin1String("talking") || kind == QLatin1String("doubled");
+}
+
 bool isOpen(const QJsonObject& turn)
 {
     // An open turn's end is null (or left out on the way).
@@ -117,6 +131,23 @@ qint64 RoundtableModel::nowMs()
 void RoundtableModel::setClockForTest(std::function<qint64()> clock)
 {
     testClock() = std::move(clock);
+}
+
+qint64 RoundtableModel::steadyMs()
+{
+    if (const std::function<qint64()>& steady = steadyTestClock()) {
+        return steady();
+    }
+    if (const std::function<qint64()>& clock = testClock()) {
+        return clock();
+    }
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+void RoundtableModel::setSteadyClockForTest(std::function<qint64()> clock)
+{
+    steadyTestClock() = std::move(clock);
 }
 
 QString RoundtableModel::frequencyContextId(qint64 hz, const QString& family)
@@ -294,6 +325,7 @@ void RoundtableModel::detach()
     m_overs.clear();
     m_decoderSignals.clear();
     m_unknownTurns.clear();
+    m_knownTurns.clear();
     m_decodedNames.clear();
     m_readingRoomId.clear();
     m_activeFrequencyContext.clear();
@@ -499,12 +531,14 @@ void RoundtableModel::applyRoomDelta(const QJsonObject& delta)
     }
     if (delta.value(QStringLiteral("closed")).toBool()) {
         m_views.erase(it);
+        const QHash<QString, DecodedName> names = m_decodedNames;
         followUnknownTurns();
         if (m_readingRoomId == id) {
             m_readingRoomId.clear();
             emit readingRoomChanged();
         }
         emit roomChanged(id);
+        announceNames(names, false, id);
         return;
     }
     RoomView& view = it.value();
@@ -1206,11 +1240,8 @@ void RoundtableModel::deleteArchive(const QString& confirm)
 
 // ---------------------------------------------------------------- decoded
 
-QString RoundtableModel::unknownTurnKey(const QString& roomId, const QJsonObject& turn)
+QString RoundtableModel::turnKey(const QString& roomId, const QJsonObject& turn)
 {
-    if (turn.value(QStringLiteral("kind")).toString() != QLatin1String("unknown")) {
-        return {};
-    }
     QString room = turn.value(QStringLiteral("sourceRoom")).toString();
     if (room.isEmpty()) {
         room = isFrequencyContext(roomId) ? roomId.mid(10) : roomId;
@@ -1218,33 +1249,39 @@ QString RoundtableModel::unknownTurnKey(const QString& roomId, const QJsonObject
     return room + QLatin1Char('/') + QString::number(turn.value(QStringLiteral("start")).toInteger());
 }
 
-QString RoundtableModel::unknownSummaryKey(const QJsonObject& summary)
+QString RoundtableModel::unknownTurnKey(const QString& roomId, const QJsonObject& turn)
 {
-    if (summary.value(QStringLiteral("state")).toString() != QLatin1String("unknown")) {
-        return {};
-    }
-    // An unknown room's `start` is its one open turn's (wire spec 6.11).
-    return summary.value(QStringLiteral("id")).toString() + QLatin1Char('/')
-        + QString::number(summary.value(QStringLiteral("start")).toInteger());
+    return turn.value(QStringLiteral("kind")).toString() == QLatin1String("unknown") ? turnKey(roomId, turn)
+                                                                                     : QString();
 }
 
-QHash<QString, RoundtableModel::UnknownTurn> RoundtableModel::currentUnknownTurns() const
+QString RoundtableModel::unknownSummaryKey(const QJsonObject& summary)
+{
+    // An unknown room's `start` is its one open turn's (wire spec 6.11).
+    return summary.value(QStringLiteral("state")).toString() == QLatin1String("unknown")
+        ? turnKey(summary.value(QStringLiteral("id")).toString(), summary)
+        : QString();
+}
+
+RoundtableModel::RoomTurn RoundtableModel::turnInRoom(const QString& key)
 {
     // An unknown turn's hz is its room's center (roundtable/server/
     // nereus_roundtable/rooms.py, turn_object), which the room's id carries.
-    const auto inRoom = [](const QString& key) {
-        UnknownTurn turn;
-        turn.room = key.left(key.lastIndexOf(QLatin1Char('/')));
-        const qsizetype dash = turn.room.indexOf(QLatin1Char('-'));
-        turn.family = turn.room.left(std::max<qsizetype>(0, dash));
-        turn.hz = turn.room.mid(dash + 1).toLongLong();
-        return turn;
-    };
-    QHash<QString, UnknownTurn> current;
+    RoomTurn turn;
+    turn.room = key.left(key.lastIndexOf(QLatin1Char('/')));
+    const qsizetype dash = turn.room.indexOf(QLatin1Char('-'));
+    turn.family = turn.room.left(std::max<qsizetype>(0, dash));
+    turn.hz = turn.room.mid(dash + 1).toLongLong();
+    return turn;
+}
+
+QHash<QString, RoundtableModel::RoomTurn> RoundtableModel::currentUnknownTurns() const
+{
+    QHash<QString, RoomTurn> current;
     for (const QJsonObject& summary : m_summaries) {
         const QString key = unknownSummaryKey(summary);
         if (!key.isEmpty()) {
-            UnknownTurn turn = inRoom(key);
+            RoomTurn turn = turnInRoom(key);
             turn.live = true;
             current.insert(key, turn);
         }
@@ -1254,7 +1291,7 @@ QHash<QString, RoundtableModel::UnknownTurn> RoundtableModel::currentUnknownTurn
         for (const QJsonObject& object : view->turns) {
             const QString key = unknownTurnKey(view.key(), object);
             if (!key.isEmpty()) {
-                UnknownTurn turn = inRoom(key);
+                RoomTurn turn = turnInRoom(key);
                 turn.live = isOpen(object);
                 current.insert(key, turn);
             }
@@ -1263,42 +1300,198 @@ QHash<QString, RoundtableModel::UnknownTurn> RoundtableModel::currentUnknownTurn
     return current;
 }
 
-bool RoundtableModel::overMatches(int sliceId, const DecodedOver& over, const UnknownTurn& turn) const
+QList<RoundtableModel::RoomTurn> RoundtableModel::currentKnownTurns() const
+{
+    QList<RoomTurn> known;
+    const auto add = [&known](const QString& key, const QStringList& talkers) {
+        RoomTurn turn = turnInRoom(key);
+        turn.live = true;
+        for (const QString& callsign : talkers) {
+            turn.talkers.append(RoundtableWire::baseCallsign(callsign.trimmed().toUpper()));
+        }
+        known.append(turn);
+    };
+    QSet<QString> ended;
+    for (auto view = m_views.cbegin(); view != m_views.cend(); ++view) {
+        for (const QJsonObject& object : view->turns) {
+            if (!isKnownTalk(object.value(QStringLiteral("kind")).toString())) {
+                continue;
+            }
+            if (!isOpen(object)) {
+                ended.insert(turnKey(view.key(), object));
+                continue;
+            }
+            QStringList talkers;
+            for (const QJsonValue& talker : object.value(QStringLiteral("talkers")).toArray()) {
+                talkers.append(talker.toObject().value(QStringLiteral("callsign")).toString());
+            }
+            add(turnKey(view.key(), object), talkers);
+        }
+    }
+    // A summary's talkers are callsigns. It may come after the view that says
+    // the turn ended.
+    for (const QJsonObject& summary : m_summaries) {
+        const QString key = turnKey(summary.value(QStringLiteral("id")).toString(), summary);
+        if (isKnownTalk(summary.value(QStringLiteral("state")).toString()) && !ended.contains(key)) {
+            QStringList talkers;
+            for (const QJsonValue& talker : summary.value(QStringLiteral("talkers")).toArray()) {
+                talkers.append(talker.toString());
+            }
+            add(key, talkers);
+        }
+    }
+    return known;
+}
+
+bool RoundtableModel::overMatches(int sliceId, const DecodedOver& over, const RoomTurn& turn) const
 {
     return turn.family == over.family
         && (std::llabs(turn.hz - over.dialHz) <= kDecodedNearHz || turn.room == sliceRoomId(sliceId));
 }
 
-void RoundtableModel::beginOver(DecodedOver& over) const
+bool RoundtableModel::knownTalkerAt(int sliceId, const DecodedOver& over) const
 {
+    return std::any_of(m_knownTurns.cbegin(), m_knownTurns.cend(), [this, sliceId, &over](const RoomTurn& turn) {
+        return overMatches(sliceId, over, turn);
+    });
+}
+
+void RoundtableModel::beginOver(DecodedOver& over)
+{
+    over.serial = ++m_lastOverSerial;
     over.overHz = over.dialHz;
+    over.beganMs = steadyMs();
+    over.used = false;
     over.callsign.clear();
     over.mode.clear();
     over.named.clear();
+    over.refused.clear();
     over.lostMs = 0;
 }
 
 void RoundtableModel::setDecodedName(const QString& key, int sliceId, DecodedOver& over)
 {
-    m_decodedNames.insert(key, DecodedName{sliceId, QJsonObject{{QStringLiteral("callsign"), over.callsign},
-                                                                {QStringLiteral("mode"), over.mode}}});
+    m_decodedNames.insert(key, DecodedName{sliceId, over.serial,
+                                           QJsonObject{{QStringLiteral("callsign"), over.callsign},
+                                                       {QStringLiteral("mode"), over.mode}}});
     over.named.insert(key);
+    if (!over.signal && over.lostMs == 0) {
+        // Read with no signal held since the over began: the same limit.
+        over.lostMs = steadyMs();
+        startLostTimer(sliceId, over.serial);
+    }
 }
 
-void RoundtableModel::dropLiveNames(int sliceId)
+void RoundtableModel::startLostTimer(int sliceId, quint64 serial)
 {
-    m_decodedNames.removeIf([this, sliceId](const QHash<QString, DecodedName>::iterator& entry) {
-        return entry.value().sliceId == sliceId && m_unknownTurns.value(entry.key()).live;
+    QTimer::singleShot(kDecodedLostSignalMs, Qt::PreciseTimer, this, [this, sliceId, serial] {
+        const auto it = m_overs.find(sliceId);
+        if (it == m_overs.end() || it->serial != serial || it->signal) {
+            return; // another over, or the slice has gone
+        }
+        const QHash<QString, DecodedName> names = m_decodedNames;
+        const QStringList dropped = dropLiveNames(sliceId);
+        it->refused.unite(QSet<QString>(dropped.cbegin(), dropped.cend()));
+        offerTurns(dropped);
+        announceNames(names, false, {});
     });
+}
+
+QStringList RoundtableModel::dropNames(const std::function<bool(const RoomTurn&, const DecodedName&)>& drop)
+{
+    QStringList live;
+    for (auto it = m_decodedNames.begin(); it != m_decodedNames.end();) {
+        const RoomTurn turn = m_unknownTurns.value(it.key());
+        if (!drop(turn, it.value())) {
+            ++it;
+            continue;
+        }
+        if (turn.live) {
+            live.append(it.key());
+        }
+        it = m_decodedNames.erase(it);
+    }
+    return live;
+}
+
+QStringList RoundtableModel::dropLiveNames(int sliceId)
+{
+    return dropNames([sliceId](const RoomTurn& turn, const DecodedName& name) {
+        return turn.live && name.sliceId == sliceId;
+    });
+}
+
+// Slice `sliceId` has a signal: the live turns there are that station's, not
+// one whose signal another slice has lost.
+QStringList RoundtableModel::dropNamesOfLostSignals(int sliceId)
+{
+    const DecodedOver heard = m_overs.value(sliceId);
+    if (!heard.signal) {
+        return {};
+    }
+    QStringList dropped;
+    for (auto it = m_overs.begin(); it != m_overs.end(); ++it) {
+        if (it->signal) {
+            continue;
+        }
+        const QStringList lost = dropNames(
+            [this, sliceId, &heard, from = it.key()](const RoomTurn& turn, const DecodedName& name) {
+                return turn.live && name.sliceId == from && overMatches(sliceId, heard, turn);
+            });
+        it->refused.unite(QSet<QString>(lost.cbegin(), lost.cend()));
+        dropped += lost;
+    }
+    return dropped;
+}
+
+// An over heard while a signed-in station talks there is taken as that
+// station's: it names nothing, and the live turns it named lose the name. So
+// does a turn that just ended with the talker's own callsign on it, as the
+// server ends an unknown turn when a signed-in station keys.
+QStringList RoundtableModel::yieldToKnownTalkers()
+{
+    QSet<quint64> used;
+    for (auto it = m_overs.begin(); it != m_overs.end(); ++it) {
+        it->used = it->used || (it->signal && knownTalkerAt(it.key(), it.value()));
+        if (it->used) {
+            used.insert(it->serial);
+        }
+    }
+    const qint64 now = steadyMs();
+    return dropNames([this, &used, now](const RoomTurn& turn, const DecodedName& name) {
+        if (turn.live && used.contains(name.over)) {
+            return true;
+        }
+        if (!turn.live && (turn.endedMs == 0 || now - turn.endedMs > kDecodedAfterTurnMs)) {
+            return false;
+        }
+        const QString callsign = RoundtableWire::baseCallsign(
+            name.shown.value(QStringLiteral("callsign")).toString().toUpper());
+        return std::any_of(m_knownTurns.cbegin(), m_knownTurns.cend(), [&turn, &callsign](const RoomTurn& known) {
+            return known.family == turn.family && std::llabs(known.hz - turn.hz) <= kDecodedNearHz
+                && known.talkers.contains(callsign);
+        });
+    });
+}
+
+void RoundtableModel::offerTurns(const QStringList& keys)
+{
+    for (const QString& key : keys) {
+        nameTurnFromOver(key);
+    }
 }
 
 void RoundtableModel::nameTurnFromOver(const QString& key)
 {
-    const UnknownTurn turn = m_unknownTurns.value(key);
-    const qint64 now = nowMs();
+    const RoomTurn turn = m_unknownTurns.value(key);
+    if (!turn.live || m_decodedNames.contains(key)) {
+        return;
+    }
+    const qint64 now = steadyMs();
     for (auto it = m_overs.begin(); it != m_overs.end(); ++it) {
         DecodedOver& over = it.value();
-        if (over.callsign.isEmpty() || !overMatches(it.key(), over, turn)) {
+        if (over.callsign.isEmpty() || over.used || over.refused.contains(key)
+            || !overMatches(it.key(), over, turn) || knownTalkerAt(it.key(), over)) {
             continue;
         }
         const bool justLost = over.lostMs > 0 && now - over.lostMs <= kDecodedAfterSignalMs && over.named.isEmpty();
@@ -1314,7 +1507,7 @@ void RoundtableModel::followUnknownTurns()
     if (m_link != nullptr) {
         return; // the Core's records carry the names
     }
-    QHash<QString, UnknownTurn> current = currentUnknownTurns();
+    QHash<QString, RoomTurn> current = currentUnknownTurns();
     QStringList opened;
     for (auto it = current.begin(); it != current.end(); ++it) {
         const auto held = m_unknownTurns.constFind(it.key());
@@ -1324,16 +1517,15 @@ void RoundtableModel::followUnknownTurns()
                 opened.append(it.key());
             }
         } else if (!it->live) {
-            it->endedMs = held->live ? nowMs() : held->endedMs;
+            it->endedMs = held->live ? steadyMs() : held->endedMs;
         }
     }
     m_unknownTurns = current;
+    m_knownTurns = currentKnownTurns();
     m_decodedNames.removeIf([this](const QHash<QString, DecodedName>::iterator& entry) {
         return !m_unknownTurns.contains(entry.key());
     });
-    for (const QString& key : std::as_const(opened)) {
-        nameTurnFromOver(key);
-    }
+    offerTurns(yieldToKnownTalkers() + opened);
 }
 
 void RoundtableModel::announceNames(const QHash<QString, DecodedName>& before, bool roomsAnnounced,
@@ -1374,6 +1566,7 @@ void RoundtableModel::setDecoderSlices(const QList<RoundtableSliceState>& slices
     const QHash<QString, DecodedName> names = m_decodedNames;
     QSet<int> present;
     QSet<int> listed;
+    QStringList dropped;
     for (const RoundtableSliceState& slice : slices) {
         present.insert(slice.id);
         const QString family = slice.mode.toLower();
@@ -1392,16 +1585,17 @@ void RoundtableModel::setDecoderSlices(const QList<RoundtableSliceState>& slices
         over.family = family;
         over.signal = m_decoderSignals.contains(slice.id);
         beginOver(over);
-        dropLiveNames(slice.id);
+        dropped += dropLiveNames(slice.id);
     }
     const QList<int> held = m_overs.keys();
     for (const int id : held) {
         if (!listed.contains(id)) {
             m_overs.remove(id);
-            dropLiveNames(id);
+            dropped += dropLiveNames(id);
         }
     }
     m_decoderSignals.intersect(present);
+    offerTurns(dropped + yieldToKnownTalkers());
     announceNames(names, false, {});
 }
 
@@ -1416,14 +1610,26 @@ void RoundtableModel::noteDecoderSignal(int sliceId, bool present)
     if (it == m_overs.end()) {
         return;
     }
-    it->signal = present;
     if (!present) {
-        it->lostMs = nowMs();
+        if (it->signal) {
+            it->signal = false;
+            it->lostMs = steadyMs();
+            startLostTimer(sliceId, it->serial);
+        }
         return;
     }
+    it->signal = true;
+    startOver(sliceId, *it);
+}
+
+void RoundtableModel::startOver(int sliceId, DecodedOver& over)
+{
     const QHash<QString, DecodedName> names = m_decodedNames;
-    beginOver(*it);
-    dropLiveNames(sliceId);
+    beginOver(over);
+    QStringList dropped = dropLiveNames(sliceId);
+    dropped += dropNamesOfLostSignals(sliceId);
+    dropped += yieldToKnownTalkers();
+    offerTurns(dropped);
     announceNames(names, false, {});
 }
 
@@ -1434,19 +1640,19 @@ void RoundtableModel::noteDecodedCallsign(int sliceId, const QString& callsign, 
         return;
     }
     DecodedOver& over = it.value();
-    const QHash<QString, DecodedName> names = m_decodedNames;
     const QString call = callsign.trimmed();
     if (call.isEmpty() || mode.isEmpty()) {
-        beginOver(over);
-        dropLiveNames(sliceId);
-        announceNames(names, false, {});
+        startOver(sliceId, over);
         return;
     }
     over.callsign = call;
     over.mode = mode;
+    if (over.used || knownTalkerAt(sliceId, over)) {
+        return;
+    }
     // The live turn there, the slice's own room before a neighbor; with none,
     // the one that ended last, if that was just now.
-    const qint64 now = nowMs();
+    const qint64 now = steadyMs();
     const QString own = sliceRoomId(sliceId);
     QString live;
     QString ended;
@@ -1455,7 +1661,7 @@ void RoundtableModel::noteDecodedCallsign(int sliceId, const QString& callsign, 
             continue;
         }
         if (turn->live) {
-            const auto distance = [&over, &own](const UnknownTurn& one) {
+            const auto distance = [&over, &own](const RoomTurn& one) {
                 return one.room == own ? -1 : std::llabs(one.hz - over.dialHz);
             };
             if (live.isEmpty() || distance(*turn) < distance(m_unknownTurns.value(live))) {
@@ -1467,10 +1673,23 @@ void RoundtableModel::noteDecodedCallsign(int sliceId, const QString& callsign, 
         }
     }
     const QString key = live.isEmpty() ? ended : live;
-    if (!key.isEmpty()) {
-        setDecodedName(key, sliceId, over);
-        announceNames(names, false, {});
+    if (key.isEmpty()) {
+        return;
     }
+    const auto held = m_decodedNames.constFind(key);
+    const bool hasName = held != m_decodedNames.cend();
+    if (live.isEmpty()) {
+        // Only the over that was on the air in it, and never a second name.
+        if (hasName || over.beganMs >= m_unknownTurns.value(key).endedMs) {
+            return;
+        }
+    } else if ((hasName && held->over != over.serial) || over.refused.contains(key)
+               || (!over.signal && over.lostMs > 0 && now - over.lostMs >= kDecodedLostSignalMs)) {
+        return; // another over named it, or this one's station has gone
+    }
+    const QHash<QString, DecodedName> names = m_decodedNames;
+    setDecodedName(key, sliceId, over);
+    announceNames(names, false, {});
 }
 
 // ---------------------------------------------------------------- earlier
