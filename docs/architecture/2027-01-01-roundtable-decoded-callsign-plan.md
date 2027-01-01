@@ -8,7 +8,7 @@
 **Goal:** where Roundtable says "Unknown" and this station's own radio decoded the
 caller, every screen of this station shows the callsign and the mode instead.
 
-**Architecture:** the Core attaches `heard: {"callsign", "mode"}` to the unknown turn
+**Architecture:** the Core attaches `decoded: {"callsign", "mode"}` to the unknown turn
 (and to the unknown summary) in its own `RoundtableModel`. The station link already
 carries those records whole, so a remote window and the phone read the same field.
 Nothing is sent to the Roundtable server.
@@ -26,6 +26,7 @@ Roundtable. This file records it.
 - Never transmit, start, stop or touch a running NereusSDR or a Core, or any settings.
 - A name comes only from a real decode: `RadioModel::onRadeTextDecoded` (NORA V2, PACE V1, MONDRIAN and RADE V1). Never from the FreeDV Reporter fallback (`RadioModel.cpp`, the `stationUpdated` connection that also writes `lastRadeRxCallsign`). RADE V2 stays "Unknown".
 - The gold glyph, ring and frame stay: they mean the station is not signed in to Roundtable. The turn's kind stays `unknown` everywhere; counts, doubles, naming, reports and history requests behave as before.
+- The server's own `heard` (how many stations heard a turn, a number on every turn and summary) is a different field and stays untouched.
 - User-visible text, exactly: `Decoded by your radio · not on Roundtable`. Mode names as `digitalVoiceDisplayName` gives them (`NORA V2`, `PACE V1`, `MONDRIAN`; RADE V1 as Roundtable already writes it). American spelling, no em-dashes.
 - Rule R1: nothing under `src/core/` or `src/models/` includes a GUI header.
 - C++ style as `CLAUDE.md`. Each changed file's "Modification history (NereusSDR)" gets a dated line (2027-01-01, J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code).
@@ -46,10 +47,10 @@ Roundtable. This file records it.
 
 | Modify | Change |
 |---|---|
-| `src/models/RoundtableModel.{h,cpp}` | holds what each slice decodes now and attaches `heard` to unknown turns and summaries |
+| `src/models/RoundtableModel.{h,cpp}` | holds what each slice decodes now and attaches `decoded` to unknown turns and summaries |
 | `src/models/RadioModel.cpp` | tells it of sync, over starts, decodes, retunes and mode changes |
-| `src/gui/roundtable/RoundtableTagLayout.{h,cpp}`, `RoundtablePanel.cpp` | show `heard` |
-| `ios/NereusApp/Roundtable/*` and the phone's Roundtable model | show `heard` |
+| `src/gui/roundtable/RoundtableTagLayout.{h,cpp}`, `RoundtablePanel.cpp` | show `decoded` |
+| `ios/NereusApp/Roundtable/*` and the phone's Roundtable model | show `decoded` |
 | `docs/architecture/2026-09-23-station-link-v1.md`, manual chapter, `CHANGELOG.md` | describe it |
 
 ## Task 1: The Core and the desktop
@@ -63,20 +64,20 @@ Roundtable. This file records it.
 
 **Interfaces:**
 - Consumes: nothing.
-- Produces: on a turn whose `kind` is `unknown`, and on a summary whose `state` is `unknown`, the optional JSON object `heard` = `{"callsign": "VA3WTB", "mode": "PACE V1"}`. Absent when there is no name. `callsign` is never empty; `mode` may not be empty either.
+- Produces: on a turn whose `kind` is `unknown`, and on a summary whose `state` is `unknown`, the optional JSON object `decoded` = `{"callsign": "VA3WTB", "mode": "PACE V1"}`. Absent when there is no name. `callsign` is never empty; `mode` may not be empty either.
 
 **The rule for when a name belongs to a turn.** All times are the Core's own clock
 (`nowMs()`) at the moment the Core saw the event, never compared with the server's.
 - For each slice the model keeps the current over: dial in Hz, family, mode, callsign (empty until decoded), whether the signal is still there, when it was lost.
-- An over starts when the decoder finds a signal, or reports a new over (the empty callsign). Its callsign is then empty, and a live unknown turn there that showed the last over's name goes back to no `heard`.
-- A turn matches an over when its family is the slice's and its `hz` is within 1000 Hz of the slice's dial. Check that against how unknown turns and frequency contexts carry `hz` in rooms; if an unknown turn carries a room center instead of the dial, use the turn's frequency context or source room as `chooseTurn` does, and say so in the report.
+- An over starts when the decoder finds a signal, or reports a new over (the empty callsign). Its callsign is then empty, and a live unknown turn there that showed the last over's name goes back to no `decoded`.
+- A turn matches an over when its family is the slice's and its `hz` is within 1000 Hz of the slice's dial. Check that against how unknown turns and frequency contexts carry `hz` in rooms; if an unknown turn carries a room center instead of the dial, use the turn's frequency context or source room as `chooseTurn` does, and say so in the report. An unknown turn's `hz` is its room's center (`rooms.py:442`), so a turn whose `sourceRoom` is the slice's own room matches too.
 - On a decode: the name goes to the matching live unknown turn; with none live, to the matching unknown turn that ended at most 3000 ms ago.
 - When an unknown turn first appears: it takes the matching over's name if that signal is still there. If the signal was lost at most 2000 ms ago, it takes it only if that over has not named a turn yet.
 - Once a turn has ended its name stays on it (last talker, earlier turns).
 - A retune beyond 1000 Hz, a mode change or the slice going away ends the over. Names already on ended turns stay; a live turn there loses its name.
-- A turn that becomes or is replaced by a known talker shows the known talker. `heard` is never on a `talking` or `doubled` turn.
+- A turn that becomes or is replaced by a known talker shows the known talker. `decoded` is never on a `talking` or `doubled` turn.
 - Replacing a room view from the server (`applyRoom`) keeps names on turns with the same id. Names are dropped with their turns.
-- Summary `heard` is for the slice's own frequency while its state is `unknown`, by the same rule, so a second slice whose room is not in view also shows its name.
+- Summary `decoded` is for the slice's own frequency while its state is `unknown`, by the same rule, so a second slice whose room is not in view also shows its name.
 
 **What the desktop shows** (the drawing is
 `../../2026-12-31-digital-voice-modes-plan/captures/qa-0101/name/desktop.png` from `trunk`):
@@ -86,19 +87,19 @@ Roundtable. This file records it.
 - Ended: the name in place of `Unknown` or `Last unknown signal` in the last-talker heading, tag text and earlier rows, worded as for a known last talker.
 - `RoundtablePanel.cpp`: the same in its heading, its "Last talker" line, its rows and the big `? Unknown` title. "Name this turn" and its buttons stay as they are.
 - Accessible names and tooltips that said Unknown say the callsign, the mode and `decoded by your radio`.
-- `heard` changing redraws at once: include it in whatever decides a card or tag is unchanged (`roundtableCardSameStructure` and its like).
+- `decoded` changing redraws at once: include it in whatever decides a card or tag is unchanged (`roundtableCardSameStructure` and its like).
 
 **Acceptance:**
-- PACE V1 on 7.160 with a live unknown turn at 7160000; decode `VA3WTB`: the turn and its published `turn:<id>` record carry `heard` {VA3WTB, PACE V1}; a model fed those records gives the same `room()`.
+- PACE V1 on 7.160 with a live unknown turn at 7160000; decode `VA3WTB`: the turn and its published `turn:<id>` record carry `decoded` {VA3WTB, PACE V1}; a model fed those records gives the same `room()`.
 - The decode arrives 1 s before the turn first appears, signal still there: the turn is named on arrival.
-- The signal is lost, the named turn ends, and a new unknown turn starts 1 s later with no new over: no `heard` on it.
-- Another over begins in the same live turn: `heard` goes away; decode `K1ABC`: it says K1ABC.
+- The signal is lost, the named turn ends, and a new unknown turn starts 1 s later with no new over: no `decoded` on it.
+- Another over begins in the same live turn: `decoded` goes away; decode `K1ABC`: it says K1ABC.
 - RADE V1 decode 2 s after its turn ended: the ended turn is named. At 4 s: not named.
-- A FreeDV Reporter name on a RADE V1 slice: no `heard`. A RADE V2 decode: no `heard`.
+- A FreeDV Reporter name on a RADE V1 slice: no `decoded`. A RADE V2 decode: no `decoded`.
 - Slice at 7.160, unknown turn at 7.163: not named.
 - The turn turns into a known talker `W1AW`: screens say W1AW, no "Decoded by your radio" line.
-- A captured set of everything `RoundtableClient` sends during a decode has no `name` message and no `heard`.
-- Flag, tag, card, strip and panel text with and without `heard`, live and ended, as above. With no `heard` every existing text is unchanged.
+- A captured set of everything `RoundtableClient` sends during a decode has no `name` message and no `decoded`.
+- Flag, tag, card, strip and panel text with and without `decoded`, live and ended, as above. With no `decoded` every existing text is unchanged.
 - A remote window fed by a stand-in Core shows the name; a peer that declared `roundtable` 1 still gets a readable record.
 
 **Verification:** ordinary feature. Unit tests first for the rule above, with the test
@@ -126,7 +127,7 @@ their tests in `ios/NereusApp/Tests/` (`RoundtableModelTests`, `RoundtableCardLa
 `RoundtableSheetTests`, `RoundtableToolsPageTests`, `RoundtableVoiceShotTests`).
 
 **Interfaces:**
-- Consumes: the optional `heard` object `{"callsign", "mode"}` on a `turn` record whose kind is `unknown` and on a room summary whose state is `unknown`, from Task 1. A Core without it sends none, and the phone then reads as before. A `heard` with an empty or missing callsign is ignored.
+- Consumes: the optional `decoded` object `{"callsign", "mode"}` on a `turn` record whose kind is `unknown` and on a room summary whose state is `unknown`, from Task 1. A Core without it sends none, and the phone then reads as before. A `decoded` with an empty or missing callsign is ignored.
 - Produces: nothing.
 
 **What the phone shows** (the drawing is `captures/qa-0101/name/phone.png` in the crew workspace):
@@ -137,11 +138,11 @@ their tests in `ios/NereusApp/Tests/` (`RoundtableModelTests`, `RoundtableCardLa
 - Naming a turn stays as it is.
 
 **Acceptance:**
-- A turn record with `heard` {VA3WTB, PACE V1}: flag line, tag, card, sheet, frequency view and tools rows say VA3WTB and PACE V1, glyph `.unknown`.
-- The next upsert of that record without `heard`: `Unknown` is back.
+- A turn record with `decoded` {VA3WTB, PACE V1}: flag line, tag, card, sheet, frequency view and tools rows say VA3WTB and PACE V1, glyph `.unknown`.
+- The next upsert of that record without `decoded`: `Unknown` is back.
 - The turn ended: the last-talker wording with the callsign.
-- A known talker turn carrying a stray `heard`: the known talker, no small line.
-- No `heard`: every existing test passes unchanged.
+- A known talker turn carrying a stray `decoded`: the known talker, no small line.
+- No `decoded`: every existing test passes unchanged.
 - On the narrowest phone (320 pt) and at the largest text size the app supports, nothing overlaps; the callsign wins over the mode when both do not fit.
 
 **Verification:** ordinary feature with a screen. The named test files, built and run once
@@ -151,5 +152,5 @@ a time. New pictures: the spectrum with the tag and flag line, the sheet small a
 
 **Execution note (advisory):** opus. After Task 1. No transmit, network, secret or settings path.
 
-- [ ] **Step 1:** read `heard` in the phone's model, with tests.
+- [ ] **Step 1:** read `decoded` in the phone's model, with tests.
 - [ ] **Step 2:** the screens, tests and pictures, one signed commit.
