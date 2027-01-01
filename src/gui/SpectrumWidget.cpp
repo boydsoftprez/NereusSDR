@@ -7597,6 +7597,34 @@ void SpectrumWidget::setRxNoiseFloorPersistenceEnabled(bool on)
     m_rxNoiseFloorPersistence = on;
 }
 
+void SpectrumWidget::setRxStepAttOffsetDb(float db)
+{
+    if (!std::isfinite(db) || std::abs(m_rxStepAttOffsetDb - db) < 1e-6f) {
+        return;
+    }
+    m_rxStepAttOffsetDb = db;
+    if (m_rxNoiseFloorDisplay) {
+        markOverlayDirty();
+        update();
+    }
+}
+
+double SpectrumWidget::rxNoiseFloorDisplayFloorDbmForMeter() const
+{
+    if (!m_rxNoiseFloorDisplay || m_rxNoiseFloorDepthDb <= 0
+        || !m_noiseFloor.seeded()) {
+        return qQNaN();
+    }
+    const float floorRaw = m_noiseFloor.lerpAverage();
+    if (!std::isfinite(floorRaw) || floorRaw <= -300.0f) {
+        return qQNaN();
+    }
+    return static_cast<double>(floorRaw)
+        - static_cast<double>(m_rxNoiseFloorDepthDb)
+        + static_cast<double>(displayCalOffsetDb())
+        + static_cast<double>(normalizeShiftDb());
+}
+
 void SpectrumWidget::setRxNoiseFloorDisplay(bool on, int depthDb, int thresholdDb)
 {
     const int depth = std::clamp(depthDb, RxNoiseFloor::kDepthMinDb,
@@ -7714,6 +7742,16 @@ double SpectrumWidget::rxNoiseFloorShapedDbmForBand(double dbm, int band) const
         state.traceFloorDbm = traceDbm;
         state.traceFloorSet = true;
     }
+    // RX Noise Floor: all meter sources follow the same displayed panadapter
+    // floor. Convert that floor to this source's raw domain so the S-meter
+    // pump's station offset lands on the displayed panadapter floor; signals
+    // above the threshold still return their true calibrated dBm.
+    const bool alignToPanFloor = m_rxNoiseFloorDisplay
+        && m_rxNoiseFloorDepthDb > 0 && traceOk;
+    const double panFloorTargetRaw = traceDbm
+        - static_cast<double>(m_rxNoiseFloorDepthDb)
+        + static_cast<double>(m_dbmCalOffset)
+        + static_cast<double>(normalizeShiftDb());
     if (m_rxNoiseFloorPersistence) {
         const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
         if (nowMs - state.savedMs >= 3000) {
@@ -7724,6 +7762,11 @@ double SpectrumWidget::rxNoiseFloorShapedDbmForBand(double dbm, int band) const
                 .arg(m_panIndex).arg(b);
             settings.setValue(skey, QString::number(state.floorDbm, 'f', 2));
         }
+    }
+    if (alignToPanFloor) {
+        return RxNoiseFloor::shapedDisplayDbmToFloor(
+            dbm, state.floorDbm, m_rxNoiseFloorThresholdDb,
+            panFloorTargetRaw);
     }
     return RxNoiseFloor::shapedDisplayDbm(
         dbm, state.floorDbm,
@@ -9401,7 +9444,11 @@ void SpectrumWidget::paintNoiseFloorOverlay(QPainter& p, const QRect& specRect)
     //                  nf_box.X + nf_box.Width, nf_box.Y - 6);
     // F1 format only; Thetis omits the "dBm" suffix (the dBm scale is
     // adjacent on the spectrum strip).
-    const QString nfText = QString::number(static_cast<double>(lerp), 'f', 1);
+    // Show the displayed (calibrated) level, matching dbmToY's placement
+    // on the panadapter scale.
+    const double labelDbm = static_cast<double>(lerp)
+        + displayCalOffsetDb() + normalizeShiftDb();
+    const QString nfText = QString::number(labelDbm, 'f', 1);
     QFont nfFont = WorkspacePreview::readableFont(p.font(), p.device());
     nfFont.setPixelSize(WorkspacePreview::readableTextPixelSize(11));
     nfFont.setBold(true);
@@ -10229,7 +10276,14 @@ float SpectrumWidget::displayCalOffsetDb() const
     }
     if (!m_moxOverlay) {
         // From Thetis display.cs:1372 Display.RX1DisplayCalOffset.
-        return m_stationCalOffsetDb + m_dbmCalOffset;
+        // While RX Noise Floor is engaged, leave the step-attenuator term
+        // out so RX ATT moves the drawn noise floor (and every S-meter
+        // source) instead of cancelling the change.
+        float offset = m_stationCalOffsetDb + m_dbmCalOffset;
+        if (m_rxNoiseFloorDisplay) {
+            offset -= m_rxStepAttOffsetDb;
+        }
+        return offset;
     }
     float offset = m_txDisplayCalOffsetDb;
     if (m_displayDuplex) {

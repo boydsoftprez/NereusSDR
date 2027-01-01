@@ -5443,6 +5443,14 @@ public:
     // ADC it is on (sliceAdcIndex / adcForStream).
     double rxMeterOffsetDbForSlice(int sliceId) const;
     double rxMeterOffsetDbForStream(int stream) const;
+    // The step-attenuator part of the receive offset, in dB when the step
+    // attenuator is enabled (0 otherwise, and 0 on a Remote model). RX Noise
+    // Floor subtracts this while engaged so ATT moves the panadapter floor
+    // and every S-meter source together instead of cancelling the change.
+    double rxStepAttOffsetDb() const;
+    double rxStepAttOffsetDbForAdc(int adc) const;
+    double rxStepAttOffsetDbForSlice(int sliceId) const;
+    double rxStepAttOffsetDbForStream(int stream) const;
     // RxStationGate's verdict for a local receiver: a station shows above
     // its quiet level. Used by RX Noise Floor floor tracking so a carrier
     // is never learned as noise while a band noise rise is still followed.

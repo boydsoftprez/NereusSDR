@@ -56,6 +56,30 @@ RxNoiseFloorParams RxNoiseFloorParams::unpack(std::uint64_t w) noexcept
     return p;
 }
 
+namespace {
+
+double shapedWithOffset(double dbm, double floorDbm, int thresholdDb,
+                        double offsetDb) noexcept
+{
+    if (!std::isfinite(dbm) || dbm <= -300.0) {
+        return dbm;
+    }
+    if (!std::isfinite(floorDbm) || floorDbm <= -300.0) {
+        return dbm;
+    }
+    const int threshold = std::clamp(thresholdDb, RxNoiseFloor::kThresholdMinDb,
+                                     RxNoiseFloor::kThresholdMaxDb);
+    // Below the threshold the full chosen offset is shown; across the
+    // knee it lifts smoothly to the true reading so a real signal is
+    // never scaled.
+    const double above = (dbm - floorDbm - static_cast<double>(threshold))
+        / RxNoiseFloor::kKneeDb;
+    const double t = std::clamp(above, 0.0, 1.0);
+    return dbm - offsetDb * (1.0 - t);
+}
+
+}  // namespace
+
 double RxNoiseFloor::shapedDisplayDbm(double dbm, double floorDbm,
                                       int thresholdDb, int depthDb) noexcept
 {
@@ -69,13 +93,25 @@ double RxNoiseFloor::shapedDisplayDbm(double dbm, double floorDbm,
     if (depth <= 0) {
         return dbm;
     }
-    const int threshold = std::clamp(thresholdDb, kThresholdMinDb, kThresholdMaxDb);
-    // Below the threshold the full chosen offset is shown; across the
-    // knee it lifts smoothly to the true reading so a real signal is
-    // never scaled.
-    const double above = (dbm - floorDbm - static_cast<double>(threshold)) / kKneeDb;
-    const double t = std::clamp(above, 0.0, 1.0);
-    return dbm - static_cast<double>(depth) * (1.0 - t);
+    return shapedWithOffset(dbm, floorDbm, thresholdDb,
+                            static_cast<double>(depth));
+}
+
+double RxNoiseFloor::shapedDisplayDbmToFloor(double dbm, double floorDbm,
+                                             int thresholdDb,
+                                             double targetFloorDbm) noexcept
+{
+    if (!std::isfinite(dbm) || dbm <= -300.0) {
+        return dbm;
+    }
+    if (!std::isfinite(floorDbm) || floorDbm <= -300.0) {
+        return dbm;
+    }
+    if (!std::isfinite(targetFloorDbm)) {
+        return dbm;
+    }
+    return shapedWithOffset(dbm, floorDbm, thresholdDb,
+                            floorDbm - targetFloorDbm);
 }
 
 void RxNoiseFloor::clearAudioState()

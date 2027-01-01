@@ -1844,6 +1844,7 @@ warren@wpratt.com
 #include "meters/presets/BarPresetItem.h"
 #include "meters/AboveS9Frequency.h"
 #include <QJsonArray>
+#include <QtNumeric>
 #include "containers/ContainerWidget.h"
 #include "containers/ContainerButtonDispatcher.h"
 #include "core/HeldLoopWatch.h"
@@ -11919,6 +11920,8 @@ void MainWindow::dispatchFftFrameToPans(int streamIndex,
             // operator's Cal Offset and never written over it.
             sw->setStationCalOffsetDb(
                 static_cast<float>(m_radioModel->rxMeterOffsetDbForStream(streamIndex)));
+            sw->setRxStepAttOffsetDb(
+                static_cast<float>(m_radioModel->rxStepAttOffsetDbForStream(streamIndex)));
             // Screen-thread plan Task 15: the pan reduces the frame on its
             // own reduction thread and draws the rows when they come back.
             sw->submitSpectrumLinear(streamIndex, binsLinear,
@@ -11941,10 +11944,13 @@ void MainWindow::pushSpectrumCalToPans()
             for (int stream = 0; stream < 5; ++stream) {
                 const auto offset =
                     static_cast<float>(m_radioModel->rxMeterOffsetDbForStream(stream));
+                const auto stepAttOffset =
+                    static_cast<float>(m_radioModel->rxStepAttOffsetDbForStream(stream));
                 for (const QString& panId : router->pansForReceiver(stream)) {
                     if (SpectrumWidget* sw = m_panStack->spectrum(panId)) {
                         if (!placed.contains(sw)) {
                             sw->setStationCalOffsetDb(offset);
+                            sw->setRxStepAttOffsetDb(stepAttOffset);
                             placed.insert(sw);
                         }
                     }
@@ -11954,6 +11960,8 @@ void MainWindow::pushSpectrumCalToPans()
     }
     if (SpectrumWidget* active = activeSpectrumWidget(); active && !placed.contains(active)) {
         active->setStationCalOffsetDb(static_cast<float>(m_radioModel->rxMeterOffsetDb()));
+        active->setRxStepAttOffsetDb(
+            static_cast<float>(m_radioModel->rxStepAttOffsetDb()));
     }
 }
 
@@ -14983,6 +14991,11 @@ void MainWindow::populateDefaultMeter()
             [this](const SliceModel* slice) -> SpectrumWidget* {
                 return maxBinSpectrumFor(slice);
             }));
+        pump->setDisplayFloorSource(
+            [this](const SliceModel* slice) -> double {
+                SpectrumWidget* sw = maxBinSpectrumFor(slice);
+                return sw ? sw->rxNoiseFloorDisplayFloorDbmForMeter() : qQNaN();
+            });
     }
 
     // 2026-05-22 spectrum-calibration fix (Fix 1 from the S-meter / spectrum

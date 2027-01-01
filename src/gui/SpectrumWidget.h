@@ -2280,6 +2280,16 @@ public:
     // signals above floor + thresholdDb. Display only; the noise-floor
     // follower still measures the raw trace.
     void setRxNoiseFloorDisplay(bool on, int depthDb, int thresholdDb);
+    // Step-attenuator dB currently included in m_stationCalOffsetDb. While
+    // RX Noise Floor is engaged, displayCalOffsetDb() removes it so RX ATT
+    // moves the panadapter noise floor and every S-meter source together.
+    void setRxStepAttOffsetDb(float db);
+    float rxStepAttOffsetDb() const { return m_rxStepAttOffsetDb; }
+    // The displayed noise-floor level (dBm, same reference as the
+    // panadapter scale) while RX Noise Floor is shaping the trace; NaN when
+    // not active or the floor follower has no reading yet. S-meter sources
+    // align their quiet floor to this so every meter mode agrees with the pan.
+    double rxNoiseFloorDisplayFloorDbmForMeter() const;
     // Persist/load per-band learned S-meter floors in AppSettings. On in
     // production; tests turn it off to avoid touching the live settings file.
     void setRxNoiseFloorPersistenceEnabled(bool on);
@@ -5390,6 +5400,7 @@ private:
     int    m_rxNoiseFloorDepthDb{18};
     int    m_rxNoiseFloorThresholdDb{6};
     bool   m_rxNoiseFloorPersistence{true};
+    float  m_rxStepAttOffsetDb{0.0f};
     // Per-band passband-peak S-meter quiet floors. Each band keeps its own
     // learned floor (seed), then keeps adapting live against the live
     // panadapter trace floor for band openings/time of day. Mutable because

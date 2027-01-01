@@ -95,6 +95,13 @@ public:
     // Display shaping for panadapter pixels and S-meter readings.
     static double shapedDisplayDbm(double dbm, double floorDbm,
                                    int thresholdDb, int depthDb) noexcept;
+    // Maps noise at `floorDbm` to `targetFloorDbm` and returns smoothly to
+    // the true dBm above floor + threshold. Used to align every S-meter
+    // source's quiet floor with the displayed panadapter noise floor while
+    // signals above the threshold stay calibrated.
+    static double shapedDisplayDbmToFloor(double dbm, double floorDbm,
+                                          int thresholdDb,
+                                          double targetFloorDbm) noexcept;
 
     void reset();
     void resetForTransmit();
