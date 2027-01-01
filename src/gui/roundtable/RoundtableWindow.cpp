@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01: An unknown turn this station's own radio decoded shows the
+//               callsign and the mode (`decoded`). J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 //   2026-12-31: A frequency with no band of its own is listed under the band it
 //               lies in, not under Other. J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
@@ -308,7 +311,10 @@ QString RoundtableWindow::stateText(const QJsonObject& summary) const
         return QStringLiteral("Double · %1").arg(talkers.join(QStringLiteral(" + ")));
     }
     if (state == QLatin1String("unknown")) {
-        return QStringLiteral("unknown talker");
+        const RoundtableDecodedName decoded = roundtableDecodedName(summary);
+        return decoded.isEmpty() ? QStringLiteral("unknown talker")
+            : decoded.mode.isEmpty() ? QStringLiteral("%1 talking").arg(decoded.callsign)
+            : QStringLiteral("%1 \u00b7 %2 talking").arg(decoded.callsign, decoded.mode);
     }
     const QJsonValue ended = summary.value(QStringLiteral("ended"));
     const qint64 since = ended.isDouble() ? ended.toInteger()

@@ -28,6 +28,11 @@
 // streams from the same two readers (roomsRecords, roomRecords), so both
 // placements hold equal rooms.
 //
+// An unknown turn, and a summary whose state is unknown, may carry
+// `decoded`: {"callsign", "mode"}, the station the Core's own decoder named
+// there. Nothing of it is sent to Roundtable. The server's `heard`, a count,
+// is another field.
+//
 // =================================================================
 // Modification history (NereusSDR):
 //   2026-11-02: Keep active-frequency reports subscribed while browsing
@@ -49,6 +54,10 @@
 //               a room's frequency in the last 24 hours (design 8.6), for
 //               naming a turn. J.J. Boyd (KG4VCF), AI-assisted via Claude
 //               Code.
+//   2027-01-01: `decoded` on an unknown turn and an unknown summary: the
+//               callsign this station's own radio decoded there. Kept here
+//               and shown on this station's screens only. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "core/NereusCoreExport.h"
@@ -60,6 +69,7 @@
 #include <QMetaObject>
 #include <QObject>
 #include <QPointer>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QTimer>
@@ -150,6 +160,24 @@ public:
     void unreadAt(qint64 hz, const QString& family);
 
     void applyRoomDelta(const QJsonObject& delta);
+
+    // ---- What the Core's decoders hear (Everything placement; a window
+    // reads the names in the Core's records). All times are nowMs().
+    /// How near a slice's dial an unknown turn is its own, and how far a
+    /// retune may go within one over.
+    static constexpr qint64 kDecodedNearHz = 1000;
+    /// A name read this long after its turn ended still goes to it.
+    static constexpr qint64 kDecodedAfterTurnMs = 3000;
+    /// A turn that opens this long after the signal went is still that over's.
+    static constexpr qint64 kDecodedAfterSignalMs = 2000;
+    /// Every slice as Roundtable lists it. One that is gone, is not in a
+    /// digital voice mode or plays the past has no over.
+    void setDecoderSlices(const QList<RoundtableSliceState>& slices);
+    /// The slice's decoder found a signal (another over) or lost it.
+    void noteDecoderSignal(int sliceId, bool present);
+    /// The slice's decoder read `callsign`, in the mode named `mode`
+    /// (digitalVoiceDisplayName). An empty callsign: another over began.
+    void noteDecodedCallsign(int sliceId, const QString& callsign, const QString& mode);
 
     // ---- The Core's streams and answers (window placement).
     /// One `roundtableRooms` or `roundtableRoom:<id>` batch; other streams
@@ -266,6 +294,51 @@ private:
     static bool pruneView(RoomView& view, qint64 cutoffMs);
     void noteRecentNames(const QString& roomId, const RoomView& view);
     void schedulePrune();
+
+    // `decoded`: one over per slice, and the unknown turns now known. A turn
+    // and the summary of its room are one: both are keyed by the room and
+    // the turn's start.
+    struct DecodedOver {
+        QString voice;           // the slice's mode, as Roundtable names it
+        QString family;
+        qint64 dialHz = 0;       // the slice now
+        qint64 overHz = 0;       // where the over began
+        bool signal = false;
+        qint64 lostMs = 0;       // when the signal went; 0 when it never was
+        QString callsign;        // empty until decoded
+        QString mode;
+        QSet<QString> named;     // the turns this over named
+    };
+    struct UnknownTurn {
+        QString room;
+        QString family;
+        qint64 hz = 0;
+        bool live = false;
+        qint64 endedMs = 0;      // when the Core saw it end; 0 when it did not
+    };
+    struct DecodedName {
+        int sliceId = -1;
+        QJsonObject shown;       // {"callsign", "mode"}
+        bool operator==(const DecodedName& other) const = default;
+    };
+    static QString unknownTurnKey(const QString& roomId, const QJsonObject& turn);
+    static QString unknownSummaryKey(const QJsonObject& summary);
+    QHash<QString, UnknownTurn> currentUnknownTurns() const;
+    bool overMatches(int sliceId, const DecodedOver& over, const UnknownTurn& turn) const;
+    void beginOver(DecodedOver& over) const;
+    void followUnknownTurns();
+    void nameTurnFromOver(const QString& key);
+    void setDecodedName(const QString& key, int sliceId, DecodedOver& over);
+    void dropLiveNames(int sliceId);
+    // Emits roomsChanged and roomChanged for what shows a name that changed
+    // since `before`, except what the caller announces itself.
+    void announceNames(const QHash<QString, DecodedName>& before, bool roomsAnnounced,
+                       const QString& viewAnnounced);
+
+    QHash<int, DecodedOver> m_overs;
+    QSet<int> m_decoderSignals;  // the slices whose decoder holds a signal now
+    QHash<QString, UnknownTurn> m_unknownTurns;
+    QHash<QString, DecodedName> m_decodedNames;
 
     QPointer<RoundtableClient> m_client;
     QPointer<RoundtableState> m_state;

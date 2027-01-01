@@ -15,6 +15,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01: The callsign and mode this radio decoded, in place of Unknown.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-31: The talker's digital voice mode after the callsign, and the
 //               short form when they do not fit. J.J. Boyd (KG4VCF), AI-assisted
 //               via Anthropic Claude Code.
@@ -254,6 +256,77 @@ private slots:
             QVERIFY(QFontMetrics(font).horizontalAdvance(shown) <= room);
             // With room for it, the whole line.
             QCOMPARE(VfoWidget::roundtableLineText(line, 600), line.text);
+        }
+    }
+
+    // "Roundtable · 1 · VA3WTB · PACE V1": the unknown glyph with the name this
+    // radio decoded, in each form a known talker's line has.
+    void aNameThisRadioDecodedStandsForUnknown()
+    {
+        Station station;
+        const QJsonObject name{{"callsign", "VA3WTB"}, {"mode", "PACE V1"}};
+        const auto legacy = [&station](const QJsonObject& decoded) {
+            QJsonObject room = summary(QStringLiteral("lsb-7212000"), 7212000, QStringLiteral("unknown"), {}, 3);
+            if (!decoded.isEmpty()) { room.insert("decoded", decoded); }
+            station.model.applyRooms(QJsonObject{{"rooms", QJsonArray{room}}});
+            return roundtableFlagLineFor(&station.model, 2);
+        };
+        const QString head = QStringLiteral("Roundtable") + kDot + QStringLiteral("3") + kDot;
+        QCOMPARE(legacy({}).text, head + QStringLiteral("Unknown"));
+        QVERIFY(!legacy({}).decoded);
+        QCOMPARE(legacy(name).text, head + QStringLiteral("VA3WTB") + kDot + QStringLiteral("PACE V1"));
+        QCOMPARE(legacy(name).glyph, glyph(RoundtableGlyph::Unknown));
+        QVERIFY(legacy(name) != legacy({}));
+
+        // By exact frequency: from the directory, then from the turn in view.
+        station.link.frequency = true;
+        constexpr qint64 kHz = 7160000;
+        const QString id = QStringLiteral("fdvu-7160000");
+        const QJsonObject you{{"sourceRoom", id}, {"ref", "me"}, {"callsign", "KG4VCF"}, {"hz", kHz},
+                              {"family", "fdvu"}, {"keyed", false}, {"you", true}};
+        QJsonObject room{{"id", id}, {"family", "fdvu"}, {"hz", kHz}, {"state", "unknown"},
+                         {"stations", QJsonArray{you}}, {"decoded", name}};
+        station.model.applyRooms(QJsonObject{{"frequencyVersion", 1}, {"rooms", QJsonArray{room}}});
+        const QString want = QStringLiteral("Roundtable") + kDot + QStringLiteral("1") + kDot
+            + QStringLiteral("VA3WTB") + kDot + QStringLiteral("PACE V1");
+        QCOMPARE(roundtableFlagLineFor(&station.model, 0, kHz, QStringLiteral("fdvu")).text, want);
+        room.remove("decoded");
+        station.model.applyRooms(QJsonObject{{"frequencyVersion", 1}, {"rooms", QJsonArray{room}}});
+        const auto inView = [&](const QJsonObject& decoded) {
+            QJsonObject turn{{"id", 7}, {"kind", "unknown"}, {"hz", kHz}, {"sourceRoom", id}, {"start", 1},
+                             {"end", QJsonValue::Null}, {"talkers", QJsonArray{}}};
+            if (!decoded.isEmpty()) { turn.insert("decoded", decoded); }
+            station.model.applyRoom(QJsonObject{{"id", id}, {"view", "frequency"}, {"family", "fdvu"}, {"hz", kHz},
+                {"members", QJsonArray{you}}, {"now", QJsonArray{turn}}, {"earlier", QJsonArray{}},
+                {"messages", QJsonArray{}}});
+            return roundtableFlagLineFor(&station.model, 0, kHz, QStringLiteral("fdvu"));
+        };
+        QCOMPARE(inView({}).text, QStringLiteral("Roundtable") + kDot + QStringLiteral("1") + kDot
+                                      + QStringLiteral("Unknown"));
+        const RoundtableFlagLine line = inView(name);
+        QCOMPARE(line.text, want);
+        QCOMPARE(line.glyph, glyph(RoundtableGlyph::Unknown));
+        // Tight: the short form keeps the name and the mode.
+        QVERIFY(!line.shortText.isEmpty());
+        QVERIFY(line.shortText.contains(QStringLiteral("VA3WTB") + kDot + QStringLiteral("PACE V1")));
+
+        QWidget host;
+        host.resize(400, 600);
+        auto* flag = new VfoWidget(&host);
+        host.show();
+        flag->setRoundtableLine(line);
+        QWidget* button = nullptr;
+        for (QWidget* w : flag->findChildren<QWidget*>()) {
+            if (w->accessibleName() == want + QStringLiteral(", decoded by your radio")) { button = w; }
+        }
+        QVERIFY(button != nullptr);
+        const QString dir = qEnvironmentVariable("NEREUS_FLAG_CAPTURE_DIR");
+        if (!dir.isEmpty()) {
+            QDir().mkpath(dir);
+            QImage image(button->size(), QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::black);
+            button->render(&image, QPoint(), QRegion(), QWidget::RenderFlags());
+            QVERIFY(image.save(dir + QStringLiteral("/flag-decoded.png")));
         }
     }
 

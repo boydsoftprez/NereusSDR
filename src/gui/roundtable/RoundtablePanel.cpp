@@ -7,6 +7,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01 - An unknown turn this station's own radio decoded shows the
+//                callsign, the mode and where the name comes from. Name this
+//                turn is as it was. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-12-31 - Talkers show their digital voice mode, and a quiet frequency
 //                lists its stations by mode. J.J. Boyd (KG4VCF), AI-assisted
 //                via Anthropic Claude Code.
@@ -2390,9 +2394,11 @@ void RoundtablePanel::updateDesk(const QJsonObject& room, const QJsonObject& tur
     for (const auto& value : talkers) {
         names.append(withNth(value.toObject()));
     }
+    const RoundtableDecodedName decoded = roundtableDecodedName(turn);
+    m_deskSpeaker->setAccessibleName(decoded.isEmpty() ? QString() : roundtableDecodedSpokenText(decoded));
     m_deskSpeaker->setText(room.isEmpty() ? QStringLiteral("Opening…")
         : !active ? QStringLiteral("Quiet") : known ? names.join(QStringLiteral(" + "))
-        : overlap ? QStringLiteral("Multiple speakers") : QStringLiteral("Unknown"));
+        : !decoded.isEmpty() ? decoded.callsign : overlap ? QStringLiteral("Multiple speakers") : QStringLiteral("Unknown"));
     QString grid = first.value(QStringLiteral("grid")).toString();
     if (known && !overlap && grid.isEmpty()) {
         for (const auto& value : room.value(QStringLiteral("members")).toArray()) {
@@ -2402,7 +2408,8 @@ void RoundtablePanel::updateDesk(const QJsonObject& room, const QJsonObject& tur
             }
         }
     }
-    m_deskVoice->setText(active && known && !overlap ? voiceTextOf(room, first, roomFamily(roomId())) : QString());
+    m_deskVoice->setText(active && known && !overlap ? voiceTextOf(room, first, roomFamily(roomId()))
+                                                     : decoded.mode);
     m_deskVoice->setVisible(!m_deskVoice->text().isEmpty());
     m_deskGrid->setText(active && known && !overlap ? grid : QString());
     constexpr int kGridMinimumWidth = 330;
@@ -2547,25 +2554,33 @@ void RoundtablePanel::rebuildTalker(const QJsonObject& room)
             const QJsonObject last = earlier.first().toObject();
             const qint64 ago = now - last.value(QStringLiteral("end")).toInteger();
             const QJsonArray lastTalkers = last.value(QStringLiteral("talkers")).toArray();
-            const QString lastVoice = lastTalkers.isEmpty()
+            const RoundtableDecodedName lastDecoded = roundtableDecodedName(last);
+            const QString lastVoice = !lastDecoded.isEmpty() ? lastDecoded.mode : lastTalkers.isEmpty()
                 ? QString() : voiceTextOf(room, lastTalkers.first().toObject(), roomFamily(roomId()));
             QString text;
             if (last.value(QStringLiteral("kind")).toString() == QLatin1String("doubled")) {
                 text = QStringLiteral("Last double · combined RF · %1 ago").arg(ageText(ago));
             } else if (roundtableTurnIsYours(room, last, false)) {
                 text = QStringLiteral("Last turn was yours, %1 ago").arg(ageText(ago));
-            } else if (!lastTalkers.isEmpty()
-                       && last.value(QStringLiteral("kind")).toString() != QLatin1String("unknown")) {
+            } else if (!lastDecoded.isEmpty()
+                       || (!lastTalkers.isEmpty()
+                           && last.value(QStringLiteral("kind")).toString() != QLatin1String("unknown"))) {
                 text = (m_model && m_model->frequencyAvailable() ? QStringLiteral("Last talker · %1 · %2 ago")
                                                                     : QStringLiteral("Last turn by %1, %2 ago"))
-                           .arg(withNth(lastTalkers.first().toObject())
+                           .arg((lastDecoded.isEmpty() ? withNth(lastTalkers.first().toObject())
+                                                       : lastDecoded.callsign)
                                     + (lastVoice.isEmpty() ? QString() : QStringLiteral(" · ") + lastVoice),
                                 ageText(ago));
             } else {
                 text = (m_model && m_model->frequencyAvailable() ? QStringLiteral("Last talker · Unknown · %1 ago")
                                                                     : QStringLiteral("Last turn by an unknown talker, %1 ago")).arg(ageText(ago));
             }
-            col->addWidget(makeWrapped(body, text, dimColor(), kSmallPx));
+            QLabel* lastLine = makeWrapped(body, text, dimColor(), kSmallPx);
+            if (!lastDecoded.isEmpty()) {
+                lastLine->setToolTip(roundtableDecodedSpokenText(lastDecoded));
+                lastLine->setAccessibleName(text + QStringLiteral(", decoded by your radio"));
+            }
+            col->addWidget(lastLine);
         }
         return;
     }
@@ -2635,14 +2650,41 @@ void RoundtablePanel::rebuildTalker(const QJsonObject& room)
     }
 
     if (kind == QLatin1String("unknown")) {
-        if (!m_compactHistory) {
+        const RoundtableDecodedName decoded = roundtableDecodedName(turn);
+        QLabel* decodedNote = nullptr;
+        if (!decoded.isEmpty()) {
+            decodedNote = makeElided(body, roundtableDecodedNoteText(), dimColor(), kSmallPx, false, false, kTextKeep);
+            decodedNote->setObjectName(QStringLiteral("roundtableDecodedNote"));
+        }
+        if (m_compactHistory) {
+            if (decodedNote != nullptr) {
+                col->addWidget(decodedNote);  // the desk above has the name
+            }
+        } else {
             col->addWidget(capLabel(body, QStringLiteral("TALKING NOW")));
-            QLabel* big = makeLabel(body, QStringLiteral("? Unknown"), unknownColor(), 17, true, true);
-            big->setObjectName(QStringLiteral("roundtableTalkerName"));
-            col->addWidget(big);
+            if (decoded.isEmpty()) {
+                QLabel* big = makeLabel(body, QStringLiteral("? Unknown"), unknownColor(), 17, true, true);
+                big->setObjectName(QStringLiteral("roundtableTalkerName"));
+                col->addWidget(big);
+            } else {
+                QHBoxLayout* row = bigRow();
+                row->addWidget(makeLabel(body, QStringLiteral("?"), unknownColor(), 17, true, true));
+                QLabel* big = makeElided(body, decoded.callsign, textColor(), 17, true, true);
+                big->setObjectName(QStringLiteral("roundtableTalkerName"));
+                big->setAccessibleName(roundtableDecodedSpokenText(decoded));
+                row->addWidget(big);
+                if (!decoded.mode.isEmpty()) {
+                    QLabel* voice = makeLabel(body, decoded.mode, voiceColor(), kSmallPx, true);
+                    voice->setObjectName(QStringLiteral("roundtableTalkerVoice"));
+                    row->addWidget(voice);
+                }
+                row->addStretch(1);
+            }
             auto* sub = new QHBoxLayout();
             sub->setSpacing(4);
-            sub->addWidget(makeLabel(body, QStringLiteral("not on NereusSDR \u00b7 on air"), dimColor(), kSmallPx));
+            sub->addWidget(decodedNote != nullptr
+                ? decodedNote
+                : makeLabel(body, QStringLiteral("not on NereusSDR \u00b7 on air"), dimColor(), kSmallPx));
             QLabel* time = makeLabel(body, keyedText, dimColor(), kSmallPx, false, true);
             time->setObjectName(QStringLiteral("roundtableKeyedTime"));
             sub->addWidget(time);
@@ -2810,7 +2852,13 @@ void RoundtablePanel::rebuildReadings(const QJsonObject& room)
                                               : turn.value(QStringLiteral("talkers")).toArray();
     for (const QJsonValue& value : participants) {
         talkerRefs.insert(personKey(value.toObject()));
-        talkerNames.append(withNth(value.toObject()));
+        if (kind != QLatin1String("unknown")) {
+            talkerNames.append(withNth(value.toObject()));
+        }
+    }
+
+    if (const RoundtableDecodedName decoded = roundtableDecodedName(turn); !decoded.isEmpty()) {
+        talkerNames = QStringList{decoded.callsign};
     }
 
     QString title;
@@ -2820,7 +2868,7 @@ void RoundtablePanel::rebuildReadings(const QJsonObject& room)
         title = QStringLiteral("IN THE ROOM");
     } else if (kind == QLatin1String("doubled")) {
         title = QStringLiteral("READINGS OF BOTH");
-    } else if (kind == QLatin1String("unknown") || talkerNames.isEmpty()) {
+    } else if (talkerNames.isEmpty()) {
         title = QStringLiteral("READINGS OF THE TALKER");
     } else {
         title = QStringLiteral("READINGS OF %1").arg(talkerNames.first());
@@ -2956,7 +3004,7 @@ void RoundtablePanel::rebuildReadings(const QJsonObject& room)
         // The most recent closed turn can still have useful reports. A quiet
         // room must not present those as measurements of a current speaker.
         const QString last = kind == QLatin1String("doubled") ? QStringLiteral("COMBINED RF")
-            : kind == QLatin1String("unknown") || talkerNames.isEmpty() ? QStringLiteral("UNKNOWN")
+            : talkerNames.isEmpty() ? QStringLiteral("UNKNOWN")
             : talkerNames.first();
         heading = QStringLiteral("LAST TURN · %1").arg(last);
     } else if (m_compactHistory && activeTurn && !keyed && kind != QLatin1String("doubled")) {
@@ -3474,6 +3522,7 @@ QFrame* RoundtablePanel::makeTurnRow(QWidget* body, const QJsonObject& room, con
     for (const QJsonValue& value : turn.value(QStringLiteral("talkers")).toArray()) {
         talkers.append(withNth(value.toObject()));
     }
+    const RoundtableDecodedName decoded = mine ? RoundtableDecodedName() : roundtableDecodedName(turn);
     QString who;
     QString color = talkingColor();
     if (mine) {
@@ -3482,6 +3531,9 @@ QFrame* RoundtablePanel::makeTurnRow(QWidget* body, const QJsonObject& room, con
     } else if (kind == QLatin1String("doubled")) {
         who = talkers.join(QStringLiteral(" + "));
         color = doubledColor();
+    } else if (!decoded.isEmpty()) {
+        who = decoded.callsign;
+        color = textColor();
     } else if (kind == QLatin1String("unknown")) {
         who = QStringLiteral("Unknown");
         color = unknownColor();
@@ -3491,9 +3543,14 @@ QFrame* RoundtablePanel::makeTurnRow(QWidget* body, const QJsonObject& room, con
     QLabel* whoLabel = makeElided(row, who, color, kSmallPx, true, true);
     whoLabel->setObjectName(QStringLiteral("roundtableTurnWho"));
     line->addWidget(whoLabel);
-    if (kind == QLatin1String("talking") && !talkers.isEmpty()) {
-        const QString mode = voiceTextOf(room, turn.value(QStringLiteral("talkers")).toArray().first().toObject(),
-                                         roomFamily(roomId()));
+    if (!decoded.isEmpty()) {
+        whoLabel->setToolTip(roundtableDecodedSpokenText(decoded));
+        whoLabel->setAccessibleName(roundtableDecodedSpokenText(decoded));
+    }
+    if (!decoded.isEmpty() || (kind == QLatin1String("talking") && !talkers.isEmpty())) {
+        const QString mode = !decoded.isEmpty() ? decoded.mode
+            : voiceTextOf(room, turn.value(QStringLiteral("talkers")).toArray().first().toObject(),
+                          roomFamily(roomId()));
         if (!mode.isEmpty()) {
             QLabel* voice = makeLabel(row, mode, voiceColor(), kSmallPx);
             voice->setObjectName(QStringLiteral("roundtableTurnVoice"));

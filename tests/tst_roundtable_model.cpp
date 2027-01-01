@@ -16,6 +16,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01: The callsign this radio decoded on an unknown turn.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-30: Scoped frequency-member records and shared path defaults.
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-24: Created (Roundtable plan Task 11). J.J. Boyd (KG4VCF),
@@ -311,6 +313,77 @@ struct Placements {
         if (!room.isEmpty()) {
             remote.applyRecordBatch(room);
         }
+    }
+};
+
+// The Core's model with one digital voice slice, an unknown turn in the room
+// it names, and the test clock. Server times (start, end) are not the Core's.
+struct Decoding {
+    Placements p;
+    qint64 now = 1'000'000;
+    QJsonArray live;
+    QJsonArray ended;
+
+    Decoding()
+    {
+        RoundtableModel::setClockForTest([this] { return now; });
+        tune(7160000);
+    }
+    ~Decoding() { RoundtableModel::setClockForTest([] { return qint64(2000); }); }
+
+    static QString room(qint64 hz) { return QStringLiteral("fdvu-%1").arg(hz); }
+
+    void tune(qint64 hz, const QString& voice = QStringLiteral("PACEV1"))
+    {
+        RoundtableSliceState slice;
+        slice.hz = hz;
+        slice.mode = QStringLiteral("FDVU");
+        slice.voice = voice;
+        p.coreState.setSlices({slice});
+        p.local.setDecoderSlices({slice});
+    }
+    void send(qint64 hz)
+    {
+        emit p.client.roomReceived(QJsonObject{{"id", room(hz)}, {"members", QJsonArray{}}, {"now", live},
+                                               {"earlier", ended}, {"messages", QJsonArray{}}});
+    }
+    // Turn `id` opens or ends in the room centered on `hz`.
+    void open(qint64 id, qint64 hz = 7160000)
+    {
+        live = {QJsonObject{{"id", id}, {"kind", "unknown"}, {"hz", hz}, {"sourceRoom", room(hz)},
+                            {"start", id * 100}, {"end", QJsonValue::Null}, {"talkers", QJsonArray{}},
+                            {"names", QJsonArray{}}, {"heard", 3}}};
+        send(hz);
+    }
+    void end(qint64 hz = 7160000)
+    {
+        QJsonObject turn = live.first().toObject();
+        turn.insert("end", now);
+        ended.prepend(turn);
+        live = {};
+        send(hz);
+    }
+    QJsonObject turn(qint64 id, qint64 hz = 7160000) const
+    {
+        const QJsonObject view = p.local.room(room(hz));
+        for (const char* list : {"now", "earlier"}) {
+            for (const QJsonValue& value : view.value(QLatin1String(list)).toArray()) {
+                if (value.toObject().value("id").toInteger() == id) { return value.toObject(); }
+            }
+        }
+        return {};
+    }
+    QString name(qint64 id, qint64 hz = 7160000) const
+    {
+        const QJsonObject turnNow = turn(id, hz);
+        const QJsonObject decoded = turnNow.value("decoded").toObject();
+        return turnNow.contains("decoded")
+            ? decoded.value("callsign").toString() + QLatin1Char('/') + decoded.value("mode").toString()
+            : QStringLiteral("none");
+    }
+    void decode(const char* callsign, const char* mode = "PACE V1")
+    {
+        p.local.noteDecodedCallsign(0, QLatin1String(callsign), QLatin1String(mode));
     }
 };
 
@@ -851,6 +924,188 @@ private slots:
         QVERIFY(p.local.recentNames(kRoom).isEmpty());
         QVERIFY(p.remote.recentNames(kRoom).isEmpty());
         RoundtableModel::setClockForTest([] { return qint64(2000); });
+    }
+
+    // ── The callsign this radio decoded ───────────────────────────
+
+    void aDecodedCallsignGoesOnTheLiveUnknownTurn()
+    {
+        Decoding d;
+        d.p.local.noteDecoderSignal(0, true);
+        d.open(1);
+        QCOMPARE(d.name(1), QStringLiteral("none"));
+        QSignalSpy changed(&d.p.local, &RoundtableModel::roomChanged);
+        d.decode("VA3WTB");
+        QCOMPARE(changed.size(), 1);
+        QCOMPARE(d.turn(1).value("decoded").toObject(),
+                 (QJsonObject{{"callsign", "VA3WTB"}, {"mode", "PACE V1"}}));
+        QCOMPARE(d.turn(1).value("kind").toString(), QStringLiteral("unknown"));
+        QCOMPARE(d.turn(1).value("heard").toInt(), 3);  // the server's count is another field
+        // The same name again changes nothing.
+        d.decode("VA3WTB");
+        QCOMPARE(changed.size(), 1);
+
+        // The published record, and a window fed those records.
+        const QString room = Decoding::room(7160000);
+        const QHash<QString, QJsonObject> records = RoundtableModel::roomRecords(d.p.local.room(room));
+        QCOMPARE(records.value("turn:1").value("decoded"), d.turn(1).value("decoded"));
+        CoreStream stream(RoundtableModel::roomStreamName(room), RoundtableModel::kRoomCapacity);
+        d.p.remote.applyRecordBatch(stream.subscribe());
+        d.p.remote.applyRecordBatch(stream.sync(records));
+        QCOMPARE(d.p.remote.room(room), d.p.local.room(room));
+        // It is not a name somebody gave the turn.
+        QVERIFY(d.p.local.recentNames(room).isEmpty());
+
+        // Another over in the same turn, then its name.
+        d.decode("");
+        QCOMPARE(d.name(1), QStringLiteral("none"));
+        QVERIFY(!d.turn(1).contains("decoded"));
+        d.decode("K1ABC");
+        QCOMPARE(d.name(1), QStringLiteral("K1ABC/PACE V1"));
+        // So does a signal found again.
+        d.p.local.noteDecoderSignal(0, false);
+        QCOMPARE(d.name(1), QStringLiteral("K1ABC/PACE V1"));
+        d.p.local.noteDecoderSignal(0, true);
+        QCOMPARE(d.name(1), QStringLiteral("none"));
+
+        // The turn is sent whole again, then its talker is known.
+        d.decode("K1ABC");
+        d.send(7160000);
+        QCOMPARE(d.name(1), QStringLiteral("K1ABC/PACE V1"));
+        QJsonObject known = d.live.first().toObject();
+        known.insert("kind", "talking");
+        known.insert("talkers", QJsonArray{QJsonObject{{"ref", "w"}, {"callsign", "W1AW"}}});
+        emit d.p.client.roomDeltaReceived(QJsonObject{{"room", room}, {"turns", QJsonArray{known}}});
+        QVERIFY(!d.turn(1).contains("decoded"));
+        QCOMPARE(d.turn(1).value("kind").toString(), QStringLiteral("talking"));
+        d.decode("K1ABC");
+        QVERIFY(!d.turn(1).contains("decoded"));
+    }
+
+    void aNameReadBeforeTheTurnOpensGoesOnIt()
+    {
+        Decoding d;
+        d.p.local.noteDecoderSignal(0, true);
+        d.decode("VA3WTB");
+        d.now += 1000;
+        d.open(1);
+        QCOMPARE(d.name(1), QStringLiteral("VA3WTB/PACE V1"));
+        // The signal goes, the turn ends with its name, and the next turn is
+        // somebody else's until its own over is read.
+        d.p.local.noteDecoderSignal(0, false);
+        d.end();
+        d.now += 1000;
+        d.open(2);
+        QCOMPARE(d.name(1), QStringLiteral("VA3WTB/PACE V1"));
+        QCOMPARE(d.name(2), QStringLiteral("none"));
+
+        // Lost before any turn opened: the first one within 2 s has it.
+        for (const auto& [late, named] : {std::pair{2000, true}, std::pair{2001, false}}) {
+            Decoding other;
+            other.p.local.noteDecoderSignal(0, true);
+            other.decode("K1ABC");
+            other.p.local.noteDecoderSignal(0, false);
+            other.now += late;
+            other.open(3);
+            QCOMPARE(other.name(3), named ? QStringLiteral("K1ABC/PACE V1") : QStringLiteral("none"));
+        }
+    }
+
+    // RADE V1 sends the callsign in the frame that ends the over.
+    void aNameReadAfterTheTurnEndedGoesOnIt()
+    {
+        for (const auto& [late, named] : {std::pair{2000, true}, std::pair{4000, false}}) {
+            Decoding d;
+            d.tune(7160000, QStringLiteral("RADEV1"));
+            d.p.local.noteDecoderSignal(0, true);
+            d.open(1);
+            d.p.local.noteDecoderSignal(0, false);
+            d.end();
+            d.now += late;
+            d.decode("W5ABC", "RADE V1");
+            QCOMPARE(d.name(1), named ? QStringLiteral("W5ABC/RADE V1") : QStringLiteral("none"));
+        }
+    }
+
+    void onlyTheSlicesOwnFrequencyIsNamed()
+    {
+        // 3 kHz away is another room.
+        Decoding d;
+        d.p.local.noteDecoderSignal(0, true);
+        d.open(1, 7163000);
+        d.decode("VA3WTB");
+        QCOMPARE(d.name(1, 7163000), QStringLiteral("none"));
+
+        // A retune of more than 1 kHz, another mode, or the slice gone, ends
+        // the over: a live turn loses the name, an ended one keeps it.
+        const auto named = [](Decoding& on) {
+            on.p.local.noteDecoderSignal(0, true);
+            on.open(1);
+            on.decode("VA3WTB");
+            on.end();
+            on.open(2);
+            on.decode("VA3WTB");
+            return on.name(2) == QLatin1String("VA3WTB/PACE V1");
+        };
+        Decoding tuned;
+        QVERIFY(named(tuned));
+        tuned.tune(7161000);
+        QCOMPARE(tuned.name(2), QStringLiteral("VA3WTB/PACE V1"));
+        tuned.tune(7161001);
+        QCOMPARE(tuned.name(2), QStringLiteral("none"));
+        QCOMPARE(tuned.name(1), QStringLiteral("VA3WTB/PACE V1"));
+        Decoding mode;
+        QVERIFY(named(mode));
+        mode.tune(7160000, QStringLiteral("NORAV2"));
+        QCOMPARE(mode.name(2), QStringLiteral("none"));
+        QCOMPARE(mode.name(1), QStringLiteral("VA3WTB/PACE V1"));
+        Decoding gone;
+        QVERIFY(named(gone));
+        gone.p.local.setDecoderSlices({});
+        QCOMPARE(gone.name(2), QStringLiteral("none"));
+        QCOMPARE(gone.name(1), QStringLiteral("VA3WTB/PACE V1"));
+        gone.decode("K1ABC");
+        QCOMPARE(gone.name(2), QStringLiteral("none"));
+    }
+
+    // A slice's room whose view is not in reach: its summary has the name, as
+    // has a turn in the slice's own room with its center past 1 kHz.
+    void theSummaryOfTheSlicesRoomIsNamed()
+    {
+        Decoding d;
+        const QString room = Decoding::room(7160000);
+        const auto list = [&d, &room](const char* state, qint64 start) {
+            const QJsonArray rooms{QJsonObject{
+                {"id", room}, {"family", "fdvu"}, {"hz", 7160000}, {"state", state}, {"start", start},
+                {"members", 2}, {"talkers", QJsonArray{}}}};
+            emit d.p.client.roomsReceived(QJsonObject{{"rooms", rooms}});
+            d.p.coreState.setRooms(rooms);  // as the Core's own bound state hears it
+        };
+        const auto summaryName = [&d] {
+            return d.p.local.rooms().first().toObject().value("decoded").toObject().value("callsign").toString();
+        };
+        list("unknown", 100);
+        d.tune(7161400);
+        d.p.local.noteDecoderSignal(0, true);
+        QSignalSpy changed(&d.p.local, &RoundtableModel::roomsChanged);
+        d.decode("VA3WTB");
+        QCOMPARE(changed.size(), 1);
+        QCOMPARE(summaryName(), QStringLiteral("VA3WTB"));
+        const QHash<QString, QJsonObject> records = RoundtableModel::roomsRecords(d.p.local.rooms());
+        CoreStream stream(QString::fromLatin1(RoundtableModel::kRoomsStream), RoundtableModel::kRoomsCapacity);
+        d.p.remote.applyRecordBatch(stream.subscribe());
+        d.p.remote.applyRecordBatch(stream.sync(records));
+        QCOMPARE(d.p.remote.rooms(), d.p.local.rooms());
+        // The view opens: the same turn, the same name.
+        d.open(1);
+        QCOMPARE(d.name(1), QStringLiteral("VA3WTB/PACE V1"));
+        d.p.local.noteDecoderSignal(0, false);
+        d.end();
+        list("quiet", 0);
+        QVERIFY(!d.p.local.rooms().first().toObject().contains("decoded"));
+        QCOMPARE(d.name(1), QStringLiteral("VA3WTB/PACE V1"));
+        list("unknown", 200);
+        QVERIFY(!d.p.local.rooms().first().toObject().contains("decoded"));
     }
 };
 
