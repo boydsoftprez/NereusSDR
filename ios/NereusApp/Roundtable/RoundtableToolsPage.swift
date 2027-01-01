@@ -585,7 +585,8 @@ struct RoundtableToolsRoomPage: View {
                                            stationCallsign: stationCallsign,
                                            ownDbm: slices.active.flatMap { readings[$0.id].signalDbm },
                                            sliceLetter: slices.active?.slice.letter ?? "A",
-                                           tuneHere: roomId == roundtable.sliceRoomId || switching ? nil : { tune(room) })
+                                           tuneHere: roomId == roundtable.sliceRoomId || switching ? nil : { tune(room) },
+                                           onAir: transmit.onAirAnywhere)
                     }
                 } else {
                     Text("Reading this frequency.").font(.system(size: 13)).foregroundStyle(RoundtableColours.dim)
@@ -610,6 +611,7 @@ struct RoundtableToolsRoomPage: View {
     }
 
     private func tune(_ room: RoundtableModel.Room) {
+        guard !transmit.onAirAnywhere else { return }
         slices.tune(toHz: room.hz, family: room.family)
         Task { await roundtable.backToSlice() }
     }

@@ -36,6 +36,9 @@ struct RoundtableVoiceSwitch: Equatable {
         var offered: Set<Int> = []
     }
 
+    /// Why nothing tunes or changes mode while the radio is on the air.
+    static let onAirReason = "Not while you transmit"
+
     var shown = false
     var enabled = false
     var text = ""
@@ -75,7 +78,7 @@ struct RoundtableVoiceSwitch: Equatable {
         if !input.connected {
             result.tip = "No radio connected"
         } else if input.transmitting {
-            result.tip = "Not while you transmit"
+            result.tip = onAirReason
         } else if input.listenOnly {
             result.tip = "You are only listening to slice \(input.sliceName)"
         } else if input.locked {

@@ -381,13 +381,19 @@ struct RoundtableVoiceShotTests {
             await onAir(false)
             #expect(await ShotWait.until { enabled("roundtableViewSwitch") == true }, "the switch stays gray")
         }
-        if place == "view" || place == "applet" {
+        if !own {
             // Nothing to switch to: Tune stands there instead, by the same rule.
+            let tune = place == "room" ? "roundtableTuneHere" : "roundtableViewTune"
             try await station.deliverRoundtable(Self.scene(keyed: ["K1OLD"]))
-            #expect(await ShotWait.until { enabled("roundtableViewTune") == true })
+            #expect(await ShotWait.until { enabled(tune) == true })
             await onAir(true)
-            #expect(await ShotWait.until { enabled("roundtableViewTune") == false }, "Tune is not gray")
-            _ = try await element("roundtableViewTune", window).accessibilityActivate()
+            #expect(await ShotWait.until { enabled(tune) == false }, "Tune is not gray")
+            if place == "room" {
+                #expect(try await element(tune, window).accessibilityHint == "Not while you transmit")
+                #expect(try await element("roundtableTuneHereReason", window).accessibilityLabel == "Not while you transmit")
+            }
+            _ = try await element(tune, window).accessibilityActivate()
+            model.main.slices.tune(toHz: Self.hz, family: "fdvu")
         }
         // Long enough for a write to have gone.
         try await Task.sleep(for: .milliseconds(500))

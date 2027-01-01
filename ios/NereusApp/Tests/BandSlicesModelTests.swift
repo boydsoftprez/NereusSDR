@@ -395,6 +395,30 @@ struct BandSlicesModelTests {
         #expect(lastWrite(outbox, "frequency") == nil && !switched)
     }
 
+    @Test("keyed after the Core kept the mode, the frequency is not written; keyed before, nothing is", arguments: [true, false])
+    func roundtableKeyedBetweenModeAndFrequency(switching: Bool) async {
+        let (model, store, outbox, _, _) = await makeAnsweredModel()
+        #expect(await settle { model.active != nil })
+        var onAir = false, switched = false
+        model.onAirAnywhere = { onAir }
+        if switching {
+            model.switchVoice(voiceOffer(16, hz: 7_249_000), transmitting: false) { switched = true }
+        } else {
+            model.tune(toHz: 7_249_000, family: "usb")
+        }
+        #expect(await settle { lastWrite(outbox, "dspMode") != nil })
+        onAir = true
+        #expect(await answerWrite(store, outbox, "dspMode", accepted: true, reason: ""))
+        if switching { #expect(await settle { model.active?.mode == 16 }) }
+        for _ in 0..<200 { await Task.yield() }
+        #expect(lastWrite(outbox, "frequency") == nil && !switched)
+        // Still on the air: a Tune writes nothing at all.
+        let before = outbox.messages.count
+        model.tune(toHz: 7_250_000, family: "lsb")
+        for _ in 0..<100 { await Task.yield() }
+        #expect(outbox.messages.count == before)
+    }
+
     @Test("a Tune with no mode to reach the family says so and moves nothing")
     func roundtableTuneWithNoCatalogMovesNothing() async {
         let (model, _, outbox, _, _) = makeModel()

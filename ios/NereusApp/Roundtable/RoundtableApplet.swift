@@ -282,7 +282,7 @@ struct RoundtableAppletRoom: View {
                                            stationCallsign: stationCallsign,
                                            ownDbm: slices.active.flatMap { readings[$0.id].signalDbm },
                                            sliceLetter: slices.active?.slice.letter ?? "A",
-                                           tuneHere: roundtable.readingRoomId == nil ? nil : { tuneHere(room) },
+                                           tuneHere: roundtable.readingRoomId == nil ? nil : { tuneHere(room) }, onAir: transmit.onAirAnywhere,
                                            narrow: narrow, embedded: embedding,
                                            frequencyHead: frequencyFirst ? frequencyHead(room) : nil,
                                            viewing: roundtable.isViewing)
@@ -311,6 +311,7 @@ struct RoundtableAppletRoom: View {
     }
 
     private func tuneHere(_ room: RoundtableModel.Room) {
+        guard !transmit.onAirAnywhere else { return }
         slices.tune(toHz: room.hz, family: room.family)
         Task { await roundtable.backToSlice() }
     }

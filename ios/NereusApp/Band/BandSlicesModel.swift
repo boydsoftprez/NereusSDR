@@ -70,6 +70,9 @@ private final class OneTransmitSliceAnswer {
 /// them (``refusal``), and the slice shows the Core's value again.
 @MainActor
 final class BandSlicesModel: ObservableObject {
+    /// The radio is on the air, whoever keyed it (``TransmitModel/onAirAnywhere``): Roundtable tunes nothing.
+    var onAirAnywhere: @MainActor () -> Bool = { false }
+
     /// One slice and what its flag reads.
     struct Entry: Equatable, Identifiable {
         var slice: BandSlice
@@ -554,7 +557,7 @@ final class BandSlicesModel: ObservableObject {
     /// nothing, so the slice is never on the right frequency in the wrong family.
     /// With no mode to get there, it says so and moves nothing.
     func tune(toHz hz: Int64, family: String) {
-        guard let entry = active else { return }
+        guard !onAirAnywhere(), let entry = active else { return }
         let modes = catalog?.offeredModes ?? []
         guard isTunable(entry) else {
             tap(to: Double(hz))
@@ -602,7 +605,11 @@ final class BandSlicesModel: ObservableObject {
             guard let self, outcome.accepted, outcome.isCurrent, self.waitingModeForTune == noteEdit,
                   self.activeSliceId == sliceId else { return }
             self.waitingModeForTune = nil
-            if let hz { self.tap(to: hz) }
+            if let hz {
+                // Keyed while the Core kept the mode: the frequency stays where it is on the air.
+                guard !self.onAirAnywhere() else { return }
+                self.tap(to: hz)
+            }
             kept()
         }
         let store = store

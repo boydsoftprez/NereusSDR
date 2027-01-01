@@ -529,6 +529,8 @@ struct RoundtableRoomView: View {
     /// Keyed with a dial on, the box stepped aside: its draft is kept.
     var draftKept = false
     var tuneHere: (() -> Void)?
+    /// The radio is on the air, whoever keyed it: "Tune A here" waits.
+    var onAir = false
     /// Asks the sheet for full height (a pill's jump).
     var expand: (() -> Void)?
     /// The iPad's narrow applet column: the readings without their bar.
@@ -763,8 +765,18 @@ struct RoundtableRoomView: View {
                 if let tuneHere {
                     Button("Tune \(sliceLetter) here") { tuneHere() }
                         .buttonStyle(RoundtableButtonStyle(main: true))
+                        .disabled(onAir)
+                        .accessibilityHint(onAir ? RoundtableVoiceSwitch.onAirReason : "")
                         .accessibilityIdentifier("roundtableTuneHere")
                 }
+            }
+            if tuneHere != nil, onAir {
+                Text(RoundtableVoiceSwitch.onAirReason)
+                    .font(.system(size: 11))
+                    .foregroundStyle(RoundtableColours.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .accessibilityIdentifier("roundtableTuneHereReason")
             }
             Button("Back to my slice") {
                 Task { await roundtable.backToSlice() }

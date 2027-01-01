@@ -571,7 +571,7 @@ struct RoundtableSheet: View {
                                    ownDbm: slices.entries.first { $0.id == slices.activeSliceId }
                                        .flatMap { readings[$0.id].signalDbm },
                                    sliceLetter: activeLetter, draftKept: dialOn && keyed && !draft.isEmpty,
-                                   tuneHere: roundtable.readingRoomId == nil ? nil : { tuneHere(room) },
+                                   tuneHere: roundtable.readingRoomId == nil ? nil : { tuneHere(room) }, onAir: transmit.onAirAnywhere,
                                    expand: { detent = .full }, compact: compactLandscape)
             }
         } else {
@@ -597,6 +597,7 @@ struct RoundtableSheet: View {
     }
 
     private func tuneHere(_ room: RoundtableModel.Room) {
+        guard !transmit.onAirAnywhere else { return }
         slices.tune(toHz: room.hz, family: room.family)
         Task { await roundtable.backToSlice() }
     }
