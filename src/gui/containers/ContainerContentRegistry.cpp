@@ -344,6 +344,7 @@ ContentEntry ContainerContentRegistry::firstLaunchEntry(ContentEntry entry)
         || entry.typeId == QLatin1String("applet:voice_keyer")
         || entry.typeId == QLatin1String("applet:qso_log")
         || entry.typeId == QLatin1String("applet:qrz")
+        || entry.typeId == QLatin1String("applet:spe")
         || entry.typeId.startsWith(QLatin1String("logbook."))) {
         entry.visible = false;
     }
@@ -358,7 +359,7 @@ QString ContainerContentRegistry::appletTypeForVisibilityId(const QString& id)
         {"Rx","rx"},{"Display","Display"},{"Tx","TX"},{"PhoneCw","PHCW"},
         {"Rade","RADE"},{"Vax","vax"},{"PureSignal","pure_signal"},
         {"ModMon","mod_monitor"},{"SsbModMon","ssb_mod_monitor"},{"Tci","tci"},{"ClientChain","tci_clients"},
-        {"Cat","cat"},{"Cwx","cwx"},{"Amp","amp"},{"Tuner","tuner"},{"Rotor","rotor"},{"Roundtable","roundtable"},{"RoundtableControls","roundtable_controls"},{"Recordings","recordings"},{"VoiceKeyer","voice_keyer"},{"Qrz","qrz"},{"QsoLog","qso_log"},{"RfKit","RfKit"},
+        {"Cat","cat"},{"Cwx","cwx"},{"Amp","amp"},{"Tuner","tuner"},{"Rotor","rotor"},{"Roundtable","roundtable"},{"RoundtableControls","roundtable_controls"},{"Recordings","recordings"},{"VoiceKeyer","voice_keyer"},{"Qrz","qrz"},{"QsoLog","qso_log"},{"RfKit","RfKit"},{"Spe","spe"},
         {"SMeter","s_meter"}};
     return aliases.contains(id) ? QStringLiteral("applet:") + aliases.value(id) : QString();
 }
@@ -567,6 +568,7 @@ QVector<ContentDescriptor> ContainerContentRegistry::descriptors() const {
     add(QStringLiteral("applet:qso_log"), QStringLiteral("QSO Log"), ContentGroup::Panels, true);
     add(QStringLiteral("applet:qrz"), QStringLiteral("QRZ"), ContentGroup::Panels, true);
     add(QStringLiteral("applet:RfKit"), QStringLiteral("RF-Kit RF2K-S"), ContentGroup::Panels, true);
+    add(QStringLiteral("applet:spe"), QStringLiteral("SPE Expert 1.5K-FA"), ContentGroup::Panels, true);
     add(QStringLiteral("applet:s_meter"), QStringLiteral("S-Meter"), ContentGroup::Panels, true);
     for (auto& descriptor : result) {
         std::optional<UnbuiltFeature> feature;
