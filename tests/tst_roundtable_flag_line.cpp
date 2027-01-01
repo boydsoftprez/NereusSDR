@@ -236,8 +236,7 @@ private slots:
         // Only the mode changed: the flag is drawn again.
         QVERIFY(lineFor(u, QStringLiteral("NORAV2")) != lineFor(u, QStringLiteral("PACEV1")));
 
-        // The longest callsign and mode, with messages waiting: the short form fits,
-        // and still says when you are hidden.
+        // The longest callsign and mode, with messages waiting: a short form fits.
         for (const bool hidden : {false, true}) {
             if (hidden) { station.setLink(RoundtableModel::LinkState::Hidden); }
             RoundtableFlagLine line = lineFor(u, QStringLiteral("MONDRIAN1"), "KC1ABC/MM");
@@ -245,7 +244,12 @@ private slots:
             const int room = VfoWidget::roundtableLineTextRoom(line, 250);
             const QString shown = VfoWidget::roundtableLineText(line, room);
             QVERIFY(shown.contains(QStringLiteral("KC1ABC/MM") + kDot + QStringLiteral("MONDRIAN")));
-            QCOMPARE(shown.startsWith(QStringLiteral("Hidden")), hidden);
+            // Hidden is dropped only where the font is too wide for it. The
+            // dimmed glyph still says it.
+            QFont normal = VfoWidget::roundtableLineFont(line.shortText, 0);
+            const bool hiddenFits = QFontMetrics(normal).horizontalAdvance(line.shortText) <= room;
+            QCOMPARE(shown.startsWith(QStringLiteral("Hidden")), hidden && hiddenFits);
+            QCOMPARE(line.dimmed, hidden);
             const QFont font = VfoWidget::roundtableLineFont(shown, room);
             QVERIFY(QFontMetrics(font).horizontalAdvance(shown) <= room);
             // With room for it, the whole line.

@@ -278,6 +278,7 @@ protected:
 private:
     void open(quint64 hz, const QString& family, bool mine);
     void updateTuneButton();
+    void fitTuneWords();
     void fitToContents();
     // Messages' sheet, lit up while a message waits.
     void restyleMessages();
@@ -373,6 +374,7 @@ private:
     // Refitting changes only m_scale. The user's choice returns as room permits.
     double m_preferredScale{1.0};
     double m_scale{1.0};
+    QString m_tuneStyle;  // what fitTuneWords() added last
     QString m_scaleWorkspace;
     QWidget* m_grip{nullptr};
     // A resize by the grip: where it was pressed, and the size then.

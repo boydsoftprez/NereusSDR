@@ -69,6 +69,8 @@
 #include <QPushButton>
 #include <QScopeGuard>
 #include <QSignalSpy>
+#include <QStyle>
+#include <QStyleOptionButton>
 #include <QToolButton>
 #include <QWheelEvent>
 
@@ -1445,7 +1447,13 @@ private slots:
         // The longest words fit, and nothing moved for them.
         QCOMPARE(pan.tune()->geometry(), tuneAt);
         QCOMPARE(pan.peek->geometry(), peekAt);
-        QVERIFY(pan.tune()->fontMetrics().horizontalAdvance(offer.text) + 18 <= pan.tune()->width());
+        QStyleOptionButton option;
+        option.initFrom(pan.tune());
+        const QRect words = pan.tune()->style()->subElementRect(QStyle::SE_PushButtonContents, &option, pan.tune());
+        QVERIFY(words.width() < pan.tune()->width());
+        QVERIFY2(pan.tune()->fontMetrics().horizontalAdvance(offer.text) <= words.width(),
+                 qPrintable(QStringLiteral("%1 in %2").arg(pan.tune()->fontMetrics().horizontalAdvance(offer.text))
+                                .arg(words.width())));
         pan.tune()->click();
         QCOMPARE(tune.size(), 0);
         QCOMPARE(change.size(), 1);

@@ -679,11 +679,14 @@ QFont roundtableLineFontFor(const QString& text, int room)
     return font;
 }
 
-// The line's words, or its short form when they do not fit at either weight.
+// The line's words, or a shorter form when they do not fit at either weight.
 QString roundtableLineShown(const RoundtableFlagLine& line, int room)
 {
-    const bool fits = QFontMetrics(roundtableLineFontFor(line.text, room)).horizontalAdvance(line.text) <= room;
-    return fits || line.shortText.isEmpty() ? line.text : line.shortText;
+    const auto fits = [room](const QString& text) {
+        return QFontMetrics(roundtableLineFontFor(text, room)).horizontalAdvance(text) <= room;
+    };
+    if (line.shortText.isEmpty() || fits(line.text)) { return line.text; }
+    return line.shortestText.isEmpty() || fits(line.shortText) ? line.shortText : line.shortestText;
 }
 
 class RoundtableLineButton final : public QAbstractButton {

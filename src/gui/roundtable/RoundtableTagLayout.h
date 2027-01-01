@@ -545,10 +545,14 @@ struct RoundtableFlagLine {
     // Drawn instead when `text` is too long for the flag: "9 · KC1ABC/MM · MONDRIAN".
     // Empty when there is nothing shorter to say.
     QString shortText;
+    // When even that is too long and you are hidden: "KC1ABC/MM · MONDRIAN", the
+    // dimmed glyph alone saying Hidden. Empty otherwise.
+    QString shortestText;
     bool operator==(const RoundtableFlagLine& other) const
     {
         return visible == other.visible && glyph == other.glyph && text == other.text
-            && mentions == other.mentions && dimmed == other.dimmed && shortText == other.shortText;
+            && mentions == other.mentions && dimmed == other.dimmed && shortText == other.shortText
+            && shortestText == other.shortestText;
     }
     bool operator!=(const RoundtableFlagLine& other) const { return !(*this == other); }
 };

@@ -1668,9 +1668,10 @@ RoundtableFlagLine roundtableFlagLineFor(const RoundtableModel* model, int slice
         const QString mode = roundtableVoiceText(summary, family);
         if (!mode.isEmpty()) {
             line.text += QStringLiteral(" \u00b7 ") + mode;
-            // Hidden stays said; otherwise the glyph alone stands for Roundtable.
+            // Hidden stays said while it fits; otherwise the glyph alone stands for Roundtable.
             line.shortText = (line.dimmed ? prefix : QStringLiteral("%1 \u00b7 ").arg(members)) + who
                 + QStringLiteral(" \u00b7 ") + mode;
+            if (line.dimmed) { line.shortestText = who + QStringLiteral(" \u00b7 ") + mode; }
         }
     }
     return line;
