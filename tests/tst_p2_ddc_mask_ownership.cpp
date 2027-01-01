@@ -31,6 +31,8 @@
 
 #include <QCoreApplication>
 #include <QThread>
+#include <QUdpSocket>
+#include <QtEndian>
 
 #include "core/DdcAssignment.h"
 #include "core/P2RadioConnection.h"
@@ -163,6 +165,45 @@ class TestP2DdcMaskOwnership : public QObject {
     Q_OBJECT
 
 private slots:
+    void firstReceiverPacket_data()
+    {
+        QTest::addColumn<int>("board");
+        QTest::addColumn<int>("ddc");
+        QTest::addColumn<int>("rateHz");
+        QTest::newRow("G2") << int(HPSDRHW::Saturn) << 2 << 1536000;
+        QTest::newRow("G2E") << int(HPSDRHW::HermesC10) << 0 << 768000;
+        QTest::newRow("default") << int(HPSDRHW::Saturn) << 2 << 0;
+    }
+
+    void firstReceiverPacket()
+    {
+        QFETCH(int, board);
+        QFETCH(int, ddc);
+        QFETCH(int, rateHz);
+        QUdpSocket receiver;
+        QVERIFY(receiver.bind(QHostAddress::LocalHost, 0));
+        P2RadioConnection conn;
+        conn.setPortBasesForTest(receiver.localPort() - 1, 46000);
+        conn.init();
+        RadioInfo info;
+        info.protocol = ProtocolVersion::Protocol2;
+        info.address = QHostAddress::LocalHost;
+        info.boardType = static_cast<HPSDRHW>(board);
+        // RadioModel queues the rate before connect, without a P2 receiver count.
+        if (rateHz != 0) {
+            conn.setSampleRate(rateHz);
+        }
+        conn.connectToRadio(info);
+        QVERIFY(receiver.hasPendingDatagrams() || receiver.waitForReadyRead(1000));
+        QByteArray packet(1444, '\0');
+        QCOMPARE(receiver.readDatagram(packet.data(), packet.size()), packet.size());
+        conn.disconnect();
+        QCOMPARE(quint8(packet.at(kCmdRxEnableByte)), 1 << ddc);
+        for (int slot = 0; slot < 7; ++slot) {
+            const int expected = slot == ddc && rateHz != 0 ? rateHz / 1000 : 48;
+            QCOMPARE(qFromBigEndian<quint16>(packet.constData() + 18 + 6 * slot), expected);
+        }
+    }
 
     // ═══════════════════════════════════════════════════════════════════
     // Section 1 — ownership at the connection boundary.
