@@ -88,6 +88,12 @@
 
 - Roundtable's window lists each frequency under its band instead of
   **Other**.
+- On the narrowest iPhones (320 points wide), the **Modes** page no longer runs
+  off the right edge, the **Panadapter** page no longer sits to one side, and
+  Driving shows the whole mode name. This comes with the app's next build.
+- On iPhone and iPad, Roundtable's Tune and mode switch buttons wait while the
+  radio is on the air, whoever keyed it. Before, they waited only for this
+  device's own key. This comes with the app's next build.
 
 ### Before you transmit
 
