@@ -2,6 +2,8 @@
 // 2026-09-25: iPhone app plan Task 73 (R-IOS-02, ruling 5.3): owners and
 // held-for marks in the manifest. J.J. Boyd (KG4VCF), AI-assisted via
 // Anthropic Claude Code.
+// 2026-12-23: Transverters (VHF0-VHF13): their part of the layout has a key of
+// its own. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 #include <QtTest/QtTest>
 
@@ -11,6 +13,7 @@
 #include "core/WdspEngine.h"
 
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTemporaryDir>
@@ -539,6 +542,95 @@ private slots:
         const auto loaded = persistRawAndLoad(path, kMacA, heldByAPhone);
         QCOMPARE(static_cast<int>(loaded.state),
                  static_cast<int>(ReceiveLayoutStore::LoadState::InvalidData));
+    }
+
+    // v2026.12.2 refuses a layout with a key it does not know, or a
+    // frequency above 61.44 MHz, and then restores no slice at all. So a
+    // slice on a transverter is written there as the radio is tuned, and
+    // where it belongs is kept beside it.
+    void aSliceOnATransverterIsReadableByTheReleasedVersion()
+    {
+        QTemporaryDir directory;
+        AppSettings settings(directory.filePath(QStringLiteral("transverter.settings")));
+        QList<ReceiveSliceState> slices = twoSlices();
+        slices[0].frequencyHz = 144200000.0;
+        slices[0].transverterSlot = 0;
+        slices[0].ifFrequencyHz = 28200000.0;
+        QString error;
+        QVERIFY2(ReceiveLayoutStore::stage(settings, kMacA, slices, &error), qPrintable(error));
+        const QString mac = AppSettings::normalizedRadioMac(kMacA);
+        const auto storedSlices = [&settings, &mac] {
+            return QJsonDocument::fromJson(
+                       settings.hardwareValue(mac, QLatin1String(kLayoutKey)).toString().toUtf8())
+                .object().value(QStringLiteral("slices")).toArray();
+        };
+        const auto released = [&storedSlices] {
+            for (const QJsonValue& value : storedSlices()) {
+                const QJsonObject slice = value.toObject();
+                QStringList keys = slice.keys();
+                keys.sort();
+                if (keys != QStringList{QStringLiteral("dspMode"), QStringLiteral("frequencyHz"),
+                                        QStringLiteral("id"), QStringLiteral("panKey")}
+                    || slice.value(QStringLiteral("frequencyHz")).toDouble() > 61440000.0) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        QCOMPARE(storedSlices().size(), 2);
+        QVERIFY(released());
+        QCOMPARE(storedSlices().at(0).toObject().value(QStringLiteral("frequencyHz")).toDouble(),
+                 28200000.0);
+
+        const auto same = [](const ReceiveSliceState& read, const ReceiveSliceState& kept) {
+            return read.id == kept.id && read.frequencyHz == kept.frequencyHz
+                && read.transverterSlot == kept.transverterSlot
+                && read.ifFrequencyHz == kept.ifFrequencyHz;
+        };
+        ReceiveLayoutStore::LoadResult read = ReceiveLayoutStore::load(settings, kMacA);
+        QCOMPARE(read.state, ReceiveLayoutStore::LoadState::Loaded);
+        QVERIFY(same(read.slices.at(0), slices.at(0)));
+        QVERIFY(same(read.slices.at(1), slices.at(1)));
+
+        // The released version moved it since: where it left it wins.
+        QJsonObject root = QJsonDocument::fromJson(
+            settings.hardwareValue(mac, QLatin1String(kLayoutKey)).toString().toUtf8()).object();
+        QJsonArray moved = root.value(QStringLiteral("slices")).toArray();
+        QJsonObject first = moved.at(0).toObject();
+        first.insert(QStringLiteral("frequencyHz"), 7100000.0);
+        moved.replace(0, first);
+        root.insert(QStringLiteral("slices"), moved);
+        settings.setHardwareValue(mac, QLatin1String(kLayoutKey), QString::fromUtf8(
+            QJsonDocument(root).toJson(QJsonDocument::Compact)));
+        read = ReceiveLayoutStore::load(settings, kMacA);
+        QCOMPARE(read.state, ReceiveLayoutStore::LoadState::Loaded);
+        QCOMPARE(read.slices.at(0).frequencyHz, 7100000.0);
+        QCOMPARE(read.slices.at(0).transverterSlot, -1);
+
+        // On the radio's own bands nothing is kept beside it.
+        QVERIFY(ReceiveLayoutStore::stage(settings, kMacA, twoSlices(), &error));
+        for (const QString& key : settings.allKeys()) {
+            QVERIFY2(!key.contains(QStringLiteral("Transverters")), qPrintable(key));
+        }
+        QVERIFY(ReceiveLayoutStore::stage(settings, kMacA, slices, &error));
+        ReceiveLayoutStore::forget(settings, kMacA);
+        QVERIFY(settings.allKeys().isEmpty());
+    }
+
+    // As this branch wrote it before: in the slice's own entry.
+    void aTransverterInTheSlicesOwnEntryStillLoads()
+    {
+        const QString raw = QStringLiteral(
+            "{\"radeRxOwnerId\":null,\"slices\":[{\"dspMode\":1,\"frequencyHz\":144200000,"
+            "\"id\":0,\"ifFrequencyHz\":28200000,\"panKey\":\"pan-0\",\"transverterSlot\":3}],"
+            "\"version\":1}");
+        QTemporaryDir directory;
+        const auto read = persistRawAndLoad(
+            directory.filePath(QStringLiteral("joined.settings")), kMacA, raw);
+        QCOMPARE(read.state, ReceiveLayoutStore::LoadState::Loaded);
+        QCOMPARE(read.slices.at(0).transverterSlot, 3);
+        QCOMPARE(read.slices.at(0).frequencyHz, 144200000.0);
+        QCOMPARE(read.slices.at(0).ifFrequencyHz, 28200000.0);
     }
 };
 

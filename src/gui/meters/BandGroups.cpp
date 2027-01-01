@@ -14,6 +14,8 @@
 //   2026-10-26 - Band groups and their layouts ported from Thetis
 //                 clsBandButtonBox.setupButtons and GetBandGroupFromBand.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13) belong to the VHF group. J.J.
+//                 Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 /*  MeterManager.cs
@@ -142,8 +144,8 @@ const QVector<BandGroupSlot>& bandGroupLayout(BandGroup group)
 
 // From Thetis MeterManager.cs:25864-25916 [v2.10.3.15] (GetBandGroupFromBand).
 // Thetis puts B2M in HF, where its layout has no 2 m button; NereusSDR's 2 m
-// button is in VHF, so 2 m belongs to VHF here. XVTR (Thetis's VHF0-VHF13)
-// is VHF. NereusSDR's GEN band takes BLMF's place in GEN, and anything else
+// button is in VHF, so 2 m belongs to VHF here. VHF0-VHF13 and XVTR
+// are VHF. NereusSDR's GEN band takes BLMF's place in GEN, and anything else
 // falls to GEN as in Thetis (default: return BandGroups.GEN).
 BandGroup bandGroupForBand(Band band)
 {
@@ -163,6 +165,20 @@ BandGroup bandGroupForBand(Band band)
         return BandGroup::Hf;
     case Band::Band2m:
     case Band::XVTR:
+    case Band::VHF0:
+    case Band::VHF1:
+    case Band::VHF2:
+    case Band::VHF3:
+    case Band::VHF4:
+    case Band::VHF5:
+    case Band::VHF6:
+    case Band::VHF7:
+    case Band::VHF8:
+    case Band::VHF9:
+    case Band::VHF10:
+    case Band::VHF11:
+    case Band::VHF12:
+    case Band::VHF13:
         return BandGroup::Vhf;
     case Band::GEN:
     case Band::Band120m:

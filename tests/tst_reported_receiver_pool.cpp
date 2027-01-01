@@ -317,7 +317,7 @@ private slots:
         for (int st = 0; st < 3; ++st) {
             live[st].live = true;
             live[st].sampleRateHz = 192000;
-            live[st].antennaIndex = 1;
+            live[st].adc = 0;
         }
         const DdcAssignment a =
             codec.applyDdcAssignment(model.currentCodecContextForTest(), live);

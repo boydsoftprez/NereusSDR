@@ -4,18 +4,29 @@
 // no-port-check: NereusSDR-original test infrastructure.
 //
 // Phase 3F Sub-Epic D Task 1: PanadapterApplet skeleton + slice assoc.
+//
+// Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): the extended view is off on one.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 #include <QtTest/QtTest>
 #include "core/AppSettings.h"
 #include "core/BoardCapabilities.h"
 #include "core/DdcAssignment.h"
 #include "core/P2RadioConnection.h"
+#include "core/UnbuiltFeatureList.h"
 #include "gui/PanadapterApplet.h"
 #include "gui/PanadapterStack.h"
 #include "gui/MainWindow.h"
 #include "gui/SpectrumWidget.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
+#include "models/TransverterTable.h"
+
+#include <QMenu>
+#include <QScopeGuard>
+
+#include <memory>
 
 using namespace NereusSDR;
 
@@ -203,6 +214,72 @@ private slots:
         QCOMPARE(spectrum->extendedMode(), available);
         QCOMPARE(slice->widebandExtensionRequested(), available);
         QVERIFY(pan->extendedViewEnabled()); // Permission is still the operator's.
+    }
+
+    // The radio's own spectrum is not at a transverter's frequencies: the
+    // wide view stops, asks for no filter bypass and says why, and comes back.
+    void extended_view_is_off_on_a_transverter()
+    {
+        UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+        const auto reset = qScopeGuard([] { UnbuiltFeatures::resetForTest(); });
+        RadioModel model;
+        model.setHpsdrModelForTest(HPSDRModel::ANAN_G2);
+        RadioInfo info;
+        info.boardType = model.boardCapabilities().board;
+        info.protocol = ProtocolVersion::Protocol2;
+        model.setLastRadioInfoForTest(info);
+        model.configureStreamPool(4, 4, 192000);
+        Transverter t;
+        t.used = true;
+        t.enabled = true;
+        t.name = QStringLiteral("144H");
+        t.beginMhz = 144.0;
+        t.endMhz = 146.0;
+        t.loMhz = 116.0;
+        QVERIFY(model.transverterTable().setSlot(0, t));
+        SliceModel* slice = model.sliceById(model.addSlice());
+        QVERIFY(slice);
+        slice->setFrequency(14200000.0);
+        PanadapterStack stack;
+        PanadapterApplet* pan = stack.panadapter(QStringLiteral("pan-0"));
+        pan->addSlice(slice->sliceIndex());
+        SpectrumWidget* spectrum = pan->spectrumWidget();
+        spectrum->setSampleRate(192000.0);
+        MainWindow::wireWidebandExtensionForTest(spectrum, &model, &stack, pan->panId());
+        spectrum->setFrequencyRange(14.2e6, 1920000.0);
+        QVERIFY(slice->widebandExtensionRequested());
+
+        const auto entry = [](const QMenu* menu) {
+            for (QAction* action : menu->actions()) {
+                if (action->text().startsWith(QStringLiteral("Extended view"))) { return action; }
+            }
+            return static_cast<QAction*>(nullptr);
+        };
+        slice->setFrequency(144200000.0);
+        QCOMPARE(slice->band(), Band::VHF0);
+        QVERIFY(!slice->widebandExtensionRequested());
+        QVERIFY(!spectrum->extendedMode());
+        QCOMPARE(spectrum->bandwidth(), 192000.0);
+        spectrum->setDisplayWindowClamped(144.2e6, 1920000.0);
+        QCOMPARE(spectrum->bandwidth(), 192000.0);
+        QVERIFY(!slice->widebandExtensionRequested());
+        {
+            const std::unique_ptr<QMenu> menu(pan->buildContextMenuForTesting());
+            QAction* const extended = entry(menu.get());
+            QVERIFY(extended != nullptr);
+            QVERIFY(!extended->isEnabled());
+            QVERIFY(extended->isChecked());   // the operator's choice is kept
+            QVERIFY(extended->toolTip().contains(QStringLiteral("144H")));
+            QVERIFY(menu->toolTipsVisible());
+        }
+
+        slice->setFrequency(14200000.0);
+        QCOMPARE(slice->transverterSlot(), -1);
+        spectrum->setDisplayWindowClamped(14.2e6, 1920000.0);
+        QVERIFY(spectrum->extendedMode());
+        QVERIFY(slice->widebandExtensionRequested());
+        const std::unique_ptr<QMenu> menu(pan->buildContextMenuForTesting());
+        QVERIFY(entry(menu.get())->isEnabled());
     }
 
     void extended_request_follows_the_pans_active_slice()

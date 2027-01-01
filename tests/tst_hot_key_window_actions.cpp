@@ -8,6 +8,8 @@
 //   2026-11-16 - J.J. Boyd (KG4VCF), recording plan Task 13: the voice keys,
 //                F1 to F8 by the transmit slice's mode, and Escape.
 //                AI-assisted implementation via Anthropic Claude Code.
+//   2026-12-23 - Transverters (VHF0-VHF13): the band keys and band zoom.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // no-port-check: NereusSDR-original test.
 // Each non-transmit hot key on a real offscreen local window: fire the action
 // through the window's dispatcher, then read the model.
@@ -16,6 +18,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QLoggingCategory>
+#include <QScopeGuard>
 #include <QSslSocket>
 #include <QTemporaryDir>
 
@@ -30,6 +33,7 @@
 #include "core/AppSettings.h"
 #include "core/NbFamily.h"
 #include "core/SliceOwnership.h"
+#include "core/UnbuiltFeatureList.h"
 #include "core/hotkeys/HotKeyBindings.h"
 #include "core/session/DeviceSessionRegistry.h"
 #include "core/session/SliceAccessController.h"
@@ -51,6 +55,7 @@
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
+#include "models/TransverterTable.h"
 #include "models/recordings/RecordingsAccess.h"
 
 using namespace NereusSDR;
@@ -136,6 +141,18 @@ QStringList voiceCalls(const FakeRecordingsAccess& access)
 Band gridBand(const SliceModel* slice)
 {
     return BandDefaults::bandGridBandFromFrequency(slice->frequency());
+}
+
+Transverter transverter(const QString& name, double beginMhz, double endMhz, bool enabled = true)
+{
+    Transverter t;
+    t.used = true;
+    t.enabled = enabled;
+    t.name = name;
+    t.beginMhz = beginMhz;
+    t.endMhz = endMhz;
+    t.loMhz = beginMhz - 28.0;
+    return t;
 }
 
 // One local window, connected, with Slice A on pan-0 and an optional Slice B on pan-1.
@@ -674,6 +691,85 @@ private slots:
         w.a->setFrequency(kGeneralCoverageHz);
         w.press("band.previous");
         QCOMPARE(gridBand(w.a), Band::WWV);
+    }
+
+    // After the last band of the grid, the transverters whose buttons work, in
+    // their own order, then round again.
+    void bandWalkGoesOnThroughTheTransverters()
+    {
+        UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+        const auto restore = qScopeGuard([] { UnbuiltFeatures::resetForTest(); });
+        LocalWindow w;
+        w.openA();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        TransverterTable& table = w.model->transverterTable();
+        QVERIFY(table.setSlot(0, transverter(QStringLiteral("144H"), 144, 146)));
+        QVERIFY(table.setSlot(1, transverter(QStringLiteral("OFF"), 432, 434, false)));
+        QVERIFY(table.setSlot(5, transverter(QStringLiteral("1296"), 1296, 1298)));
+        w.a->setFrequency(10'000'000.0);
+        QCOMPARE(gridBand(w.a), Band::WWV);
+        w.press("band.next");
+        QCOMPARE(w.a->band(), Band::VHF0);
+        // 145 MHz is in the 2 m band too, which is not where the walk goes on.
+        w.press("band.next");
+        QCOMPARE(w.a->band(), Band::VHF5);
+        w.press("band.next");
+        QCOMPARE(w.a->band(), Band::Band160m);
+        w.press("band.previous");
+        QCOMPARE(w.a->band(), Band::VHF5);
+        w.press("band.previous");
+        QCOMPARE(w.a->band(), Band::VHF0);
+        w.press("band.previous");
+        QCOMPARE(gridBand(w.a), Band::WWV);
+        QCOMPARE(w.a->transverterSlot(), -1);
+    }
+
+    // Band zoom shows a transverter's range, keeps the choice under its own
+    // band, and lets go with it.
+    void bandZoomOnATransverterIsItsRange()
+    {
+        UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+        const auto restore = qScopeGuard([] { UnbuiltFeatures::resetForTest(); });
+        LocalWindow w;
+        w.openA();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        TransverterTable& table = w.model->transverterTable();
+        QVERIFY(table.setSlot(0, transverter(QStringLiteral("144H"), 144, 146)));
+        QVERIFY(table.setSlot(1, transverter(QStringLiteral("1240"), 1240, 1241)));
+        SpectrumWidget* const pan = w.stack->spectrum(QStringLiteral("pan-0"));
+        QVERIFY(pan != nullptr);
+        w.model->onBandButtonClicked(w.a, Band::VHF0);
+        QCOMPARE(w.a->band(), Band::VHF0);
+        // No radio to list its rates here: the highest one, by hand.
+        QVERIFY(w.model->setStreamSampleRate(w.a->streamIndex(), 1536000));
+        pan->zoomToBand();
+        QCOMPARE(pan->zoomPreset(), SpectrumWidget::ZoomPreset::Band);
+        QTRY_COMPARE(pan->bandwidth(), 1413120.0);
+        QVERIFY(pan->centerFrequency() - pan->bandwidth() / 2.0 >= 144.0e6);
+        QVERIFY(pan->centerFrequency() + pan->bandwidth() / 2.0 <= 146.0e6);
+        QVERIFY(AppSettings::instance()
+                    .value(QStringLiteral("Pan/pan-0/BandZoom/VHF0"), false).toBool());
+        QVERIFY(!AppSettings::instance().contains(QStringLiteral("Pan/pan-0/BandZoom/2m")));
+        // Tuning to the edge: the view holds the slice and the range holds both.
+        w.a->setFrequency(150.0e6);
+        QCOMPARE(w.a->frequency(), 146.0e6);
+        QTRY_COMPARE(pan->centerFrequency() + pan->bandwidth() / 2.0, 146.0e6);
+
+        // 1240 has not been zoomed, so the zoom lets go; zoomed, it is all of it.
+        w.model->onBandButtonClicked(w.a, Band::VHF1);
+        QCOMPARE(w.a->band(), Band::VHF1);
+        QCOMPARE(pan->zoomPreset(), SpectrumWidget::ZoomPreset::None);
+        pan->zoomToBand();
+        QTRY_COMPARE(pan->bandwidth(), 1.0e6);
+        QCOMPARE(pan->centerFrequency(), 1240.5e6);
+        // Back on 144H its own choice comes back.
+        w.model->onBandButtonClicked(w.a, Band::VHF0);
+        QTRY_COMPARE(pan->zoomPreset(), SpectrumWidget::ZoomPreset::Band);
+        QTRY_COMPARE(pan->bandwidth(), 1413120.0);
     }
 
     void volumeAndMuteChangeTheControlledSlice()

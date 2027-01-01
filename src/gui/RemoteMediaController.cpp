@@ -3,6 +3,11 @@
 //   2026-12-23: a mini display's receive window is asked for around the
 //               slice's filter offset 0 (R-CW-24). Simo (IU3QEZ),
 //               AI-assisted via Anthropic Claude Code.
+//   2026-12-28 - A view the Core refused because its receiver had not moved
+//                there yet is asked for again once the receiver covers it.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-23 - Transverters (VHF0-VHF13): no extended view is asked for on
+//                one. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-14 - Capture decoded RX display inputs before presentation.
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-14 - Hold the mini display's dBm range between subscription
@@ -1043,7 +1048,7 @@ QJsonObject requestFor(SpectrumWidget* widget, SliceModel* slice,
     if (remoteWidebandAvailable) {
         // This is permission, not current demand. Core derives demand from
         // the accepted span and reports the resulting active state.
-        request.insert(QStringLiteral("extendedView"), widget->extendedViewAllowed());
+        request.insert(QStringLiteral("extendedView"), widget->extendedViewUsable());
     }
     if (inputs.decimation) {
         // Parity Task 17 (R-R3-01): spectrumGrantVersion 2.
@@ -1501,6 +1506,12 @@ struct RemoteMediaController::Private {
         qint64 receiverMoveHeldSinceMs = -1;
         QString refusedIdentity;
         QString refusalReason;
+        /// The view last asked for, and the slice's receiver on the Core as
+        /// known at that ask, or as last compared with the view since
+        /// (askAgainForViewsNowCovered).
+        double askedCentreHz = 0;
+        double askedSpanHz = 0;
+        std::optional<StationClient::CoreReceiver> comparedReceiver;
         QList<qint64> receivedFrameTimesMs;
         QMetaObject::Connection ctunGesture;
         QMetaObject::Connection centreGesture;
@@ -6052,6 +6063,17 @@ bool RemoteMediaController::send(QJsonObject payload)
 {
     if (!d->client || d->connectionId.isEmpty()) { return false; }
     payload.insert(QStringLiteral("connectionId"), d->connectionId);
+    if (payload.value(QStringLiteral("op")) == QLatin1String("subscribe")) {
+        const auto found = d->bindings.find(
+            quint32(payload.value(QStringLiteral("endpointId")).toDouble()));
+        if (found != d->bindings.end()) {
+            Private::Binding& binding = found->second;
+            binding.askedCentreHz = payload.value(QStringLiteral("centreHz")).toDouble();
+            binding.askedSpanHz = payload.value(QStringLiteral("spanHz")).toDouble();
+            binding.comparedReceiver = d->client->coreReceiverOf(
+                payload.value(QStringLiteral("sliceId")).toInt(-1));
+        }
+    }
     return d->client->sendMediaControl(payload, d->epoch);
 }
 
@@ -6211,6 +6233,34 @@ void RemoteMediaController::askAgainForRefusedDisplaysOf(int sliceId)
     if (cleared) { refreshSubscriptions(); }
 }
 
+// A frequency typed on another band moves the pan here at once, so its ask can
+// reach the Core before the Core has moved the receiver, and is refused. The
+// pan's request does not change again, so the receiver's move asks for it, in
+// whichever order the move and the refusal arrive. The move may itself answer
+// the ask: it ends the display the pan had before (kRetireReasonSourceRetune).
+// Each move is compared once: a view that stays outside the receiver is not
+// asked for again.
+void RemoteMediaController::askAgainForViewsNowCovered()
+{
+    // As DaemonMediaController words it, in every released Core.
+    constexpr QLatin1String kOutsideReceiver("This view reaches past what the receiver covers.");
+    for (auto& [endpointId, binding] : d->bindings) {
+        Q_UNUSED(endpointId);
+        if (!binding.slice || binding.pending || binding.retiring || binding.suspending
+            || (binding.refusalReason != kOutsideReceiver
+                && binding.refusalReason != QLatin1String(kRetireReasonSourceRetune))) { continue; }
+        const auto receiver = d->client->coreReceiverOf(binding.slice->sliceIndex());
+        if (!receiver || receiver == binding.comparedReceiver) { continue; }
+        binding.comparedReceiver = receiver;
+        // The Core's own test (requestOverlapsSource).
+        if (std::abs(binding.askedCentreHz - receiver->centreHz)
+            >= (binding.askedSpanHz + receiver->sampleRateHz) * 0.5) { continue; }
+        binding.observed = {};
+        binding.refusedIdentity.clear();
+        binding.refusalReason.clear();
+    }
+}
+
 void RemoteMediaController::refreshSubscriptions()
 {
     if (!d->client || !d->client->mediaAvailable() || d->epoch != d->client->sessionEpoch()
@@ -6218,6 +6268,7 @@ void RemoteMediaController::refreshSubscriptions()
         return;
     }
     if (!d->model->isConnected()) { return; }
+    askAgainForViewsNowCovered();
     d->settleDbmWindows(d->allocationClock());
     if (d->client->remoteDisplayBudgetLimits()) {
         refreshBudgetSubscriptions();

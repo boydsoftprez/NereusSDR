@@ -72,6 +72,21 @@
 //   2026-12-27 - txAntennaEdited, for the transmit antenna every slice on a
 //                band shows. NereusSDR-original. J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
+//   2026-12-22 - txAntennaEdited, for the transmit antenna every slice on a
+//                band shows. NereusSDR-original. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
+//   2026-12-22 - rxAntennaEdited, for a slice's own receive jack, and
+//                rxPorts, a band's receive relays with that jack.
+//                NereusSDR-original. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): rxOnlyAntInUse, when the XVTR
+//                box of a row counts. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13) have antennas of their own.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): hl2IoBoardAerials takes the
+//                transverter's own input, Alt RX or the antenna. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 //
 // === Verbatim Thetis Console/HPSDR/Alex.cs header (lines 1-23) ===
@@ -154,9 +169,11 @@
 #pragma once
 
 #include "core/NereusCoreExport.h"
+#include "core/RxJack.h"
 #include <QObject>
 #include <QString>
 #include <array>
+#include <optional>
 #include "models/Band.h"
 
 namespace NereusSDR {
@@ -166,8 +183,8 @@ namespace NereusSDR {
 // Source: HPSDR/Alex.cs:30-106 [@501e3f5]
 //
 // Thetis stores 12-band arrays indexed as (int)band - (int)Band.B160M.
-// NereusSDR uses Band::Count=14 bands (adds GEN/WWV/XVTR); those slots
-// default to Ant 1 like all bands.
+// NereusSDR stores one entry per per-band state slot (Band.h: adds
+// GEN/WWV/XVTR and VHF0..VHF13); those slots default to Ant 1 like all bands.
 //
 // Block-TX toggles (blockTxAnt2 / blockTxAnt3) are a NereusSDR addition —
 // safety guards for the Antenna Control UI: antenna ports wired RX-only
@@ -325,6 +342,20 @@ public:
         return rxOnlyAnt >= 1 ? rxOnlyAnt - 1 : -1;
     }
 
+    /// The receive-only input a row's rxOnlyAnt value means: with `xvtr` (on
+    /// a transverter) XVTR IN or none, otherwise never XVTR IN.
+    static int rxOnlyAntInUse(int rxOnlyAnt, bool xvtr);
+
+    /// What the receive relays are set to, in rxOnlyAnt's and rxAnt's terms.
+    struct RxPorts {
+        int rxOnlyAnt{0};
+        int rxAnt{1};
+        bool operator==(const RxPorts&) const = default;
+    };
+    /// `band`'s receive relays with a slice on `jack`. On the band's own jack
+    /// they are its row unchanged. A receive-only jack keeps the band's ANT.
+    RxPorts rxPorts(Band band, RxJack jack) const;
+
     // ── Block-TX safety ──────────────────────────────────────────────────────
     // NereusSDR UI contract: when true, setTxAnt() rejects assignment to that port.
     bool blockTxAnt2() const;
@@ -390,7 +421,12 @@ public:
     // //G8NJJ (Aries clamp, deferred)
     // // MI0BOT: Transmit antenna is being used for reception in split aerial operation
     // // MI0BOT: Sets the aerial controls on the I/O board
-    IoBoardAerials hl2IoBoardAerials(Band band, Band rxBand, bool isTx) const;
+    // `rxPorts`, when given, stands in for rxBand's row on receive.
+    // `transverterInput` is the input of the transverter being received on;
+    // none when the receive side is on no transverter.
+    IoBoardAerials hl2IoBoardAerials(
+        Band band, Band rxBand, bool isTx, std::optional<RxPorts> rxPorts = std::nullopt,
+        std::optional<RxJack> transverterInput = std::nullopt) const;
 
 public slots:
     void setRxOutOnTx(bool on);
@@ -414,8 +450,10 @@ signals:
     /// even when the effective state did not change (a wideband chain), so
     /// the policy is saved and published whatever it does to the filter.
     void bpfModeChanged(int adc);
-    /// The band's transmit antenna changed, or load() read it, before
-    /// antennaChanged says so.
+    /// The band's receive antenna or receive-only input was changed, before
+    /// antennaChanged says so. A transmit change and load() do not fire it.
+    void rxAntennaEdited(Band band);
+    /// The same for the band's transmit antenna.
     void txAntennaEdited(Band band);
     void antennaChanged(Band band);  // fires on any per-band assignment mutation
     void blockTxChanged();           // fires when blockTxAnt2 or blockTxAnt3 changes
@@ -443,8 +481,9 @@ private:
     // 2 m (R-IOS-26, R-R3-49) has its own antennas, as in Thetis, whose
     // TxAnt/RxAnt/RxOnlyAnt hold 12 bands, B160M .. B2M (Alex.cs:56-58,
     // idx = (int)band - (int)Band.B160M [v2.10.3.15]). The arrays hold the
-    // per-band state slots (Band.h): 2 m is slot 14.
-    static constexpr int kBandCount = kPerBandStateCount;  // 15
+    // per-band state slots (Band.h): 2 m is slot 14, the transverters'
+    // bands VHF0..VHF13 are slots 15 to 28.
+    static constexpr int kBandCount = kPerBandStateCount;  // 29
 
     std::array<int, kBandCount> m_txAnt{};      // TxAnt[12] in Thetis
     std::array<int, kBandCount> m_rxAnt{};      // RxAnt[12] in Thetis

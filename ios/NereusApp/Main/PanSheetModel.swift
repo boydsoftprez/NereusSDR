@@ -1,5 +1,10 @@
 // NereusSDR for iOS: the Pan 1 sheet's state: the Core's band grid, a slice or a notch added here, and the extended view
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-12-23: Transverters (VHF0-VHF13): the extended view is off on one, with
+//   the reason. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23: Transverters (VHF0-VHF13): the Transverters row under the band grid.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Combine
 import Foundation
@@ -16,7 +21,8 @@ import os
 /// labels; the lit button is the one whose id is the active slice's `band`
 /// as the Core reports it. A tap asks the Core to open the band
 /// (`slice.selectBand`, which restores the slice's last frequency, mode and
-/// filter there). Add a slice here asks for a slice on this pan
+/// filter there). The Core's transverters follow its bands in the catalogue
+/// and have a row of their own under the grid (``transverterButtons``). Add a slice here asks for a slice on this pan
 /// (`addSliceOnPan`); Add a notch asks the Core to place one at the active
 /// slice (`notch.addAtSlice`), so the phone computes no notch itself (D4).
 /// The band menu's "Add notch here" asks for one at the frequency under the
@@ -65,6 +71,9 @@ final class PanSheetModel: ObservableObject {
 
     @Published private(set) var sliceLetter: String?
     @Published private(set) var bandGrid: BandGrid = .needsNewerCore
+    /// The enabled transverters, by the names set up for them; empty with
+    /// none, and on a Core that offers none.
+    @Published private(set) var transverterButtons: [BandButton] = []
     /// This phone's exact Core key while its pan has a slice, or the
     /// Core's first-pan key when no owned slice has supplied one.
     @Published private(set) var panKey = "pan-0"
@@ -80,6 +89,8 @@ final class PanSheetModel: ObservableObject {
     @Published private(set) var sliceLimitReached = false
     @Published private(set) var extendedViewOn = false
     @Published private(set) var extendedViewAvailable = false
+    /// Why the extended view cannot be switched, as its controls say it; nil when it can.
+    @Published private(set) var extendedViewNote: String?
     /// The Core's words for the last request it refused; cleared by the next one it takes.
     @Published private(set) var note: String?
 
@@ -161,6 +172,11 @@ final class PanSheetModel: ObservableObject {
         RadioWords.sliceLimit(radio: radio, limit: limit)
     }
 
+    /// The Core's band stack key for a button's band.
+    func stackKey(_ id: Int) -> String? {
+        catalogFeed.catalog?.bands?.first { $0.id == id }.map(BandStackModel.bandKey(_:))
+    }
+
     // MARK: Asking the Core
 
     /// A band button: the Core opens the band on the active slice. The lit
@@ -185,8 +201,8 @@ final class PanSheetModel: ObservableObject {
             selectBand(id)
             return false
         }
-        if canSelectBand, let label = catalogFeed.catalog?.bands?.first(where: { $0.id == id })?.label {
-            stack.press(bandKey: BandStackModel.bandKey(label: label), .next)
+        if canSelectBand, let band = catalogFeed.catalog?.bands?.first(where: { $0.id == id }) {
+            stack.press(bandKey: BandStackModel.bandKey(band), .next)
         }
         return true
     }
@@ -302,9 +318,13 @@ final class PanSheetModel: ObservableObject {
 
         let current = RxPanelModel.whole(object?["band"])
         if let bands = catalogFeed.catalog?.bands {
-            let buttons = bands.map { BandButton(id: $0.id, label: $0.label, lit: current == Int64($0.id)) }
-            set(\.bandGrid, .buttons(buttons, enabled: canSelectBand))
+            func buttons(_ shown: [StationCatalog.Band]) -> [BandButton] {
+                shown.map { BandButton(id: $0.id, label: $0.label, lit: current == Int64($0.id)) }
+            }
+            set(\.bandGrid, .buttons(buttons(bands.filter { !$0.isTransverter }), enabled: canSelectBand))
+            set(\.transverterButtons, store.transvertersOffered ? buttons(bands.filter(\.isTransverter)) : [])
         } else {
+            set(\.transverterButtons, [])
             set(\.bandGrid, .needsNewerCore)
         }
 
@@ -322,8 +342,15 @@ final class PanSheetModel: ObservableObject {
             store.objects(ofClass: BandSlicesModel.sliceClass).count >= $0
         } ?? false)
         let wideband = gates.wideband
-        set(\.extendedViewAvailable, wideband)
-        set(\.extendedViewOn, wideband && band.settings.extendedView)
+        // On a transverter there is none: it is the radio's own inputs.
+        // From src/gui/MainWindow.cpp (wireWidebandExtensionForTest)
+        let transverter = slices.active?.transverter?.name
+        let available = wideband && transverter == nil
+        set(\.extendedViewAvailable, available)
+        set(\.extendedViewOn, available && band.settings.extendedView)
+        set(\.extendedViewNote, !wideband ? "Extended view: \(CatalogFeed.needsNewerCoreText)" : transverter.map {
+            "Extended view is not available on \($0). It shows only what the radio receives directly."
+        })
     }
 
     private func set<Value: Equatable>(_ path: ReferenceWritableKeyPath<PanSheetModel, Value>, _ value: Value) {

@@ -31,6 +31,8 @@
 //   2026-12-25  J.J. Boyd / KG4VCF  The SWL bands' own pins; the GEN case
 //                                    moves to 30.5 MHz. AI-assisted via
 //                                    Anthropic Claude Code.
+//   2026-12-23 - Transverters (VHF0-VHF13): their pins are not receive
+//                filters. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-09-30  J.J. Boyd / KG4VCF  Created (shared-input filters, rulings
 //                                    (c) and (d)). AI-assisted via
 //                                    Anthropic Claude Code.
@@ -66,6 +68,8 @@
 //                                    Claude Code.
 // =================================================================
 
+// 2026-12-22: Transverters (VHF0-VHF13): the pins come from the model's own matrix.
+// J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 #include <QtTest/QtTest>
 
 #include <memory>
@@ -79,6 +83,7 @@
 #include "core/accessories/AlexController.h"
 #include "core/codec/AlexFilterMap.h"
 #include "core/codec/P2CodecSaturn.h"
+#include "core/SharedInputLowPass.h"
 #include "core/SliceOwnership.h"
 #include "core/accessories/N2adrPreset.h"
 #include "models/Band.h"
@@ -187,7 +192,6 @@ struct P1Session {
 
         model.setBoardForTest(board);
         conn.setBoardForTest(board);
-        conn.setOcMatrix(&oc);
         model.injectConnectionForTest(&conn);
         detach.model = &model;
         model.wireReceiverManagerHardwarePushesForTest();
@@ -207,8 +211,8 @@ struct P1Session {
         return id;
     }
 
-    OcMatrix         oc;
     RadioModel       model;
+    OcMatrix&        oc{model.ocMatrixMutable()};
     ConnectedP1      conn;
     DetachConnection detach;
 };
@@ -245,13 +249,10 @@ struct G2Session {
     DetachConnection detach;
 };
 
-// The model names the held slices from its own OcMatrix; point the
-// connection at it too, so the pins on the wire and in the reason agree.
-// P1Session's defaults (20 m pin 0, 40 m pin 1, 80 m pin 2) carried over.
-OcMatrix& sharedPins(RadioModel& model, P1RadioConnection& conn)
+// P1Session's defaults: 20 m pin 0, 40 m pin 1, 80 m pin 2.
+OcMatrix& sharedPins(RadioModel& model)
 {
     OcMatrix& oc = model.ocMatrixMutable();
-    conn.setOcMatrix(&oc);
     oc.setPin(Band::Band20m, 0, /*tx=*/false, true);
     oc.setPin(Band::Band40m, 1, /*tx=*/false, true);
     oc.setPin(Band::Band80m, 2, /*tx=*/false, true);
@@ -260,10 +261,9 @@ OcMatrix& sharedPins(RadioModel& model, P1RadioConnection& conn)
 
 // The same, with the N2ADR preset's pins: 160 m pin 1 alone, 80-10 m the
 // band's pin plus pin 7 (bit 6, the broadcast-band high-pass) on receive.
-OcMatrix& n2adrPins(RadioModel& model, P1RadioConnection& conn)
+OcMatrix& n2adrPins(RadioModel& model)
 {
     OcMatrix& oc = model.ocMatrixMutable();
-    conn.setOcMatrix(&oc);
     applyN2adrPreset(oc, true);
     return oc;
 }
@@ -541,7 +541,7 @@ private slots:
     void hl2_twentyAndTen_pinsFollowTen()
     {
         P1Session s(HPSDRHW::HermesLite);
-        OcMatrix& oc = sharedPins(s.model, s.conn);
+        OcMatrix& oc = sharedPins(s.model);
         oc.setPin(Band::Band10m, 3, /*tx=*/false, true);
         s.model.alexControllerMutable().setBpfMode(0, AlexController::BpfMode::ForceBand);
         const int a = s.add(k20mHz);
@@ -562,7 +562,7 @@ private slots:
     {
         constexpr double kGenHz = 30500000.0;
         P1Session s(HPSDRHW::HermesLite);
-        OcMatrix& oc = sharedPins(s.model, s.conn);
+        OcMatrix& oc = sharedPins(s.model);
         s.model.alexControllerMutable().setBpfMode(0, AlexController::BpfMode::ForceBand);
         QCOMPARE(BandDefaults::outputPinBandFromFrequency(kGenHz), Band::GEN);
         const int a = s.add(kGenHz);
@@ -585,7 +585,7 @@ private slots:
     void hl2_shortwaveGetsPin7OnReceiveOnly()
     {
         P1Session s(HPSDRHW::HermesLite);
-        const OcMatrix& oc = n2adrPins(s.model, s.conn);
+        const OcMatrix& oc = n2adrPins(s.model);
         const int a = s.add(k20mHz);
         const quint8 twenty = p1OcByte(s.conn);
         for (double hz : {2.4e6, 3.3e6, 4.8e6, 6.0e6, 7.5e6, 9.6e6, 11.8e6, 13.7e6, 15.4e6,
@@ -612,7 +612,7 @@ private slots:
     {
         constexpr double kWwv10Hz = 10000000.0;
         P1Session s(HPSDRHW::HermesLite);
-        OcMatrix& oc = sharedPins(s.model, s.conn);
+        OcMatrix& oc = sharedPins(s.model);
         oc.setPin(Band::WWV, 4, /*tx=*/false, true);
         s.model.alexControllerMutable().setBpfMode(0, AlexController::BpfMode::ForceBand);
         const int a = s.add(k20mHz);
@@ -637,7 +637,7 @@ private slots:
         constexpr double kStepCentre = 10220000.0;
         constexpr double kStepVfo = 10130000.0;
         P1Session s(HPSDRHW::HermesLite);
-        OcMatrix& oc = sharedPins(s.model, s.conn);
+        OcMatrix& oc = sharedPins(s.model);
         oc.setPin(Band::WWV, 4, /*tx=*/false, true);
         oc.setPin(Band::Band30m, 5, /*tx=*/false, true);
         s.model.alexControllerMutable().setBpfMode(0, AlexController::BpfMode::ForceBand);
@@ -699,7 +699,7 @@ private slots:
         QFETCH(QString, highName);
         QFETCH(QString, lowName);
         P1Session s(HPSDRHW::HermesLite);
-        OcMatrix& oc = n2adrPins(s.model, s.conn);
+        OcMatrix& oc = n2adrPins(s.model);
         const int a = s.add(lowHz);
         const int b = s.add(highHz);
         QVERIFY(oc.maskFor(bandFromFrequency(lowHz), false)
@@ -732,7 +732,7 @@ private slots:
     void hl2Auto_160mAndForty_fortyLowPassHighPassOff()
     {
         P1Session s(HPSDRHW::HermesLite);
-        OcMatrix& oc = n2adrPins(s.model, s.conn);
+        OcMatrix& oc = n2adrPins(s.model);
         const int a = s.add(k160mHz);
         const int b = s.add(k40mHz);
         const quint8 forty = oc.maskFor(Band::Band40m, /*tx=*/false);
@@ -755,7 +755,7 @@ private slots:
     void hl2Auto_160mAnd160m_the160mMask()
     {
         P1Session s(HPSDRHW::HermesLite);
-        OcMatrix& oc = n2adrPins(s.model, s.conn);
+        OcMatrix& oc = n2adrPins(s.model);
         const int a = s.add(k160mHz);
         const int b = s.add(1950000.0);
         QCOMPARE(bandFromFrequency(1950000.0), Band::Band160m);
@@ -774,7 +774,7 @@ private slots:
     void hl2Auto_userTableTwentyWithoutPin7_clearsTheHighPass()
     {
         P1Session s(HPSDRHW::HermesLite);
-        OcMatrix& oc = n2adrPins(s.model, s.conn);
+        OcMatrix& oc = n2adrPins(s.model);
         oc.setPin(Band::Band20m, 6, /*tx=*/false, false);
         oc.setPin(Band::Band10m, 6, /*tx=*/false, true);
         const int a = s.add(k40mHz);
@@ -811,7 +811,7 @@ private slots:
     void hl2Auto_highPassOnly_reasonIsTheHighPassSentence()
     {
         P1Session s(HPSDRHW::HermesLite);
-        OcMatrix& oc = n2adrPins(s.model, s.conn);
+        OcMatrix& oc = n2adrPins(s.model);
         oc.setPin(Band::Band30m, 6, /*tx=*/false, false);
         const int a = s.add(k30mHz);
         s.add(k20mHz);
@@ -832,7 +832,7 @@ private slots:
     void hl2_forceBand_160mAndForty_highPassOff()
     {
         P1Session s(HPSDRHW::HermesLite);
-        OcMatrix& oc = n2adrPins(s.model, s.conn);
+        OcMatrix& oc = n2adrPins(s.model);
         s.model.alexControllerMutable().setBpfMode(0, AlexController::BpfMode::ForceBand);
         const int a = s.add(k160mHz);
         const int b = s.add(k40mHz);
@@ -858,7 +858,7 @@ private slots:
         info.boardType = HPSDRHW::HermesLite;
         s.model.setLastRadioInfoForTest(info);
         s.model.setConnectionStateForTest(ConnectionState::Connected);
-        OcMatrix& oc = n2adrPins(s.model, s.conn);
+        OcMatrix& oc = n2adrPins(s.model);
         s.add(k160mHz);
         const int b = s.add(k40mHz);
         const quint8 wire = quint8(oc.maskFor(Band::Band40m, false) & ~kHighPassBit);
@@ -895,7 +895,7 @@ private slots:
     {
         QFETCH(double, wwvHz);
         P1Session s(HPSDRHW::HermesLite);
-        OcMatrix& oc = n2adrPins(s.model, s.conn);
+        OcMatrix& oc = n2adrPins(s.model);
         QCOMPARE(bandFromFrequency(wwvHz), Band::WWV);
         QCOMPARE(oc.maskFor(Band::WWV, /*tx=*/false), quint8(0));
         const int a = s.add(k20mHz);
@@ -923,10 +923,25 @@ private slots:
 
     // A user table with 20 m's pins set and 40 m left empty: 40 m + 20 m
     // sends 20 m's mask. The top band has pins, so the board is not off.
+    // Receive pins set only for a transverter are no filter board: an
+    // ordinary band without pins is not a board that is off.
+    void hl2_transverterPinsAloneAreNoBoard()
+    {
+        OcMatrix oc;
+        QVERIFY(!SharedInputLowPass::hasReceivePins(oc));
+        oc.setPin(Band::VHF0, 2, /*tx=*/false, true);
+        QVERIFY(!SharedInputLowPass::hasReceivePins(oc));
+        const QList<SharedInputLowPass::Candidate> onTwenty{
+            {0, static_cast<quint64>(k20mHz), static_cast<quint64>(k20mHz)}};
+        QVERIFY(!SharedInputLowPass::hl2ReceivePins(oc, onTwenty).boardOff);
+        oc.setPin(Band::Band40m, 2, /*tx=*/false, true);
+        QVERIFY(SharedInputLowPass::hasReceivePins(oc));
+    }
+
     void hl2Auto_userTableFortyEmpty_twentyPins()
     {
         P1Session s(HPSDRHW::HermesLite);
-        OcMatrix& oc = n2adrPins(s.model, s.conn);
+        OcMatrix& oc = n2adrPins(s.model);
         oc.setPin(Band::Band40m, 2, /*tx=*/false, false);
         oc.setPin(Band::Band40m, 6, /*tx=*/false, false);
         QCOMPARE(oc.maskFor(Band::Band40m, /*tx=*/false), quint8(0));
@@ -946,7 +961,7 @@ private slots:
     void hl2_forceBypass_sendsZero()
     {
         P1Session s(HPSDRHW::HermesLite);
-        n2adrPins(s.model, s.conn);
+        n2adrPins(s.model);
         s.model.alexControllerMutable().setBpfMode(0, AlexController::BpfMode::ForceBypass);
         const int a = s.add(k160mHz);
         const int b = s.add(k40mHz);
@@ -964,15 +979,16 @@ private slots:
     void hl2Auto_keyed_txPinsAsBefore()
     {
         P1Session s(HPSDRHW::HermesLite);
-        OcMatrix& oc = n2adrPins(s.model, s.conn);
+        OcMatrix& oc = n2adrPins(s.model);
         s.add(k160mHz);
-        s.add(k40mHz);
+        const int b = s.add(k40mHz);
         const quint8 unkeyed = quint8(oc.maskFor(Band::Band40m, /*tx=*/false) & ~kHighPassBit);
         QCOMPARE(p1OcByte(s.conn), unkeyed);
-        s.conn.setTxFrequency(quint64(k160mHz));
         s.conn.setMox(true);
         QCOMPARE(p1OcByte(s.conn), oc.maskFor(Band::Band160m, /*tx=*/true));
-        s.conn.setTxFrequency(quint64(k40mHz));
+        s.conn.setMox(false);
+        QVERIFY(s.model.requestTxHandoffToSlice(b));
+        s.conn.setMox(true);
         QCOMPARE(p1OcByte(s.conn), oc.maskFor(Band::Band40m, /*tx=*/true));
         s.conn.setMox(false);
         QCOMPARE(p1OcByte(s.conn), unkeyed);
@@ -1084,7 +1100,6 @@ private slots:
         QFETCH(bool, forceBand);
         P1Session s(HPSDRHW::HermesLite);
         OcMatrix& oc = s.model.ocMatrixMutable();
-        s.conn.setOcMatrix(&oc);
         oc.setPin(Band::Band20m, 0, /*tx=*/false, true);
         oc.setPin(Band::Band17m, 0, /*tx=*/false, true);
         if (forceBand) {

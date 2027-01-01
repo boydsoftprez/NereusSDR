@@ -67,6 +67,8 @@
 //   2026-09-25 - iPhone app plan Task 37 (R-IOS-13): the keepalive for the
 //                Core's transmit watchdog. J.J. Boyd (KG4VCF), AI-assisted
 //                via Anthropic Claude Code.
+//   2026-12-22: coreStopped says why the Core ended this window's key.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-09-26: Transmit group fix wave: M7 coreStopped. J.J. Boyd
 //               (KG4VCF), with AI-assisted implementation via Anthropic
 //               Claude Code.
@@ -305,7 +307,9 @@ public:
     /// (pressed after the stop, before the stop's update arrived) is left
     /// on. With no epoch (0, an older Core) a key on at the Core now
     /// (`coreKeyed`) is not this stop's.
-    void coreStopped(quint32 stopSerial, bool coreKeyed, quint32 stopEpoch = 0);
+    /// `reason`, when given, is said to the operator whose key it was.
+    void coreStopped(quint32 stopSerial, bool coreKeyed, quint32 stopEpoch = 0,
+                     const QString& reason = QString());
 
     /// The press is down (waiting for its answer, or keyed).
     bool micKeyDown() const;
@@ -455,7 +459,9 @@ private:
     quint64 m_auxiliaryKeepalives{0};
     void refreshKeepalive();
     /// The Core's `transmitting` as last heard.
-    quint32 m_coreStopSerial{0};   // fix wave M7
+    quint32 m_coreStopSerial{0};
+    /// The key setCoreTransmitting(false) ended last, until coreStopped.
+    quint32 m_coreEndedEpoch{0};   // fix wave M7
     bool m_coreTransmitting{false};
     bool m_publishedKeyDown{false};
     bool m_publishedScreenDown{false};

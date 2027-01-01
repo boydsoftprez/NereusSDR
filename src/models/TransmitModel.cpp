@@ -23,6 +23,11 @@
 //   2026-12-25 - Power limits: each band's two limits announced and carried
 //                 to a window (limitPowerByBandJson, limitTunePowerByBandJson).
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): BandByFreq's cite is line 6453.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): resetBandToDefaults, for a
+//                 removed one. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-10-25 - pureSignalActive() reads the PS-A state
 //                (PureSignal::isAutoCalEnabled) for the power-change
 //                force-31 dB gate, as Thetis console.cs:46819-46826
@@ -159,6 +164,13 @@
 //                 takes only None or one of the Core's serial ports for
 //                 cwSerialPort. J.J. Boyd (KG4VCF), AI-assisted via Claude
 //                 Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): power, tune power, their
+//                 limits and the FM offset per transverter band; the link's
+//                 maps carry them and shorter maps still read. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): TUNE on a transverter's own
+//                 power in setPowerUsingTargetDbm. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 // =================================================================
 
 // --- From console.cs (Thetis v2.10.3.13) ---
@@ -458,8 +470,8 @@ namespace {
 //
 // 2 m (R-IOS-26, R-R3-49) keeps its own value, as Thetis's arrays sized by
 // (int)Band.LAST do for B2M: the arrays hold the per-band state slots
-// (Band.h, perBandStateSlot), 2 m at slot 14.
-constexpr int kBandCount = kPerBandStateCount;  // 15
+// (Band.h, perBandStateSlot), 2 m at slot 14 and VHF0..VHF13 from slot 15.
+constexpr int kBandCount = kPerBandStateCount;  // 29
 } // namespace
 
 QString vaxSlotToString(VaxSlot s)
@@ -954,6 +966,19 @@ void TransmitModel::refreshTunePowerForTxBand()
     emit tunePowerForTxBandChanged(watts);
 }
 
+void TransmitModel::setTunePowerFromTransverter(bool on)
+{
+    if (m_tunePowerFromTransverter == on) { return; }
+    m_tunePowerFromTransverter = on;
+    emit tunePowerFromTransverterChanged(on);
+}
+
+DrivePowerSource TransmitModel::tuneDrivePowerSourceForBand(Band band) const noexcept
+{
+    return m_tunePowerFromTransverter && isTransverterBand(band)
+        ? DrivePowerSource::DriveSlider : m_tuneDrivePowerSource;
+}
+
 void TransmitModel::setTuneTxBand(Band band)
 {
     const bool firstKnown = !m_tuneTxBandKnown;
@@ -1133,10 +1158,10 @@ bool tenValuesInRange(const QString& json, int lo, int hi)
 }
 
 // R-R3-49 (parity Task 5): the link's per-band watts, a JSON object keyed by
-// bandKeyName for the 15 bands 160m .. XVTR and 2m. NereusSDR-original.
-// A peer built before 2 m (R-IOS-26) reads and writes the 14 without "2m"
-// (BandLinkFit.h); a map without "2m" keeps 2 m's value.
-constexpr int kLinkBandCount = kPerBandStateCount;  // 15
+// bandKeyName for the bands with state of their own: 160m .. XVTR, 2m and
+// VHF0 .. VHF13. NereusSDR-original. A peer built before the transverters
+// writes the 15 up to "2m"; one built before 2 m (R-IOS-26) reads and writes
+// the 14 without it (BandLinkFit.h). A band left out keeps its value.
 
 QString bandWattsJson(const std::function<int(Band)>& value)
 {
@@ -1148,33 +1173,34 @@ QString bandWattsJson(const std::function<int(Band)>& value)
 }
 
 // The bands' watts in `json`, or false when it is not a JSON object
-// holding exactly the 15 band keys (or the 14 without "2m", from a peer
-// built before 2 m), each a whole number from lo to hi. The whole map,
-// like the ten-value arrays: a window always sends every band it knows.
+// holding exactly the band keys (or those a peer built before the
+// transverters, or before 2 m, knows), each a whole number from lo to hi.
+// The whole map, like the ten-value arrays: a window always sends every
+// band it knows.
 bool bandWattsFromJson(const QString& json, int lo, int hi,
                        std::vector<std::pair<Band, int>>& out)
 {
     const QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8());
     if (!doc.isObject()) { return false; }
     const QJsonObject object = doc.object();
-    const bool without2m = !object.contains(bandKeyName(Band::Band2m));
-    if (object.size() != (without2m ? kLinkBandCount - 1 : kLinkBandCount)) { return false; }
+    // The bands a peer knows are the first slots, so a map of each size
+    // holds exactly those bands' keys.
+    const int count = static_cast<int>(object.size());
+    if (count != kPerBandStateCount && count != kFirstTransverterStateSlot
+        && count != kFirstTransverterStateSlot - 1) {
+        return false;
+    }
     out.clear();
-    for (auto it = object.constBegin(); it != object.constEnd(); ++it) {
-        Band found = Band::Count;
-        for (const Band band : kPerBandStateBands) {
-            if (bandKeyName(band) == it.key()) {
-                found = band;
-                break;
-            }
-        }
-        if (found == Band::Count || !it.value().isDouble()) { return false; }
-        const double d = it.value().toDouble();
+    for (int slot = 0; slot < count; ++slot) {
+        const Band band = bandFromPerBandStateSlot(slot);
+        const QJsonValue value = object.value(bandKeyName(band));
+        if (!value.isDouble()) { return false; }
+        const double d = value.toDouble();
         if (!std::isfinite(d) || d != std::floor(d)
             || d < static_cast<double>(lo) || d > static_cast<double>(hi)) {
             return false;
         }
-        out.emplace_back(found, static_cast<int>(d));
+        out.emplace_back(band, static_cast<int>(d));
     }
     return true;
 }
@@ -1727,6 +1753,20 @@ void TransmitModel::clearStationPowerLimits()
     emit limitTunePowerByBandJsonChanged(limitTunePowerByBandJson());
 }
 
+void TransmitModel::resetBandToDefaults(Band band)
+{
+    if (perBandStateSlot(band) < 0) {
+        return;
+    }
+    // The constructor's values.
+    setPowerForBand(band, 50);
+    setTunePowerForBand(band, 50);
+    setLimitPowerForBand(band, 100);
+    setLimitTunePowerForBand(band, 100);
+    setFmTxOffsetForBandMhz(band, defaultFmTxOffsetMhz(band));
+    save();  // tune power is not saved by its setter
+}
+
 // PrettyTrackBar LimitValue setter (PrettyTrackBar.cs [v2.10.3.15]) clamps
 // the limit to the slider's Min/Max; ptbPWR and ptbTune are 0..100
 // (console.Designer.cs:3686-3689, 3942-3945 [v2.10.3.15]).
@@ -2114,11 +2154,12 @@ void TransmitModel::setStepAttenuatorController(StepAttenuatorController* ctrl)
 // slider clamp; that's the Thetis behaviour that lets a setup-page-fixed
 // "10 W tune" land on the wire even if the PWR/TUN sliders disagree.
 //
-// XVTR translation: Thetis at console.cs:46711-46716 + 46724-46728 retunes
-// to the LO band before computing gbb.  NereusSDR has only one XVTR slot
-// — the sentinel fallback in computeAudioVolume catches Band::XVTR via
-// PaProfile::getGainForBand returning 1000 (Phase 3B short-circuit).  Full
-// XVTR LO-band translation is deferred per plan §"Open follow-ups".
+// Transverters: `currentBand` is the transverter's own band (VHF0-VHF13), so
+// its row of the PA gain table applies, as in Thetis: gbb is
+// GainByBand(BandByFreq(..., tx_xvtr_index, ...), new_pwr) and BandByFreq
+// returns (Band)(Band.VHF0 + xvtr_index) for any transverter
+// (console.cs:46801-46806, 6453 [v2.10.3.15]). It is never the 10 m row of
+// the frequency the radio itself transmits on.
 TransmitModel::TxPowerResult TransmitModel::setPowerUsingTargetDbm(
     const PaProfile& activeProfile,
     Band currentBand,
@@ -2183,9 +2224,18 @@ TransmitModel::TxPowerResult TransmitModel::setPowerUsingTargetDbm(
             //                                bConstrain = false; break;
             //         }
             //         break;
-            switch (m_tuneDrivePowerSource) {
+            switch (tuneDrivePowerSourceForBand(currentBand)) {
                 case DrivePowerSource::DriveSlider:
                     new_pwr = m_power;
+                    // From Thetis console.cs:46790-46795 [v2.10.3.15]:
+                    //   if ((!chkTUN.Checked || xvtr_tune_power) && tx_xvtr_index >= 0)
+                    //   {
+                    //       if (slider.Focused)
+                    //           XVTRForm.SetPower(tx_xvtr_index, slider.Value);
+                    // PWR moved during TUNE is the transverter's power.
+                    if (m_tunePowerFromTransverter && isTransverterBand(currentBand)) {
+                        setPowerForBand(currentBand, new_pwr);
+                    }
                     break;
                 case DrivePowerSource::TuneSlider:
                     sliderIsTune = true;  // slider = ptbTune;
@@ -2240,10 +2290,6 @@ TransmitModel::TxPowerResult TransmitModel::setPowerUsingTargetDbm(
             }
             break;
     }
-
-    // XVTR translation NOT ported here.  Sentinel fallback in
-    // computeAudioVolume catches Band::XVTR via PaProfile::getGainForBand
-    // returning 1000.  See header comment + plan §"Open follow-ups".
 
     // From Thetis console.cs:46797-46798 [v2.10.3.15]:
     //     //constrain power
@@ -2392,7 +2438,7 @@ void TransmitModel::load()
     // setHpsdrModel(m_hardwareProfile.model) before invoking load().
     const int hi = (m_hpsdrModel == HPSDRModel::HERMESLITE) ? 99 : 100;
     for (int i = 0; i < kBandCount; ++i) {
-        // Keyed by the band's number (2 m is 27), as before for 0-13.
+        // Keyed by the band's number (2 m is 27, VHF0 28), as before for 0-13.
         const QString key =
             prefix + QString::number(static_cast<int>(bandFromPerBandStateSlot(i)));
         const int v = s.value(key, QStringLiteral("50")).toInt();

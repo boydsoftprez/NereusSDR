@@ -14,6 +14,9 @@
 //   2026-12-25 - "Switch by hand" or "Follow the band" for the Anvelina's DX
 //                outputs. Idea by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): showTransverters,
+//                 and the Transverters sub-tab. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-04-17 — Initial placeholder stub. J.J. Boyd (KG4VCF).
 //   2026-04-20 — Refactored into parent QTabWidget hosting two sub-sub-tabs:
 //                HF (OcOutputsHfTab — full RX/TX matrix + actions + USB BCD
@@ -100,6 +103,7 @@
 #include "OcAmpPins.h"
 #include "OcOutputsHfTab.h"
 #include "OcOutputsSwlTab.h"
+#include "OcOutputsTransvertersTab.h"
 #include "gui/UnbuiltFeatures.h"
 #include "gui/setup/SetupFit.h"
 
@@ -191,14 +195,22 @@ OcOutputsTab::OcOutputsTab(RadioModel* model, QWidget* parent)
         vhfLayout->addStretch();
     }
     const int vhfIndex = m_subTabs->addTab(m_vhfTab, tr("VHF"));
-    // R-R3-49: hidden until transverters are built.
-    m_subTabs->setTabVisible(vhfIndex, UnbuiltFeatures::isBuilt(UnbuiltFeature::Transverters));
+    // Hidden: the Transverters subtab has the transverters' pins.
+    m_subTabs->setTabVisible(vhfIndex, false);
 
     // ── SWL sub-sub-tab (Phase 3L HL2 Filter visibility) ──────────────────
     // Source: Thetis tpOCSWLControl (setup.designer.cs) [@501e3f5]
     // mi0bot setup.designer.cs:tpOCSWLControl, grpExtCtrlSWL [v2.10.3.13-beta2]
     m_swlTab = new OcOutputsSwlTab(model, m_ocMatrix, this);
     m_subTabs->addTab(SetupFit::scrollingTab(m_swlTab), tr("SWL"));
+
+    // ── Transverters sub-sub-tab: a row for each transverter ──────────────
+    m_transvertersTab = new OcOutputsTransvertersTab(model, m_ocMatrix, this);
+    const int transvertersIndex =
+        m_subTabs->addTab(SetupFit::scrollingTab(m_transvertersTab), tr("Transverters"));
+    // R-R3-49: hidden until transverters are built.
+    m_subTabs->setTabVisible(transvertersIndex,
+                             UnbuiltFeatures::isBuilt(UnbuiltFeature::Transverters));
 
     layout->addWidget(m_subTabs, 1);
     applyDxMode();
@@ -290,6 +302,16 @@ void OcOutputsTab::setTransmitPinsPermitted(bool permitted, const QString& reaso
     if (m_swlTab) {
         m_swlTab->setTransmitPinsPermitted(permitted, reason);
     }
+    m_transvertersTab->setTransmitPinsPermitted(permitted, reason);
+}
+
+void OcOutputsTab::showTransverters()
+{
+    for (int i = 0; i < m_subTabs->count(); ++i) {
+        if (m_subTabs->isTabVisible(i) && m_subTabs->tabText(i) == tr("Transverters")) {
+            m_subTabs->setCurrentIndex(i);
+        }
+    }
 }
 
 void OcOutputsTab::setResetsPermitted(bool permitted, const QString& reason)
@@ -303,6 +325,7 @@ void OcOutputsTab::setPinActionsPermitted(bool permitted, const QString& reason)
     if (m_hfTab) {
         m_hfTab->setPinActionsPermitted(permitted, reason);
     }
+    m_transvertersTab->setPinActionsPermitted(permitted, reason);
 }
 
 void OcOutputsTab::setPennyExtCtrlPermitted(bool permitted, const QString& reason)

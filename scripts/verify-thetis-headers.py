@@ -196,7 +196,7 @@ def list_wdsp_sources():
             continue
         if p.name in WDSP_HEADER_EXEMPTIONS:
             continue
-        out.append(str(p.relative_to(REPO)))
+        out.append(p.relative_to(REPO).as_posix())
     return out
 
 
@@ -260,7 +260,7 @@ def check_orphan_pair(rel: str, listed) -> Optional[str]:
     if suffix not in SIBLING_PAIRS:
         return None
     for sib_ext in SIBLING_PAIRS[suffix]:
-        sib_rel = str(p.with_suffix(sib_ext))
+        sib_rel = p.with_suffix(sib_ext).as_posix()
         sib_path = REPO / sib_rel
         if not sib_path.is_file():
             continue

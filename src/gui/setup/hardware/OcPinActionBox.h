@@ -1,25 +1,29 @@
 #pragma once
 
 // =================================================================
-// src/gui/setup/hardware/XvtrTab.h  (NereusSDR)
+// src/gui/setup/hardware/OcPinActionBox.h  (NereusSDR)
 // =================================================================
 //
 // Ported from Thetis source:
-//   Project Files/Source/Console/xvtr.cs, original licence from Thetis source is included below
+//   Project Files/Source/Console/setup.designer.cs:grpTransmitPinActionHF
+//
+// Moved out of OcOutputsHfTab.cpp, so the HF and Transverters subtabs show the
+// same box, each for its own group of bands.
 //
 // =================================================================
 // Modification history (NereusSDR):
-//   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
-//                 (KG4VCF), with AI-assisted transformation via Anthropic
-//                 Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): the TX Pin Action box, out of
+//                OcOutputsHfTab.cpp, with a group of bands to edit. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
-
+//
 //=================================================================
-// xvtr.cs
+// setup.designer.cs
 //=================================================================
-// PowerSDR is a C# implementation of a Software Defined Radio.
+// Thetis is a C# implementation of a Software Defined Radio.
 // Copyright (C) 2004-2009  FlexRadio Systems
-// Copyright (C) 2010-2013  Doug Wigley
+// Copyright (C) 2010-2020  Doug Wigley
+//
 // This program is free software; you can redistribute it and/or
 // modify it under the terms of the GNU General Public License
 // as published by the Free Software Foundation; either version 2
@@ -34,19 +38,15 @@
 // along with this program; if not, write to the Free Software
 // Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 //
-// You may contact us via email at: sales@flex-radio.com.
-// Paper mail may be sent to: 
-//    FlexRadio Systems
-//    8900 Marybank Dr.
-//    Austin, TX 78750
-//    USA
+//=================================================================
+// Continual modifications Copyright (C) 2019-2026 Richard Samphire (MW0LGE)
 //=================================================================
 //
 //============================================================================================//
 // Dual-Licensing Statement (Applies Only to Author's Contributions, Richard Samphire MW0LGE) //
 // ------------------------------------------------------------------------------------------ //
 // For any code originally written by Richard Samphire MW0LGE, or for any modifications       //
-// made by him, the copyright holder for those portions (Richard Samphire) reserves the       //
+// made by him, the copyright holder for those portions (Richard Samphire) reserves his       //
 // right to use, license, and distribute such code under different terms, including           //
 // closed-source and proprietary licences, in addition to the GNU General Public License      //
 // granted above. Nothing in this statement restricts any rights granted to recipients under  //
@@ -55,42 +55,38 @@
 // Richard Samphire can be reached by email at :  mw0lge@grange-lane.co.uk                    //
 //============================================================================================//
 
-#include <QVariant>
-#include <QWidget>
+
+#include "core/OcMatrix.h"
+
+#include <QGroupBox>
+
+#include <array>
 
 class QCheckBox;
-class QLabel;
-class QTableWidget;
-class QTableWidgetItem;
 
 namespace NereusSDR {
 
-class RadioModel;
-struct RadioInfo;
-struct BoardCapabilities;
-
-class XvtrTab : public QWidget {
+/// When each of the seven transmit pins is on, for one group of bands: one
+/// choice per pin. It follows the matrix and writes to it.
+class OcPinActionBox : public QGroupBox {
     Q_OBJECT
+
 public:
-    explicit XvtrTab(RadioModel* model, QWidget* parent = nullptr);
-    void populate(const RadioInfo& info, const BoardCapabilities& caps);
-    void restoreSettings(const QMap<QString, QVariant>& settings);
+    OcPinActionBox(const QString& title, OcMatrix* matrix, OcGroup group,
+                   QWidget* parent = nullptr);
 
-signals:
-    void settingChanged(const QString& key, const QVariant& value);
-
-private slots:
-    void onTableItemChanged(QTableWidgetItem* item);
+    QCheckBox* checkBoxForTest(int pin, OcMatrix::TXPinAction action) const;
 
 private:
-    RadioModel*   m_model{nullptr};
+    void syncFromMatrix();
 
-    QCheckBox*    m_autoSelectBand{nullptr};
-    QTableWidget* m_table{nullptr};
-    QLabel*       m_noXvtrLabel{nullptr};
+    static constexpr int kPinCount    = 7;
+    static constexpr int kActionCount = 7;
 
-    // Number of rows currently shown
-    int m_visibleRows{0};
+    OcMatrix* m_matrix{nullptr};
+    OcGroup m_group;
+    std::array<std::array<QCheckBox*, kActionCount>, kPinCount> m_checks{};
+    bool m_syncing{false};
 };
 
 } // namespace NereusSDR

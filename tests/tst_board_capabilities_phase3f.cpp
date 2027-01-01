@@ -52,7 +52,7 @@ int assignableStreams(const Codec& codec, HPSDRModel model = HPSDRModel::FIRST)
         streams[i].live         = true;
         streams[i].sampleRateHz = 192000;
         streams[i].frequencyHz  = 14200000 + qint64(i) * 1000000;
-        streams[i].antennaIndex = 1;
+        streams[i].adc = 0;
     }
 
     const DdcAssignment a = codec.applyDdcAssignment(ctx, streams);

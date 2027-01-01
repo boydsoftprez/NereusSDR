@@ -1,5 +1,9 @@
 // NereusSDR for iOS: one Setup page the Core describes, drawn from its description with each control live
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-12-23: Transverters (VHF0-VHF13): the extended view's reason on one.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23: Transverters (VHF0-VHF13): the Band row names the transverter. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import NereusBand
 import NereusMirror
@@ -320,8 +324,7 @@ private struct DisplayPhoneGroupRows: View {
             Toggle("Extended view", isOn: Binding(get: { pan.extendedViewOn }, set: { _ in pan.toggleExtendedView() }))
                 .disabled(!pan.extendedViewAvailable)
                 .accessibilityIdentifier("extendedView")
-            Text(pan.extendedViewAvailable ? "The radio's full width either side of the band."
-                 : "Extended view: \(CatalogFeed.needsNewerCoreText)")
+            Text(pan.extendedViewNote ?? "The radio's full width either side of the band.")
                 .font(.footnote).foregroundStyle(WorkspacePalette.textSecondary)
         case "setupCtun":
             SetupSwitchRow(title: "CTUN", detail: display.ctun ? DisplaySheetModel.ctunOnNote : DisplaySheetModel.ctunOffNote,
@@ -378,7 +381,7 @@ private struct DisplayV29BandHeader: View {
                     .font(.footnote).foregroundStyle(WorkspacePalette.textSecondary)
             } else {
                 LabeledContent("Band", value: main.displayEditingBand.flatMap(Int.init)
-                    .flatMap(SetupDescription.bandName) ?? "\u{2013}")
+                    .flatMap(main.catalogFeed.bandTitle) ?? "\u{2013}")
             }
         }
     }

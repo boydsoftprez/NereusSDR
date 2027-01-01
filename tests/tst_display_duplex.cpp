@@ -25,6 +25,8 @@
 // receive-only pre-check lifted, against no hardware. No audio device.
 //
 // Modification history (NereusSDR):
+//   2026-12-22: the trace is read with rawToYf(). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-11-06 : The fall rechecks wideband demand for a slice taken while keyed.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-09-27 : Created for remote-window parity Task 31 by J.J. Boyd
@@ -446,11 +448,11 @@ private slots:
         sw.setMoxOverlay(true);
         QCOMPARE(sw.displayCalOffsetDb(), -7.0f);
         const QRect rect(0, 0, 400, 300);
-        const float withDuplex = sw.dbmToYf(-60.0f, rect);
+        const float withDuplex = sw.rawToYf(-60.0f, rect);
         // The TX attenuator moves the DUP trace.
         sw.setTxAttenuatorOffsetDb(12.0f);
         QCOMPARE(sw.displayCalOffsetDb(), -2.0f);
-        QCOMPARE(sw.dbmToYf(-65.0f, rect), withDuplex);
+        QCOMPARE(sw.rawToYf(-65.0f, rect), withDuplex);
         // Keyed with DUP off: the TX Display Cal Offset alone.
         sw.setDisplayDuplex(false);
         QCOMPARE(sw.displayCalOffsetDb(), 3.0f);

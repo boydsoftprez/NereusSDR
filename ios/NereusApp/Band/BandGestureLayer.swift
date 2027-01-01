@@ -10,6 +10,8 @@
 // the spectrum and the swipes' edge zones. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-12-22: Station logbook plan Task 34, where every flag is, for the iPad's entry card to keep off.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23: Transverters (VHF0-VHF13): the "Not receiving" line on a flag that has
+//   no room for it. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 // 2026-10-30: Read exact-frequency cochannel reports without tuning, through
 // the existing Roundtable sheet. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
@@ -309,11 +311,12 @@ struct BandGestureLayer: View {
         let jumped = slices.jumped
         let lines = roundtableLines
         let expected = Dictionary(entries.map { ($0.id, VfoFlagView.expectedHeight(for: $0, large: large,
-                                                                                  roundtable: lines[$0.id] != nil)) },
+                                                                                  roundtable: lines[$0.id] != nil,
+                                                                                  room: layout.size.height)) },
                                   uniquingKeysWith: { first, _ in first })
         let measured = flagHeights
         let column = FlagLayout.sideColumnSize(button: FlagSideButtons.diameter(large: large))
-        let olderRade = Set(entries.filter { $0.rade?.wraps == true }.map(\.id))
+        let olderRade = Set(entries.filter { $0.rade?.wraps == true || $0.notReceiving != nil }.map(\.id))
         // The flags folded by their letter, read once for this layout.
         let foldedFlags = settings.foldedFlags
         // In the past each folded tag ends with PAST (PR 808).
@@ -351,7 +354,8 @@ struct BandGestureLayer: View {
                                   let fixed = expected[slice.id] ?? FlagLayout.flagSize.height
                                   // Every flag is its own fixed size but one with an
                                   // older Core's RADE reason or the Core's reason for
-                                  // no RADE decoder, which is as measured.
+                                  // no RADE decoder, or why it is not receiving,
+                                  // which is as measured.
                                   guard olderRade.contains(slice.id) else {
                                       return fixed
                                   }
@@ -536,7 +540,7 @@ struct BandGestureLayer: View {
                 FlagPopoverCatcher(controls: flagControls)
             }
             ForEach(ordered, id: \.0.id) { pair in
-                flag(pair.0, pair.1, column: columns[pair.0.id])
+                flag(pair.0, pair.1, column: columns[pair.0.id], bandHeight: layout.size.height)
             }
             if let recordings {
                 // Under each full flag: the playing bar and the Kept notice, over the other flags.
@@ -720,7 +724,8 @@ struct BandGestureLayer: View {
     }
 
     @ViewBuilder
-    private func flag(_ entry: BandSlicesModel.Entry, _ placement: FlagPlacement, column: CGRect?) -> some View {
+    private func flag(_ entry: BandSlicesModel.Entry, _ placement: FlagPlacement, column: CGRect?,
+                      bandHeight: CGFloat) -> some View {
         let rect = placement.rect
         let controls = flagControls
         let id = entry.id
@@ -734,6 +739,7 @@ struct BandGestureLayer: View {
         case .full:
             VfoFlagView(entry: entry, readings: slices.readings, meter: band.catalog?.meters.sMeter, readout: readout,
                         level: flagLevel, meterSource: FlagMeterChoice(meterRxMode),
+                        room: bandHeight,
                         openPad: tuning.map { tuning in {
                             controls?.close()
                             openFrequency(id, tuning: tuning)

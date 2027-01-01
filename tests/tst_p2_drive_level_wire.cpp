@@ -34,6 +34,11 @@
 //   8.  Out-of-band gate: TX freq in ham band → drive passes.
 //   9.  Out-of-band gate: TX freq in Band::WWV → byte 345 = 0.
 //  10.  Byte 345 round-trip: set, read, update, read.
+//  11.  Transverters: the gate passes while the transmit slice is on one.
+//
+// Modification history (NereusSDR):
+//   2026-12-22: Transverters, the drive gate on a transverter. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 #include <QtTest/QtTest>
 #include "core/P2RadioConnection.h"
 
@@ -181,6 +186,41 @@ private slots:
         quint8 buf2[1444] = {};
         conn.composeCmdHighPriorityForTest(buf2);
         QCOMPARE(int(buf2[345]), 160);
+    }
+
+    // ── 11. Transverters: the gate reads the IF, so it passes on one ─────────
+    // A 1296 MHz transverter has a 2 m IF. Off a transverter 2 m, GEN and WWV
+    // stay at zero. The legacy path (no board set) has the same gate.
+    void outOfBandGate_transverter_data() {
+        QTest::addColumn<bool>("codec");
+        QTest::addColumn<quint64>("ifHz");
+        for (const bool codec : {false, true}) {
+            const char* path = codec ? "codec" : "legacy";
+            QTest::addRow("%s 2 m", path) << codec << quint64(144050000);
+            QTest::addRow("%s GEN", path) << codec << quint64(70100000);
+            QTest::addRow("%s WWV", path) << codec << quint64(10000000);
+        }
+    }
+    void outOfBandGate_transverter() {
+        QFETCH(bool, codec);
+        QFETCH(quint64, ifHz);
+        P2RadioConnection conn;
+        if (codec) {
+            conn.setBoardForTest(HPSDRHW::Saturn);
+        }
+        conn.setTxFrequency(ifHz);
+        conn.setTxDrive(100);
+        const auto drive = [&conn]() {
+            quint8 buf[1444] = {};
+            conn.composeCmdHighPriorityForTest(buf);
+            return int(buf[345]);
+        };
+        QCOMPARE(drive(), 0);
+        conn.setTransverterTx({true, false, false});
+        QCOMPARE(drive(), 100);
+        // The relay and the PA do not open it, only being on a transverter.
+        conn.setTransverterTx({false, true, true});
+        QCOMPARE(drive(), 0);
     }
 };
 

@@ -1,6 +1,8 @@
 // no-port-check: test fixture cites Thetis source for expected values, not a port itself
 //
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters, bank 16 C2 bit 0.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-10-26: CW transmit, the CW bank 12-14 cases (R-CW-11). J.J. Boyd
 //               (KG4VCF), AI-assisted via Claude Code.
 #include <QtTest/QtTest>
@@ -23,6 +25,26 @@ private slots:
     void cwBanks_carryTheKeyerSettings() {
         P1CodecHl2 codec;
         P1CwCases::runAll(codec);
+    }
+
+    // Bank 16 C2: the transverter relay is bit 0, PureSignal is bit 6.
+    // Source: mi0bot networkproto1.c:1157 [v2.10.3.13-beta2]
+    void bank16_c2_transverter_relay() {
+        P1CodecHl2 codec;
+        for (const bool relay : {false, true}) {
+            for (const bool ps : {false, true}) {
+                CodecContext ctx;
+                ctx.xvtrEnable = relay;
+                ctx.p1PuresignalRun = ps;
+                quint8 out[5] = {};
+                codec.composeCcForBank(16, ctx, out);
+                QCOMPARE(int(out[0]), 0x24);
+                QCOMPARE(int(out[1]), 0);
+                QCOMPARE(int(out[2]), (relay ? 0x01 : 0) | (ps ? 0x40 : 0));
+                QCOMPARE(int(out[3]), 0);
+                QCOMPARE(int(out[4]), 0);
+            }
+        }
     }
 
     void maxBank_is_18() {

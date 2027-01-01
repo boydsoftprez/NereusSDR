@@ -17,6 +17,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01 - Integrate transverter routing with the digital voice bench.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-27 - No drive goes out above 61.44 MHz (wireTxDrive), as on
 //                Protocol 2. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                Claude Code.
@@ -41,6 +43,31 @@
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-22: Account for queued EP2 speaker demand during sender catch-up.
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-23 - Transverters (VHF0-VHF13): where the output pins switch for
+//                CW, the keyer goes off with and ahead of MOX, and
+//                reportCwKeyerStep. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): the band outputs arrive as two
+//                bytes, one for receive and one for transmit
+//                (setBandOutputs); no band is read from a frequency here.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - The HL2 I/O board's receive input is not switched while the
+//                radio transmits (ioBoardPollTick). J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
+//   2026-12-22 - No drive goes out above 61.44 MHz off a transverter
+//                (wireTxDrive), as on Protocol 2. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): reportTransmitRouteSent, and
+//                bank 13 goes ahead of a transverter's banks when the CW
+//                enable goes off. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): setTransverterTx. Banks 10 and
+//                16 go in one frame, and the PA stays off until the unkey
+//                when a transverter is left while keyed. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - applyDiversityAssignment sends the codec's bank 4 ADC word
+//                when a slice moves to or from the RX2 jack. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-12 - #864. Snapshot diversity once per EP6 frame without
 //                delaying any slot. J.J. Boyd (KG4VCF) with OpenAI Codex.
 //   2026-11-19 - The Hermes codec learns the discovery firmware version
@@ -651,7 +678,6 @@ mw0lge@grange-lane.co.uk
 #include "P1RadioConnection.h"
 #include "CalibrationController.h"
 #include "LogCategories.h"
-#include "OcMatrix.h"
 #include "IoBoardHl2.h"
 #include "WdspTypes.h"
 #include "HermesLiteBandwidthMonitor.h"
@@ -1265,6 +1291,12 @@ void P1RadioConnection::connectToRadio(const RadioInfo& info)
     m_epSendSeq = 0;
     m_epRecvSeqExpected = 0;
     m_ccRoundRobinIdx = 0;
+    m_routeBanksToSend = 0;
+    m_routeToken = 0;
+    m_routeSentToken = 0;
+    m_cwStepFrames = 0;
+    m_cwStepToAnswer = 0;
+    m_cwStepSentToken = 0;
 
     // TX safety: a new link starts unkeyed, whatever a setter delivered
     // before it (see dropTransmitForNewLink). The operator connecting is a
@@ -2625,13 +2657,14 @@ void P1RadioConnection::setTxDrive(int level)
 
 // NereusSDR's own, the part of Protocol 2's drive gate
 // (P2RadioConnection::buildCodecContext) above the radio's 61.44 MHz: it does
-// not transmit there, and on the HL2 the 2 m drive would be full output. By
-// the carrier, which XIT can take past the ends of 2 m. General coverage on
-// HF keeps its drive for extended transmit.
+// not transmit there itself, and on the HL2 the 2 m drive would be full
+// output. By the carrier, which XIT can take past the ends of 2 m. General
+// coverage on HF keeps its drive for extended transmit. A transverter may
+// have a 2 m IF, and its own PA gain sets that drive.
 int P1RadioConnection::wireTxDrive() const
 {
-    const bool tooHigh =
-        static_cast<double>(m_txFreqHz) > SliceModel::kMaxReceiveFrequencyHz;
+    const bool tooHigh = !m_transverterTx.onTransverter
+        && static_cast<double>(m_txFreqHz) > SliceModel::kMaxReceiveFrequencyHz;
     return tooHigh ? 0 : m_txDrive;
 }
 
@@ -2771,6 +2804,20 @@ void P1RadioConnection::setMox(bool enabled)
         discardTxIqOnUnkey();
     }
     m_mox = enabled;
+    if (!enabled && m_cwWire.pinsFirst) {
+        // Bank 13 goes in the next frame, ahead of bank 0, which lets the
+        // pins go. The keyer stays off until it is asked for again.
+        m_cwWire.enable = false;
+        m_forceBank13Next = true;
+        m_keyerOffFirst = true;
+        m_cwStepFrames = 0;
+        m_cwStepToAnswer = 0;
+    }
+    if (!enabled) {
+        // A transverter left while keyed: the PA may come back on now. Bank
+        // 0 goes first with MOX clear, then bank 10 (forced below).
+        m_transverterPaOffHeld = false;
+    }
 
     // The low-pass on both MOX edges, as HdwMOXChanged re-drives it:
     //   From Thetis console.cs:29097-29099 (key) and 29146-29148 (unkey)
@@ -2801,10 +2848,11 @@ void P1RadioConnection::setMox(bool enabled)
 // ---------------------------------------------------------------------------
 void P1RadioConnection::setCwWireState(const CwWireState& s)
 {
-    CwWireState next = s;
+    CwWireState next = cwWireUnderMox(s, m_mox);
     applyCwWireClamps(next);
     if (next.enable != m_cwWire.enable) {
         m_forceBank13Next = true;
+        m_keyerOffFirst = !next.enable && m_transverterTx.onTransverter;
     }
     m_cwWire = next;
 }
@@ -3069,7 +3117,7 @@ void P1RadioConnection::setAlexRxBpf(AlexRxBpf b)
 {
     m_alexRxHpfOverride = b.hpfBitsAdc0;
     // Shared-input filters, ruling (c): the receive low-pass (and on the
-    // HL2 the N2ADR board's receive band, ocBandFrequencyHz) follows the
+    // HL2 the N2ADR board's receive pins, setBandOutputs) follows the
     // same counted slices. Unkeyed only, as every receive-derived low-pass
     // write (console.cs:15487-15498 [v2.10.3.15], `if (!_mox)`).
     if (m_countedSlotsAdc0 != b.countedSlotsAdc0) {
@@ -3135,118 +3183,9 @@ quint8 P1RadioConnection::effectiveAlexLpfBits() const
 }
 
 // ---------------------------------------------------------------------------
-// ocBandFrequencyHz: the frequency whose band selects the OC outputs.
-//
-// Plan Task 14 (3M-1 transmit). Thetis picks the transmit mask from the
-// band of the VFO that transmits, and the receive mask from VFO A's band:
-//   From Thetis HPSDR/Penny.cs:174-177 [v2.10.3.15]
-//     if (tx && VFOBTX)
-//         bits = TXABitMasks[idxb];
-//     else if (tx)
-//         bits = TXABitMasks[idx];
-//     else bits = RXABitMasks[idx];
-// mi0bot's HL2 branch has the same transmit rule:
-//   From mi0bot-Thetis HPSDR/Penny.cs:174-181 [@c26a8a4]
-//     if (HardwareSpecific.Model == HPSDRModel.HERMESLITE)    // MI0BOT: Select correct LPF for 2 receivers
-//     {
-//         if (tx)
-//         {
-//             if (VFOBTX)
-//                 bits = TXABitMasks[idxb];
-//             else
-//                 bits = TXABitMasks[idx];
-//         }
-//         else
-//         {
-//             if (Console.getConsole().RX2Enabled && (idxb > idx))     // MI0BOT: Select the filter for the high band
-// VFOBTX is chkVFOBTX:
-//   From Thetis console.cs:39833-39834 [v2.10.3.15]
-//     Audio.VFOBTX = chkVFOBTX.Checked;
-//     Penny.getPenny().VFOBTX = chkVFOBTX.Checked; // MW0LGE_21j
-// so both arms name the transmitting VFO. NereusSDR's transmitting slice is whichever holds
-// the transmitter, and m_txFreqHz is its frequency plus XIT, the same
-// frequency the Alex transmit low-pass uses
-// (RadioModel::pushTxFrequencyFromTxSlice).
-//
-// Before this, the keyed byte read the RX1 stand-in's band. On the HL2 the
-// N2ADR board's transmit low-pass is chosen by these pins, so a 40 m
-// carrier on slice B with slice A on 20 m went out through the 30/20 m
-// low-pass, its second harmonic unfiltered.
-//
-// A transmit frequency of 0 has never been pushed; the radio cannot be
-// transmitting RF on it, and the receive band is kept rather than a band
-// the transmitter is not on.
-//
-// Unkeyed, the band is the RX1 stand-in's VFO frequency, not its DDC
-// centre. Thetis's band is the VFO's:
-//   From Thetis console.cs:29101-29106 [v2.10.3.15] (HdwMOXChanged)
-//     Band lo_band = BandByFreq(XVTRForm.TranslateFreq(VFOAFreq), rx1_xvtr_index, current_region);
-//     Band lo_bandb = BandByFreq(XVTRForm.TranslateFreq(VFOBFreq), rx2_xvtr_index, current_region);
-//     if (penny_ext_ctrl_enabled) //MW0LGE_21k
-//     {
-//         int bits = Penny.getPenny().UpdateExtCtrl(lo_band, lo_bandb, _mox, _tuning, SetupForm.TestIMD, chkExternalPA.Checked); //MW0LGE_21j
-// and under CTUN the centre can sit in another band than the VFO. A slot
-// whose VFO has not been told keeps its centre.
-//
-// Shared-input filters, ruling (c) 2026-09-30: on the HL2, unkeyed, the
-// receive arm of mi0bot's rule is taken. The N2ADR board's low-pass is
-// chosen by these pins, and one receive filter serves every receiver, so
-// it is set for the HIGH band:
-//   From mi0bot-Thetis HPSDR/Penny.cs:183-189 [@c26a8a4]
-//         else
-//         {
-//             if (Console.getConsole().RX2Enabled && (idxb > idx))     // MI0BOT: Select the filter for the high band
-//                 bits = RXABitMasks[idxb];
-//             else
-//                 bits = RXABitMasks[idx];
-//         }
-// mi0bot has two receivers. Here the candidates are the slices the model
-// counted on the input (AlexRxBpf::countedSlotsAdc0), the same set the
-// band-pass was chosen over, and the pins are those of the band of the one
-// with the highest frequency, read as for the Alex low-pass (the DDC
-// centre, SharedInputLowPass::Rule::HighestCentrePins, the one RadioModel
-// names in the low-pass reason). The N2ADR bank is low-pass filters, so the
-// filter for the highest counted receiver passes every lower one. On a
-// frequency tie the earlier slot keeps it, RX1 first, as `idxb > idx` keeps
-// RX1. With nothing counted RX1 decides alone, as before.
-// Divergence (maintainer ruling, 2026-09-30): NereusSDR orders by
-// frequency; mi0bot compares band enum values (Penny.cs:158-159 and
-// 183-189 [@c26a8a4], over enums.cs:280-322), which rank WWV and the SWL
-// bands above 10 m.
-// Divergence: when RX1's band is out of range (GEN and the like, idx < 0),
-// mi0bot sends bits = 0 (Penny.cs:162-165 [@c26a8a4]), but here an
-// out-of-range band ranks below every band in range (extCtrlBandIndex -1),
-// so the other counted slice's band is taken.
-// ---------------------------------------------------------------------------
-quint64 P1RadioConnection::ocBandFrequencyHz() const
-{
-    if (m_mox && m_txFreqHz != 0) {
-        return m_txFreqHz;
-    }
-    const auto slotHz = [this](int slot) {
-        return (m_rxVfoHz[slot] != 0) ? m_rxVfoHz[slot] : m_rxFreqHz[slot];
-    };
-    if (!m_mox && m_hardwareProfile.model == HPSDRModel::HERMESLITE
-        && m_countedSlotsAdc0 != 0) {
-        const QList<SharedInputLowPass::Candidate> candidates = countedCandidates();
-        // The receiver hl2ReceivePins takes the pins from, so the band
-        // reported with the byte is the one sent.
-        const int best = m_ocMatrix
-            ? SharedInputLowPass::hl2PinsReceiver(*m_ocMatrix, candidates)
-            : SharedInputLowPass::highest(SharedInputLowPass::Rule::HighestCentrePins,
-                                          candidates);
-        if (best >= 0) {
-            return SharedInputLowPass::ruleHz(SharedInputLowPass::Rule::HighestCentrePins,
-                                              candidates.at(best));
-        }
-    }
-    return slotHz(m_rx1Slot);
-}
-
-// ---------------------------------------------------------------------------
 // countedCandidates: the receivers counted on the input
 // (AlexRxBpf::countedSlotsAdc0, live ones when the live set is known), in
-// slot order, each with its DDC centre and its slice's VFO, for
+// slot order, each with its DDC centre, for
 // SharedInputLowPass. Shared-input filters, ruling (c) 2026-09-30.
 // ---------------------------------------------------------------------------
 QList<SharedInputLowPass::Candidate> P1RadioConnection::countedCandidates() const
@@ -3256,21 +3195,24 @@ QList<SharedInputLowPass::Candidate> P1RadioConnection::countedCandidates() cons
     QList<SharedInputLowPass::Candidate> candidates;
     for (int slot = 0; slot < 7; ++slot) {
         if ((counted & (1u << slot)) != 0) {
-            candidates.append({slot, m_rxFreqHz[slot], m_rxVfoHz[slot]});
+            candidates.append({slot, m_rxFreqHz[slot]});
         }
     }
     return candidates;
 }
 
 // ---------------------------------------------------------------------------
-// setReceiverVfoFrequencies: each frame slot's slice VFO, for the OC band
-// (ocBandFrequencyHz). Slots past the vector, or past the seven this
-// connection carries, are 0.
+// setBandOutputs: bank 0 C2 carries the byte. It comes round in the frame
+// rotation, as on any band change; a byte that changes while keyed (TUNE or
+// two-tone starting under a key, a pin's action edited) goes in the next
+// frame, as setMox sends its own.
 // ---------------------------------------------------------------------------
-void P1RadioConnection::setReceiverVfoFrequencies(const QVector<quint64>& vfoHzBySlot)
+void P1RadioConnection::setBandOutputs(BandOutputs outputs)
 {
-    for (int slot = 0; slot < 7; ++slot) {
-        m_rxVfoHz[slot] = (slot < vfoHzBySlot.size()) ? vfoHzBySlot.at(slot) : 0;
+    const quint8 before = bandOutputsByte(m_mox);
+    RadioConnection::setBandOutputs(outputs);
+    if (m_mox && bandOutputsByte(m_mox) != before) {
+        m_forceBank0Next = true;
     }
 }
 
@@ -3730,6 +3672,64 @@ void P1RadioConnection::setPaDisabled(bool disabled)
 }
 
 // ---------------------------------------------------------------------------
+// setTransverterTx: transmit through a transverter. The relay is bank 16 C2
+// bit 0 and the PA is bank 10 C3 bit 7 (on the HL2 also C2 bit 3).
+//   From Thetis ChannelMaster/networkproto1.c:657-663 [v2.10.3.15]
+//     C2 = (xvtr_enable & 1) | ((prn->puresignal_run & 1) << 6);
+//   From mi0bot ChannelMaster/networkproto1.c:1157 [v2.10.3.13-beta2]
+//     the same on the HL2
+// Thetis lets both come round in the bank rotation. NereusSDR sends the two
+// in the next frame, ahead of the bank 0 a key forces, so the PA is off on
+// the radio no later than the MOX bit reaches it.
+// ---------------------------------------------------------------------------
+void P1RadioConnection::setTransverterTx(TransverterTx tx)
+{
+    if (tx == m_transverterTx) {
+        return;
+    }
+    storeTransverterTx(tx, m_mox);
+    m_forceTransverterBanksNext = true;
+    if (m_forceBank13Next && !m_cwWire.enable) {
+        m_keyerOffFirst = true;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// reportTransmitRouteSent. NereusSDR-original. The rotation reaches a bank
+// within 9 frames (10 on the HL2), but a forced bank moves the rotation and an
+// HL2 I2C transaction takes a subframe, so this counts banks, not frames.
+// ---------------------------------------------------------------------------
+void P1RadioConnection::reportTransmitRouteSent(quint64 token)
+{
+    m_routeBanksToSend = (quint32{1} << (ccMaxBank() + 1)) - 1;
+    m_routeToken = token;
+    m_routeSentToken = 0;
+}
+
+void P1RadioConnection::reportCwKeyerStep(CwKeyerWire what, quint64 token)
+{
+    m_cwStepBank = what == CwKeyerWire::Pins ? 0 : 13;
+    m_cwStepFrames = 2 * kCwStepSends;
+    m_cwStepToAnswer = kCwStepSendsToAnswer;
+    m_cwStepToken = token;
+    m_cwStepSentToken = 0;
+}
+
+void P1RadioConnection::noteBankSent(int bank)
+{
+    if (m_cwStepToAnswer > 0 && bank == m_cwStepBank && --m_cwStepToAnswer == 0) {
+        m_cwStepSentToken = std::exchange(m_cwStepToken, 0);
+    }
+    if (m_routeBanksToSend == 0) {
+        return;
+    }
+    m_routeBanksToSend &= ~(quint32{1} << bank);
+    if (m_routeBanksToSend == 0) {
+        m_routeSentToken = std::exchange(m_routeToken, 0);
+    }
+}
+
+// ---------------------------------------------------------------------------
 // setAlexHpfEdges: the Alex tab's receive filter rows. Thetis's per-row
 // bypass setters re-select the high-pass at once:
 //   From Thetis console.cs:18823-18833 [v2.10.3.15]
@@ -4181,6 +4181,11 @@ void P1RadioConnection::applyDiversityAssignment(const DdcAssignment& assignment
             // follow a remap before the normal round-robin reaches them.
             m_diversityFrequencyBanks |= (1 << 2) | (1 << 3) | (1 << 5) | (1 << 6) | (1 << 7);
         }
+    } else if (assignment.p1AdcWord >= 0 && assignment.p1AdcWord != m_p1AdcCntrl) {
+        // A slice moved to or from the RX2 jack. With none on it this is the
+        // board default, which the connection already has.
+        setP1AdcCntrl(assignment.p1AdcWord);
+        m_forceBank4Next = true;
     }
     m_diversityStreamMap = streamMap;
     setDiversity(active);
@@ -4420,19 +4425,6 @@ void P1RadioConnection::selectCodec()
     emit p1CodecChanged();
 }
 
-// ---------------------------------------------------------------------------
-// setOcMatrix — Phase 3P-D Task 3
-//
-// Wires the RadioModel's OcMatrix to this connection so buildCodecContext()
-// can source ctx.ocByte from maskFor(currentBand, mox) at C&C compose time.
-// Called by RadioModel::connectToRadio() on the main thread before the
-// connection thread is started, so no synchronisation is needed.
-// ---------------------------------------------------------------------------
-void P1RadioConnection::setOcMatrix(const OcMatrix* matrix)
-{
-    m_ocMatrix = matrix;
-}
-
 void P1RadioConnection::setCalibrationController(const CalibrationController* cal)
 {
     m_calController = cal;
@@ -4603,8 +4595,7 @@ void P1RadioConnection::printComposeLog(const ComposeLog& log)
     }
     if (log.ocByte) {
         const OcByteLogLine& l = *log.ocByte;
-        qDebug("HL2 ocByte=0x%02X band=%d mox=%d (matrix=%p)",
-               l.ocByte, l.bandIdx, int(l.mox), l.matrix);
+        qDebug("HL2 ocByte=0x%02X band=%d mox=%d", l.ocByte, l.bandIdx, int(l.mox));
         if (l.ioBoard) {
             emit l.ioBoard->currentOcByteChanged(quint8(l.ocByte), l.bandIdx, l.mox);
         }
@@ -4632,7 +4623,9 @@ CodecContext P1RadioConnection::buildCodecContext() const
     ctx.txDrive        = wireTxDrive();
     ctx.paEnabled      = m_paEnabled;
     ctx.trxRelay       = m_trxRelay;
-    ctx.txPaDisabled   = m_paDisabled;  // "Disable HF PA" (setPaDisabled)
+    ctx.txPaDisabled   = radioPaDisabled();  // "Disable HF PA" or a transverter
+    ctx.xvtrEnable      = m_transverterTx.relay;
+    ctx.txOnTransverter = m_transverterTx.onTransverter;
     ctx.p1MicBoost     = m_micBoost;
     ctx.p1LineIn       = m_lineIn;
     ctx.p1MicTipRing   = m_micTipRing;
@@ -4651,51 +4644,10 @@ CodecContext P1RadioConnection::buildCodecContext() const
     // Level Cal: the Alex attenuator (bank 0 C3 bits 0-1).
     ctx.alexAttenBits  = (m_alex20dB ? 0x2 : 0) | (m_alex10dB ? 0x1 : 0);
 
-    // Source OC byte from OcMatrix per current band + MOX state.  Falls
-    // through to legacy m_ocOutput when matrix is unset (e.g. tests that
-    // construct P1RadioConnection without a RadioModel).  Default state is
-    // byte-identical: empty matrix → maskFor()==0 == m_ocOutput==0.
-    // Phase 3P-D Task 3 — From Thetis HPSDR/Penny.cs:117-132 [@501e3f5]
-    // setBandABitMask — OC mask derived per-band at transmit time.
-    //
-    // Unkeyed the band is RX1's, as in Thetis (lo_band = the band of
-    // VFOAFreq):
-    //   From mi0bot-Thetis console.cs:14986-14988 [@c26a8a4]
-    //     Band lo_band = BandByFreq(XVTRForm.TranslateFreq(VFOAFreq), rx1_xvtr_index, current_region);
-    //     Band lo_bandb = BandByFreq(XVTRForm.TranslateFreq(VFOBFreq), rx2_xvtr_index, current_region);
-    //     int bits = Penny.getPenny().ExtCtrlEnable(lo_band, lo_bandb, _mox, value, _tuning, SetupForm.TestIMD, chkExternalPA.Checked); // MW0LGE_21j
-    // and RX1 is the stand-in slot, not slot 0 (Phase 3F section 16.3.2,
-    // setLiveReceiverSlots). On the HL2 this byte drives the N2ADR filter
-    // board, so reading slot 0 after slice A was closed left the board on
-    // A's band.
-    //
-    // Keyed it is the TRANSMITTING slice's band (plan Task 14). See
-    // ocBandFrequencyHz for the Penny.cs rule. Unkeyed on the HL2 it is the
-    // band of the highest-frequency slice counted on the input (shared-input
-    // filters, ruling (c), mi0bot's receive arm), also in ocBandFrequencyHz,
-    // with the N2ADR broadcast-band high-pass (bit 6) cleared when a counted
-    // slice's own receive pins lack it (JJ's ruling of 2026-09-30,
-    // SharedInputLowPass::hl2ReceivePins, the one RadioModel names in the
-    // low-pass reason).
-    if (m_ocMatrix) {
-        const Band currentBand = BandDefaults::outputPinBandFromFrequency(double(ocBandFrequencyHz()));
-        // Keyed, each TX pin is masked by its TX pin action against MOX,
-        // TUNE and two-tone (OcMatrix::maskFor, Penny.cs UpdateExtCtrl):
-        //   From Thetis console.cs:29106 [v2.10.3.15]
-        //   From Thetis-Enhanced (EU2AV) console.cs:29162 [@567a7ec]
-        //     int bits = Penny.getPenny().UpdateExtCtrl(lo_band, lo_bandb, _mox, _tuning, SetupForm.TestIMD, chkExternalPA.Checked); //MW0LGE_21j
-        ctx.ocByte = m_ocMatrix->maskFor(currentBand, m_mox, ocTune(), ocTwoTone());
-        if (!m_mox && m_hardwareProfile.model == HPSDRModel::HERMESLITE
-            && m_countedSlotsAdc0 != 0) {
-            const SharedInputLowPass::Hl2ReceivePins rx =
-                SharedInputLowPass::hl2ReceivePins(*m_ocMatrix, countedCandidates());
-            if (rx.best >= 0) {
-                ctx.ocByte = rx.pins;
-            }
-        }
-    } else {
-        ctx.ocByte = m_ocOutput;
-    }
+    // The band outputs, by MOX as Thetis's UpdateExtCtrl picks them
+    // (Penny.cs:174-177 [v2.10.3.15]). RadioModel chose the bands and applied
+    // the TX pin actions (RadioModel::bandOutputsNow).
+    ctx.ocByte = bandOutputsByte(m_mox);
 
     // The Anvelina PRO3 DX open collector outputs, their own byte
     // (prn->oc_output_extras), which only P1CodecAnvelinaPro3's bank 17
@@ -4705,11 +4657,9 @@ CodecContext P1RadioConnection::buildCodecContext() const
     ctx.ocExtrasByte = ocExtrasByte();
     // Set to follow the band, it is the band's DX ticks by the same rule as
     // ctx.ocByte instead of the hand switches.
-    if (m_ocMatrix && m_hardwareProfile.model == HPSDRModel::ANVELINAPRO3
-        && m_ocMatrix->dxFollowsBand()) {
-        ctx.ocExtrasByte = m_ocMatrix->dxMaskFor(
-            BandDefaults::outputPinBandFromFrequency(double(ocBandFrequencyHz())),
-            m_mox, ocTune(), ocTwoTone());
+    const BandOutputs outputs = bandOutputs();
+    if (outputs.dxFollowsBand && m_hardwareProfile.model == HPSDRModel::ANVELINAPRO3) {
+        ctx.ocExtrasByte = m_mox ? outputs.dxTx : outputs.dxRx;
     }
 
     // The HL2 has no Alex board (hasAlexFilters=false, m_caps->hasAlex=
@@ -4743,8 +4693,12 @@ CodecContext P1RadioConnection::buildCodecContext() const
     // slices' pins never sends 0x00: RadioModel::republishAlexAdcSlices
     // hands the chain over filtered, and the pins above follow the highest
     // slice, mi0bot's way, with bit 6 cleared where a slice needs it off.
+    //
+    // A transverter's receive pins switch the transverter, not the filter
+    // board, so no filter decision takes them away.
     static constexpr int kAlexBypassSentinel = 0x20;  // AlexRxBpf.hpfBitsAdc0 bypass encoding
     if (!m_mox && m_caps && m_caps->hasIoBoardHl2
+        && !(m_bandOutputs.rxBand >= 0 && isTransverterBand(Band(m_bandOutputs.rxBand)))
         && m_alexRxHpfOverride == kAlexBypassSentinel) {
         ctx.ocByte = 0x00;
     }
@@ -4792,7 +4746,7 @@ CodecContext P1RadioConnection::buildCodecContext() const
     }
 
     if (ctx.ocByte != m_lastOcByteLogged) {
-        const int bandIdx = int(BandDefaults::outputPinBandFromFrequency(double(ocBandFrequencyHz())));
+        const int bandIdx = bandOutputsBand(m_mox);
         // Kept with the emit beside it, both after the frame lock, as the
         // TX edge above is.
         if (m_pendingOcByteLog) {
@@ -4804,7 +4758,6 @@ CodecContext P1RadioConnection::buildCodecContext() const
         line.ocByte = int(ctx.ocByte);
         line.bandIdx = bandIdx;
         line.mox = m_mox;
-        line.matrix = static_cast<const void*>(m_ocMatrix);
         line.ioBoard = m_ioBoard;
         m_pendingOcByteLog = line;
         m_lastOcByteLogged = ctx.ocByte;
@@ -5347,6 +5300,8 @@ int P1RadioConnection::serviceEp2Send(qint64 nowNs, Ep2FrameSink sink, void* ctx
         // frame lock released; with them the other compose diagnostics
         // (ComposeLog, 2026-10-15).
         ComposeLog composeLog;
+        quint64 routeSentToken = 0;
+        quint64 cwStepSentToken = 0;
         {
             // One frame under the lock; the send below is outside it.
             std::unique_lock<std::timed_mutex> senderLock;
@@ -5378,6 +5333,8 @@ int P1RadioConnection::serviceEp2Send(qint64 nowNs, Ep2FrameSink sink, void* ctx
             composeCommandFrame(frame, pending - 1);
             ++m_ep2PacketsSent;
             takeComposeLog(composeLog);
+            routeSentToken = std::exchange(m_routeSentToken, 0);
+            cwStepSentToken = std::exchange(m_cwStepSentToken, 0);
         }
 #ifdef NEREUS_BUILD_TESTS
         Ep2SendTrace* trace = onSenderThread ? m_ep2Trace.load(std::memory_order_acquire)
@@ -5385,6 +5342,12 @@ int P1RadioConnection::serviceEp2Send(qint64 nowNs, Ep2FrameSink sink, void* ctx
         const qint64 sendFromNs = trace != nullptr ? ep2SteadyNowNs() : 0;
 #endif
         sink(ctx, frame, kEp2FrameBytes);
+        if (routeSentToken != 0) {
+            emit transmitRouteSent(routeSentToken);
+        }
+        if (cwStepSentToken != 0) {
+            emit cwKeyerStepSent(cwStepSentToken);
+        }
 #ifdef NEREUS_BUILD_TESTS
         if (trace != nullptr) {
             const int i = trace->count.load(std::memory_order_relaxed);
@@ -5949,6 +5912,7 @@ void P1RadioConnection::composeSubframe(quint8 out[5], int maxBank)
         return;
     }
     composeBank(m_ccRoundRobinIdx, out);
+    noteBankSent(m_ccRoundRobinIdx);
     m_ccRoundRobinIdx++;
     if (m_ccRoundRobinIdx > maxBank) { m_ccRoundRobinIdx = 0; }
 }
@@ -6080,7 +6044,11 @@ void P1RadioConnection::ioBoardPollTick()
     switch (m_ioBoard->currentStep()) {
         case 3:
         case 6: // Secondary receive selection
-            if (m_ioAerialMode != m_ioWrittenAerialMode) {
+            // NereusSDR divergence: mi0bot writes it whenever it changed. This
+            // step comes up to nine polls after the change, so a key could have
+            // begun; the write then waits, like the receive relays.
+            if (m_ioAerialMode != m_ioWrittenAerialMode && !m_mox
+                && !(m_statusPttKnown && m_statusPttLevel)) {
                 if (write(Reg::REG_RF_INPUTS, m_ioAerialMode)) {
                     m_ioWrittenAerialMode = m_ioAerialMode;
                 }
@@ -6176,6 +6144,12 @@ void P1RadioConnection::sendCommandFrame()
 
     QByteArray pkt(reinterpret_cast<const char*>(frame), kEp2FrameBytes);
     m_socket->writeDatagram(pkt, m_radioInfo.address, m_radioInfo.port);
+    if (const quint64 token = std::exchange(m_routeSentToken, 0); token != 0) {
+        emit transmitRouteSent(token);
+    }
+    if (const quint64 token = std::exchange(m_cwStepSentToken, 0); token != 0) {
+        emit cwKeyerStepSent(token);
+    }
 
     // Phase 3P-E Task 3: record ep2 egress bytes for bandwidth monitor.
     // Source: mi0bot bandwidth_monitor.c:80-84 bandwidth_monitor_out() [@c26a8a4]
@@ -6221,7 +6195,29 @@ void P1RadioConnection::composeCommandFrame(quint8* frame, int followingPackets)
     // fire on the following frame (same pattern as bank 0 vs bank 10).
     // Source: deskhpsdr/src/old_protocol.c:2909-2910 [@120188f].
     // Source: Thetis ChannelMaster/networkproto1.c:597 [v2.10.3.13].
-    if (m_forceBank0Next) {
+    // Transverters: a CW key's step repeats its bank in every other frame
+    // (reportCwKeyerStep).
+    if (m_cwStepFrames > 0 && (m_cwStepFrames-- & 1) == 0) {
+        (m_cwStepBank == 0 ? m_forceBank0Next : m_forceBank13Next) = true;
+    }
+    // Transverters: banks 10 and 16 take this whole frame, ahead of all of
+    // these (setTransverterTx). The flags wait one frame; the MOX bit does
+    // not, as every bank's C0 carries it.
+    // Ahead of those too, unless keyed by the host: a CW enable that went
+    // off with a transverter in use or arriving (m_keyerOffFirst).
+    const bool keyerOffFirst = m_keyerOffFirst && m_forceBank13Next && !m_mox;
+    const bool transverterBanks = m_forceTransverterBanksNext && !keyerOffFirst;
+    if (keyerOffFirst) {
+        m_forceBank13Next = false;
+    } else {
+        m_forceTransverterBanksNext = false;
+    }
+    if (!m_forceBank13Next) {
+        m_keyerOffFirst = false;
+    }
+    if (transverterBanks || keyerOffFirst) {
+        // The rotation and every waiting flag stay as they are.
+    } else if (m_forceBank0Next) {
         m_ccRoundRobinIdx = 0;
         m_forceBank0Next  = false;
     } else if (m_forceBank10Next) {
@@ -6257,14 +6253,28 @@ void P1RadioConnection::composeCommandFrame(quint8* frame, int followingPackets)
     // Subframe 0: current bank
     frame[8] = 0x7F; frame[9] = 0x7F; frame[10] = 0x7F;
     quint8 cc0[5] = {};
-    composeSubframe(cc0, maxBank);
+    if (transverterBanks) {
+        // Not composeSubframe: an HL2 I2C transaction must not take it.
+        composeBank(10, cc0);
+        noteBankSent(10);
+    } else if (keyerOffFirst) {
+        composeBank(13, cc0);
+        noteBankSent(13);
+    } else {
+        composeSubframe(cc0, maxBank);
+    }
     frame[11] = cc0[0]; frame[12] = cc0[1]; frame[13] = cc0[2];
     frame[14] = cc0[3]; frame[15] = cc0[4];
 
     // Subframe 1: next bank
     frame[520] = 0x7F; frame[521] = 0x7F; frame[522] = 0x7F;
     quint8 cc1[5] = {};
-    composeSubframe(cc1, maxBank);
+    if (transverterBanks) {
+        composeBank(16, cc1);
+        noteBankSent(16);
+    } else {
+        composeSubframe(cc1, maxBank);
+    }
     frame[523] = cc1[0]; frame[524] = cc1[1]; frame[525] = cc1[2];
     frame[526] = cc1[3]; frame[527] = cc1[4];
 
@@ -6983,10 +6993,11 @@ void P1RadioConnection::composeCcForBankLegacy(int bankIdx, quint8 out[5]) const
         // From Thetis ChannelMaster/networkproto1.c:581 [v2.10.3.13]
         //   C2 = ((prn->mic.mic_boost & 1) | ((prn->mic.line_in & 1) << 1) | ... | 0b01000000) & 0x7f;
         out[2] = static_cast<quint8>((m_micBoost ? 0x01 : 0x00) | (m_lineIn ? 0x02 : 0x00) | 0x40); // 3M-1b G.1+G.2
-        // Bit 7 is also Thetis's DisablePA bit ("Disable HF PA",
+        // Bit 7 is also Thetis's DisablePA bit ("Disable HF PA" or a
+        // transverter that leaves the PA off, radioPaDisabled;
         // networkproto1.c:586 [v2.10.3.15]: ((prn->tx[0].pa & 1) << 7)).
         out[3] = effectiveAlexHpfBits()
-               | ((!m_trxRelay || m_paDisabled) ? 0x80 : 0x00); // 3M-1a E.4
+               | ((!m_trxRelay || radioPaDisabled()) ? 0x80 : 0x00); // 3M-1a E.4
         // C4 is the Alex0 low-pass word: transmit selection while keyed,
         // receive selection while not (networkproto1.c:587-590 +
         // netInterface.c:705-717 [v2.10.3.15]).
@@ -7055,7 +7066,8 @@ void P1RadioConnection::composeCcForBankLegacy(int bankIdx, quint8 out[5]) const
 
     case 16: // BPF2 (networkproto1.c:657-665)
         out[0] = C0base | 0x24;
-        out[1] = 0; out[2] = 0; out[3] = 0; out[4] = 0;
+        // C2 bit 0: the transverter relay (networkproto1.c:662).
+        out[1] = 0; out[2] = m_transverterTx.relay ? 0x01 : 0x00; out[3] = 0; out[4] = 0;
         return;
 
     case 17: // AnvelinaPro3 extra OC (networkproto1.c:668-673)
@@ -7146,8 +7158,7 @@ void P1RadioConnection::composeBank(int bankIdx, quint8 out[5]) const
 void P1RadioConnection::publishBank0BandOutputs(const quint8 bank0[5]) const
 {
     publishBandOutputs(static_cast<quint8>(bank0[2] >> 1),
-                       int(BandDefaults::outputPinBandFromFrequency(double(ocBandFrequencyHz()))),
-                       m_mox);
+                       bandOutputsBand(m_mox), m_mox);
 }
 
 // ---------------------------------------------------------------------------

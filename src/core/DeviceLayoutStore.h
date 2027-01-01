@@ -34,12 +34,19 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): a slice's transverter and IF. J.J.
+//               Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): forgetSliceBand, for a removed
+//               one. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22: forgetSliceSetting, one setting out of every saved slice.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-09-25: original implementation for NereusSDR by J.J. Boyd
 //               (KG4VCF), iPhone app plan Task 73 (R-IOS-02), with
 //               AI-assisted implementation via Anthropic Claude Code.
 // =================================================================
 
 #include "core/WdspTypes.h"
+#include "models/Band.h"
 
 #include <QByteArray>
 #include <QList>
@@ -58,6 +65,11 @@ struct SavedSlice {
     DSPMode dspMode {DSPMode::USB};
     /// The slice's own settings, relative ("Slice/<rest>", "radio/<rest>").
     QMap<QString, QString> settings;
+    /// The transverter it was on (-1: none), and what the radio was tuned to
+    /// there: where it comes back when that transverter is off or gone.
+    /// Stored only on one.
+    int transverterSlot {-1};
+    double ifFrequencyHz {0.0};
 };
 
 class DeviceLayoutStore final {
@@ -90,6 +102,19 @@ public:
     /// Clears slice `sliceId`'s own settings, then writes `copy` to them.
     static void writeSliceSettings(AppSettings& settings, const QString& mac, int sliceId,
                                    const QMap<QString, QString>& copy);
+
+    /// Removes one setting from every device's saved slices for this radio.
+    static void forgetSliceSetting(AppSettings& settings, const QString& mac,
+                                   const QString& relativeKey);
+    /// Removes everything remembered for `band` from every device's saved
+    /// slices for this radio.
+    static void forgetSliceBand(AppSettings& settings, const QString& mac, Band band);
+    /// The same for one slice's settings, named as SavedSlice::settings names
+    /// them. True when it removed something.
+    static bool forgetBandIn(QMap<QString, QString>& settings, Band band);
+    /// "Slice3/Band20m/RxJack" as SavedSlice::settings names it, for any slice:
+    /// "Slice/Band20m/RxJack".
+    static QString relativeKey(const QString& sliceKey);
 
     /// The AppSettings key (under hardware/<mac>/) a device's record lives
     /// at, for tests and the provenance of what is stored.

@@ -1,5 +1,9 @@
 // NereusSDR for iOS: the Pan 1 sheet: the band grid, its band stack, a slice or a notch added here, and the extended view
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+//
+// Modification history (NereusSDR):
+// 2026-12-23: Transverters (VHF0-VHF13): the extended view's reason on one.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import NereusBand
 import NereusMirror
@@ -120,10 +124,10 @@ struct PanSheet: View {
                 .frame(width: 88)
                 .accessibilityLabel("Extended view")
                 .accessibilityValue(model.extendedViewOn ? "On" : "Off")
-                .accessibilityHint(model.extendedViewAvailable ? "" : CatalogFeed.needsNewerCoreText)
+                .accessibilityHint(model.extendedViewNote ?? "")
             }
-            if !model.extendedViewAvailable {
-                SheetNote("Extended view: \(CatalogFeed.needsNewerCoreText)")
+            if let note = model.extendedViewNote {
+                SheetNote(note)
             }
         }
         .padding(.vertical, 6)

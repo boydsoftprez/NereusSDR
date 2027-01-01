@@ -69,6 +69,9 @@
 //   2026-12-21: Receive plugins phase 2: rxPluginsVersion, for a peer that
 //               declared rxPlugins. Brian Sutton (W4KZO), AI-assisted via
 //               Anthropic Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): transvertersVersion, for a peer that
+//               declared transverters. J.J. Boyd (KG4VCF), AI-assisted via
+//               Claude Code.
 //   2026-12-07: Zero beat: zeroBeatVersion, for a peer that declared zeroBeat.
 //               Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
 //   2026-11-15: Recording plan Task 5: recordingsVersion, for a peer that declared recordings.
@@ -1073,6 +1076,13 @@ struct StationCapabilities {
     /// before coreBuildInfo, only to a peer at minor 11 whose hello declared
     /// `hamdv` 1.
     int stationHamdvVersion = 0;
+    /// Transverters: 1 means the Core has transverter bands (Band 28..41) and
+    /// sends this peer its table, each slice's transverter and the longer
+    /// per-band lists, and takes the transverter.* verbs. Sent after
+    /// manualRadioModel and before coreBuildInfo, only to a peer at minor 11
+    /// whose hello declared `transverters` 1. 0 (absent): the peer reads the
+    /// lists as they were (BandLinkFit.h).
+    int transvertersVersion = 0;
     /// Band stack plan Task 4: 1 means the Core mirrors its band stack document
     /// as the read-only `bandStack` object and takes the bandStack.* verbs. Sent
     /// after nnrLoadWarningVersion and before coreBuildInfo, only to a peer at

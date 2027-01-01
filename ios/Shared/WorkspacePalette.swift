@@ -1,5 +1,8 @@
 // NereusSDR for iOS: the desktop's workspace tokens, the one place the app's chrome colors are written
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-12-23: Transverters (VHF0-VHF13): badgeWarnBg, a transverter's
+//   tag on the flag. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import SwiftUI
 
@@ -40,6 +43,7 @@ enum WorkspacePalette {
     static let amberBg = rgb(0x33280F) // kAmberBg, WorkspacePalette.h:263; From Longpath src/gui/StyleConstants.h:297 [@551576e3]
     static let amberText = rgb(0xD8A55F) // kAmberText, WorkspacePalette.h:264; From Longpath src/gui/StyleConstants.h:298 [@551576e3]
     static let amberBorder = rgb(0x6B5426) // kAmberBorder, WorkspacePalette.h:271; From Longpath src/gui/StyleConstants.h:305 [@551576e3]
+    static let badgeWarnBg = rgb(0x372C1D) // kBadgeWarnBg, WorkspacePalette.h:317; From Longpath src/gui/StyleConstants.h:353 [@551576e3]
     static let dspToggleBorder = rgb(0x33684C) // kDspToggleBorder, WorkspacePalette.h:412; From Longpath src/gui/StyleConstants.h:887 [@551576e3]
     static let badgeTxBg = rgb(0x3F2224) // kBadgeTxBg, WorkspacePalette.h:318; From Longpath src/gui/StyleConstants.h:354 [@551576e3]
     static let txRed = rgb(0xC25A5C) // kTxRed, WorkspacePalette.h:324; From Longpath src/gui/StyleConstants.h:359 [@551576e3]

@@ -16,6 +16,9 @@
 //   2026-12-25 - "Switch by hand" or "Follow the band" for the Anvelina's DX
 //                outputs. Idea by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): showTransverters,
+//                 and the Transverters sub-tab. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-04-17 — Initial placeholder stub. J.J. Boyd (KG4VCF).
 //   2026-04-20 — Refactored into parent QTabWidget hosting two sub-sub-tabs:
 //                HF (OcOutputsHfTab — full RX/TX matrix + actions + USB BCD
@@ -97,6 +100,7 @@ class RadioModel;
 class OcMatrix;
 class OcOutputsHfTab;
 class OcOutputsSwlTab;
+class OcOutputsTransvertersTab;
 struct RadioInfo;
 struct BoardCapabilities;
 
@@ -142,6 +146,8 @@ public:
     void setResetsPermitted(bool permitted, const QString& reason);
     void setPinActionsPermitted(bool permitted, const QString& reason);
     void setPennyExtCtrlPermitted(bool permitted, const QString& reason);
+    // Selects the Transverters subtab, if there is one.
+    void showTransverters();
     // The HF tab's "N2ADR Filter (HL2)" pointer, shown on an HL2 only
     // (HardwarePage passes caps.hasIoBoardHl2).
     void setN2adrHintVisible(bool visible);
@@ -230,6 +236,7 @@ private:
     QTabWidget*      m_subTabs{nullptr};
     OcOutputsHfTab*  m_hfTab{nullptr};
     OcOutputsSwlTab* m_swlTab{nullptr};
+    OcOutputsTransvertersTab* m_transvertersTab{nullptr};
     QWidget*         m_vhfTab{nullptr};     // placeholder for tab-count parity
 
     // ── User Dig Out (P1 full-parity §4.3) ─────────────────────────────────

@@ -9,6 +9,8 @@
 //   2026-12-12 — J.J. Boyd (KG4VCF), assisted by OpenAI Codex. Adapted
 //                 for local and paired Core use on Windows, macOS and
 //                 Linux. Restored the source notice and provenance.
+//   2026-12-22 — Transverters (VHF0-VHF13): they have no code. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 //=================================================================
 // UsbBCDCable.cs
@@ -38,6 +40,7 @@
 //    USA
 //
 
+#include "ExpiredAccessibleCells.h"
 #include "MultiDeviceHarness.h"
 #include "core/OcMatrix.h"
 #include "core/accessories/UsbBcdOutput.h"
@@ -119,6 +122,10 @@ private slots:
         for (const Band band : {Band::Band60m, Band::Band2m, Band::GEN, Band::WWV, Band::XVTR, Band::Band49m}) {
             QCOMPARE(UsbBcdOutput::bandCode(band), quint8(0));
         }
+        // The table has no code for a transverter.
+        for (int slot = 0; slot < kTransverterCount; ++slot) {
+            QCOMPARE(UsbBcdOutput::bandCode(bandForTransverterSlot(slot)), quint8(0));
+        }
     }
 
     void controlsRequireExactlyOneProvider()
@@ -141,6 +148,55 @@ private slots:
         QCOMPARE(radio.findChildren<UsbBcdOutput*>().size(), 1);
         QCOMPARE(probe.scans, 0);
         QCOMPARE(probe.attempts, 0);
+    }
+
+    // 2026-12-24: keying with Setup open crashed. The lists were filled again
+    // on every key and unkey, and with accessibility on their old cells were
+    // already gone.
+    void listsSurviveKeyingWithAccessibilityOn()
+    {
+        ExpiredAccessibleCells::ActiveScope accessibility;
+        RadioModel radio(RadioModel::Role::Remote);
+        QVERIFY(radio.addSliceWithStationId(0) >= 0);
+        radio.setStationConnectionState(ConnectionState::Connected);
+        Probe p;
+        UsbBcdOutput output(&radio, std::make_unique<FakeFtdi>(p));
+        output.setSession(kFirstStation, false);
+        QVERIFY(output.configure(false, {true, {}, 0}));
+        OcMatrix matrix;
+        OcOutputsHfTab tab(&radio, &matrix);
+        auto* const source = tab.findChild<QComboBox*>("usbBcdSource");
+        auto* const adapter = tab.findChild<QComboBox*>("usbBcdSerial");
+        QVERIFY(source && adapter);
+        QCOMPARE(source->count(), 2);
+        QCOMPARE(adapter->count(), 3);
+
+        QVERIFY(ExpiredAccessibleCells::expire(source->view()) > 0);
+        QVERIFY(ExpiredAccessibleCells::expire(adapter->view()) > 0);
+        QSignalSpy changed(&output, &UsbBcdOutput::changed);
+        QSignalSpy sourceRows(source->model(), &QAbstractItemModel::rowsRemoved);
+        QSignalSpy adapterRows(adapter->model(), &QAbstractItemModel::rowsRemoved);
+        for (const bool keyed : {true, false}) {
+            QVERIFY(radio.applyMirroredValue("transmitting", keyed).isEmpty());
+            QCOMPARE(source->isEnabled(), !keyed);
+        }
+        QVERIFY(changed.count() >= 2);
+        // Same lists, so nothing was filled again.
+        QCOMPARE(sourceRows.count(), 0);
+        QCOMPARE(adapterRows.count(), 0);
+
+        // New rows are.
+        QVERIFY(radio.addSliceWithStationId(2) >= 0);
+        QCOMPARE(source->count(), 3);
+        QCOMPARE(source->currentData().toInt(), 0);
+        // An assistive client reads them.
+        QAccessibleInterface* const list = QAccessible::queryAccessibleInterface(source->view());
+        QVERIFY(list && list->childCount() == 3 && list->child(2));
+        QCOMPARE(list->child(2)->text(QAccessible::Name), source->itemText(2));
+
+        QVERIFY(ExpiredAccessibleCells::expire(source->view()) > 0);
+        radio.removeSliceWithStationId(2);
+        QCOMPARE(source->count(), 2);
     }
 
     void receiverSelectionAndOnAirHold()

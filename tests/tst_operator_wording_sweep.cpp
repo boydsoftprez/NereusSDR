@@ -23,6 +23,10 @@
 // 2026-10-26: CW transmit, CW keys now, so "CW transmit is not available on
 // this Core" is no longer shown by BandPlanGuard or TxApplet. J.J. Boyd
 // (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-22: a transverter's range refusal. J.J. Boyd (KG4VCF), AI-assisted
+// via Claude Code.
+// 2026-12-22: the 2 m transmit refusal, and a key while the last is being
+// released. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-10-26: CW transmit, the CWX applet and the CWX refusal words read in
 // user words. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-10-26: CW transmit, the CW page, the DSP > CW transmit groups and the
@@ -1257,7 +1261,8 @@ private slots:
               "DRM transmit is not available on this Core",
               "Transmit would be on %1 while another slice you have open is on %2, and Setup "
               "is set to prevent transmitting on a different band.",
-              "This radio does not transmit above 61.44 MHz."}},
+              "Outside %1's range",
+              "Above 61.44 MHz this radio transmits only through a transverter."}},
             {"src/gui/applets/TxApplet.cpp", true,
              {"coming in Phase"},
              {"FM transmit is not available on this Core",
@@ -1499,7 +1504,8 @@ private slots:
             {"src/gui/setup/hardware/OcOutputsHfTab.cpp",
              {"OC pin %1: shows the last OC byte sent to the radio"}},
             {"src/models/RadioModel.cpp",
-             {"Band %1 ignored: the slice is locked. Unlock it to change bands."}},
+             {"Band %1 ignored: the slice is locked. Unlock it to change bands.",
+              "The radio is still being set for this band. Try again."}},
             {"src/core/P1RadioConnection.cpp",
              {"No response from radio within %1 ms. Check the IP address, radio power and "
               "network.",

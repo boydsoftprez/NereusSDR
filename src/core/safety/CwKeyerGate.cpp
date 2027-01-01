@@ -12,6 +12,12 @@
 //   2026-12-27: the keyer waits for the new band's drive after a band change
 //               under a key. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //               Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): the keyer waits until the radio
+//               has been sent the transmit band. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
+//   2026-12-23: Transverters (VHF0-VHF13): the pins refuse only on a radio
+//               that cannot wait for them. J.J. Boyd (KG4VCF), AI-assisted
+//               via Claude Code.
 // =================================================================
 
 #include "core/safety/CwKeyerGate.h"
@@ -84,6 +90,13 @@ CwKeyerGateResult evaluateCwKeyerGate(const CwKeyerGateInputs& in)
             return refused(TxRefusal{in.bandPlan.refusalCode, in.bandPlan.reason, QByteArray()});
         }
         return refused(TxRefusals::bandPlan(in.bandPlan.reason));
+    }
+    // JJ's decision (2026-12-22): the radio's keyer sends before the app can
+    // switch the pins, so RF would reach a transverter still in receive. The
+    // other radios wait for the pins (MoxController's CwKeyerStep).
+    if (in.transmitPinsSwitch) {
+        return refused(withCode(TxRefusals::kNotReady,
+                                QString::fromLatin1(kCwGateTransmitPinsText)));
     }
     if (in.bandChangePending) {
         return refused(withCode(TxRefusals::kNotReady,

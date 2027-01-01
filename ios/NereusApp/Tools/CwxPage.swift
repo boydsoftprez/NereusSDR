@@ -4,6 +4,8 @@
 // Modification history (NereusSDR):
 // 2026-10-26: CW transmit, the CWX page (R-CW-50). J.J. Boyd (KG4VCF),
 //   AI-assisted via Claude Code.
+// 2026-12-23: Transverters (VHF0-VHF13): the reason on a receive-only
+//   transverter. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import NereusLink
 import SwiftUI
@@ -51,7 +53,7 @@ struct CwxPage: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 9)
-                if let reason = model.reason {
+                if let reason = model.blockedReason {
                     SpotHubPage.Line()
                     ToolPageParts.Reason(text: reason, identifier: "cwx.reason")
                 }

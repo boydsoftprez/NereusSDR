@@ -9,6 +9,8 @@
 // Modification history (NereusSDR):
 //   2026-12-25: PA gain calibration: its refusals and TUNE for its device.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-23 - Transverters (VHF0-VHF13): the tuner does not tune on one.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-09-25: original implementation for NereusSDR by J.J. Boyd
 //               (KG4VCF), iPhone app plan Task 35 (R-IOS-13), with
 //               AI-assisted implementation via Anthropic Claude Code.
@@ -1162,6 +1164,10 @@ RemoteKeying::Result RemoteKeying::tunerTune(const Command& command)
     }
     if (m_model->isTgxlAutotuneInProgress() || m_model->isTune()) {
         return refusedPlain(QString::fromLatin1(kTunerTuning));
+    }
+    // Before the gate, which would take transmit for the device.
+    if (const QString off = m_model->tunerTransverterReason(); !off.isEmpty()) {
+        return refusedPlain(off);
     }
     MoxController* mox = m_model->moxController();
     KeyerIdentity keyer;

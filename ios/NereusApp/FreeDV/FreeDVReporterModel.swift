@@ -1,5 +1,8 @@
 // NereusSDR for iOS: FreeDV Reporter as the Core runs it: its stations, tints, filters, status message and requests
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-12-23: Transverters (VHF0-VHF13): no filter button for a transverter whose name
+//   is a number. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Combine
 import Foundation
@@ -353,10 +356,10 @@ final class FreeDVReporterModel: ObservableObject {
     /// The band buttons: the Core's band grid's amateur bands, as `40m`.
     var bandButtons: [(id: Int, label: String)] {
         (catalogFeed.catalog?.bands ?? []).compactMap { band in
-            guard !band.label.isEmpty, band.label.allSatisfy(\.isNumber) else {
+            guard band.isInMetres else {
                 return nil
             }
-            return (band.id, band.label + "m")
+            return (band.id, band.name)
         }
     }
 

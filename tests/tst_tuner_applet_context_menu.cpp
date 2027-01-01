@@ -27,17 +27,23 @@
 // memory is offered (it copies the stored values into the bars and sends
 // nothing) and Open TGXL Advanced opens the Tuner Genius tab. J.J. Boyd
 // (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-23: Transverters (VHF0-VHF13): TUNE is off on one. J.J. Boyd
+// (KG4VCF), AI-assisted via Claude Code.
 
 #include <QtTest>
 #include <QMenu>
 #include <QAction>
 #include <QPushButton>
+#include <QScopeGuard>
 
 #include "gui/applets/TunerApplet.h"
 #include "core/TgxlConnection.h"
 #include "core/TuneMemoryStore.h"
+#include "core/UnbuiltFeatureList.h"
 #include "models/Band.h"
 #include "models/RadioModel.h"
+#include "models/SliceModel.h"
+#include "models/TransverterTable.h"
 #include "models/TunerModel.h"
 
 using namespace NereusSDR;
@@ -53,7 +59,67 @@ private slots:
     void remoteDisconnectMarksCachedTelemetryStale();
     void remoteConnectionActionNavigatesToPeripheralsAndLocalActionRemains();
     void nativeModeReportsDriveButtonCycle();
+    void tuneIsOffOnATransverter_data();
+    void tuneIsOffOnATransverter();
 };
+
+// TUNE says why it is off, whichever way the transverter transmits, and the
+// tuner's other buttons stay as they were.
+void TunerAppletContextMenuTest::tuneIsOffOnATransverter_data()
+{
+    QTest::addColumn<bool>("remote");
+    QTest::addColumn<int>("through");
+    QTest::newRow("local, XVTR output") << false << int(TransmitThrough::XvtrOutput);
+    QTest::newRow("local, ANT1") << false << int(TransmitThrough::AntennaOutput);
+    QTest::newRow("remote window") << true << int(TransmitThrough::XvtrOutput);
+}
+
+void TunerAppletContextMenuTest::tuneIsOffOnATransverter()
+{
+    QFETCH(bool, remote);
+    QFETCH(int, through);
+    UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+    const auto reset = qScopeGuard([] { UnbuiltFeatures::resetForTest(); });
+    const QString why = QStringLiteral("The tuner is not used on a transverter.");
+    RadioModel radio(remote ? RadioModel::Role::Remote : RadioModel::Role::Local);
+    if (remote) {
+        radio.addSliceWithStationId(0, QStringLiteral("pan0"));
+        radio.setActiveSlice(0);
+    } else {
+        radio.addSlice();
+    }
+    QVERIFY(!radio.slices().isEmpty());
+    SliceModel* const slice = radio.slices().constFirst();
+    Transverter t;
+    t.used = true;
+    t.enabled = true;
+    t.name = QStringLiteral("144H");
+    t.beginMhz = 144.0;
+    t.endMhz = 146.0;
+    t.loMhz = 116.0;
+    t.txThrough = static_cast<TransmitThrough>(through);
+    QVERIFY(radio.transverterTable().setSlot(0, t));
+    slice->setFrequency(14200000.0);
+    TgxlConnection connection;
+    TunerModel tuner;
+    tuner.bindConnection(&connection);
+    TunerApplet applet(&radio, &tuner);
+    applet.setTransmitPermitted(true);
+    QPushButton* const tune = applet.tuneButtonForTesting();
+    QVERIFY(tune->toolTip() != why);
+    const bool before = tune->isEnabled();
+    const bool ant = applet.antennaButtonForTesting(1)->isEnabled();
+
+    slice->setFrequency(144200000.0);
+    QTRY_COMPARE(tune->toolTip(), why);
+    QVERIFY(!tune->isEnabled());
+    QCOMPARE(tune->accessibleDescription(), why);
+    QCOMPARE(applet.antennaButtonForTesting(1)->isEnabled(), ant);
+
+    slice->setFrequency(14200000.0);
+    QTRY_VERIFY(tune->toolTip() != why);
+    QCOMPARE(tune->isEnabled(), before);
+}
 
 void TunerAppletContextMenuTest::nativeModeReportsDriveButtonCycle()
 {

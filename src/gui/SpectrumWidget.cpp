@@ -33,6 +33,20 @@
 //   2026-12-21 - J.J. Boyd (KG4VCF), assisted by OpenAI Codex. Adapted
 //                Joe Torrey's (WD5Y) per-row waterfall palette from
 //                a977d5341 (#915) to live and recalled rows.
+//   2026-12-24 - Auto spacing thins the frequency scale's labels where they
+//                would run together (144.10 and up is wider than 14.10).
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-23 - Transverters (VHF0-VHF13): the extended view can be held with
+//                a reason. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-23 - Transverters (VHF0-VHF13): band zoom shows
+//                a transverter's range. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22  J.J. Boyd / KG4VCF. The level scale and the grid lines stand
+//                 still: dbmToY() takes a level in dBm, rawToY() one read
+//                 from the pixels, which takes the offset. The noise floor,
+//                 peak marker, peak value and IMD numbers, the grid's noise
+//                 floor follow and the 3D floor take it too. AI-assisted via
+//                 Claude Code.
 //   2026-12-16: J.J. Boyd (KG4VCF) with OpenAI Codex. Honor hidden passband hit targets.
 //   2026-12-13 - roundtableInspectorSpot lines the inspector up by the width
 //                it is drawn at. Brian Sutton (W4KZO), AI-assisted via Claude
@@ -5155,12 +5169,12 @@ void SpectrumWidget::setDbmCalOffset(float db)
     }
     m_dbmCalOffset = db;
     scheduleSettingsSave();
-    markOverlayDirty();  // dBm scale strip labels shift
+    markOverlayDirty();  // the 3D scale's floor and the CPU path's overlays
     // 2026-05-22 calibration fix: ensure FFT vertex VBO re-runs so the
-    // updated m_dbmCalOffset reaches the rendered trace position, not just
-    // the axis labels.  FFT data delivery normally triggers update() on its
-    // own, but this guards against the case where the cal pushes before any
-    // FFT frame has arrived (e.g. controller attaches before connection).
+    // updated m_dbmCalOffset reaches the rendered trace position.  FFT data
+    // delivery normally triggers update() on its own, but this guards against
+    // the case where the cal pushes before any FFT frame has arrived (e.g.
+    // controller attaches before connection).
     update();
     announceDisplaySetting(QStringLiteral("DisplayCalOffset"));
 }
@@ -5183,7 +5197,7 @@ void SpectrumWidget::setStationCalOffsetDb(float db)
         return;
     }
     m_stationCalOffsetDb = db;
-    markOverlayDirty();  // dBm scale strip labels shift
+    markOverlayDirty();  // the 3D scale's floor and the CPU path's overlays
     // As setDbmCalOffset: the offset may arrive before any FFT frame.
     update();
 }
@@ -5742,7 +5756,9 @@ void SpectrumWidget::processNoiseFloor()
     // Thetis computes it only while not local_mox. NereusSDR: nor before a
     // frame with data has given the follower an estimate (it reads -200).
     if (!m_moxOverlay && !m_noiseFloor.fastAttack() && m_noiseFloor.seeded()) {
-        m_gridFollowNfDbm = m_noiseFloor.lerpAverage() + m_nfShiftDbm;
+        // The grid is in dBm, so the floor it follows is the floor as the
+        // trace shows it (Thetis's m_fLerpAverageRX1 holds the offset).
+        m_gridFollowNfDbm = m_noiseFloor.lerpAverage() + m_nfShiftDbm + fftTraceShiftDb();
         m_gridFollowNfGood = true;
     }
 }
@@ -5770,7 +5786,8 @@ void SpectrumWidget::processNoiseFloor()
 // regardless of render mode).
 void SpectrumWidget::updateDssScaleOverlayFreshness()
 {
-    if (!m_dbmScaleVisible
+    // The grid lines stand on the same scale, shown or not.
+    if ((!m_dbmScaleVisible && !m_gridEnabled)
             || m_spectrumRenderMode != SpectrumRenderMode::Mode3D) {
         return;
     }
@@ -6017,10 +6034,10 @@ void SpectrumWidget::setDispNormalize(bool on)
 {
     if (m_dispNormalize == on) { return; }
     m_dispNormalize = on;
-    // The shift is applied at render time inside dbmToY / dbmToYf
-    // (-10 * log10(binWidthHz)) so the entire spectrum trace, NF line,
-    // peak hold, peak blobs, dBm-scale labels, and grid lines all
-    // recompose to a 1-Hz reference bandwidth in lockstep.  The WDSP
+    // The shift is applied at render time inside rawToY / rawToYf
+    // (-10 * log10(binWidthHz)) so the spectrum trace, NF line, peak hold
+    // and peak blobs all recompose to a 1-Hz reference bandwidth in
+    // lockstep; the dBm scale and grid lines stand still.  The WDSP
     // SetDisplayNormOneHz path (Thetis specHPSDR.cs:325) would do the
     // same thing inside the analyzer; doing it at the rendering stage
     // keeps the FFT engine untouched and the toggle is reversible
@@ -6070,8 +6087,9 @@ void SpectrumWidget::setShowPeakValueOverlay(bool on)
                 const double leftHz   = m_centerHz - m_bandwidthHz / 2.0;
                 const double pxWidth  = (n > 1) ? m_bandwidthHz / (n - 1) : 0.0;
                 const double peakHz   = leftHz + peakPx * pxWidth;
+                // The level as the scale reads it.
                 m_peakTextCache = QStringLiteral("Peak: ")
-                    + QString::number(static_cast<double>(peakDbm), 'f', 1)
+                    + QString::number(static_cast<double>(peakDbm + fftTraceShiftDb()), 'f', 1)
                     + QStringLiteral(" dBm @ ")
                     + QString::number(peakHz / 1.0e6, 'f', 4)
                     + QStringLiteral(" MHz");
@@ -7793,8 +7811,8 @@ std::optional<SpectrumWidget::LocalReductionJob> SpectrumWidget::prepareLocalRed
     if (m_imdLocalSource != receiverId) { invalidateImdMeasurement(); }
     m_imdLocalSource = receiverId;
     m_localSpectrumSource = receiverId;
-    // A new FFT size is a new bin width: the 1 Hz normalization shift (grid and
-    // dBm scale) and the Hz/bin readout in the static overlay move with it.
+    // A new FFT size is a new bin width: the 1 Hz normalization shift and the
+    // Hz/bin readout in the static overlay move with it.
     if (m_fullLinearBins.size() != binsLinear.size()
         && (normalizeActive() || m_showBinWidth)) {
         markOverlayDirty();
@@ -8726,8 +8744,8 @@ void SpectrumWidget::drawGrid(QPainter& p, const QRect& specRect)
     // From Thetis display.cs:9653-9668 [v2.10.3.15]: a line every grid_step
     // dB.
     // MW0LGE [original inline comment from display.cs:9661]
-    // Our lines keep their own origin, one step above the bottom, so the
-    // picture at the default step is unchanged (forEachDbGridLine).
+    // Ours stand at whole multiples of the step, as the numbers beside them
+    // do (forEachDbGridLine).
     forEachDbGridLine([this, &p, &specRect](float dbm) {
         int y = dbmToY(dbm, specRect);
         p.drawLine(specRect.left(), y, specRect.right(), y);
@@ -8782,7 +8800,7 @@ void SpectrumWidget::drawGrid(QPainter& p, const QRect& specRect)
             }
         };
         const auto bandEdges = m_zoomPreset == ZoomPreset::Band
-            ? m_bandPlanMgr->bandViewEdgesHz(m_vfoHz) : std::nullopt;
+            ? m_bandPlanMgr->bandViewEdgesHz(m_vfoHz, m_transverterRangeHz) : std::nullopt;
         if (bandEdges) {
             drawEdge(bandEdges->first);
             drawEdge(bandEdges->second);
@@ -8902,7 +8920,7 @@ void SpectrumWidget::drawSpectrum(QPainter& p, const QRect& specRect)
     points.resize(n);
     for (int j = 0; j < n; ++j) {
         const float x = specRect.left() + static_cast<float>(j) * xStep;
-        const float y = dbmToYf(m_renderedPixels[j], specRect);
+        const float y = rawToYf(m_renderedPixels[j], specRect);
         points[j] = QPointF(x, y);
     }
 
@@ -8941,7 +8959,7 @@ void SpectrumWidget::drawSpectrum(QPainter& p, const QRect& specRect)
         peakPoints.resize(n);
         for (int j = 0; j < n; ++j) {
             const float x = specRect.left() + static_cast<float>(j) * xStep;
-            const float y = dbmToYf(m_pxPeakHold[j], specRect);
+            const float y = rawToYf(m_pxPeakHold[j], specRect);
             peakPoints[j] = QPointF(x, y);
         }
         QColor peakCol = m_fillColor;
@@ -9026,12 +9044,11 @@ void SpectrumWidget::paintActivePeakHoldTrace(QPainter& p, const QRect& specRect
     peakPoints.resize(n);
     for (int j = 0; j < n; ++j) {
         const float x = specRect.left() + static_cast<float>(j) * xStep;
-        float peakDbm = m_activePeakHold.peak(j);
+        const float peak = m_activePeakHold.peak(j);
         // Clamp -inf to display bottom so the fill path closes cleanly.
-        if (!std::isfinite(peakDbm)) {
-            peakDbm = m_refLevel - m_dynamicRange;
-        }
-        const float y = dbmToYf(peakDbm, specRect);
+        const float y = std::isfinite(peak)
+            ? rawToYf(peak, specRect)
+            : dbmToYf(levelScaleBottomDbm(), specRect);
         peakPoints[j] = QPointF(x, y);
     }
 
@@ -9045,7 +9062,7 @@ void SpectrumWidget::paintActivePeakHoldTrace(QPainter& p, const QRect& specRect
         }
         for (int j = n - 1; j >= 0; --j) {
             const float x = specRect.left() + static_cast<float>(j) * xStep;
-            const float y = dbmToYf(m_renderedPixels[j], specRect);
+            const float y = rawToYf(m_renderedPixels[j], specRect);
             fillPath.lineTo(QPointF(x, y));
         }
         fillPath.closeSubpath();
@@ -9112,7 +9129,7 @@ void SpectrumWidget::paintPeakBlobs(QPainter& p, const QRect& specRect)
 
         // dBm value -> pixel Y.
         // From Thetis Display.cs:5507 [v2.10.3.13] -- position at the peak dBm.
-        const int y = dbmToY(blob.max_dBm, specRect);
+        const int y = rawToY(blob.max_dBm, specRect);
 
         // Draw ellipse — From Thetis display.cs:5507 [v2.10.3.13]
         //   _d2dRenderTarget.DrawEllipse(m_objEllipse, m_bDX2_PeakBlob);
@@ -9142,7 +9159,10 @@ void SpectrumWidget::paintPeakBlobs(QPainter& p, const QRect& specRect)
         //   _d2dRenderTarget.DrawText(..., new RectangleF(
         //       m_objEllipse.Point.X + 6, m_objEllipse.Point.Y - 8, ...));
         p.setPen(m_peakBlobTextColor);
-        p.drawText(x + 5, y - 6, QString::number(static_cast<double>(blob.max_dBm), 'f', 1));
+        // The level as the scale beside it reads: Thetis's max_dBm holds the
+        // offset already (display.cs:5255, 5308 [v2.10.3.15]).
+        p.drawText(x + 5, y - 6, QString::number(
+            static_cast<double>(blob.max_dBm + fftTraceShiftDb()), 'f', 1));
     }
 
     p.setRenderHint(QPainter::Antialiasing, false);
@@ -9185,8 +9205,8 @@ void SpectrumWidget::paintNoiseFloorOverlay(QPainter& p, const QRect& specRect)
     const float lerp   = m_noiseFloor.lerpAverage()   + m_nfShiftDbm;
     const float actual = m_noiseFloor.fftBinAverage() + m_nfShiftDbm;
 
-    const int yPLerp   = dbmToY(lerp,   specRect);
-    const int yPActual = dbmToY(actual, specRect);
+    const int yPLerp   = rawToY(lerp,   specRect);
+    const int yPActual = rawToY(actual, specRect);
 
     // Fast-attack colour swap — Thetis display.cs:5431-5432 [v2.10.3.13]:
     //   nf_colour      = bFast ? m_bDX2_Gray : m_bDX2_noisefloor;
@@ -9239,7 +9259,10 @@ void SpectrumWidget::paintNoiseFloorOverlay(QPainter& p, const QRect& specRect)
     //                  nf_box.X + nf_box.Width, nf_box.Y - 6);
     // F1 format only; Thetis omits the "dBm" suffix (the dBm scale is
     // adjacent on the spectrum strip).
-    const QString nfText = QString::number(static_cast<double>(lerp), 'f', 1);
+    // Thetis averages levels that hold the offset already (max_copy,
+    // display.cs:5256 [v2.10.3.15]), so the number matches the scale.
+    const QString nfText = QString::number(
+        static_cast<double>(lerp + fftTraceShiftDb()), 'f', 1);
     QFont nfFont = WorkspacePreview::readableFont(p.font(), p.device());
     nfFont.setPixelSize(WorkspacePreview::readableTextPixelSize(11));
     nfFont.setBold(true);
@@ -9461,7 +9484,8 @@ void SpectrumWidget::drawFreqScale(QPainter& p, const QRect& r)
     qreal lastNarrowLabelRight = r.left() - 8.0;
     const qreal narrowLabelRight = std::min<qreal>(r.right(), waterfallLiveButtonRect(QRect(0, r.bottom() + 1, width(), 1)).left() - 6.0);
     // Display pill plan Task 4: with a fixed spacing the labels are thinned
-    // so they do not run into each other. Auto never thins.
+    // so they do not run into each other. Auto thins further down, and only
+    // where its labels do not fit.
     // From AetherSDR src/gui/SpectrumWidget.cpp:17021-17028, 17039 [@1e0718ad]
     // NereusSDR, based on AetherSDR: a label is kept by its frequency
     // (every Nth multiple of the spacing), not by its place among the
@@ -9500,31 +9524,25 @@ void SpectrumWidget::drawFreqScale(QPainter& p, const QRect& r)
         }
     }
 
-    double startFreq = std::ceil((m_centerHz - m_bandwidthHz / 2.0) / freqStep) * freqStep;
-    for (double f = startFreq; f < m_centerHz + m_bandwidthHz / 2.0; f += freqStep) {
-        // Label only every Nth line to prevent overlap
-        if (labelEvery > 1
-            && (std::llround(f / freqStep) % labelEvery) != 0) {
-            continue;
-        }
-
-        int x = hzToX(f, r);
-        // Format as MHz with appropriate decimals
-        double mhz = f / 1.0e6;
-        QString label;
+    // Format as MHz with appropriate decimals
+    const auto labelText = [&](double f) {
+        const double mhz = f / 1.0e6;
         if (fixedNeedsKhzDigit) {
-            label = QString::number(mhz, 'f', 3);
-        } else if (freqStep >= 100000.0) {
-            label = QString::number(mhz, 'f', 1);
-        } else if (freqStep >= 10000.0) {
-            label = QString::number(mhz, 'f', 2);
-        } else {
-            label = QString::number(mhz, 'f', 3);
+            return QString::number(mhz, 'f', 3);
         }
-
-        // Cached QStaticText render — see m_freqLabelCache comment in
-        // SpectrumWidget.h.  Working set grows as the user pans but
-        // converges quickly because the format strings repeat.
+        if (freqStep >= 100000.0) {
+            return QString::number(mhz, 'f', 1);
+        }
+        if (freqStep >= 10000.0) {
+            return QString::number(mhz, 'f', 2);
+        }
+        return QString::number(mhz, 'f', 3);
+    };
+    // Cached QStaticText render — see m_freqLabelCache comment in
+    // SpectrumWidget.h.  Working set grows as the user pans but
+    // converges quickly because the format strings repeat.
+    const auto cachedLabel = [&](double f) -> const QStaticText& {
+        const QString label = labelText(f);
         auto cit = m_freqLabelCache.find(label);
         if (cit == m_freqLabelCache.end()) {
             QStaticText st(label);
@@ -9532,6 +9550,36 @@ void SpectrumWidget::drawFreqScale(QPainter& p, const QRect& r)
             cit = m_freqLabelCache.insert(label, std::move(st));
         }
         cit.value().prepare(p.transform(), font);
+        return cit.value();
+    };
+
+    const double startFreq = std::ceil((m_centerHz - m_bandwidthHz / 2.0) / freqStep) * freqStep;
+    const double endFreq = m_centerHz + m_bandwidthHz / 2.0;
+
+    // Auto: every line has its label while the widest one, and a small gap,
+    // fits the step; otherwise every Nth, by frequency as above. The ticks
+    // are already drawn and keep their places. The narrow layout below drops
+    // its own crowded labels.
+    if (m_freqGridSpacingHz <= 0 && r.width() >= kFreqScaleNarrowWidth && m_bandwidthHz > 0.0) {
+        const double pxPerStep = (freqStep / m_bandwidthHz) * r.width();
+        qreal widest = 0.0;
+        for (double f = startFreq; f < endFreq; f += freqStep) {
+            widest = std::max(widest, cachedLabel(f).size().width());
+        }
+        if (widest + kFreqScaleLabelGap > pxPerStep) {
+            labelEvery = static_cast<int>(std::ceil((widest + kFreqScaleLabelGap) / pxPerStep));
+        }
+    }
+
+    for (double f = startFreq; f < endFreq; f += freqStep) {
+        // Label only every Nth line to prevent overlap
+        if (labelEvery > 1
+            && (std::llround(f / freqStep) % labelEvery) != 0) {
+            continue;
+        }
+
+        int x = hzToX(f, r);
+        const QStaticText& label = cachedLabel(f);
 
         // Position the cached text inside the same 60-wide rect that
         // drawText was using, honoring the configured alignment.  The
@@ -9539,7 +9587,7 @@ void SpectrumWidget::drawFreqScale(QPainter& p, const QRect& r)
         // The numbers sit below the ticks, centred in the room left.
         const QRectF textRect(x - 30, r.top() + kFreqScaleTickH, 60,
                               r.height() - kFreqScaleTickH);
-        const QSizeF labelSize = cit.value().size();
+        const QSizeF labelSize = label.size();
         qreal lx = textRect.left();   // AlignLeft default
         if (baseFlags & Qt::AlignHCenter) {
             lx = textRect.center().x() - labelSize.width() / 2.0;
@@ -9547,12 +9595,12 @@ void SpectrumWidget::drawFreqScale(QPainter& p, const QRect& r)
             lx = textRect.right() - labelSize.width();
         }
         // Narrow rail/inspector layouts keep readable labels without changing the RF grid.
-        if (r.width() < 520) {
+        if (r.width() < kFreqScaleNarrowWidth) {
             if (lx < lastNarrowLabelRight + 8.0 || lx + labelSize.width() > narrowLabelRight) { continue; }
             lastNarrowLabelRight = lx + labelSize.width();
         }
         const qreal ly = textRect.center().y() - labelSize.height() / 2.0;
-        p.drawStaticText(QPointF(lx, ly), cit.value());
+        p.drawStaticText(QPointF(lx, ly), label);
         // 2026-10-16: counted only once drawn, after the narrow-layout skip
         // above, so the test counter matches the labels on screen.
         ++m_freqScaleLabelsDrawn;
@@ -9615,9 +9663,8 @@ void SpectrumWidget::drawDbmScale(QPainter& p, const QRect& specRect)
     const qreal staticAscent = fm.ascent();
 
     for (float dbm = firstLabel; dbm <= m_refLevel; dbm += stepDb) {
-        // Route through dbmToY() so m_dbmCalOffset is applied consistently with
-        // the grid/trace/peak-hold paths — otherwise a non-zero cal offset would
-        // drift strip ticks off the actual grid lines.
+        // The same mapping as the grid lines (drawGrid), so a number stands
+        // at its line. The receive offset is on the trace, not here.
         const int y = dbmToY(dbm, specRect);
         if (y < labelTop || y > specRect.bottom() - 5) continue;
 
@@ -9729,7 +9776,9 @@ void SpectrumWidget::drawDbmScaleLabels(QPainter& p, const QRect& specRect,
     for (float dbm = firstLabel; dbm <= topDbm; dbm += stepDb) {
         const float frac = (topDbm - dbm) / rangeDb;
         const int y = specRect.top() + static_cast<int>(frac * specRect.height());
-        if (y < labelTop || y > specRect.bottom() - 5) { continue; }
+        // NereusSDR: the bottom label is always drawn, so a tick whose number
+        // would run into it is left out.
+        if (y < labelTop || y + fm.ascent() / 2 > specRect.bottom() - 2 - fm.ascent()) { continue; }
 
         drawTickLabel(dbm, y, y + fm.ascent() / 2);
     }
@@ -10085,7 +10134,8 @@ float SpectrumWidget::fftTraceShiftDb() const
     // Kalibrierung UND 1-Hz-Normierung, wie dbmToYf -- die Normierung
     // fehlte hier, Gitter und Ueberlagerungen hatten sie schon.
     // [original inline comment from Longpath src/gui/SpectrumWidget.cpp:11663-11664]
-    // NereusSDR: the calibration is displayCalOffsetDb(), as dbmToYf takes it.
+    // NereusSDR: the calibration is displayCalOffsetDb(). rawToYf() adds this
+    // shift for the overlays; the grid and the scale stand still.
     return displayCalOffsetDb() + normalizeShiftDb();
 }
 
@@ -10119,12 +10169,35 @@ void SpectrumWidget::setTxDisplayCalOffsetDb(float db)
     }
 }
 
+float SpectrumWidget::levelScaleBottomDbm() const
+{
+    return m_spectrumRenderMode == SpectrumRenderMode::Mode3D
+        ? dssFloorDbm() : m_refLevel - m_dynamicRange;
+}
+
+float SpectrumWidget::levelScaleRangeDb() const
+{
+    return m_spectrumRenderMode == SpectrumRenderMode::Mode3D
+        ? dssRoundedSpanDb() : m_dynamicRange;
+}
+
+// Where a level in dBm sits on the level scale. The scale and the grid stand
+// still for a given range: nothing is added to the level here.
+// From Thetis display.cs:9656-9657 [v2.10.3.15]:
+//   int num = grid_max - i * grid_step;
+//   int y = (int)((double)(grid_max - num) * H / y_range);
+// MW0LGE [original inline comment from display.cs:9661]
+// In 3D the scale is the one drawDbmScale3D() draws: the 3D floor up by the
+// span, over the full height, with no room kept for the band plan strip.
 int SpectrumWidget::dbmToY(float dbm, const QRect& r) const
 {
-    const float calibrated = dbm + displayCalOffsetDb() + normalizeShiftDb();
-    float bottom = m_refLevel - m_dynamicRange;
-    float frac = (calibrated - bottom) / m_dynamicRange;
+    const float range = levelScaleRangeDb();
+    float frac = (dbm - levelScaleBottomDbm()) / range;
     frac = qBound(0.0f, frac, 1.0f);
+    if (m_spectrumRenderMode == SpectrumRenderMode::Mode3D) {
+        // As drawDbmScaleLabels() places its numbers.
+        return r.top() + static_cast<int>((1.0f - frac) * r.height());
+    }
     // Reserve the band plan strip height — the dBm floor must map to the
     // TOP of the band plan strip, not the panel bottom, so spectrum
     // overlays don't render on top of (or below) the strip.
@@ -10136,14 +10209,29 @@ int SpectrumWidget::dbmToY(float dbm, const QRect& r) const
 
 float SpectrumWidget::dbmToYf(float dbm, const QRect& r) const
 {
-    const float calibrated = dbm + displayCalOffsetDb() + normalizeShiftDb();
-    float bottom = m_refLevel - m_dynamicRange;
-    float frac = (calibrated - bottom) / m_dynamicRange;
+    float frac = (dbm - levelScaleBottomDbm()) / levelScaleRangeDb();
     frac = qBound(0.0f, frac, 1.0f);
+    if (m_spectrumRenderMode == SpectrumRenderMode::Mode3D) {
+        return static_cast<float>(r.top()) + (1.0f - frac) * static_cast<float>(r.height());
+    }
     const int   bandH        = bandPlanStripHeight();
     const float contentBottom = static_cast<float>(r.bottom() - bandH);
     const float contentH      = static_cast<float>(qMax(1, r.height() - bandH));
     return contentBottom - frac * contentH;
+}
+
+// Where a level read from the pan's own pixels sits on that scale: the offset
+// goes on the trace, never on the scale.
+// From Thetis display.cs:5255 [v2.10.3.15]:
+//   max = data[i] + fOffset;
+int SpectrumWidget::rawToY(float raw, const QRect& r) const
+{
+    return dbmToY(raw + fftTraceShiftDb(), r);
+}
+
+float SpectrumWidget::rawToYf(float raw, const QRect& r) const
+{
+    return dbmToYf(raw + fftTraceShiftDb(), r);
 }
 
 // ─── Waterfall scrollback math helpers (sub-epic E) ───────────────────
@@ -11571,7 +11659,7 @@ void SpectrumWidget::setWidebandAdcRateHz(double rateHz)
 // the operator override still pins a pan to its DDC.
 double SpectrumWidget::maxZoomOutBandwidthHz() const
 {
-    if (!m_extendedViewAllowed || m_sampleRateHz <= 0.0) {
+    if (!extendedViewUsable() || m_sampleRateHz <= 0.0) {
         return m_sampleRateHz;
     }
     if (m_remoteSpectrum) {
@@ -11779,6 +11867,16 @@ void SpectrumWidget::setLocalWidebandAvailable(bool available)
     recomputeExtendedMode();
 }
 
+void SpectrumWidget::setExtendedViewHeldReason(const QString& reason)
+{
+    m_extendedViewHeldReason = reason;
+    // As setExtendedViewAllowed(false): the span on screen comes back too.
+    if (!reason.isEmpty() && m_sampleRateHz > 0.0 && m_bandwidthHz > m_sampleRateHz) {
+        applyViewWindowForExtendedClamp(m_sampleRateHz);
+    }
+    recomputeExtendedMode();
+}
+
 void SpectrumWidget::setExtendedViewAllowed(bool allowed)
 {
     if (m_extendedViewAllowed == allowed) {
@@ -11895,13 +11993,24 @@ void SpectrumWidget::clearBandZoom()
     if (m_zoomPreset == ZoomPreset::Band) { setZoomPreset(ZoomPreset::None); }
 }
 
+bool SpectrumWidget::setTransverterRange(
+    const std::optional<std::pair<double, double>>& rangeHz)
+{
+    if (m_transverterRangeHz == rangeHz) { return false; }
+    m_transverterRangeHz = rangeHz;
+    markOverlayDirty();
+    update();
+    return true;
+}
+
 void SpectrumWidget::fitBand(double vfoHz, bool requestCentre)
 {
     if (!m_bandPlanMgr) { return; }
-    const auto edges = m_bandPlanMgr->bandViewEdgesHz(vfoHz);
+    const auto edges = m_bandPlanMgr->bandViewEdgesHz(vfoHz, m_transverterRangeHz);
     if (!edges) { return; }
     const auto [low, high] = *edges;
-    const auto view = m_bandPlanMgr->bandView(vfoHz, static_cast<int>(m_sampleRateHz));
+    const auto view = m_bandPlanMgr->bandView(vfoHz, static_cast<int>(m_sampleRateHz),
+                                              m_transverterRangeHz);
     applyOperatorZoom(view ? view->centerHz : (low + high) / 2.0,
                       view ? view->spanHz : high - low, requestCentre);
     setZoomPreset(ZoomPreset::Band, requestCentre);
@@ -11915,10 +12024,9 @@ void SpectrumWidget::recomputeExtendedMode()
     // state would switch the shared Alex filter to bypass and back.
     // Manual zoom leaves the preset before applying the operator's span.
     const bool actual = m_remoteSpectrum
-        ? m_extendedViewAllowed && m_remoteWidebandAvailable
+        ? extendedViewUsable() && m_remoteWidebandAvailable
             && m_remoteWidebandActive
-        : m_zoomPreset != ZoomPreset::Band
-            && m_extendedViewAllowed && m_localWidebandAvailable
+        : m_zoomPreset != ZoomPreset::Band && extendedViewUsable() && m_localWidebandAvailable
             && m_sampleRateHz > 0.0 && m_bandwidthHz > m_sampleRateHz;
     if (m_extendedMode == actual) { return; }
     m_extendedMode = actual;
@@ -12373,8 +12481,12 @@ float SpectrumWidget::dssFloorDbm() const
     // per-frame value and would make the surface jitter every frame.
     // NereusSDR: before a frame with data has given the follower an
     // estimate (it reads -200 dBm), the bottom of the dBm range stands in.
-    const float floorDbm = m_noiseFloor.seeded() ? m_noiseFloor.lerpAverage()
-                                                 : m_refLevel - m_dynamicRange;
+    // The rows hold levels with the receive or keyed offset added
+    // (pushWaterfallRow, txWaterfallRow), so the measured floor takes the
+    // same one; the range's bottom is in dBm already.
+    const float floorDbm = m_noiseFloor.seeded()
+        ? m_noiseFloor.lerpAverage() + displayCalOffsetDb()
+        : m_refLevel - m_dynamicRange;
     return floorDbm - static_cast<float>(m_dssFloorDepth);
 }
 
@@ -15936,7 +16048,17 @@ void SpectrumWidget::acceptImdVisibleSpectrum(quint64 sequence, bool sourceEligi
         invalidateImdMeasurement();
     }
     const ImdInputContext context = imdInputContext(sequence, sourceEligible);
-    m_imdPresenter.acceptVisibleSpectrum(m_renderedPixels, context);
+    // The readings are levels in dBm, as the scale beside the markers reads.
+    const float shift = fftTraceShiftDb();
+    const bool measuring = context.measurementsEnabled && context.mox
+        && context.testing && context.duplex;
+    if (measuring && shift != 0.0f) {
+        QVector<float> levels = m_renderedPixels;
+        for (float& level : levels) { level += shift; }
+        m_imdPresenter.acceptVisibleSpectrum(levels, context);
+    } else {
+        m_imdPresenter.acceptVisibleSpectrum(m_renderedPixels, context);
+    }
     if (sourceEligible && context.mox && context.testing
         && context.measurementsEnabled && context.duplex
         && m_renderedPixels.size() >= 2) {
@@ -19302,10 +19424,10 @@ void SpectrumWidget::initialize(QRhiCommandBuffer* cb)
 }
 
 // The GPU trace's dBm floor in the spectrum viewport's normalized device
-// coordinates (-1 bottom, +1 top), and the dB it adds to every value: the
-// same floor and shift dbmToYf() gives the grid, the dBm scale and every
-// overlay, so the trace sits on its grid with the band plan shown and with
-// the 1 Hz normalization on.
+// coordinates (-1 bottom, +1 top): the same floor dbmToYf() gives the grid,
+// the dBm scale and every overlay, so the trace reads right against its grid
+// with the band plan shown. The dB it adds to every value (fftTraceShiftDb)
+// is the one rawToYf() adds.
 // From Longpath src/gui/SpectrumWidget.cpp:11648-11665 [@383f058]
 float SpectrumWidget::fftTraceFloorNdc(const QRect& specRect) const
 {

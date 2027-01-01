@@ -27,6 +27,8 @@
 //                                    AI-assisted via Claude Code.
 // =================================================================
 
+// 2026-12-22: Transverters (VHF0-VHF13): the transverters' own pin actions are taken too.
+// J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 #include <QtTest/QtTest>
 #include <QCheckBox>
 #include <QCoreApplication>
@@ -195,7 +197,8 @@ QByteArray p1Bank0(const OcMatrix& matrix, bool mox)
 {
     P1RadioConnection p1;
     p1.setBoardForTest(HPSDRHW::Angelia);
-    p1.setOcMatrix(&matrix);
+    p1.setBandOutputs({.rx = matrix.maskFor(Band::Band20m, false),
+                       .tx = matrix.maskFor(Band::Band20m, true)});
     p1.setReceiverFrequency(0, 14200000);
     p1.setMox(mox);
     return p1.captureBank0ForTest();
@@ -291,6 +294,7 @@ void TstRemoteOcCal::keysAreOnTheListAtVersion8()
     // Taken on and off the air: the pin actions and the transmit calibration,
     // with the Calibration tab's own copies.
     for (const QString& rest : {QStringLiteral("oc/actions/pin1/action"),
+                                QStringLiteral("oc/actions/transverter/pin1/action"),
                                 QStringLiteral("cal/txDisplayOffset"),
                                 QStringLiteral("cal/paSens"),
                                 QStringLiteral("cal/paOffset"),
@@ -365,7 +369,7 @@ void TstRemoteOcCal::txPinIsRefusedOnTheAirAndPinActionWaitsForReceive()
     Session s(m_securityDir.path(), this, /*coreUsesProcessSettings=*/true);
     QVERIFY(s.connect());
     const OcMatrix& oc = s.core->ocMatrix();
-    const OcMatrix::TXPinAction before = oc.pinAction(0);
+    const OcMatrix::TXPinAction before = oc.pinAction(OcGroup::Hf, 0);
     QVERIFY(before != OcMatrix::TXPinAction::Tune);
 
     s.keyCore();
@@ -381,12 +385,12 @@ void TstRemoteOcCal::txPinIsRefusedOnTheAirAndPinActionWaitsForReceive()
     s.proxy.setValue(action, QStringLiteral("tune"));
     QTRY_COMPARE(s.settings.value(action).toString(), QStringLiteral("tune"));
     QTest::qWait(150);
-    QCOMPARE(oc.pinAction(0), before);
+    QCOMPARE(oc.pinAction(OcGroup::Hf, 0), before);
     QVERIFY(!oc.pinEnabled(Band::Band40m, 1, /*tx=*/true));
 
     s.unkeyCore();
     QTRY_VERIFY(!s.window.isCoreOnAir());
-    QTRY_COMPARE(oc.pinAction(0), OcMatrix::TXPinAction::Tune);
+    QTRY_COMPARE(oc.pinAction(OcGroup::Hf, 0), OcMatrix::TXPinAction::Tune);
     QVERIFY(!oc.pinEnabled(Band::Band40m, 1, /*tx=*/true));
     QVERIFY(settingsRejectReason(s.windowEnd, action).isEmpty());
     QTRY_COMPARE(s.core->moxController()->state(), MoxState::Rx);

@@ -1,6 +1,10 @@
 // no-port-check: test fixture cites Thetis source for expected values, not a port itself
 //
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters, byte 1400 bit 0.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22: each stream's ADC selector is the ADC it is given. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 //   2026-10-26: CW transmit, the CmdTx CW byte cases and edge length 9
 //               (R-CW-16). J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 #include <QtTest/QtTest>
@@ -80,6 +84,22 @@ private slots:
         codec.composeCmdHighPriority(ctx, buf);
         QCOMPARE(int(buf[4]) & 0x02, 0);  // PTT bit clear
         QCOMPARE(int(buf[4]) & 0x01, 0);  // run bit clear
+    }
+
+    // CmdHighPriority byte 1400: the transverter relay is bit 0, the speaker
+    // amplifier mute is bit 1. Source: network.c:1028 [v2.10.3.15]
+    void cmdHighPriority_byte1400_transverter_relay() {
+        P2CodecOrionMkII codec;
+        for (const bool relay : {false, true}) {
+            for (const bool ampOff : {false, true}) {
+                CodecContext ctx;
+                ctx.xvtrEnable = relay;
+                ctx.p2SpeakerAmpOff = ampOff;
+                quint8 buf[1444] = {};
+                codec.composeCmdHighPriority(ctx, buf);
+                QCOMPARE(int(buf[1400]), (relay ? 0x01 : 0) | (ampOff ? 0x02 : 0));
+            }
+        }
     }
 
     // CmdHighPriority byte 4 — PTT on (p2Running + p2PttOut)
@@ -626,6 +646,37 @@ private slots:
             "DDC1 must be in syncEnable (console.cs:8291 [v2.10.3.15])");
         // DDC0 alone: the diversity branch migrates stream 0 off DDC2.
         QCOMPARE(a.ddcEnable, 0x01);
+    }
+
+    // A slice on the RX2 jack hears the second ADC. Only its own DDC moves,
+    // in either control byte, and DDC1 keeps the seeded default.
+    void ddcAssignment_routes_only_the_stream_on_adc1_data() {
+        QTest::addColumn<int>("stream");
+        QTest::addColumn<int>("adcCtrl1");
+        QTest::addColumn<int>("adcCtrl2");
+        QTest::newRow("none")     << -1 << 0x04 << 0x00;
+        QTest::newRow("stream 0") << 0  << 0x14 << 0x00;
+        QTest::newRow("stream 1") << 1  << 0x44 << 0x00;
+        QTest::newRow("stream 2") << 2  << 0x04 << 0x01;
+    }
+    void ddcAssignment_routes_only_the_stream_on_adc1() {
+        QFETCH(int, stream);
+        P2CodecOrionMkII codec;
+        CodecContext ctx{};
+        ctx.model   = HPSDRModel::ANAN7000D;
+        ctx.adcCtrl = defaultRxAdcCtrl(2);
+        std::array<SliceConfig, 5> slices{};
+        for (int st = 0; st < 3; ++st) {
+            slices[st].live         = true;
+            slices[st].sampleRateHz = 192000;
+            slices[st].adc          = st == stream ? 1 : 0;
+            slices[st].onRx2Jack    = st == stream;
+        }
+
+        const DdcAssignment a = codec.applyDdcAssignment(ctx, slices);
+
+        QTEST(a.adcCtrl1, "adcCtrl1");
+        QTEST(a.adcCtrl2, "adcCtrl2");
     }
 };
 

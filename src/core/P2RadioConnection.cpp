@@ -40,6 +40,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01 - Integrate transverter routing with the digital voice bench.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-26 - A connect that times out stops the radio it started.
 //                J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
@@ -56,6 +58,18 @@
 //                Anthropic Claude Code.
 //   2026-12-22: Exclude pending P2 speaker packets from drift detection.
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-23 - Transverters (VHF0-VHF13): where the output pins switch for
+//                CW, the keyer goes off with and ahead of MOX;
+//                reportCwKeyerStep, and the key that waits for the pins. J.J.
+//                Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): the band outputs arrive as two
+//                bytes, one for receive and one for transmit
+//                (setBandOutputs); no band is read from a frequency here.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): setTransverterTx, byte 1400 bit
+//                0, and the drive gate passes on a transverter. The PA stays
+//                off until the unkey when a transverter is left while keyed.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-11-01 - Keep radio-speaker audio clocked with zero PCM when the
 //                mixer has no output, independently of computer sidetone.
 //                NereusSDR-original transport repair; J.J. Boyd KG4VCF,
@@ -448,7 +462,6 @@ warren@wpratt.com
 
 #include "P2RadioConnection.h"
 #include "LogCategories.h"
-#include "OcMatrix.h"
 #include "SharedInputLowPass.h"
 #include "SpeakerAmplifier.h"
 #include "CalibrationController.h"
@@ -920,6 +933,9 @@ void P2RadioConnection::connectToRadio(const RadioInfo& info)
     m_mox.store(false);
     m_puresignalRun = false;
     m_trxRelay = false;
+    // No key, so no transverter PA hold either.
+    m_transverterPaOffHeld = false;
+    m_tx[0].pa = radioPaDisabled() ? 1 : 0;
     m_tx[0].pttOut = 0;
     m_txIqPrimePending.store(false, std::memory_order_release);
     m_moxOffGrace = QDeadlineTimer();
@@ -1739,6 +1755,15 @@ void P2RadioConnection::setMox(bool enabled)
         m_txMicSource->wakeWatch().end();
     }
     m_mox = enabled;
+    if (!enabled && m_cwWire.pinsFirst && m_cwWire.enable) {
+        // CmdTx turns the keyer off ahead of the packet that lets MOX and the
+        // pins go. It stays off until it is asked for again.
+        m_cwWire.enable = false;
+        syncCwComposeState();
+        if (m_running && m_socket) {
+            sendCmdTx();
+        }
+    }
     if (!enabled) {
         // 2026-07-27 (Codex review, PR #306): open a bounded grace window so
         // the heartbeat keeps re-emitting MOX-off for a short while after
@@ -1778,9 +1803,15 @@ void P2RadioConnection::setMox(bool enabled)
     }
     publishAlexLpfBits(effectiveLpfBitsAlex0());
 
+    if (!m_mox) {
+        // A transverter left while keyed: the PA may come back on now.
+        m_transverterPaOffHeld = false;
+    }
     if (m_running) {
         sendCmdHighPriority();  // immediate emit on state change for low latency
     }
+    // After the packet that clears MOX, so the PA is never on under the key.
+    applyPaState();
 }
 
 // ---------------------------------------------------------------------------
@@ -1804,7 +1835,7 @@ void P2RadioConnection::setMox(bool enabled)
 // ---------------------------------------------------------------------------
 void P2RadioConnection::setCwWireState(const CwWireState& s)
 {
-    CwWireState next = s;
+    CwWireState next = cwWireUnderMox(s, m_mox);
     applyCwWireClamps(next);
     if (m_cwWireAssigned && next == m_cwWire) {
         return;
@@ -1874,6 +1905,46 @@ void P2RadioConnection::onCwKeyLineChanged()
     if (m_running && m_socket) {
         sendCmdHighPriority();
     }
+    if (const auto due = m_cwKeyLine->nextDue()) {
+        if (m_cwKeyDueTimer == nullptr) {
+            m_cwKeyDueTimer = new QTimer(this);
+            m_cwKeyDueTimer->setSingleShot(true);
+            m_cwKeyDueTimer->setTimerType(Qt::PreciseTimer);
+            connect(m_cwKeyDueTimer, &QTimer::timeout,
+                    this, &P2RadioConnection::onCwKeyLineChanged);
+        }
+        m_cwKeyDueTimer->start(int(std::max(std::chrono::ceil<std::chrono::milliseconds>(*due),
+                                            std::chrono::milliseconds{0}).count()));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// reportCwKeyerStep. NereusSDR-original. The pins, MOX and the key bits are
+// in the high-priority packet; the CW enable is in CmdTx. The high-priority
+// packet follows CmdTx because Saturn turns its keyer off on a CmdTx without
+// break-in and back on at the next packet with MOX.
+// From Saturn sw_projects/P2_app saturnregisters.c:418-440 and 1705-1719
+// [@4b0b76f].
+// ---------------------------------------------------------------------------
+void P2RadioConnection::reportCwKeyerStep(CwKeyerWire what, quint64 token)
+{
+    const auto send = [this, what]() {
+        if (!m_running || !m_socket) {
+            return;
+        }
+        if (what == CwKeyerWire::Keyer) {
+            sendCmdTx();   // with the high-priority packet when it turns on
+            if (m_cwWire.enable) {
+                return;
+            }
+        }
+        sendCmdHighPriority();
+    };
+    send();
+    QTimer::singleShot(kCwStepRepeatMs, Qt::PreciseTimer, this, [this, send, token]() {
+        send();
+        emit cwKeyerStepSent(token);
+    });
 }
 
 void P2RadioConnection::applyRemoteRfHold()
@@ -2171,7 +2242,12 @@ void P2RadioConnection::setAlexHpfBypass(bool on)
 void P2RadioConnection::setPaDisabled(bool disabled)
 {
     RadioConnection::setPaDisabled(disabled);
-    const int bit = disabled ? 1 : 0;
+    applyPaState();
+}
+
+void P2RadioConnection::applyPaState()
+{
+    const int bit = radioPaDisabled() ? 1 : 0;
     if (m_tx[0].pa == bit) {
         return;
     }
@@ -2179,6 +2255,32 @@ void P2RadioConnection::setPaDisabled(bool disabled)
     if (m_running && m_socket) {
         sendCmdGeneral();
     }
+}
+
+// ---------------------------------------------------------------------------
+// setTransverterTx: transmit through a transverter. The relay is byte 1400
+// bit 0 and the PA is CmdGeneral byte 58.
+//   From Thetis ChannelMaster/netInterface.c:1381-1389 [v2.10.3.15]
+//     SetXVTREnable sets xvtr_enable and sends CmdHighPriority on a change
+//   From Thetis ChannelMaster/netInterface.c:623-631 [v2.10.3.15]
+//     DisablePA sends CmdGeneral on a change
+// Thetis always sends the relay first (console.cs:31602-31616). Here the PA
+// goes off before the relay and the opened drive gate go out, and comes back
+// on after them.
+// ---------------------------------------------------------------------------
+void P2RadioConnection::setTransverterTx(TransverterTx tx)
+{
+    if (tx == m_transverterTx) {
+        return;
+    }
+    storeTransverterTx(tx, m_mox);
+    if (radioPaDisabled()) {
+        applyPaState();
+    }
+    if (m_running) {
+        sendCmdHighPriority();
+    }
+    applyPaState();
 }
 
 // ---------------------------------------------------------------------------
@@ -2294,87 +2396,26 @@ void P2RadioConnection::setDisable6mLna(bool onRx, bool onTx)
 }
 
 // ---------------------------------------------------------------------------
-// setReceiverVfoFrequencies: each DDC's slice VFO, for the OC band.
-// ---------------------------------------------------------------------------
-void P2RadioConnection::setReceiverVfoFrequencies(const QVector<quint64>& vfoHzBySlot)
-{
-    bool changed = false;
-    for (int ddc = 0; ddc < kMaxRxStreams; ++ddc) {
-        const quint64 hz = (ddc < vfoHzBySlot.size()) ? vfoHzBySlot.at(ddc) : 0;
-        if (m_rxVfoHz[static_cast<size_t>(ddc)] != hz) {
-            m_rxVfoHz[static_cast<size_t>(ddc)] = hz;
-            changed = true;
-        }
-    }
-    // Fix wave M3: a VFO step sends a packet only when the OC byte it
-    // selects changes, as SetOCBits does. It used to send on every step.
-    if (changed) {
-        pushBandOutputsIfChanged();
-    }
-}
-
-// ---------------------------------------------------------------------------
-// ocBandFrequencyHz: the frequency whose band selects the OC outputs.
-//
-// Plan Task 14. The rule is Penny.cs's, which Thetis applies on every
-// protocol before NetworkIO.SetOCBits hands the bits to network.c:
-//   From Thetis HPSDR/Penny.cs:174-177 [v2.10.3.15]
-//     if (tx && VFOBTX)
-//         bits = TXABitMasks[idxb];
-//     else if (tx)
-//         bits = TXABitMasks[idx];
-//     else bits = RXABitMasks[idx];
-// Keyed: the transmitting slice's frequency plus XIT (m_tx[0], fed by
-// RadioModel::pushTxFrequencyFromTxSlice, the frequency the Alex transmit
-// low-pass uses). Unkeyed: the RX1 stand-in's VFO, falling back to its DDC
-// centre when no VFO has been told. Thetis's band is the VFO's:
-//   From Thetis console.cs:29101-29106 [v2.10.3.15] (HdwMOXChanged)
-//     Band lo_band = BandByFreq(XVTRForm.TranslateFreq(VFOAFreq), rx1_xvtr_index, current_region);
-//     Band lo_bandb = BandByFreq(XVTRForm.TranslateFreq(VFOBFreq), rx2_xvtr_index, current_region);
-//     if (penny_ext_ctrl_enabled) //MW0LGE_21k
-//     {
-//         int bits = Penny.getPenny().UpdateExtCtrl(lo_band, lo_bandb, _mox, _tuning, SetupForm.TestIMD, chkExternalPA.Checked); //MW0LGE_21j
-// A transmit frequency of 0 has never been pushed, and keeps the receive
-// band.
-// ---------------------------------------------------------------------------
-quint64 P2RadioConnection::ocBandFrequencyHz() const
-{
-    if (m_mox && m_tx[0].frequency > 0) {
-        return static_cast<quint64>(m_tx[0].frequency);
-    }
-    const auto slot = static_cast<size_t>(rx1Ddc());
-    if (m_rxVfoHz[slot] != 0) {
-        return m_rxVfoHz[slot];
-    }
-    return m_rx[slot].frequency > 0 ? static_cast<quint64>(m_rx[slot].frequency) : 0;
-}
-
-// ---------------------------------------------------------------------------
 // composedOcByte: the OC byte buildCodecContext puts in byte 1401. Only a
 // board with OC outputs (ocOutputCount, every Protocol 2 row) drives them.
 // ---------------------------------------------------------------------------
 quint8 P2RadioConnection::composedOcByte() const
 {
-    if (m_ocMatrix && m_caps && m_caps->ocOutputCount > 0) {
-        const Band currentBand = BandDefaults::outputPinBandFromFrequency(double(ocBandFrequencyHz()));
+    if (m_caps && m_caps->ocOutputCount > 0) {
         // 3M-1a E.7: was m_tx[0].pttOut != 0
-        // Keyed, each TX pin is masked by its TX pin action against MOX,
-        // TUNE and two-tone (OcMatrix::maskFor, Penny.cs UpdateExtCtrl):
-        //   From Thetis console.cs:29106 [v2.10.3.15]
-        //   From Thetis-Enhanced (EU2AV) console.cs:29162 [@567a7ec]
-        //     int bits = Penny.getPenny().UpdateExtCtrl(lo_band, lo_bandb, _mox, _tuning, SetupForm.TestIMD, chkExternalPA.Checked); //MW0LGE_21j
-        return m_ocMatrix->maskFor(currentBand, m_mox, ocTune(), ocTwoTone());
+        // By MOX, as Thetis's UpdateExtCtrl picks them (Penny.cs:174-177
+        // [v2.10.3.15]). RadioModel chose the bands and applied the TX pin
+        // actions (RadioModel::bandOutputsNow).
+        return bandOutputsByte(m_mox);
     }
     return 0;
 }
 
 quint8 P2RadioConnection::composedDxByte() const
 {
-    if (m_ocMatrix && m_hardwareProfile.model == HPSDRModel::ANVELINAPRO3
-        && m_ocMatrix->dxFollowsBand()) {
-        return m_ocMatrix->dxMaskFor(
-            BandDefaults::outputPinBandFromFrequency(double(ocBandFrequencyHz())),
-            m_mox, ocTune(), ocTwoTone());
+    const BandOutputs outputs = bandOutputs();
+    if (outputs.dxFollowsBand && m_hardwareProfile.model == HPSDRModel::ANVELINAPRO3) {
+        return m_mox ? outputs.dxTx : outputs.dxRx;
     }
     return ocExtrasByte();
 }
@@ -2413,20 +2454,19 @@ void P2RadioConnection::pushBandOutputsIfChanged()
         return;
     }
     publishBandOutputs(byte,
-                       int(BandDefaults::outputPinBandFromFrequency(double(ocBandFrequencyHz()))),
-                       m_mox);
+                       bandOutputsBand(m_mox), m_mox);
 }
 
 // ---------------------------------------------------------------------------
-// onBandOutputPinsChanged: a band-output pin was edited, on this window or
-// from a remote one (plan Task 14 fix wave, M2). Thetis pushes a pin edit to
-// the radio at once:
+// setBandOutputs: a changed byte goes out at once. Thetis pushes a pin edit
+// to the radio the same way:
 //   From Thetis setup.cs:12718 [v2.10.3.15] (chkPenOCrcv160_CheckedChanged)
 //     console.PennyExtCtrlEnabled = chkPennyExtCtrl.Checked;  // need side effect of this to push change to native code
 // whose setter ends in NetworkIO.SetOCBits (Penny.cs:134-194 ExtCtrlEnable).
 // ---------------------------------------------------------------------------
-void P2RadioConnection::onBandOutputPinsChanged()
+void P2RadioConnection::setBandOutputs(BandOutputs outputs)
 {
+    RadioConnection::setBandOutputs(outputs);
     pushBandOutputsIfChanged();
 }
 
@@ -4291,6 +4331,9 @@ void P2RadioConnection::stopForEstablishedSilence()
     m_mox.store(false);
     m_puresignalRun = false;
     m_trxRelay = false;
+    // No key, so no transverter PA hold either.
+    m_transverterPaOffHeld = false;
+    m_tx[0].pa = radioPaDisabled() ? 1 : 0;
     m_tx[0].pttOut = 0;
     m_txIqPrimePending.store(false, std::memory_order_release);
     m_moxOffGrace = QDeadlineTimer();
@@ -4435,20 +4478,6 @@ void P2RadioConnection::selectCodec()
     // because m_p2Codec is null, ddcConfigChanged never fires, and the
     // PS DDC reconfig wire bytes are never sent to the radio.
     emit p2CodecChanged();
-}
-
-// ---------------------------------------------------------------------------
-// setOcMatrix — Phase 3P-D Task 3
-//
-// Symmetric companion to P1RadioConnection::setOcMatrix.  Wires the
-// RadioModel's OcMatrix so buildCodecContext() fills ctx.ocByte from
-// maskFor(currentBand, mox).  No P2 codec reads ocByte yet; the field is
-// populated here so Phase F P2 OC wiring can consume it without further
-// changes to this class.
-// ---------------------------------------------------------------------------
-void P2RadioConnection::setOcMatrix(const OcMatrix* matrix)
-{
-    m_ocMatrix = matrix;
 }
 
 // ---------------------------------------------------------------------------
@@ -4659,22 +4688,25 @@ CodecContext P2RadioConnection::buildCodecContext() const
     // tx_out_of_band_allowed is not yet wired in NereusSDR; when it is,
     // this gate should pass through driveLevel unconditionally.
     //
-    // XVTR note: bandFromFrequency() never returns Band::XVTR — it falls
-    // through to Band::GEN for any unmapped frequency.  Transverter operation
-    // works because the IF frequency (radio-side) is in a ham band; the LO
-    // offset is applied by the transverter hardware.  If a future task
-    // explicitly handles XVTR with a known LO offset, revisit this gate.
+    // Transverters: m_tx[0].frequency is the IF, which says nothing about
+    // the band on the air (a 1296 MHz transverter's IF is 2 m). While the
+    // transmit slice is on a transverter the gate passes; that band's own PA
+    // gain sets the drive. Thetis has no such gate: its 100 dB PA gain rows
+    // do the zeroing (clsHardwareSpecific.cs:476-480 [v2.10.3.15]).
     {
         const Band txBand = bandFromFrequency(static_cast<double>(m_tx[0].frequency));
         // 2 m (R-IOS-26) stays out of band here, as it was while 2 m fell
         // into GEN: Thetis's IsOKToTX takes HF rows only and 2 m is a VHF
         // row, so no drive goes out on 2 m.
-        const bool txInBand = (txBand != Band::GEN && txBand != Band::WWV
-                               && txBand != Band::Band2m);
+        const bool txInBand = m_transverterTx.onTransverter
+                              || (txBand != Band::GEN && txBand != Band::WWV
+                                  && txBand != Band::Band2m);
         ctx.p2DriveLevel = txInBand ? m_tx[0].driveLevel : 0;
     }
     ctx.p2TxPa           = m_tx[0].pa;
-    ctx.txPaDisabled     = m_tx[0].pa != 0;  // "Disable HF PA": the T/R relay (buildAlex0)
+    ctx.txPaDisabled     = m_tx[0].pa != 0;  // radioPaDisabled: the T/R relay (buildAlex0)
+    ctx.xvtrEnable       = m_transverterTx.relay;          // byte 1400 bit 0
+    ctx.txOnTransverter  = m_transverterTx.onTransverter;  // the drive gate above
     ctx.bpf2GndOnTx      = m_bpf2GndKeyed;   // "Gnd BPF2 on Tx" as taken at the TX edge (setMox)
     ctx.p2TxSamplingRate = m_tx[0].samplingRate;
     ctx.p2TxPhaseShift   = m_tx[0].phaseShift;
@@ -4815,14 +4847,14 @@ CodecContext P2RadioConnection::buildCodecContext() const
     ctx.p2SaturnBpfHpfBits = 0;
     ctx.p2SaturnBpfLpfBits = 0;
 
-    // OC output byte — sourced from OcMatrix when wired; legacy 0 otherwise.
+    // OC output byte (setBandOutputs).
     // Phase 3P-D Task 3 — From Thetis HPSDR/Penny.cs:117-132 [@501e3f5]
     //
     // Plan Task 14: the codecs now write it to high-priority byte 1401
     // (P2CodecOrionMkII::composeCmdHighPriority, network.c:1031). The band
     // was DDC0's centre, which on the G2 is not a receiver at all; it is now
     // the transmitting slice's band while keyed and the RX1 stand-in's VFO
-    // band while not (ocBandFrequencyHz). Only a board with OC outputs
+    // band while not (RadioModel::bandOutputsNow). Only a board with OC outputs
     // (ocOutputCount, every Protocol 2 row) drives the pins.
     ctx.ocByte = composedOcByte();
 
@@ -4880,7 +4912,7 @@ void P2RadioConnection::composeCmdHighPriority(char buf[kBufLen]) const
     // window shows it (RadioModel::bandOutputsByte), as Thetis's LED strip
     // shows the bits UpdateExtCtrl returned (console.cs:29106-29107
     // [v2.10.3.15]).
-    const int band = int(BandDefaults::outputPinBandFromFrequency(double(ocBandFrequencyHz())));
+    const int band = bandOutputsBand(m_mox);
     if (m_useLegacyP2Codec || !m_codec) {
         composeCmdHighPriorityLegacy(buf);
         // The rollback compose does not write byte 1401: the radio gets 0.
@@ -5035,20 +5067,24 @@ void P2RadioConnection::composeCmdHighPriorityLegacy(char buf[kBufLen]) const
     // upstream; gate applied at compose time.  tx_out_of_band_allowed not yet
     // wired in NereusSDR.
     //
-    // XVTR note: bandFromFrequency() never returns Band::XVTR — it falls
-    // through to Band::GEN for any unmapped frequency.  Transverter operation
-    // works because the IF frequency (radio-side) is in a ham band; the LO
-    // offset is applied by the transverter hardware.  If a future task
-    // explicitly handles XVTR with a known LO offset, revisit this gate.
+    // Transverters: m_tx[0].frequency is the IF, which says nothing about
+    // the band on the air (a 1296 MHz transverter's IF is 2 m). While the
+    // transmit slice is on a transverter the gate passes; that band's own PA
+    // gain sets the drive. Thetis has no such gate: its 100 dB PA gain rows
+    // do the zeroing (clsHardwareSpecific.cs:476-480 [v2.10.3.15]).
     {
         const Band txBand = bandFromFrequency(static_cast<double>(m_tx[0].frequency));
         // 2 m (R-IOS-26) stays out of band here, as it was while 2 m fell
         // into GEN: Thetis's IsOKToTX takes HF rows only and 2 m is a VHF
         // row, so no drive goes out on 2 m.
-        const bool txInBand = (txBand != Band::GEN && txBand != Band::WWV
-                               && txBand != Band::Band2m);
+        const bool txInBand = m_transverterTx.onTransverter
+                              || (txBand != Band::GEN && txBand != Band::WWV
+                                  && txBand != Band::Band2m);
         buf[345] = static_cast<char>(txInBand ? m_tx[0].driveLevel : 0);
     }
+
+    // From Thetis network.c:1028 [v2.10.3.15] — bit 0, the transverter relay
+    buf[1400] = m_transverterTx.relay ? 0x01 : 0x00;
 
     // From Thetis network.c:1037-1038 — Mercury Attenuator
     buf[1403] = m_rx[1].preamp << 1 | m_rx[0].preamp;
@@ -5258,6 +5294,11 @@ void P2RadioConnection::sendCmdTx()
     const QByteArray pkt = buildCmdTxPacket();
     // From Thetis network.c:1247
     m_socket->writeDatagram(pkt, m_radioInfo.address, m_baseOutboundPort + 2);
+    if (m_cwWire.pinsFirst && m_cwWire.enable && m_mox) {
+        // Saturn turns its keyer off on a CmdTx without break-in, until the
+        // next packet with MOX (reportCwKeyerStep).
+        sendCmdHighPriority();
+    }
 }
 
 // --- Data Parsing ---

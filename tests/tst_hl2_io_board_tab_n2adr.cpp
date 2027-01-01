@@ -14,6 +14,9 @@
 //     onTabSettingChanged immediately after a read).
 //
 // hermes-filter-debug 2026-05-01 — JJ Boyd (KG4VCF), AI-assisted.
+// 2026-12-22: Transverters (VHF0-VHF13): the preset sets no pin on their
+// bands.
+// J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 #include <QtTest/QtTest>
 #include <QApplication>
@@ -41,6 +44,11 @@ bool ocMatrixHasAnyPinSet(const OcMatrix& oc)
 {
     for (int b = 0; b < int(Band::Count); ++b) {
         const Band band = static_cast<Band>(b);
+        // The N2ADR preset has no pins for a transverter's band.
+        if (isTransverterBand(band)
+            && (oc.maskFor(band, /*tx=*/false) != 0 || oc.maskFor(band, /*tx=*/true) != 0)) {
+            QTest::qFail("a transverter band has an OC pin set", __FILE__, __LINE__);
+        }
         if (oc.maskFor(band, /*tx=*/false) != 0 ||
             oc.maskFor(band, /*tx=*/true)  != 0) {
             return true;

@@ -75,8 +75,35 @@ private slots:
                  qPrintable(QString::number(s.connection.drives.value(0, -1))));
     }
 
-    // A key asked for before the last one is fully released, from any source:
-    // it is not refused, and the new drive is set and sent ahead of it.
+    // Momentary commands settle the drive immediately. Radio PTT and VOX
+    // are levels, retried at receive only if they are still asserted.
+    void aBriefLevelDuringReleaseDoesNotKeyLater()
+    {
+        for (const bool vox : {false, true}) {
+            Station s;
+            QVERIFY(s.slice);
+            MoxController* const mox = s.model.moxController();
+            mox->onModeChanged(DSPMode::USB);
+            s.setPowers();
+            QVERIFY(s.key());
+            QVERIFY(s.releaseHalfway());
+            s.slice->setFrequency(k10mHz);
+            s.connection.log.clear();
+            if (vox) {
+                mox->onVoxActive(true);
+                mox->onVoxActive(false);
+            } else {
+                mox->onMicPttFromRadio(true);
+                mox->onMicPttFromRadio(false);
+            }
+            QVERIFY(!mox->isMox());
+            QVERIFY(s.settled());
+            pump();
+            QCOMPARE(s.at(QStringLiteral("mox 1")), -1);
+            QVERIFY(s.driveIs(s.drive10m()));
+        }
+    }
+
     void aKeyDuringTheReleaseTakesTheNewBandsDrive_data()
     {
         QTest::addColumn<QString>("source");
@@ -127,9 +154,11 @@ private slots:
         } else {
             s.model.setTune(true);
         }
-        QVERIFY(mox->isMox());
-        QCOMPARE(rejected.size(), 0);
+        const bool level = source == QLatin1String("radio PTT") || source == QLatin1String("VOX");
+        QCOMPARE(mox->isMox(), !level);
+        QCOMPARE(rejected.size(), level ? 1 : 0);
         QTRY_VERIFY(s.at(QStringLiteral("mox 1")) >= 0);
+        QVERIFY(mox->isMox());
         QVERIFY(s.at(QStringLiteral("drive")) >= 0);
         QVERIFY(s.at(QStringLiteral("drive")) < s.at(QStringLiteral("mox 1")));
         QVERIFY2(s.driveIs(s.drive10m()),

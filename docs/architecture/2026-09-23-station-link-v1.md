@@ -966,6 +966,21 @@ and the Core takes its `bandStack.*` verbs; a peer that does not sees none
 of them and keeps `slice.selectBand`. The desktop's remote window declares
 it, and the hosting desktop's own session has it.
 
+**`transverters` 1** (design 2026-10-25-transverter-design.md, section 5.11):
+the client knows the transverter bands, VHF0 to VHF13 (`Band` 28 to 41). A
+peer that declares it at minor 11 is sent `transvertersVersion` (section 6.3),
+the read-only `transverters` object, and each slice's `transverterSlot` and
+`receiveConflictJson`; its per-band lists have 29 entries and its PA profile
+strings 339 fields; and the Core takes its `transverter.*` verbs. A peer that
+does not is sent what it was built for: 15-entry lists, 171-field strings, no
+row, setting, band stack spot or catalog band of a transverter, and for a slice
+on one the band its frequency falls in. What it writes in those forms is
+taken, and the Core keeps its transverter entries. A change to such a slice,
+or one naming a transverter, is refused with "Update NereusSDR to control
+transverter slices"; closing the slice is not. The desktop's remote window
+and the iPhone and iPad app declare it. While the Core's build does not offer transverters, no peer is
+sent any of it.
+
 **`recordings` 1** (design 2026-11-15-recording-voice-keyer-dsr-design.md,
 section 6.9): the client shows and works the Core's recordings. A peer that
 declares it at minor 11 is sent `recordingsVersion` (section 6.3) and the
@@ -1454,6 +1469,7 @@ table.
 | `rxPluginsVersion` | 1 |
 | `logbookVersion` | 2 |
 | `stationHamdvVersion` | 1 |
+| `transvertersVersion` | 1 |
 
 <!-- /surface -->
 
@@ -1775,6 +1791,12 @@ When a feature is off, its version is 0:
   did not change. A peer that gets no entry uses `slice.selectBand`; a client
   on a Core that sends no entry shows band stack controls greyed, saying the
   Core needs updating.
+- `transvertersVersion` (design 2026-10-25-transverter-design.md): optional,
+  sent only at agreed minor 11 to a peer whose hello declared `transverters`
+  1, after `manualRadioModel` (or after the last entry before it when that is
+  absent). At 1 the Core sends `transverters` (read-only, section 7.1) and
+  takes the `transverter.*` verbs (section 9). The session protocol minor did
+  not change.
 - `recordingsVersion` (design 2026-11-15-recording-voice-keyer-dsr-design.md):
   optional, sent only at agreed minor 11 to a peer whose hello declared
   `recordings` 1, on a Core that runs its own radio, after `bandStackVersion`
@@ -3124,7 +3146,8 @@ older window sees only the values it was built for.
 | 137 | `rxPluginsVersion` | `i64` |
 | 138 | `logbookVersion` | `i64` |
 | 139 | `stationHamdvVersion` | `i64` |
-| 140 | `coreBuildInfo` | `utf8` |
+| 140 | `transvertersVersion` | `i64` |
+| 141 | `coreBuildInfo` | `utf8` |
 
 <!-- /surface -->
 
@@ -3583,11 +3606,11 @@ resume below 250 ms remains independent of warning presentation.
 | 8 | `filterLow` | `i64` | outbound |  |
 | 9 | `filterHigh` | `i64` | outbound |  |
 | 10 | `txSlice` | `bool` | outbound |  |
-| 11 | `band` | `enum` | outbound | 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27 |
+| 11 | `band` | `enum` | outbound | 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41 |
 | 12 | `streamIndex` | `i64` | outbound |  |
 | 13 | `psPaused` | `bool` | outbound |  |
 
-**SliceModel** (179 properties)
+**SliceModel** (181 properties)
 
 | Ordinal | Property | Wire kind | Direction | Enum values |
 | --- | --- | --- | --- | --- |
@@ -3605,7 +3628,7 @@ resume below 250 ms remains independent of warning presentation.
 | 11 | `active` | `bool` | outbound |  |
 | 12 | `txSlice` | `bool` | outbound |  |
 | 13 | `sliceIndex` | `i64` | constantSnapshot |  |
-| 14 | `band` | `enum` | outbound | 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27 |
+| 14 | `band` | `enum` | outbound | 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41 |
 | 15 | `signalStrengthDbm` | `f64` | outbound |  |
 | 16 | `signalPeakDbm` | `f64` | outbound |  |
 | 17 | `signalAverageDbm` | `f64` | outbound |  |
@@ -3770,6 +3793,8 @@ resume below 250 ms remains independent of warning presentation.
 | 176 | `lastDigitalVoiceGrid` | `utf8` | outbound |  |
 | 177 | `digitalVoiceNotice` | `utf8` | outbound |  |
 | 178 | `mondrianLite` | `bool` | outbound |  |
+| 179 | `transverterSlot` | `i64` | outbound |  |
+| 180 | `receiveConflictJson` | `utf8` | outbound |  |
 
 **SpotSourceHost** (18 properties)
 
@@ -4101,6 +4126,13 @@ resume below 250 ms remains independent of warning presentation.
 | 55 | `remoteCwEpoch` | `i64` | outbound |  |
 | 56 | `remoteCwActive` | `bool` | outbound |  |
 
+**TransverterFacade** (2 properties)
+
+| Ordinal | Property | Wire kind | Direction | Enum values |
+| --- | --- | --- | --- | --- |
+| 0 | `json` | `utf8` | outbound |  |
+| 1 | `revision` | `i64` | outbound |  |
+
 **TunerModel** (21 properties)
 
 | Ordinal | Property | Wire kind | Direction | Enum values |
@@ -4163,6 +4195,7 @@ destroyed during the session.
 | `paProfiles` | `PaProfilesFacade` |
 | `bandStack` | `BandStackFacade` |
 | `logbook` | `LogbookFacade` |
+| `transverters` | `TransverterFacade` |
 | `recordings` | `RecordingsFacade` |
 | `rxPlugins` | `RxPluginsFacade` |
 | `setup` | `SetupDescription` |
@@ -4271,6 +4304,13 @@ Notes on the keys:
   second. `revision` moves by one each
   time `json` changes. The recordings themselves are not in it: a client asks
   with `recordings.list`.
+- **`transverters`** (`TransverterFacade`, `transvertersVersion` 1). The Core's
+  transverters, read-only (the `transverter.*` verbs change them), sent only to
+  a peer that declared `transverters` 1. `json` is the document: `ready` (the
+  Core has a radio's table), `tunePowerFromTransverter`, and `transverters`,
+  one entry per transverter set up: `slot` (0 to 13), `name`, `enabled`,
+  `beginMhz`, `endMhz`, `loMhz`, `loErrorKhz`, `rxGainDb`, `input` and
+  `transmitThrough`. `revision` moves by one each time `json` changes.
 - **`bandStack`** (`BandStackFacade`, `bandStackVersion` 1). The Core's band
   stack, read-only (a write is refused; the `bandStack.*` verbs change it),
   sent only to a peer at agreed minor 11 that declared `bandStack` 1. `json`
@@ -4448,6 +4488,13 @@ Notes on the keys:
   `apfGain` (i64, 0 to 100, tenths of a dB), bidirectional;
   `apfShapeVersion` 1. The Core holds a value outside its range to the
   nearest end. Sent only to a peer that declared `apfShape` 1.
+- **`slice:<id>` transverter.** `transverterSlot` (i64, outbound) is the
+  transverter the slice is on, -1 on none; `band` agrees with it.
+  `receiveConflictJson` (utf8, outbound) is empty while the slice hears its own
+  receive jack, and otherwise says why not: `wanted`, `held`, `holderSlice`,
+  `holderIsTx`, `keptForListeners`, `listenerNames`. Both only to a peer that
+  declared `transverters` 1. The levels the Core sends for the slice, spectrum
+  and meters, already have the transverter's RX gain in them.
 - **Max Bin is measured by the client, not sent.** The S-meter's Max Bin
   mode (and a container meter bound to Max Bin) reads the strongest point
   of the slice's passband on the slice's own panadapter, from the trace as
@@ -7224,6 +7271,11 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
 | `bandStack.reseed` | none | `bandStackVersion` | 1 | 11 |
 | `bandStack.options` | `dupeProtection` bool (optional), `expiryMinutes` i64 (optional), `dwellSeconds` i64 (optional) | `bandStackVersion` | 1 | 11 |
 | `bandStack.restoreExpired` | `batchId` utf8 | `bandStackVersion` | 1 | 11 |
+| `transverter.add` | none | `transvertersVersion` | 1 | 11 |
+| `transverter.set` | `slot` i64, `fields` utf8 | `transvertersVersion` | 1 | 11 |
+| `transverter.remove` | `slot` i64 | `transvertersVersion` | 1 | 11 |
+| `transverter.setTunePower` | `enabled` bool | `transvertersVersion` | 1 | 11 |
+| `transverter.setPower` | `slot` i64, `percent` i64 | `transvertersVersion` | 1 | 11 |
 | `recordings.start` | `slice` i64 | `recordingsVersion` | 1 | 11 |
 | `recordings.stop` | `slice` i64 | `recordingsVersion` | 1 | 11 |
 | `recordings.list` | `offset` i64, `count` i64, `slice` i64 (optional), `kind` utf8 (optional), `reader` i64 (optional) | `recordingsVersion` | 1 | 11 |
@@ -7669,6 +7721,16 @@ These command groups need a sentence beyond the table:
   bundle." and "The Core could not read this request.". A window shows a
   refusal in its Support dialog; a bundle it could not get is written
   with the reason in `core/unavailable.txt`.
+- **The transverters** (`transvertersVersion` 1). `transverter.set` changes the
+  fields named in `fields`, a JSON object as text whose names are those of the
+  `transverters` document, and keeps the others; the Core refuses what its own
+  Setup page would. `transverter.add` answers with the `slot` it took.
+  `transverter.remove` is refused while the radio is on the air, and it,
+  `setTunePower`, `setPower` (0 to 100) and a changed `beginMhz`, `endMhz`,
+  `loMhz`, `loErrorKhz` or `transmitThrough` need this device's transmit
+  permission. While another device is keying, all of
+  them wait as other transmit settings do. `slice.selectBand` also takes the
+  band of a transverter that is on. None keys the radio.
 - **The band stack** (`bandStackVersion` 1). `band` in every verb is a band
   key as the `bandStack` document names it, so `bandStack.press` takes GEN and
   the shortwave bands, which `slice.selectBand` does not. `viewCenterHz` and

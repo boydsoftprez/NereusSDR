@@ -24,6 +24,9 @@
 // Modification history (NereusSDR):
 //   2026-10-26: CW transmit, the P1 key overlay tests. J.J. Boyd
 //               (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-23: Transverters (VHF0-VHF13): the order on the wire where the
+//               output pins switch. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//               Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -368,6 +371,90 @@ private slots:
         frame = seam.next();
         QCOMPARE(int(quint8(frame[11])), 0x1E);
         QCOMPARE(int(quint8(frame[12])), 0);
+    }
+
+    // Transverters: where the output pins switch for CW, the keyer is never on
+    // without MOX, and goes off ahead of the pins (bank 0 C2, bits 1 to 7).
+    void theKeyerFollowsThePins()
+    {
+        P1RadioConnection conn;
+        setUp(conn, HPSDRHW::Hermes);
+        QSignalSpy sent(&conn, &RadioConnection::cwKeyerStepSent);
+        Ep2Seam seam(conn);
+        BandOutputs outputs;
+        outputs.rx = 0x01;
+        outputs.tx = 0x02;
+        conn.setBandOutputs(outputs);
+        CwWireState on = cwOn();
+        on.pinsFirst = true;
+        conn.setCwWireState(on);
+        QVERIFY(!conn.cwWireState().enable);   // asked for in receive
+        const auto bank = [](const QByteArray& f, int sub) {
+            return (quint8(f[sub == 0 ? 11 : 523]) >> 1);
+        };
+        const auto mox = [](const QByteArray& f, int sub) {
+            return quint8(f[sub == 0 ? 11 : 523]) & 1;
+        };
+        const auto byte = [](const QByteArray& f, int sub, int c) {
+            return int(quint8(f[(sub == 0 ? 11 : 523) + c]));
+        };
+        for (int i = 0; i < 24; ++i) { seam.next(); }
+
+        // The pins and MOX together, five times before the 30 ms are over.
+        conn.setMox(true);
+        conn.reportCwKeyerStep(RadioConnection::CwKeyerWire::Pins, 7);
+        int pins = 0;
+        int answeredAfter = -1;
+        for (int i = 0; i < 11; ++i) {
+            const QByteArray f = seam.next();
+            for (int sub = 0; sub < 2; ++sub) {
+                QCOMPARE(mox(f, sub), 1);
+                if (bank(f, sub) == 0) {
+                    ++pins;
+                    QCOMPARE(byte(f, sub, 2) >> 1, 0x02);
+                }
+                QVERIFY(bank(f, sub) != 15 || (byte(f, sub, 1) & 1) == 0);
+            }
+            if (answeredAfter < 0 && sent.size() == 1) { answeredAfter = pins; }
+        }
+        QVERIFY2(pins >= 5, qPrintable(QString::number(pins)));
+        QCOMPARE(answeredAfter, 2);
+        QCOMPARE(sent.takeFirst().at(0).toULongLong(), 7ULL);
+
+        // The enable, then the key bits.
+        conn.setCwWireState(on);
+        conn.reportCwKeyerStep(RadioConnection::CwKeyerWire::Keyer, 8);
+        int enables = 0;
+        for (int i = 0; i < 11; ++i) {
+            const QByteArray f = seam.next();
+            for (int sub = 0; sub < 2; ++sub) {
+                enables += (byte(f, sub, 0) & 0x1E) == 0x1E && (byte(f, sub, 1) & 1) == 1 ? 1 : 0;
+            }
+        }
+        QVERIFY2(enables >= 5, qPrintable(QString::number(enables)));
+        QCOMPARE(sent.takeFirst().at(0).toULongLong(), 8ULL);
+        conn.cwKeyLine()->setCwx(true);
+        QVERIFY(allIqWordsAre(seam.next(), 0x0001));
+
+        // MOX off while it is still on, as in a stop: bank 13 first, with the
+        // enable off, and no key bits. The pins follow in the next frame.
+        conn.setMox(false);
+        QByteArray f = seam.next();
+        QCOMPARE(byte(f, 0, 0), 0x1E);
+        QCOMPARE(byte(f, 0, 1) & 1, 0);
+        QVERIFY(allIqWordsAre(f, 0x0000));
+        QVERIFY(bank(f, 1) != 0);
+        f = seam.next();
+        QCOMPARE(byte(f, 0, 0), 0x00);
+        QCOMPARE(byte(f, 0, 2) >> 1, 0x01);
+
+        // An enable still on its way when MOX went off is not taken, nor does
+        // the next key bring the old one back.
+        conn.setCwWireState(on);
+        QVERIFY(!conn.cwWireState().enable);
+        conn.setMox(true);
+        QVERIFY(!conn.cwWireState().enable);
+        conn.setMox(false);
     }
 
     // CW off, key bits held: the zones carry the TX I/Q as sendTxIq wrote

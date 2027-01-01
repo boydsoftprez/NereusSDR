@@ -45,6 +45,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: forgetSliceSetting, for a closed slice's saved receive jack.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-09-25: original implementation for NereusSDR by J.J. Boyd
 //               (KG4VCF), iPhone app plan Task 74 (R-IOS-30), with
 //               AI-assisted implementation via Anthropic Claude Code.
@@ -210,6 +212,10 @@ public:
     /// `which` picks goes.
     void forgetTakeBacks(const QByteArray& device,
                          const std::function<bool(const Notice&)>& which);
+
+    /// Removes one setting (DeviceLayoutStore::relativeKey) from every closed
+    /// slice kept for Take it back.
+    void forgetSliceSetting(const QString& relativeKey);
 
     /// Keeps a notice for a device that is away.
     void keepPending(const Notice& notice);

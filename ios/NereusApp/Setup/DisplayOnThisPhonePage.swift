@@ -1,5 +1,9 @@
 // NereusSDR for iOS: Setup's Display page: the Core's band plan, and every display setting this phone keeps for the pan
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+//
+// Modification history (NereusSDR):
+// 2026-12-23: Transverters (VHF0-VHF13): the extended view's reason on one.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import NereusBand
 import NereusMirror
@@ -453,8 +457,7 @@ struct DisplayOnThisPhonePage: View {
         } header: {
             Text("View")
         } footer: {
-            Text(pan.extendedViewAvailable ? "The radio's full width either side of the band."
-                : "Extended view: \(CatalogFeed.needsNewerCoreText)")
+            Text(pan.extendedViewNote ?? "The radio's full width either side of the band.")
         }
     }
 }

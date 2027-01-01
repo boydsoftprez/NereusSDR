@@ -96,6 +96,7 @@
 
 #include "core/ModelPaths.h"
 #include "core/AppSettings.h"
+#include "core/UnbuiltFeatureList.h"
 #include "core/ConnectionState.h"
 #include "core/CoreInit.h"
 #include "core/HardwareProfile.h"
@@ -1541,7 +1542,7 @@ void TstStationSession::remoteWindowSeesNoSchemaSkewFromTheCurrentCore()
     // peak filter's type, bandwidth and gain; paGainCalibration: its run;
     // powerLimits: each band's limits; outputPins: the Anvelina's outputs
     // and AMP) arrive.
-    const QSet<QByteArray> declaredGatedFeatures{QByteArrayLiteral("radeStatus"),
+    QSet<QByteArray> declaredGatedFeatures{QByteArrayLiteral("radeStatus"),
                                                  QByteArrayLiteral("txInhibitReason"),
                                                  QByteArrayLiteral("alexLpf"),
                                                  QByteArrayLiteral("paTransmitBand"),
@@ -1557,6 +1558,9 @@ void TstStationSession::remoteWindowSeesNoSchemaSkewFromTheCurrentCore()
                                                  QByteArrayLiteral("powerLimits"),
                                                  QByteArrayLiteral("outputPins"),
                                                  QByteArrayLiteral("pulsedTune")};
+    if (UnbuiltFeatures::isBuilt(UnbuiltFeature::Transverters)) {
+        declaredGatedFeatures.insert(QByteArrayLiteral("transverters"));
+    }
     QSet<QByteArray> arrivedGatedFeatures;
     bool sawTransmitSchema = false;
     for (const QByteArray& wire : peer->received()) {
@@ -7197,7 +7201,7 @@ void TstStationSession::receiveOnlyCoreRefusesTransmitHardwareKeys()
     const OcMatrix& oc = s.core->ocMatrix();
     const CalibrationController& cal = s.core->calibrationController();
     const Hl2OptionsModel& hl2 = s.core->hl2Options();
-    const OcMatrix::TXPinAction action1 = oc.pinAction(0);
+    const OcMatrix::TXPinAction action1 = oc.pinAction(OcGroup::Hf, 0);
     const double txDisplay = cal.txDisplayOffsetDb();
     const double paSens = cal.paCurrentSensitivity();
     const double paOffset = cal.paCurrentOffset();
@@ -7254,7 +7258,7 @@ void TstStationSession::receiveOnlyCoreRefusesTransmitHardwareKeys()
     NereusSDR::Test::settleSession();
     QVERIFY2(reloads.isEmpty(), qPrintable(reloads.join(QLatin1Char(','))));
     QVERIFY(!oc.pinEnabled(Band::Band40m, 2, /*tx=*/true));
-    QCOMPARE(oc.pinAction(0), action1);
+    QCOMPARE(oc.pinAction(OcGroup::Hf, 0), action1);
     QCOMPARE(cal.txDisplayOffsetDb(), txDisplay);
     QCOMPARE(cal.paCurrentSensitivity(), paSens);
     QCOMPARE(cal.paCurrentOffset(), paOffset);

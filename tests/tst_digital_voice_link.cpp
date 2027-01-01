@@ -251,13 +251,13 @@ private slots:
     }
     void cleanup() { NeuralVoiceChannel::setOpenerForTest({}); }
 
-    void policy_outboundGatedAndLast()
+    void policy_outboundGatedBeforeTransverters()
     {
         const QMetaObject& meta = SliceModel::staticMetaObject;
-        int place = meta.propertyCount() - int(kVersion4.size());
+        int place = meta.indexOfProperty("transverterSlot") - int(kVersion4.size());
         for (const QString& name : kVersion4) {
             const QByteArray property = name.toLatin1();
-            // Last, so every earlier property keeps its place on the wire.
+            // The two transverter properties append after these three.
             QCOMPARE(meta.indexOfProperty(property.constData()), place++);
             QVERIFY(!MirrorPolicy::inboundAllowed("SliceModel", property));
             const MirrorPolicy::FeatureGate* const gate =

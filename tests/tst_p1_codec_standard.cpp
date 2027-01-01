@@ -3,6 +3,10 @@
 // byte values only, not a direct code port in this file.
 //
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters, bank 16 C2 bit 0.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22: the RX2 jack's frame slot on the Orion class. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 //   2026-10-26: CW transmit, the CW bank 12-14 cases (R-CW-11). J.J. Boyd
 //               (KG4VCF), AI-assisted via Claude Code.
 #include <QtTest/QtTest>
@@ -23,6 +27,26 @@ private slots:
     void cwBanks_carryTheKeyerSettings() {
         P1CodecStandard codec;
         P1CwCases::runAll(codec);
+    }
+
+    // Bank 16 C2: the transverter relay is bit 0, PureSignal is bit 6.
+    // Source: networkproto1.c:657-663 [v2.10.3.15]
+    void bank16_c2_transverter_relay() {
+        P1CodecStandard codec;
+        for (const bool relay : {false, true}) {
+            for (const bool ps : {false, true}) {
+                CodecContext ctx;
+                ctx.xvtrEnable = relay;
+                ctx.p1PuresignalRun = ps;
+                quint8 out[5] = {};
+                codec.composeCcForBank(16, ctx, out);
+                QCOMPARE(int(out[0]), 0x24);
+                QCOMPARE(int(out[1]), 0);
+                QCOMPARE(int(out[2]), (relay ? 0x01 : 0) | (ps ? 0x40 : 0));
+                QCOMPARE(int(out[3]), 0);
+                QCOMPARE(int(out[4]), 0);
+            }
+        }
     }
 
     void maxBank_is_16() {
@@ -388,7 +412,108 @@ private slots:
         QCOMPARE(a.p1DdcConfig, 4);
     }
 
+    // The Orion class: streams 0 to 3 read frame slots 0, 2, 3 and 4. A
+    // stream on the RX2 jack has its slot's two bits set to ADC 1; the rest
+    // of the word stays the default 0x0004.
+    void orion_rx2_jack_moves_only_its_own_slot_data() {
+        QTest::addColumn<int>("rx2Streams");   // bit per stream
+        QTest::addColumn<bool>("psTransmit");
+        QTest::addColumn<int>("word");
+        QTest::newRow("none")              << 0x0 << false << 0x0004;
+        QTest::newRow("stream 0")          << 0x1 << false << 0x0005;
+        QTest::newRow("stream 1")          << 0x2 << false << 0x0014;
+        QTest::newRow("stream 2")          << 0x4 << false << 0x0044;
+        QTest::newRow("stream 3")          << 0x8 << false << 0x0104;
+        QTest::newRow("streams 0 and 3")   << 0x9 << false << 0x0105;
+        // PureSignal has slots 3 and 4 while it transmits.
+        QTest::newRow("PS, none")          << 0x0 << true  << 0x0004;
+        QTest::newRow("PS, streams 1 to 3") << 0xe << true << 0x0014;
+    }
+    void orion_rx2_jack_moves_only_its_own_slot() {
+        QFETCH(int, rx2Streams);
+        QFETCH(bool, psTransmit);
+        QFETCH(int, word);
+        P1CodecStandard codec;
+        CodecContext ctx = orionContext();
+        ctx.mox = psTransmit;
+        ctx.puresignalRun = psTransmit;
+
+        const DdcAssignment a = codec.applyDdcAssignment(ctx, fourStreams(rx2Streams));
+
+        QCOMPARE(a.p1AdcWord, word);
+        for (int st = 0; st < 4; ++st) {
+            if (a.streamDdc[st] >= 0) {
+                QCOMPARE(adcForDdc(a, a.streamDdc[st]), (rx2Streams >> st) & 1);
+            }
+        }
+    }
+
+    // EXT1 and EXT2 are on the second ADC on Protocol 2 only.
+    void orion_other_jacks_on_adc1_change_nothing() {
+        P1CodecStandard codec;
+        std::array<SliceConfig, 5> slices = fourStreams(0);
+        for (SliceConfig& s : slices) { s.adc = 1; }
+
+        const DdcAssignment a = codec.applyDdcAssignment(orionContext(), slices);
+
+        QCOMPARE(a.p1AdcWord, 0x0004);
+        QCOMPARE(a.adcCtrl1, 0x04);
+        QCOMPARE(a.adcCtrl2, 0x00);
+    }
+
+    // A routing word stored for the radio wins: nothing is sent over it.
+    void orion_stored_word_wins_over_the_rx2_jack() {
+        P1CodecStandard codec;
+        CodecContext ctx = orionContext();
+        ctx.p1AdcCntrl = 0x0240;
+        ctx.p1AdcCntrlOverridden = true;
+
+        const DdcAssignment a = codec.applyDdcAssignment(ctx, fourStreams(0xf));
+
+        QCOMPARE(a.p1AdcWord, -1);
+        QCOMPARE(a.adcCtrl1, 0x40);
+        QCOMPARE(a.adcCtrl2, 0x02);
+    }
+
+    // Diversity on stream 1 keeps its pair on both ADCs (slots 0 and 1); the
+    // stream on RX2 takes its ADC to the slot it moves to.
+    void orion_diversity_keeps_its_pair_and_the_rx2_stream() {
+        P1CodecStandard codec;
+        CodecContext ctx = orionContext();
+        ctx.diversity = true;
+        ctx.diversityStream = 1;
+
+        const DdcAssignment a = codec.applyDdcAssignment(ctx, fourStreams(0x4));
+
+        QCOMPARE(a.adcCtrl1 & 0x0f, 0x04);
+        QCOMPARE(adcForDdc(a, a.streamDdc[0]), 0);
+        QCOMPARE(adcForDdc(a, a.streamDdc[2]), 1);
+        QCOMPARE(adcForDdc(a, a.streamDdc[3]), 0);
+    }
+
 private:
+    static CodecContext orionContext()
+    {
+        CodecContext ctx{};
+        ctx.model = HPSDRModel::ANAN7000D;
+        ctx.p1AdcCntrl = 0x0004;   // the two-ADC default
+        return ctx;
+    }
+
+    // Streams 0 to 3 live; those in `rx2Streams` are on the RX2 jack.
+    static std::array<SliceConfig, 5> fourStreams(int rx2Streams)
+    {
+        std::array<SliceConfig, 5> slices{};
+        for (int st = 0; st < 4; ++st) {
+            const bool rx2 = ((rx2Streams >> st) & 1) != 0;
+            slices[st].live = true;
+            slices[st].sampleRateHz = 192000;
+            slices[st].adc = rx2 ? 1 : 0;
+            slices[st].onRx2Jack = rx2;
+        }
+        return slices;
+    }
+
     // Tiny JSON helper — keeps the data table compact. Only handles the
     // fields used by the tests above; expand as new rows are added.
     static void applyOverrides(CodecContext& ctx, const QByteArray& json);

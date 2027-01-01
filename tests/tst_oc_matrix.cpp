@@ -1,4 +1,8 @@
 // no-port-check: test fixture asserts OcMatrix model behavior + persistence round-trip
+// 2026-12-22: Transverters (VHF0-VHF13): the groups, their actions and the transverters' pins.
+// J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23: Transverters (VHF0-VHF13): the shortwave bands keep the HF pin
+// actions. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 #include <QtTest/QtTest>
 #include <QScopeGuard>
 #include <QSignalSpy>
@@ -52,19 +56,19 @@ private slots:
         OcMatrix m;
         for (int pin = 0; pin < 7; ++pin) {
             for (int act = 0; act < int(OcMatrix::TXPinAction::Count); ++act) {
-                QCOMPARE(m.pinAction(pin), OcMatrix::TXPinAction::MoxTuneTwoTone);
+                QCOMPARE(m.pinAction(OcGroup::Hf, pin), OcMatrix::TXPinAction::MoxTuneTwoTone);
             }
         }
     }
 
     void txPinAction_set_get() {
         OcMatrix m;
-        m.setPinAction(/*pin=*/2, OcMatrix::TXPinAction::Mox);
-        m.setPinAction(/*pin=*/3, OcMatrix::TXPinAction::Tune);
-        QCOMPARE(m.pinAction(2), OcMatrix::TXPinAction::Mox);
-        QCOMPARE(m.pinAction(3), OcMatrix::TXPinAction::Tune);
+        m.setPinAction(OcGroup::Hf, /*pin=*/2, OcMatrix::TXPinAction::Mox);
+        m.setPinAction(OcGroup::Hf, /*pin=*/3, OcMatrix::TXPinAction::Tune);
+        QCOMPARE(m.pinAction(OcGroup::Hf, 2), OcMatrix::TXPinAction::Mox);
+        QCOMPARE(m.pinAction(OcGroup::Hf, 3), OcMatrix::TXPinAction::Tune);
         // Untouched pins still have default
-        QCOMPARE(m.pinAction(0), OcMatrix::TXPinAction::MoxTuneTwoTone);
+        QCOMPARE(m.pinAction(OcGroup::Hf, 0), OcMatrix::TXPinAction::MoxTuneTwoTone);
     }
 
     // Per-MAC persistence round-trip
@@ -75,7 +79,7 @@ private slots:
         m1.setMacAddress(mac);
         m1.setPin(Band::Band20m, 2, false, true);
         m1.setPin(Band::Band40m, 5, true, true);
-        m1.setPinAction(3, OcMatrix::TXPinAction::Tune);
+        m1.setPinAction(OcGroup::Hf, 3, OcMatrix::TXPinAction::Tune);
         m1.save();
 
         // Fresh instance — should hydrate from AppSettings
@@ -85,18 +89,18 @@ private slots:
         QVERIFY(m2.pinEnabled(Band::Band20m, 2, false));
         QVERIFY(!m2.pinEnabled(Band::Band20m, 2, true));
         QVERIFY(m2.pinEnabled(Band::Band40m, 5, true));
-        QCOMPARE(m2.pinAction(3), OcMatrix::TXPinAction::Tune);
+        QCOMPARE(m2.pinAction(OcGroup::Hf, 3), OcMatrix::TXPinAction::Tune);
     }
 
     // resetDefaults() clears every cell back to Thetis init state
     void resetDefaults_restores_init_state() {
         OcMatrix m;
         m.setPin(Band::Band20m, 2, false, true);
-        m.setPinAction(3, OcMatrix::TXPinAction::Mox);
+        m.setPinAction(OcGroup::Hf, 3, OcMatrix::TXPinAction::Mox);
         m.resetDefaults();
         QCOMPARE(int(m.maskFor(Band::Band20m, false)), 0);
         // After reset, pin actions restore to Thetis init: MOX_TUNE_TWOTONE
-        QCOMPARE(m.pinAction(3), OcMatrix::TXPinAction::MoxTuneTwoTone);
+        QCOMPARE(m.pinAction(OcGroup::Hf, 3), OcMatrix::TXPinAction::MoxTuneTwoTone);
     }
 
     // changed() signal fires on setPin / setPinAction
@@ -110,7 +114,7 @@ private slots:
     void changed_signal_fires_on_setPinAction() {
         OcMatrix m;
         QSignalSpy spy(&m, &OcMatrix::changed);
-        m.setPinAction(0, OcMatrix::TXPinAction::Mox);
+        m.setPinAction(OcGroup::Hf, 0, OcMatrix::TXPinAction::Mox);
         QCOMPARE(spy.count(), 1);
     }
 
@@ -142,15 +146,15 @@ private slots:
 
         OcMatrix m1;
         m1.setMacAddress(mac);
-        m1.setPinAction(2, OcMatrix::TXPinAction::Mox);
-        m1.setPinAction(5, OcMatrix::TXPinAction::TuneTwoTone);
+        m1.setPinAction(OcGroup::Hf, 2, OcMatrix::TXPinAction::Mox);
+        m1.setPinAction(OcGroup::Hf, 5, OcMatrix::TXPinAction::TuneTwoTone);
         // No explicit save() — mimics the HF tab pin-action lambda.
 
         OcMatrix m2;
         m2.setMacAddress(mac);
         m2.load();
-        QCOMPARE(m2.pinAction(2), OcMatrix::TXPinAction::Mox);
-        QCOMPARE(m2.pinAction(5), OcMatrix::TXPinAction::TuneTwoTone);
+        QCOMPARE(m2.pinAction(OcGroup::Hf, 2), OcMatrix::TXPinAction::Mox);
+        QCOMPARE(m2.pinAction(OcGroup::Hf, 5), OcMatrix::TXPinAction::TuneTwoTone);
     }
 
     // Issue #191 regression: resetDefaults must persist immediately so
@@ -166,7 +170,7 @@ private slots:
         OcMatrix m1;
         m1.setMacAddress(mac);
         m1.setPin(Band::Band20m, 0, /*tx=*/false, true);
-        m1.setPinAction(0, OcMatrix::TXPinAction::Mox);
+        m1.setPinAction(OcGroup::Hf, 0, OcMatrix::TXPinAction::Mox);
         m1.save();  // explicit save → baseline is durable
 
         OcMatrix m2;
@@ -180,7 +184,7 @@ private slots:
         m3.setMacAddress(mac);
         m3.load();
         QVERIFY(!m3.pinEnabled(Band::Band20m, 0, /*tx=*/false));
-        QCOMPARE(m3.pinAction(0), OcMatrix::TXPinAction::MoxTuneTwoTone);
+        QCOMPARE(m3.pinAction(OcGroup::Hf, 0), OcMatrix::TXPinAction::MoxTuneTwoTone);
     }
 
     // R-R3-46: save() writes only the keys whose saved value differs, so
@@ -197,7 +201,7 @@ private slots:
         m.setPin(Band::Band20m, 3, /*tx=*/false, true);  // setPin saves
         QCOMPARE(written, QStringList{QStringLiteral("hardware/%1/oc/rx/20m/pin4").arg(mac)});
         written.clear();
-        m.setPinAction(2, OcMatrix::TXPinAction::Tune);
+        m.setPinAction(OcGroup::Hf, 2, OcMatrix::TXPinAction::Tune);
         QCOMPARE(written, QStringList{QStringLiteral("hardware/%1/oc/actions/pin3/action").arg(mac)});
         written.clear();
         m.save();
@@ -207,8 +211,166 @@ private slots:
         reread.setMacAddress(mac);
         reread.load();
         QVERIFY(reread.pinEnabled(Band::Band20m, 3, false));
-        QCOMPARE(reread.pinAction(2), OcMatrix::TXPinAction::Tune);
-        QCOMPARE(reread.pinAction(0), OcMatrix::TXPinAction::MoxTuneTwoTone);
+        QCOMPARE(reread.pinAction(OcGroup::Hf, 2), OcMatrix::TXPinAction::Tune);
+        QCOMPARE(reread.pinAction(OcGroup::Hf, 0), OcMatrix::TXPinAction::MoxTuneTwoTone);
+    }
+
+    // The groups of Penny.cs getGroup (202-257 [v2.10.3.15]).
+    void groups_are_thetis_groups()
+    {
+        for (int b = 0; b < int(Band::Count); ++b) {
+            const Band band = Band(b);
+            const OcGroup expected = isTransverterBand(band) ? OcGroup::Transverter
+                : (band >= Band::SwlFirst && band <= Band::SwlLast) ? OcGroup::Swl
+                                                                    : OcGroup::Hf;
+            QCOMPARE(int(ocGroupForBand(band)), int(expected));
+        }
+        QCOMPARE(int(ocGroupForBand(Band::Band2m)), int(OcGroup::Hf));
+        QCOMPARE(int(ocGroupForBand(Band::VHF13)), int(OcGroup::Transverter));
+    }
+
+    // Every action against MOX, TUNE and two-tone, each group by its own
+    // action. The columns are the switch at Penny.cs:332-352 [v2.10.3.15].
+    void mask_follows_the_groups_action_data()
+    {
+        QTest::addColumn<int>("action");
+        QTest::addColumn<QString>("on");  // tx, tune, twoTone counted as bits 0-2
+        using A = OcMatrix::TXPinAction;
+        //                                                        01234567
+        QTest::newRow("MOX") << int(A::Mox) << QStringLiteral("01000000");
+        QTest::newRow("TUNE") << int(A::Tune) << QStringLiteral("00110011");
+        QTest::newRow("TWOTONE") << int(A::TwoTone) << QStringLiteral("00001111");
+        QTest::newRow("MOX_TUNE") << int(A::MoxTune) << QStringLiteral("01110000");
+        QTest::newRow("MOX_TWOTONE") << int(A::MoxTwoTone) << QStringLiteral("01001100");
+        QTest::newRow("TUNE_TWOTONE") << int(A::TuneTwoTone) << QStringLiteral("00111111");
+        QTest::newRow("MOX_TUNE_TWOTONE") << int(A::MoxTuneTwoTone) << QStringLiteral("01111111");
+    }
+    void mask_follows_the_groups_action()
+    {
+        QFETCH(int, action);
+        QFETCH(QString, on);
+        for (const Band band : {Band::Band20m, Band::VHF0, Band::VHF13, Band::Band49m}) {
+            OcMatrix m;
+            m.setPin(band, 4, /*tx=*/true, true);
+            m.setPin(band, 4, /*tx=*/false, true);
+            const OcGroup group = ocGroupForBand(band);
+            for (const OcGroup other : {OcGroup::Hf, OcGroup::Transverter, OcGroup::Swl}) {
+                // The other groups' actions must not count.
+                m.setPinAction(other, 4, OcMatrix::TXPinAction(
+                                             other == group ? action : (action + 3) % 7));
+            }
+            for (int state = 0; state < 8; ++state) {
+                const bool tx = (state & 1) != 0;
+                const bool tune = (state & 2) != 0;
+                const bool twoTone = (state & 4) != 0;
+                if (!tx) {
+                    // Receiving, the receive pins, whatever the action.
+                    QCOMPARE(int(m.maskFor(band, tx, tune, twoTone)), 0x10);
+                    continue;
+                }
+                QVERIFY2((m.maskFor(band, tx, tune, twoTone) == 0x10) == (on.at(state) == u'1'),
+                         qPrintable(QStringLiteral("%1 state %2").arg(bandLabel(band)).arg(state)));
+            }
+        }
+    }
+
+    // Thetis has no handlers for VHF12 and VHF13, so its pins there never
+    // work; ours do, all seven.
+    void every_transverter_has_seven_pins()
+    {
+        OcMatrix m;
+        for (int slot = 0; slot < kTransverterCount; ++slot) {
+            const Band band = bandForTransverterSlot(slot);
+            for (int pin = 0; pin < 7; ++pin) {
+                m.setPin(band, pin, /*tx=*/false, true);
+                m.setPin(band, pin, /*tx=*/true, true);
+            }
+            QCOMPARE(int(m.maskFor(band, false)), 0x7F);
+            QCOMPARE(int(m.maskFor(band, true)), 0x7F);
+        }
+    }
+
+    // From Thetis enums.cs:310-322 [v2.10.3.15], the bands' own numbers.
+    void transverter_bands_keep_thetis_numbers()
+    {
+        QCOMPARE(OcMatrix::extCtrlBandIndex(Band::VHF0), 13);
+        QCOMPARE(OcMatrix::extCtrlBandIndex(Band::VHF13), 26);
+    }
+
+    // The saved HF actions stay under the key they have always had, so they
+    // load, and an older version still reads them. The shortwave broadcast
+    // bands used that one set too, so theirs starts as it until it has been
+    // written; a transverter's starts at the default.
+    void saved_actions_are_the_hf_groups()
+    {
+        const QString mac = QStringLiteral("55:66:77:88:99:aa");
+        const QString key = QStringLiteral("hardware/%1/oc/actions/%2pin2/action").arg(mac);
+        AppSettings::instance().setValue(key.arg(QString()), QStringLiteral("mox"));
+        OcMatrix m;
+        m.setMacAddress(mac);
+        m.load();
+        QCOMPARE(m.pinAction(OcGroup::Hf, 1), OcMatrix::TXPinAction::Mox);
+        QCOMPARE(m.pinAction(OcGroup::Transverter, 1), OcMatrix::TXPinAction::MoxTuneTwoTone);
+        QCOMPARE(m.pinAction(OcGroup::Swl, 1), OcMatrix::TXPinAction::Mox);
+        QCOMPARE(m.pinAction(OcGroup::Swl, 2), OcMatrix::TXPinAction::MoxTuneTwoTone);
+
+        m.setPinAction(OcGroup::Transverter, 1, OcMatrix::TXPinAction::Tune);
+        QCOMPARE(AppSettings::instance().value(key.arg(QString())).toString(), QStringLiteral("mox"));
+        QCOMPARE(AppSettings::instance().value(key.arg(QStringLiteral("transverter/"))).toString(),
+                 QStringLiteral("tune"));
+        OcMatrix reread;
+        reread.setMacAddress(mac);
+        reread.load();
+        QCOMPARE(reread.pinAction(OcGroup::Hf, 1), OcMatrix::TXPinAction::Mox);
+        QCOMPARE(reread.pinAction(OcGroup::Transverter, 1), OcMatrix::TXPinAction::Tune);
+    }
+
+    // They follow it until they are written, and are their own from then on, a
+    // pin set back to the default included.
+    void shortwave_actions_leave_the_hf_ones_when_written()
+    {
+        const QString mac = QStringLiteral("55:66:77:88:99:ab");
+        const QString key = QStringLiteral("hardware/%1/oc/actions/pin2/action").arg(mac);
+        AppSettings::instance().setValue(key, QStringLiteral("mox"));
+        {
+            OcMatrix m;
+            m.setMacAddress(mac);
+            m.load();
+            m.setPinAction(OcGroup::Hf, 1, OcMatrix::TXPinAction::Tune);
+            QCOMPARE(m.pinAction(OcGroup::Swl, 1), OcMatrix::TXPinAction::Tune);
+        }
+        {
+            OcMatrix m;
+            m.setMacAddress(mac);
+            m.load();
+            QCOMPARE(m.pinAction(OcGroup::Swl, 1), OcMatrix::TXPinAction::Tune);
+            m.setPinAction(OcGroup::Swl, 1, OcMatrix::TXPinAction::MoxTuneTwoTone);
+        }
+        OcMatrix m;
+        m.setMacAddress(mac);
+        m.load();
+        QCOMPARE(m.pinAction(OcGroup::Hf, 1), OcMatrix::TXPinAction::Tune);
+        QCOMPARE(m.pinAction(OcGroup::Swl, 1), OcMatrix::TXPinAction::MoxTuneTwoTone);
+    }
+
+    void reset_transverters_leaves_the_other_bands()
+    {
+        OcMatrix m;
+        m.setPin(Band::VHF0, 1, true, true);
+        m.setPin(Band::VHF13, 2, false, true);
+        m.setPin(Band::Band20m, 3, true, true);
+        m.setPin(Band::Band49m, 4, false, true);
+        m.setPinAction(OcGroup::Transverter, 1, OcMatrix::TXPinAction::Tune);
+        m.setPinAction(OcGroup::Hf, 1, OcMatrix::TXPinAction::Tune);
+        QSignalSpy spy(&m, &OcMatrix::changed);
+        m.resetTransverters();
+        QCOMPARE(spy.count(), 1);
+        QVERIFY(!m.pinEnabled(Band::VHF0, 1, true));
+        QVERIFY(!m.pinEnabled(Band::VHF13, 2, false));
+        QCOMPARE(m.pinAction(OcGroup::Transverter, 1), OcMatrix::TXPinAction::MoxTuneTwoTone);
+        QVERIFY(m.pinEnabled(Band::Band20m, 3, true));
+        QVERIFY(m.pinEnabled(Band::Band49m, 4, false));
+        QCOMPARE(m.pinAction(OcGroup::Hf, 1), OcMatrix::TXPinAction::Tune);
     }
 };
 

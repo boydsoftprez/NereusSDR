@@ -26,6 +26,9 @@
 //   2026-12-26 - A click made while the window was held up does not key
 //                 (TransmitButtonGuard). J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-12-22 - 2-Tone is drawn in the disabled look while locked
+//                 (Style::buttonLockedStyle). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-10-25 - The row's parts (SectionParts), which a container copy
 //                 hides and orders from its entry config. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -138,7 +141,8 @@ void TxProcessingSection::buildUI(int rowSpacing)
         m_twoToneBtn->setCheckable(true);
         m_twoToneBtn->setFixedHeight(22);
         m_twoToneBtn->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-        m_twoToneBtn->setStyleSheet(Style::buttonBaseStyle() + Style::redCheckedStyle());
+        m_twoToneBtn->setStyleSheet(Style::buttonBaseStyle() + Style::buttonLockedStyle()
+                                    + Style::redCheckedStyle());
         m_twoToneBtn->setAccessibleName(QStringLiteral("2-tone test"));
         m_twoToneBtn->setToolTip(QStringLiteral(
             "Continuous or pulsed two-tone IMD test "

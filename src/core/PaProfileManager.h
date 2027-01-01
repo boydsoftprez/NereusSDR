@@ -11,6 +11,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): the key of the transverter rows.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): resetBandToFactory, for a
+//                 removed one. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-05-03 — Original implementation for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted implementation via Anthropic
 //                 Claude Code. Phase 2 Agent 2B of issue #167 PA-cal
@@ -34,6 +39,9 @@
 //   2026-09-29 - R-R3-49 / R-IOS-18: profileSaved, bankLoaded and defaultProfileName,
 //                 for the Core's paProfiles mirror and verbs. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): reloadFromSettings() takes the
+//                 connected model. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Claude Code.
 // =================================================================
 
 // --- From setup.cs ---
@@ -134,6 +142,7 @@ public:
     /// Set the per-MAC scope (hardware/<mac>/pa/profile/...). Must be called
     /// before any other op.
     void setMacAddress(const QString& mac);
+    const QString& macAddress() const { return m_mac; }
 
     /// Load the profile bank from AppSettings. On first launch, seeds 16
     /// `"Default - <HPSDRModel>"` factory profiles + one `"Bypass"` profile,
@@ -157,7 +166,10 @@ public:
     /// to show the Core's bank. Emits profileListChanged when the names
     /// change, activeProfileChanged when the active profile does, and
     /// profileDataChanged when any stored profile's values do.
-    void reloadFromSettings();
+    ///
+    /// `connectedModel` as in load(): it gives a copied profile saved before
+    /// the transverter rows its gains for them (PaProfile::dataFromString).
+    void reloadFromSettings(HPSDRModel connectedModel);
 
     /// List all profile names currently in the manager (sorted).
     QStringList profileNames() const;
@@ -212,6 +224,11 @@ public:
     /// manifest (overwrites do not emit). This matches MicProfileManager.
     bool saveProfile(const QString& name, const PaProfile& profile);
 
+    /// Puts `band`'s values back to the factory ones in every profile of the
+    /// radio `mac` (the one last loaded, connected or not). Emits
+    /// profileDataChanged when a profile changed.
+    void resetBandToFactory(const QString& mac, Band band);
+
     /// Delete a profile by name. Refuses to delete the LAST remaining
     /// profile and returns false (Thetis precedent: setup.cs:9617-9624
     /// [v2.10.3.13] btnTXProfileDelete_Click — "It is not possible to
@@ -246,7 +263,8 @@ signals:
     void activeProfileChanged(const QString& name);
 
     /// Emitted by reloadFromSettings() when a profile's stored values
-    /// changed (another window, or the Core, saved it).
+    /// changed (another window, or the Core, saved it), and by
+    /// resetBandToFactory().
     void profileDataChanged();
 
     /// R-R3-49: saveProfile() stored `name`'s values (a new profile or an
@@ -269,7 +287,9 @@ private:
     void    writeActiveKey(const QString& name);
 
     /// Write a single profile blob under hardware/<mac>/pa/profile/<name>
-    /// using PaProfile::dataToString().
+    /// using PaProfile::dataToString(), and the transverters' rows under
+    /// hardware/<mac>/pa/transverterProfile/<name> once they are not the
+    /// ones readProfileText fills in.
     void writeProfileBlob(const QString& name, const PaProfile& profile);
 
     /// Read a single profile blob from AppSettings and deserialize via
@@ -277,7 +297,15 @@ private:
     /// malformed blob.
     bool readProfileBlob(const QString& name, PaProfile& outProfile) const;
 
-    /// Remove the hardware/<mac>/pa/profile/<name> entry.
+    /// A profile string as this radio reads it, before the transverters'
+    /// rows stored beside it (hardware/<mac>/pa/transverterProfile/<name>).
+    bool readProfileText(const QString& text, PaProfile& outProfile) const;
+
+    /// Whether `name` is stored with every row in one string.
+    bool storedJoined(const QString& name) const;
+
+    /// Remove the hardware/<mac>/pa/profile/<name> entry and its
+    /// transverter rows.
     void removeProfileBlob(const QString& name);
 
     /// Build a single factory profile (Default - <model> or Bypass) and
@@ -294,6 +322,9 @@ private:
     /// Per-MAC scope. Empty until setMacAddress() is called; all mutators
     /// no-op when empty.
     QString m_mac;
+
+    /// The radio's model from the last load() or reloadFromSettings().
+    HPSDRModel m_connectedModel{HPSDRModel::FIRST};
 
     /// In-memory cache of every profile in this MAC's bank. Indexed by
     /// profile name. Reloaded from AppSettings on every load() / setActive

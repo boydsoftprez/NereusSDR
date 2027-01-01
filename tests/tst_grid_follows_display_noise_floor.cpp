@@ -36,6 +36,8 @@
 //   2026-10-23  J.J. Boyd / KG4VCF  A carried first trace does not seed a
 //                                    new pan with no averaging.
 //                                    AI-assisted via Anthropic Claude Code.
+//   2026-12-22  J.J. Boyd / KG4VCF  The floor takes the receive offset.
+//                                    AI-assisted via Claude Code.
 
 #include <QtTest/QtTest>
 
@@ -218,6 +220,18 @@ private slots:
         QVERIFY(std::abs(expected - w.gridMin()) >= 2);
         QTRY_COMPARE_WITH_TIMEOUT(w.gridMin(), expected, 2000);
         QCOMPARE(w.gridMax(), -40);   // Maintain grid range is off
+    }
+
+    // The grid is in dBm: the floor it follows takes the receive offset, as
+    // the trace does.
+    void theFloorItFollowsTakesTheReceiveOffset()
+    {
+        SpectrumWidget w;
+        configure(w);
+        w.setStationCalOffsetDb(20.0f);
+        feed(w);
+        const int expected = qRound(w.nfLerpAverageForTest() + w.nfShiftDbm() + 20.0f - 5.0f);
+        QTRY_COMPARE_WITH_TIMEOUT(w.gridMin(), expected, 2000);
     }
 
     void maintainGridRangeMovesTheMaxToo()

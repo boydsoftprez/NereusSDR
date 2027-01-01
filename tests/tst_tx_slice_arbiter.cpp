@@ -7,6 +7,7 @@
 // See docs/architecture/2026-05-26-phase3f-multi-pan-multi-slice-design.md §6.
 // Modification history (NereusSDR):
 //   2026-12-27 The transmit slice closed under a key: the next is bound once
+//   2026-12-22 The transmit slice closed under a key: the next is bound once
 //              the radio is in receive. J.J. Boyd (KG4VCF), AI-assisted via
 //              Claude Code.
 //   2026-10-14 Preserve saved TX intent until roster restoration completes.

@@ -14,6 +14,8 @@
 // 2026-10-26 CI load round: the fixture rows in two ctest entries (it
 //            timed out at six times its quiet 20 s on a busy runner).
 //            J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23 Transverters: the band, frequency and band group commands on
+//            one. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 #include <QtTest>
 #define private public
 #include "core/MoxController.h"
@@ -33,6 +35,8 @@
 #include <algorithm>
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
+#include "models/TransverterTable.h"
+#include "core/UnbuiltFeatureList.h"
 #include "TestFunctionGroups.h"
 using namespace NereusSDR;
 class RxCatMockConnection : public RadioConnection {
@@ -85,6 +89,40 @@ static bool executedHere(const QJsonObject& fixture)
     return fixture.value(QStringLiteral("executionStatus")).toString()
         == QStringLiteral("executed-task-5");
 }
+
+// The transverters of the plan's example: 144H and 144V share a range, 144V
+// receives only, and 1296 can be switched off. The feature is built only here.
+struct TransverterFeature {
+    TransverterFeature() { UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true); }
+    ~TransverterFeature() { UnbuiltFeatures::resetForTest(); }
+    static bool setUp(RadioModel& model, bool with1296 = true)
+    {
+        const QString mac = QStringLiteral("02:00:00:00:00:21");
+        model.loadTransverterTable(mac);
+        BoardCapabilities caps = model.boardCapabilities();
+        caps.receives2m = true;
+        TransverterTable& table = model.transverterTable();
+        table.setBoardCapabilities(caps);
+        const auto one = [](const QString& name, double beginMhz, double loMhz, double gainDb) {
+            Transverter t;
+            t.used = true;
+            t.enabled = true;
+            t.name = name;
+            t.beginMhz = beginMhz;
+            t.endMhz = beginMhz + 2.0;
+            t.loMhz = loMhz;
+            t.rxGainDb = gainDb;
+            t.txThrough = TransmitThrough::XvtrOutput;
+            return t;
+        };
+        Transverter v = one(QStringLiteral("144V"), 144, 116, 0);
+        v.txThrough = TransmitThrough::ReceiveOnly;
+        Transverter high = one(QStringLiteral("1296"), 1296, 1152, 0);
+        high.enabled = with1296;
+        return table.setSlot(0, one(QStringLiteral("144H"), 144, 116, 40))
+            && table.setSlot(1, v) && table.setSlot(2, high);
+    }
+};
 
 class TstCatRxCommands : public QObject {
  Q_OBJECT
@@ -252,6 +290,54 @@ private slots:
     QCOMPARE(service.processFrame(id,"ZZBT002;"),QByteArray()); QCOMPARE(secondary(),Band::Band2m);
     QCOMPARE(service.processFrame(id,"ZZBB;"),QByteArray("?;")); QCOMPARE(secondary(),Band::Band2m);
     QCOMPARE(primary(),Band::Band2m);
+ }
+ // ZZBS and ZZBT name a transverter by its slot, V00 to V13.
+ void bandCommandsReachATransverter() {
+    const TransverterFeature feature; RadioModel model; model.configureStreamPool(2,3,192000); slices(model);
+    QVERIFY(TransverterFeature::setUp(model,/*with1296=*/false));
+    const quint64 id=start(model); QVERIFY(id); CatService& service=*model.catService();
+    SliceModel* const first=model.sliceById(0); SliceModel* const second=model.sliceById(2);
+    QCOMPARE(service.processFrame(id,"ZZBG;"),QByteArray("ZZBG0;"));
+    QCOMPARE(service.processFrame(id,"ZZBSV00;"),QByteArray()); QCOMPARE(first->band(),Band::VHF0); QCOMPARE(first->transverterSlot(),0);
+    QVERIFY(first->frequency()>=144e6 && first->frequency()<=146e6); QCOMPARE(second->frequency(),7074000.0);
+    QCOMPARE(service.processFrame(id,"ZZBTv01;"),QByteArray()); QCOMPARE(second->band(),Band::VHF1); QCOMPARE(first->band(),Band::VHF0);
+    QCOMPARE(service.processFrame(id,"ZZBS;"),QByteArray("ZZBSV00;")); QCOMPARE(service.processFrame(id,"ZZBT;"),QByteArray("ZZBTV01;"));
+    QCOMPARE(service.processFrame(id,"ZZBG;"),QByteArray("ZZBG1;")); QCOMPARE(service.processFrame(id,"ZZBG0;"),QByteArray("?;"));
+    const double hz=first->frequency();
+    // Switched off, never set up, and past the last slot.
+    for (const QByteArray& refused:QList<QByteArray>{"ZZBSV02;","ZZBSV05;","ZZBSV14;","ZZBSV99;"}) { QCOMPARE(service.processFrame(id,refused),QByteArray("?;")); QCOMPARE(first->frequency(),hz); QCOMPARE(first->band(),Band::VHF0); }
+    // No step leaves a transverter; naming a band does.
+    for (const QByteArray& step:QList<QByteArray>{"BU;","BD;","ZZBU;","ZZBD;"}) { QCOMPARE(service.processFrame(id,step),QByteArray("?;")); QCOMPARE(first->frequency(),hz); }
+    for (const QByteArray& step:QList<QByteArray>{"ZZBA;","ZZBB;"}) { QCOMPARE(service.processFrame(id,step),QByteArray("?;")); QCOMPARE(second->band(),Band::VHF1); }
+    QCOMPARE(service.processFrame(id,"ZZBS020;"),QByteArray()); QCOMPARE(first->band(),Band::Band20m); QCOMPARE(service.processFrame(id,"ZZBG;"),QByteArray("ZZBG0;"));
+ }
+ // Every frequency is the one on the air; the range picks the transverter.
+ void frequencyCommandsUseTheOnAirFrequency() {
+    const TransverterFeature feature; RadioModel model; model.configureStreamPool(2,3,192000); slices(model);
+    QVERIFY(TransverterFeature::setUp(model));
+    const quint64 id=start(model); QVERIFY(id); CatService& service=*model.catService();
+    SliceModel* const first=model.sliceById(0); SliceModel* const second=model.sliceById(2);
+    QCOMPARE(service.processFrame(id,"FA00144120000;"),QByteArray()); QCOMPARE(first->frequency(),144120000.0); QCOMPARE(first->transverterSlot(),0);
+    QCOMPARE(service.processFrame(id,"FA;"),QByteArray("FA00144120000;")); QCOMPARE(service.processFrame(id,"ZZFA;"),QByteArray("ZZFA00144120000;"));
+    QVERIFY(service.processFrame(id,"IF;").startsWith("IF00144120000")); QVERIFY(service.processFrame(id,"ZZIF;").startsWith("ZZIF00144120000"));
+    // The one in use keeps a frequency both cover.
+    QCOMPARE(service.processFrame(id,"ZZBTV01;"),QByteArray()); QCOMPARE(service.processFrame(id,"ZZFB00144300000;"),QByteArray());
+    QCOMPARE(second->transverterSlot(),1); QCOMPARE(service.processFrame(id,"ZZFB;"),QByteArray("ZZFB00144300000;")); QCOMPARE(service.processFrame(id,"FB;"),QByteArray("FB00144300000;"));
+    QCOMPARE(service.processFrame(id,"ZZFA01296100000;"),QByteArray()); QCOMPARE(first->transverterSlot(),2); QCOMPARE(service.processFrame(id,"ZZFA;"),QByteArray("ZZFA01296100000;"));
+    // No transverter covers 432 MHz.
+    QCOMPARE(service.processFrame(id,"ZZFA00432100000;"),QByteArray("?;")); QCOMPARE(first->frequency(),1296100000.0);
+    QCOMPARE(service.processFrame(id,"ZZFA00014074000;"),QByteArray()); QCOMPARE(first->transverterSlot(),-1); QCOMPARE(first->band(),Band::Band20m);
+ }
+ // None set up, and one saved while the feature is not built: as before.
+ void withoutATransverterNothingIsNew() {
+    for (const bool saved:{false,true}) {
+        RadioModel model; model.configureStreamPool(2,3,192000); slices(model);
+        if (saved) { { const TransverterFeature feature; QVERIFY(TransverterFeature::setUp(model)); } model.loadTransverterTable(QStringLiteral("02:00:00:00:00:21")); }
+        const quint64 id=start(model); QVERIFY(id); CatService& service=*model.catService();
+        for (const QByteArray& refused:QList<QByteArray>{"ZZBSV00;","ZZBTV01;","ZZBG;","ZZBG1;","ZZUA;"}) { QCOMPARE(service.processFrame(id,refused),QByteArray("?;")); }
+        QCOMPARE(model.sliceById(0)->frequency(),14074000.0); QCOMPARE(model.sliceById(2)->frequency(),7074000.0);
+        QCOMPARE(service.processFrame(id,"ZZBS;"),QByteArray("ZZBS020;"));
+    }
  }
  void clampsLookupExtremesAndSteps() {
     RadioModel model; slices(model); const quint64 id=start(model); CatService& service=*model.catService();

@@ -1,5 +1,7 @@
 // NereusSDR for iOS: the phone's own settings behind the Core-described Setup controls, by their phone keys
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-12-23: Transverters (VHF0-VHF13): a per-band row names the transverter. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Combine
 import NereusBand
@@ -702,8 +704,8 @@ final class PhoneSetupKeys: SetupPhoneKeys {
     ]
 
     var perBandName: String? {
-        // 160m to XVTR, and 2 m as the Core names it (band 27).
-        main.displayEditingBand.flatMap(Int.init).flatMap(SetupDescription.bandName)
+        // 160m to XVTR, 2 m as the Core names it (band 27), and a transverter's name.
+        main.displayEditingBand.flatMap(Int.init).flatMap(main.catalogFeed.bandTitle)
     }
 
     var screenRefreshRate: Int? {

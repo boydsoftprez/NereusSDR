@@ -13,6 +13,9 @@
 //                `noiseReduction.anf`; AI-assisted via Anthropic Claude Code.
 //   2026-12-22 — J.J. Boyd (KG4VCF), the `logbook` tool; AI-assisted via
 //                Anthropic Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): the band list ends with the radio's
+//               transverters. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
 //   2026-11-14 — J.J. Boyd (KG4VCF), the receive leveler's Custom ranges in
 //                `agc`; AI-assisted via Anthropic Claude Code.
 //   2026-10-12 — J.J. Boyd (KG4VCF), gate experimental RADE V2 opt-in;
@@ -101,6 +104,8 @@
 #include "models/BandPlanManager.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
+#include "models/TransverterTable.h"
+#include "core/accessories/TransverterFacade.h"
 #include "models/StationTciModel.h"
 #include "models/RotorModel.h"
 
@@ -1045,13 +1050,17 @@ QJsonArray radioItemsArray(const StationCatalog::Inputs& inputs)
 }
 
 // The desktop's per-pan BAND grid, in its order: each button's Band (the
-// value slice.selectBand takes) and its text.
-QJsonArray bandsArray()
+// value slice.selectBand takes) and its text. Then the transverters.
+QJsonArray bandsArray(const StationCatalog::Inputs& inputs)
 {
     QJsonArray bands;
     for (const BandGridEntry& entry : kBandGrid) {
         bands.append(QJsonObject{{QStringLiteral("id"), static_cast<int>(entry.band)},
                                  {QStringLiteral("label"), QString::fromLatin1(entry.label)}});
+    }
+    for (const auto& [band, name] : inputs.transverters) {
+        bands.append(QJsonObject{{QStringLiteral("id"), static_cast<int>(band)},
+                                 {QStringLiteral("label"), name}});
     }
     return bands;
 }
@@ -1093,7 +1102,7 @@ QJsonObject StationCatalog::build(const Inputs& inputs)
         {QStringLiteral("noiseReduction"), noiseReductionObject()},
         {QStringLiteral("board"), boardObject(inputs)},
         {QStringLiteral("bandPlans"), bandPlansArray(inputs)},
-        {QStringLiteral("bands"), bandsArray()},
+        {QStringLiteral("bands"), bandsArray(inputs)},
         {QStringLiteral("palettes"), palettesArray()},
         {QStringLiteral("sliceColours"), sliceColoursArray(inputs)},
         {QStringLiteral("tools"), toolsArray(inputs)},
@@ -1133,6 +1142,13 @@ StationCatalog::Inputs StationCatalog::inputsFrom(const RadioModel& model)
 
     inputs.tuneStepsHz = sliceTuneSteps();
 
+    for (int slot = 0; slot < kTransverterCount; ++slot) {
+        const Transverter& transverter = model.transverterTable().slot(slot);
+        if (transverter.used && transverter.enabled) {
+            inputs.transverters.append({bandForTransverterSlot(slot), transverter.name});
+        }
+    }
+
     for (const BandPlanManager::PlanData& plan : model.bandPlanManager().plans()) {
         inputs.bandPlans.append(BandPlan{plan.id, plan.name, plan.segments, plan.spots});
     }
@@ -1162,6 +1178,7 @@ void StationCatalog::bind(RadioModel* model)
             disconnect(store, nullptr, this, nullptr);
         }
         disconnect(&m_model->bandPlanManagerMutable(), nullptr, this, nullptr);
+        disconnect(m_model->transverterFacade(), nullptr, this, nullptr);
         if (StationTciModel* tci = m_model->stationTciModel()) {
             disconnect(tci, nullptr, this, nullptr);
         }
@@ -1184,6 +1201,8 @@ void StationCatalog::bind(RadioModel* model)
     connect(&model->bandPlanManagerMutable(), &BandPlanManager::planChanged, this,
             &StationCatalog::scheduleRefresh);
     connect(model, &RadioModel::currentRadioChanged, this, &StationCatalog::scheduleRefresh);
+    connect(model->transverterFacade(), &TransverterFacade::changed, this,
+            &StationCatalog::scheduleRefresh);
     // iPhone app plan Task 25: the station TCI server can start after the
     // catalogue binds (RadioModel::enableStationTci publishes its state).
     if (StationTciModel* tci = model->stationTciModel()) {

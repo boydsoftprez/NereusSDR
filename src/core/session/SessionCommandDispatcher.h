@@ -104,6 +104,8 @@
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-05: Band stack plan Task 5: parseBandStackRecall.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): the transverter.* verbs
+//               (handleTransverter). J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-11-05: Band stack plan Task 4: the bandStack.* verbs (handleBandStack).
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-05: Hot keys (R-HK-13), remote dot and dash: cw.paddle.
@@ -736,6 +738,8 @@ private:
     void handlePaProfile(const NereusSDR::SessionMessage& invoke);
     /// Band stack plan Task 4: every bandStack.* verb (bandStackVersion 1).
     void handleBandStack(const NereusSDR::SessionMessage& invoke);
+    /// Every transverter.* verb (transvertersVersion 1).
+    void handleTransverter(const NereusSDR::SessionMessage& invoke);
     /// Runs a parsed recall and answers it. The arguments have been read and the
     /// slice check passed. StationServer::handleBandStackRecall has already held
     /// it if it had to.

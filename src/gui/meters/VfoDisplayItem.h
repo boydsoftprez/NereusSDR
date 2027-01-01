@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): the slice's band beside its
+//                frequency. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-11-05 - NEREUS_GUI_EXPORT: this class's signals are used from outside
 //                 its DLL. Without the export their addresses were MinGW's
 //                 auto-import thunks, which moc's code does not recognize,
@@ -96,6 +98,8 @@ mw0lge@grange-lane.co.uk
 #include <QStringList>
 #include <QTimer>
 #include <QVector>
+
+#include <optional>
 class QKeyEvent;
 class QMouseEvent;
 class QWheelEvent;
@@ -112,6 +116,12 @@ struct VfoSliceState {
     qint64 frequencyHz{0};
     QString mode;
     QString filter;
+    // Its band, a transverter's included; unset is the frequency's.
+    std::optional<NereusSDR::Band> bandId;
+    NereusSDR::Band bandOnAir() const
+    {
+        return bandId.value_or(bandFromFrequency(static_cast<double>(frequencyHz)));
+    }
     QString band;
     QString bandText;
     int stepHz{0};

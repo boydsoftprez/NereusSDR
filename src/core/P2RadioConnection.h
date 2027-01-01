@@ -40,6 +40,15 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): reportCwKeyerStep, and a key that
+//                waits for the output pins. J.J. Boyd (KG4VCF), AI-assisted
+//                via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): the band outputs arrive as two
+//                bytes, one for receive and one for transmit
+//                (setBandOutputs); no band is read from a frequency here.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): setTransverterTx and applyPaState.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-10-26 - m_bpf2GndKeyed: "Gnd BPF2 on Tx" taken at the TX edge
 //                (J.J. Boyd KG4VCF, AI-assisted: Claude Code).
 //   2026-10-26 - onOcExtrasChanged: the Anvelina DX open collector byte
@@ -325,7 +334,6 @@ warren@wpratt.com
 #include "codec/CodecContext.h"
 #include "DdcAssignment.h"
 
-namespace NereusSDR { class OcMatrix; }              // forward decl — full header in .cpp
 namespace NereusSDR { class CalibrationController; } // forward decl — Phase 3P-G
 
 namespace NereusSDR {
@@ -383,6 +391,9 @@ public slots:
     void setHpfBypassOnPs(bool on) override;
     void setAlexHpfBypass(bool on) override;
     void setPaDisabled(bool disabled) override;
+    // Transmit through a transverter: sent at once while running
+    // (RadioConnection::setTransverterTx).
+    void setTransverterTx(TransverterTx tx) override;
     // The speaker amplifier inputs: stored, and sent at once while running
     // (byte 1400 bit 1, buildCodecContext).
     void setSpeakerAmplifierMode(int mode) override;
@@ -394,8 +405,7 @@ public slots:
     void setAlexLpfEdges(const codec::alex::AlexLpfEdges& edges) override;
     void setAlexLpfBypass(bool on) override;
     void setDisable6mLna(bool onRx, bool onTx) override;
-    void onBandOutputPinsChanged() override;
-    void setReceiverVfoFrequencies(const QVector<quint64>& vfoHzBySlot) override;
+    void setBandOutputs(BandOutputs outputs) override;
     void setActiveReceiverCount(int count) override;
     void setSampleRate(int sampleRate) override;
     void setAttenuator(int dB) override;
@@ -406,6 +416,8 @@ public slots:
     // CW transmit (R-CW-16): assigns m_cw from the clamped state and sends
     // CmdTx at once on a change (also on the first call).
     void setCwWireState(const NereusSDR::CwWireState& s) override;
+    // The packets that carry the step, twice kCwStepRepeatMs apart.
+    void reportCwKeyerStep(CwKeyerWire what, quint64 token) override;
     void setAntennaRouting(AntennaRouting routing) override;
     void setAlexRxBpf(AlexRxBpf bpf) override;
     void applyReceiverUpdate(const NereusSDR::ReceiverUpdate& update) override;
@@ -486,12 +498,6 @@ public slots:
     // CodecContext.p2Rx2Preamp → byte 1403 bit 1. RX1's preamp is
     // setPreamp(bool), byte 1403 bit 0.
     void setRx2Preamp(bool enabled) override;
-
-    // Wire RadioModel's OcMatrix so buildCodecContext() can set ctx.ocByte
-    // from maskFor(currentBand, mox).  No P2 codec reads ocByte yet — this
-    // is a symmetric companion to P1 so the field is ready when P2 OC
-    // support lands.  Phase 3P-D Task 3.
-    void setOcMatrix(const OcMatrix* matrix);
 
     // Wire CalibrationController so hzToPhaseWord() can multiply by
     // effectiveFreqCorrectionFactor(). When null (default 1.0 behaviour),
@@ -579,9 +585,6 @@ private slots:
     void onEstablishedSilenceTimeout();
 
 private:
-    // RadioConnection::setOcTxModes: a change sends the high-priority
-    // packet when the OC byte it carries changed.
-    void onOcTxModesChanged() override { pushBandOutputsIfChanged(); }
     // RadioConnection::setOcExtrasByte: a change sends the high-priority
     // packet, which carries byte 1397.
     void onOcExtrasChanged() override;
@@ -693,14 +696,6 @@ private:
 
     // --- Board capabilities (set in connectToRadio, used for clamp/dispatch) ---
     const BoardCapabilities* m_caps{nullptr};
-
-    // Non-owning pointer to RadioModel's OcMatrix.  When non-null,
-    // buildCodecContext() fills ctx.ocByte via
-    // m_ocMatrix->maskFor(bandFromFrequency(rx0Hz), m_mox).
-    // No P2 codec reads ocByte yet; the field is populated for symmetry
-    // with P1 so Phase F P2 OC wiring can read it without further changes.
-    // Phase 3P-D Task 3.
-    const OcMatrix* m_ocMatrix{nullptr};
 
     // From Longpath src/core/P2RadioConnection.h:449 [@383f058] (PR 62).
     qint64 m_lastGapSignalMs{0};   // Drossel fuer iqSequenceGap()
@@ -817,6 +812,10 @@ private:
     // the pending flag, assigns m_tx[0].cwx/dot/dash from the latest bits
     // and sends high priority.
     void onCwKeyLineChanged();
+    // The key line's next waiting change (CwKeyLine::Flow::Pass). Made when
+    // the first one waits.
+    QTimer* m_cwKeyDueTimer{nullptr};
+    static constexpr int kCwStepRepeatMs = 5;
     // CW transmit (2026-10-26): m_cw and m_tx[0] key bits from m_cwWire
     // and the key line on the codec path; their pre-CW values on the
     // legacy path (legacy flag or no codec chosen), which sends no CW.
@@ -1142,6 +1141,8 @@ private:
         int epwmMin{0};
     };
     std::array<TxState, kMaxTxStreams> m_tx;
+    // m_tx[0].pa from radioPaDisabled(), and CmdGeneral when it changed.
+    void applyPaState();
 
     // --- ADC state (from Thetis _radionet._adc, network.h:125-140) ---
     struct AdcState {
@@ -1340,13 +1341,6 @@ private:
     // UpdateAlexTXFilter: the receive-frequency selection, unkeyed only.
     void applyReceiveAlexLpf();
 
-    // Each DDC's slice VFO frequency (setReceiverVfoFrequencies); 0 = not
-    // told, and the band falls back to the DDC's centre.
-    std::array<quint64, kMaxRxStreams> m_rxVfoHz{};
-
-    // The frequency whose band selects the OC outputs (byte 1401): the
-    // transmitting slice's while keyed, the RX1 stand-in's VFO while not.
-    quint64 ocBandFrequencyHz() const;
     // The OC byte byte 1401 carries (buildCodecContext's ctx.ocByte).
     quint8 composedOcByte() const;
     // The DX byte for byte 1397: the hand switches, or the band's DX ticks on

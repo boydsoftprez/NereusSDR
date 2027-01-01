@@ -10,10 +10,21 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01 - Integrate transverter routing with the digital voice bench.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-25 - Amp pins and the AMP button: setRXPinPA, setTXPinPA,
 //                getGroup and the PA tests in adjustForRX and
 //                adjustForTXAction. J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
+//   2026-12-23 - Transverters (VHF0-VHF13): the shortwave bands keep the HF
+//                pin actions until theirs are written. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): the TX pin actions are looked
+//                up, set and saved per group. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): clearBand, for a removed
+//                 one. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-04-20 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                (KG4VCF), with AI-assisted transformation via Anthropic
 //                Claude Code. Per-MAC persistence via AppSettings;
@@ -134,7 +145,9 @@ constexpr char kAmpOnKey[] = "amp/on";
 // From Thetis HPSDR/Penny.cs:59 [@501e3f5]
 OcMatrix::OcMatrix(QObject* parent) : QObject(parent)
 {
-    m_pinActions.fill(TXPinAction::MoxTuneTwoTone);  // Thetis init: MOX_TUNE_TWOTONE
+    for (auto& group : m_pinActions) {
+        group.fill(TXPinAction::MoxTuneTwoTone);  // Thetis init: MOX_TUNE_TWOTONE
+    }
 }
 
 // From Thetis HPSDR/Penny.cs:117-132 [@501e3f5] setBandABitMask (rx path)
@@ -160,6 +173,38 @@ void OcMatrix::setPin(Band band, int pin, bool tx, bool enabled)
     // Issue #191: persist immediately. The HF / SWL OC tab toggle handlers
     // call setPin() directly and don't follow up with save(); without this,
     // user edits never reach AppSettings and are lost on app restart.
+    save();
+    emit changed();
+}
+
+void OcMatrix::clearBand(Band band)
+{
+    const int b = int(band);
+    if (b < 0 || b >= kBandCount) { return; }
+    {
+        QWriteLocker locker(&m_lock);
+        bool any = false;
+        for (auto& pin : m_pins[b]) {
+            for (auto& on : pin) {
+                any = any || on;
+                on = false;
+            }
+        }
+        if (!any) { return; }
+    }
+    save();
+    emit changed();
+}
+
+void OcMatrix::resetTransverters()
+{
+    {
+        QWriteLocker locker(&m_lock);
+        for (int b = int(Band::VHF0); b <= int(Band::VHF13); ++b) {
+            m_pins[b] = {};
+        }
+        m_pinActions[int(OcGroup::Transverter)].fill(TXPinAction::MoxTuneTwoTone);
+    }
     save();
     emit changed();
 }
@@ -256,7 +301,7 @@ int OcMatrix::bitsFor(Band band, bool tx, bool tune, bool twoTone) const
 // group, so Thetis's -1 ("some issue finding band, skip") cannot happen.
 OcMatrix::PinGroup OcMatrix::pinGroup(Band band)
 {
-    if (band == Band::XVTR) { return PinGroup::Vhf; }
+    if (band == Band::XVTR || isTransverterBand(band)) { return PinGroup::Vhf; }
     return band >= Band::SwlFirst && band <= Band::SwlLast ? PinGroup::Swl : PinGroup::Hf;
 }
 
@@ -404,8 +449,7 @@ int OcMatrix::adjustForRx(Band band, int bits, bool pa) const
 // From Thetis HPSDR/Penny.cs:297-360 [v2.10.3.15] adjustForTXAction
 // From Thetis-Enhanced (EU2AV) HPSDR/Penny.cs:297-360 [@567a7ec]
 //
-// One action per pin (NereusSDR collapses Thetis's [group, pin] array; see
-// m_pinActions). The group lookup is reduced as in adjustForRx; its comments:
+// The action group and the amplifier override both follow the RF band.
 //   [original inline comment from Penny.cs:306] // need to find the group that is VFOA/VFOB
 //   [original inline comment from Penny.cs:320] // some issue finding band, skip
 int OcMatrix::adjustForTxAction(Band band, int bits, bool tx, bool tune, bool twoTone,
@@ -414,7 +458,7 @@ int OcMatrix::adjustForTxAction(Band band, int bits, bool tx, bool tune, bool tw
     int mask = 0;
 
     for (int nPin = 0; nPin < kAllPinCount; nPin++) {
-        const TXPinAction action = m_pinActions[nPin];
+        const TXPinAction action = m_pinActions[int(ocGroupForBand(band))][nPin];
         bool bConisderPA = isAmpPin(band, nPin, true); // are we considering the PA state for this pin?
                                              // PA state is an override button on the front end console
 
@@ -457,23 +501,28 @@ int OcMatrix::adjustForTxAction(Band band, int bits, bool tx, bool tune, bool tw
     return bits & mask;
 }
 
-// From Thetis HPSDR/Penny.cs:94-100 [@501e3f5] setTXPinAction
-// (group parameter collapsed; NereusSDR tracks one action per pin)
-OcMatrix::TXPinAction OcMatrix::pinAction(int pin) const
+// From Thetis HPSDR/Penny.cs:94-100 [v2.10.3.15] setTXPinAction
+OcMatrix::TXPinAction OcMatrix::pinAction(OcGroup group, int pin) const
 {
     if (pin < 0 || pin >= kAllPinCount) { return TXPinAction::MoxTuneTwoTone; }
     QReadLocker locker(&m_lock);
-    return m_pinActions[pin];
+    return m_pinActions[int(group)][pin];
 }
 
-// From Thetis HPSDR/Penny.cs:94-100 [@501e3f5] setTXPinAction
-void OcMatrix::setPinAction(int pin, TXPinAction action)
+// From Thetis HPSDR/Penny.cs:94-100 [v2.10.3.15] setTXPinAction
+void OcMatrix::setPinAction(OcGroup group, int pin, TXPinAction action)
 {
     if (pin < 0 || pin >= kAllPinCount) { return; }
+    // The shortwave set follows the HF one until it has been written.
+    const bool shortwaveFollows = group == OcGroup::Hf && !shortwaveActionsStored();
     {
         QWriteLocker locker(&m_lock);
-        if (m_pinActions[pin] == action) { return; }
-        m_pinActions[pin] = action;
+        TXPinAction& stored = m_pinActions[int(group)][pin];
+        if (stored == action) { return; }
+        stored = action;
+        if (shortwaveFollows) {
+            m_pinActions[int(OcGroup::Swl)][pin] = action;
+        }
     }
     // Issue #191: persist immediately. The HF tab pin-action lambda calls
     // setPinAction() directly without an explicit save(); without this,
@@ -503,15 +552,6 @@ QString OcMatrix::pinKey(Band band, int pin, bool tx) const
         : QStringLiteral("%1/%2/%3/pin%4").arg(persistenceKey(), where, bandKeyName(band)).arg(pin + 1);
 }
 
-// hardware/<mac>/oc/actions/pin<n>/action, oc/dx/actions/out<n>/action
-QString OcMatrix::actionKey(int pin) const
-{
-    return isDxPin(pin)
-        ? QStringLiteral("%1/dx/actions/out%2/action").arg(persistenceKey())
-              .arg(pin - kPinCount + kFirstDxOutput)
-        : QStringLiteral("%1/actions/pin%2/action").arg(persistenceKey()).arg(pin + 1);
-}
-
 // hardware/<mac>/oc/amp/{rx,tx}/{hf,vhf,swl}/pin<n>, or out<n> for DX OUT 7
 // to 10
 QString OcMatrix::ampPinKey(PinGroup group, int pin, bool tx) const
@@ -524,6 +564,23 @@ QString OcMatrix::ampPinKey(PinGroup group, int pin, bool tx) const
         ? QStringLiteral("out%1").arg(pin - kPinCount + kFirstDxOutput)
         : QStringLiteral("pin%1").arg(pin + 1);
     return QStringLiteral("%1/amp/%2/%3/%4").arg(persistenceKey(), where, name, which);
+}
+
+// The HF group keeps the key every version has read and written, so another
+// version's window or Core stays in step with it.
+QString OcMatrix::actionKey(OcGroup group, int pin) const
+{
+    QString folder;
+    switch (group) {
+    case OcGroup::Hf:          break;
+    case OcGroup::Transverter: folder = QStringLiteral("transverter/"); break;
+    case OcGroup::Swl:         folder = QStringLiteral("swl/"); break;
+    }
+    if (isDxPin(pin)) {
+        return QStringLiteral("%1/dx/actions/%2out%3/action").arg(persistenceKey(), folder)
+            .arg(pin - kPinCount + kFirstDxOutput);
+    }
+    return QStringLiteral("%1/actions/%2pin%3/action").arg(persistenceKey(), folder).arg(pin + 1);
 }
 
 // Stable persistence slug for TXPinAction values
@@ -554,6 +611,15 @@ OcMatrix::TXPinAction OcMatrix::actionFromSlug(const QString& slug)
     return TXPinAction::MoxTuneTwoTone;  // default per Thetis Penny.cs:59
 }
 
+bool OcMatrix::shortwaveActionsStored() const
+{
+    const AppSettings& s = AppSettings::instance();
+    for (int pin = 0; pin < kAllPinCount; ++pin) {
+        if (s.contains(actionKey(OcGroup::Swl, pin))) { return true; }
+    }
+    return false;
+}
+
 void OcMatrix::load()
 {
     if (m_mac.isEmpty()) { return; }
@@ -575,11 +641,17 @@ void OcMatrix::load()
         }
 
         // Hydrate per-pin TX actions (actionKey)
-        for (int pin = 0; pin < kAllPinCount; ++pin) {
-            const QString k = actionKey(pin);
-            const QString defaultSlug = actionSlug(TXPinAction::MoxTuneTwoTone);
-            const QString slug = s.value(k, defaultSlug).toString();
-            m_pinActions[pin] = actionFromSlug(slug);
+        const QString defaultSlug = actionSlug(TXPinAction::MoxTuneTwoTone);
+        for (int group = 0; group < kOcGroupCount; ++group) {
+            for (int pin = 0; pin < kAllPinCount; ++pin) {
+                m_pinActions[group][pin] = actionFromSlug(
+                    s.value(actionKey(OcGroup(group), pin), defaultSlug).toString());
+            }
+        }
+        // The shortwave broadcast bands followed the HF set until they had
+        // their own: what the operator set there stays until it is written.
+        if (!shortwaveActionsStored()) {
+            m_pinActions[int(OcGroup::Swl)] = m_pinActions[int(OcGroup::Hf)];
         }
 
         m_dxFollowsBand = s.value(QStringLiteral("%1/%2").arg(base, QLatin1String(kDxFollowsBandKey)),
@@ -630,8 +702,21 @@ void OcMatrix::save()
     }
 
     const QString defaultSlug = actionSlug(TXPinAction::MoxTuneTwoTone);
-    for (int pin = 0; pin < kAllPinCount; ++pin) {
-        store(actionKey(pin), actionSlug(m_pinActions[pin]), defaultSlug);
+    const bool followsHf = !shortwaveActionsStored();
+    for (int group = 0; group < kOcGroupCount; ++group) {
+        if (OcGroup(group) == OcGroup::Swl && followsHf) {
+            // Its own from the first difference on: every pin, a default one
+            // included, since a set that is not there is the HF one (load).
+            if (m_pinActions[group] != m_pinActions[int(OcGroup::Hf)]) {
+                for (int pin = 0; pin < kAllPinCount; ++pin) {
+                    s.setValue(actionKey(OcGroup::Swl, pin), actionSlug(m_pinActions[group][pin]));
+                }
+            }
+            continue;
+        }
+        for (int pin = 0; pin < kAllPinCount; ++pin) {
+            store(actionKey(OcGroup(group), pin), actionSlug(m_pinActions[group][pin]), defaultSlug);
+        }
     }
     store(QStringLiteral("%1/%2").arg(base, QLatin1String(kDxFollowsBandKey)),
           m_dxFollowsBand ? kTrue : kFalse, kFalse);
@@ -659,7 +744,7 @@ void OcMatrix::resetDefaults()
         for (auto& band : m_pins) {
             for (int pin = 0; pin < pins; ++pin) { band[pin].fill(false); }
         }
-        std::fill_n(m_pinActions.begin(), pins, TXPinAction::MoxTuneTwoTone);
+        for (auto& group : m_pinActions) { std::fill_n(group.begin(), pins, TXPinAction::MoxTuneTwoTone); }
         for (auto& group : m_ampPins) {
             for (int pin = 0; pin < pins; ++pin) { group[pin].fill(false); }
         }

@@ -17,6 +17,12 @@
 //               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-27: bandChangePending. J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): bandChangePending and
+//               transmitPinsSwitch. J.J. Boyd (KG4VCF), AI-assisted via
+//               Claude Code.
+//   2026-12-23: Transverters (VHF0-VHF13): transmitPinsSwitch refuses only a
+//               radio that cannot wait for the pins. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
 // =================================================================
 
 #pragma once
@@ -41,7 +47,10 @@ struct CwKeyerGateInputs {
     bool radioLinkDown{false};
     bool radioChangeUnderway{false};
     bool stopLatched{false};          // emergency stop or TX time-out latch
-    bool bandChangePending{false};    // the drive is still the last band's
+    // A key changes a transverter's OC pins, and this radio cannot be made to
+    // wait for them (CwKeyerController::radioWaitsForPins).
+    bool transmitPinsSwitch{false};
+    bool bandChangePending{false};    // the radio has not been sent the transmit band
     QString interlockRefusal;         // empty when TxInterlockPolicy passes
     bool interlockArmed{false};
     bool interlockGranted{false};
@@ -58,6 +67,8 @@ inline constexpr char kCwGateNotCwText[] =
     "Put the transmit slice in CW to use the radio's keyer.";
 inline constexpr char kCwGateStopLatchedText[] =
     "Transmit was stopped. Release the key before sending again.";
+inline constexpr char kCwGateTransmitPinsText[] =
+    "CW is off on this transverter. Its transmit pin must switch before the radio sends.";
 inline constexpr char kCwGateBandChangeText[] =
     "The keyer waits until the radio is set for this band.";
 inline constexpr char kCwGateInterlockNotGrantedText[] =
@@ -67,6 +78,8 @@ inline constexpr char kCwGateInterlockNotGrantedText[] =
 // receive only, inhibit, PA trip, link down, radio change, stop latch, band
 // plan, band change pending, interlock, interlock not granted (D16: an armed
 // amplifier interlock holds the keyer until it has granted).
+// plan, transmit pins, band change pending, interlock, interlock not granted
+// (D16: an armed amplifier interlock holds the keyer until it has granted).
 NEREUS_CORE_EXPORT CwKeyerGateResult evaluateCwKeyerGate(const CwKeyerGateInputs& in);
 
 } // namespace NereusSDR::safety

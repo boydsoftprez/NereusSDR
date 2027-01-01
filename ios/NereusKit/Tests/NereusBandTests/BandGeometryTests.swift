@@ -1,5 +1,7 @@
 // NereusSDR for iOS: tests for the band's axes: frequency, dBm and trace samples to points
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-12-23: Transverters (VHF0-VHF13): labels at VHF. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import CoreGraphics
 import Testing
@@ -74,6 +76,19 @@ import Testing
         #expect(BandGeometry.niceStep(atLeast: 3_000) == 5_000)
         #expect(BandGeometry.niceStep(atLeast: 7_000) == 10_000)
         #expect(band.dbmTicks(stepDb: 10) == [-40, -50, -60, -70, -80, -90, -100, -110, -120, -130, -140])
+    }
+
+    @Test func vhfLabelsAreThinnedAndHfLabelsNever() {
+        func every(_ centreHz: Double, width: Double) -> Int {
+            BandGeometry(centerHz: centreHz, spanHz: 48_000, size: CGSize(width: 1_206, height: 600),
+                         dbmRange: -140...(-40))
+                .labelEvery(stepHz: 5_000, labelWidth: width, gap: 18)
+        }
+        // 5 kHz is 126 pixels here.
+        #expect(every(7_200_000, width: 125) == 1)
+        #expect(every(144_120_000, width: 100) == 1)
+        #expect(every(144_120_000, width: 125) == 2)
+        #expect(every(1_296_100_000, width: 260) == 5)
     }
 
     @Test func frequencyLabelsAreMegahertz() {

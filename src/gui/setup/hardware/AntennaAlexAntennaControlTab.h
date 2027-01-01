@@ -30,6 +30,11 @@
 //                Claude Code.
 //   2026-10-26 - "Gnd BPF2 on Tx" (chkBPF2Gnd) in the TX-bypass strip,
 //                saved per MAC (J.J. Boyd KG4VCF, AI-assisted: Claude Code).
+//   2026-12-22 - Transverters (VHF0-VHF13): the RX grid names the ones that
+//                 use each row. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): the XVTR row is gone. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 //=================================================================
@@ -105,6 +110,7 @@
 
 class QBoxLayout;
 class QCheckBox;
+class QGridLayout;
 class QButtonGroup;
 class QLabel;
 class QRadioButton;
@@ -199,6 +205,9 @@ private:
     // independent, and the band takes the sum of the checked boxes'
     // (index + 1), 0..5.
     void processRxOnlyCheckBox(Band band, int changed);
+    // The Transverters column: the ones that hear through each row's antenna.
+    // Shown while Transverters is built.
+    void refreshTransverterNames();
     // Update TX radio button enabled states for blocked ports.
     void updateTxBlockedStates();
     // R-R3-46: re-read every row and switch (a remote window's source is the
@@ -238,9 +247,10 @@ private:
     QCheckBox* m_blockTxAnt3{nullptr};
 
     // Per-band TX antenna: one QButtonGroup of 3 QRadioButton per row.
-    // Indexed by band int (0..13).  HF amateur + GEN/WWV/XVTR only;
+    // Indexed by the per-band state slot (Band.h), 2 m at 14.  A band with no
+    // row (XVTR, a transverter's) keeps null entries.
     // SWL bands (Phase 3L extension) inherit ham antenna routing.
-    static constexpr int kBandCount = kPerBandStateCount;  // 15: per-band state slots, 2 m at 14
+    static constexpr int kBandCount = kPerBandStateCount;
 
     std::array<QButtonGroup*, kBandCount> m_txGroups{};
     // [band][ant-1] where ant-1 in [0,2]
@@ -257,6 +267,10 @@ private:
     // Column sub-headers for RX-only grid — retargeted per SKU.
     // See SkuUiProfile::rxOnlyLabels.
     std::array<QLabel*, 3> m_rxOnlyColumnLabels{};
+
+    QGridLayout* m_rxGrid{nullptr};
+    QLabel* m_transvertersHeader{nullptr};
+    std::array<QLabel*, kBandCount> m_transverterNames{};
 
     // TX-bypass flag checkboxes (Phase 3P-I-b T7).
     // Source: Thetis setup.cs:6268-6273 (default Alex) / 6201-6250 (SKU overrides)

@@ -141,6 +141,9 @@ by Chris Codella, W2PA, April 2017.  Indicated by //-W2PA comment lines.
 
 // Migrated to VS2026 - 18/12/25 MW0LGE v2.10.3.12
 
+//   2026-12-23 - Transverters (VHF0-VHF13): Next and Previous band go on through
+//                the transverters. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// no-port-check: NereusSDR-original.
 #include "gui/hotkeys/MainWindowHotKeyTargets.h"
 
 #include "gui/hotkeys/HotKeyDispatcher.h"
@@ -150,6 +153,8 @@ by Chris Codella, W2PA, April 2017.  Indicated by //-W2PA comment lines.
 #include "core/LogCategories.h"
 #include "core/MoxController.h"
 #include "core/PaGainCalibrationStatus.h"
+#include "core/UnbuiltFeatureList.h"
+#include "core/accessories/TransverterFacade.h"
 #include "core/WdspTypes.h"
 #include "core/hotkeys/HotKeyActionList.h"
 #include "core/safety/TxRefusal.h"
@@ -178,6 +183,7 @@ by Chris Codella, W2PA, April 2017.  Indicated by //-W2PA comment lines.
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
+#include "models/TransverterTable.h"
 #include "models/recordings/RecordingsAccess.h"
 
 #include <QApplication>
@@ -1578,8 +1584,19 @@ void MainWindowHotKeyTargets::walkBand(SliceModel* slice, int direction)
             bands.append(entry.band);
         }
     }
+    // Then the transverters whose buttons work, as the band flyout shows them.
+    if (UnbuiltFeatures::isBuilt(UnbuiltFeature::Transverters)
+        && model->transverterFacade()->unavailableReason().isEmpty()) {
+        for (int slot = 0; slot < kTransverterCount; ++slot) {
+            const Transverter& transverter = model->transverterTable().slot(slot);
+            if (transverter.used && transverter.enabled) {
+                bands.append(bandForTransverterSlot(slot));
+            }
+        }
+    }
     // The band the grid lights for this slice. GEN, XVTR and SWL have no row.
-    const Band current = BandDefaults::bandGridBandFromFrequency(slice->frequency());
+    const Band current = slice->transverterSlot() >= 0
+        ? slice->band() : BandDefaults::bandGridBandFromFrequency(slice->frequency());
     const int from = static_cast<int>(bands.indexOf(current));
     m_window->pressBand(slice, bands[steppedIndex(from, direction, static_cast<int>(bands.size()))], Qt::NoModifier);
 }

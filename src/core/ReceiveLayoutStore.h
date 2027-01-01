@@ -6,6 +6,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): a slice's transverter and IF.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-09-22: Original implementation for R-R3-34 by J.J. Boyd
 //               (KG4VCF), with AI-assisted implementation via Codex.
 //   2026-09-25: iPhone app plan Task 73 (R-IOS-02, ruling 5.3): each entry
@@ -45,6 +47,11 @@ struct ReceiveSliceState {
     /// with no owner.
     QByteArray owner;
     QByteArray heldFor;
+    /// The transverter it was on (-1: none), and what the radio was tuned to
+    /// there: where it comes back when that transverter is off or gone.
+    /// Stored only on one.
+    int transverterSlot {-1};
+    double ifFrequencyHz {0.0};
 };
 
 /// Per-radio persistence adapter for the bounded receive-layout manifest.
@@ -85,6 +92,10 @@ public:
     /// `mac`, so the next start has none (a Core left with no slice).
     /// Does not call save().
     static void forget(AppSettings& settings, const QString& mac);
+
+    /// Whether a saved slice's frequency can be: one the radio receives, or
+    /// with a transverter one whose IF it does. DeviceLayoutStore's too.
+    static bool validTuning(double frequencyHz, int transverterSlot, double ifFrequencyHz);
 
     /// Validate already-decoded descriptor state and receive-audio ownership.
     static bool validate(const QList<ReceiveSliceState>& slices,

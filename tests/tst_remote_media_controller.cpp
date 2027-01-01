@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original. Authenticated GUI subscription lifecycle.
 // Modification history (NereusSDR):
+//   2026-12-28  J.J. Boyd / KG4VCF  A view refused before the receiver moved is
+//               asked for again; AI-assisted via Claude Code.
 //   2026-12-14  J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //               Exercise an unchanged display deadline during a burst.
 //   2026-11-26  J.J. Boyd / KG4VCF  The frequency-scale drags aim at the widget's own
@@ -4406,6 +4408,171 @@ private slots:
         QVERIFY2(strays.isEmpty(), qPrintable(strayAsks()));
         QCOMPARE(wideLocks, 0);
         QCOMPARE(p2.wbEnableMask(), quint8(0));
+        client.disconnectFromStation(QStringLiteral("test complete"));
+    }
+
+    // A frequency typed on another band moves the pan at once, so its ask can
+    // reach the Core before the frequency does, and the Core refuses a view
+    // its receiver does not cover yet. Once the receiver is there the pan asks
+    // again by itself and draws, whichever of the two words comes first. A
+    // view the receiver never reaches is not asked for again and again.
+    void aViewRefusedBeforeTheReceiverMovedIsAskedForAgain_data()
+    {
+        QTest::addColumn<bool>("budget");
+        QTest::addColumn<int>("scenario");
+        for (const bool budget : {false, true}) {
+            const QByteArray mode = budget ? QByteArrayLiteral(", display budget")
+                                           : QByteArrayLiteral(", no display budget");
+            QTest::newRow(("refusal, then retune" + mode).constData()) << budget << 0;
+            QTest::newRow(("retune, then refusal" + mode).constData()) << budget << 1;
+            QTest::newRow(("view stays outside" + mode).constData()) << budget << 2;
+        }
+    }
+    void aViewRefusedBeforeTheReceiverMovedIsAskedForAgain()
+    {
+        QFETCH(bool, budget);
+        QFETCH(int, scenario);
+        constexpr double kFromHz = 14'100'000.0;
+        constexpr double kToHz = 7'100'000.0;
+        constexpr double kElsewhereHz = 21'100'000.0;
+        constexpr double kSpanHz = 96'000.0;
+        const QByteArray kOutside = "This view reaches past what the receiver covers.";
+        QTemporaryDir dir;
+        AppSettings settings(dir.filePath(QStringLiteral("station.settings")));
+        // No wideband: a view off the receiver is refused.
+        IsolatedRadioModel station;
+        station.setBoardForTest(HPSDRHW::HermesLite);
+        station.configureStreamPool(1, 1, 192000);
+        station.setConnectionStateForTest(ConnectionState::Connected);
+        const int id = station.addSlice();
+        SliceModel* const slice = station.sliceById(id);
+        QVERIFY(slice);
+        slice->setFrequency(kFromHz);
+        StationServer server(&station, settings, NereusSDR::Test::seedUpgradedCoreToken(dir.path()));
+        server.setMediaEnabled(true);
+        if (budget) {
+            QVERIFY(server.setDisplayBudgetLimits({10'000'000, 10'000'000, 1}));
+        }
+        QPointer<DisplayTransport> sourceMedia;
+        DaemonMediaController daemon(&server, &station, nullptr,
+            [&sourceMedia](QObject* owner) -> IMediaTransport* {
+                sourceMedia = new DisplayTransport(owner);
+                return sourceMedia;
+            });
+        IsolatedRadioModel remote(RadioModel::Role::Remote);
+        remote.audioEngine()->setMasterMuted(true);
+        SettingsProxy proxy;
+        StationClient client(&remote, &proxy);
+        PanadapterStack stack;
+        auto* const pan = stack.addPanadapter(QStringLiteral("pan"));
+        stack.setActivePan(QStringLiteral("pan"));
+        pan->addSlice(id);
+        pan->setActiveSliceIndex(id);
+        SpectrumWidget* const widget = pan->spectrumWidget();
+        widget->setDisplayWindowPreservingHistory(kFromHz, kSpanHz);
+        widget->setVfoFrequency(kFromHz);
+        widget->setConnectionState(ConnectionState::Connected);
+        stack.resize(600, 700);
+        stack.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&stack));
+        QPointer<DisplayTransport> sinkMedia;
+        RemoteMediaController gui(&client, &remote, &stack, nullptr,
+            [&sinkMedia](QObject* owner) -> IMediaTransport* {
+                sinkMedia = new DisplayTransport(owner);
+                return sinkMedia;
+            });
+        QSignalSpy frames(&gui, &RemoteMediaController::displayFrameReceived);
+        QSignalSpy controls(&server, &StationServer::mediaControlReceived);
+        auto* const stationLink = new Test::LoopbackTransport(QStringLiteral("station"));
+        auto* const clientLink = new Test::LoopbackTransport(QStringLiteral("client"));
+        stationLink->linkTo(clientLink);
+        // The Core's refusals; kept back while `holding`.
+        int refusals = 0;
+        bool holding = scenario == 1;
+        QList<QByteArray> held;
+        clientLink->setRewritesIncoming([&](const QByteArray& wire) {
+            if (!wire.contains(kOutside)) { return wire; }
+            if (holding) { held.append(wire); return QByteArray(); }
+            ++refusals;
+            return wire;
+        });
+        client.startSession(clientLink, server.token());
+        server.acceptTransport(stationLink);
+        QTRY_VERIFY(sourceMedia && sinkMedia);
+        sourceMedia->other = sinkMedia;
+        sourceMedia->activate();
+        sinkMedia->activate();
+        QTRY_VERIFY(remote.sliceById(id) && remote.sliceById(id)->streamIndex() >= 0);
+        SliceModel* const mirrored = remote.sliceById(id);
+        QCOMPARE(client.remoteDisplayBudgetLimits().has_value(), budget);
+        const auto follow = [widget](double hz) {
+            widget->setDisplayWindowPreservingHistory(hz, widget->bandwidth());
+            widget->setVfoFrequency(hz);
+        };
+        if (scenario != 2) { connect(mirrored, &SliceModel::frequencyChanged, widget, follow); }
+        QVector<float> iq(2048, 0.001f);
+        const auto feed = [&] {
+            for (int block = 0; block < kFeedBlocksPerPoll; ++block) {
+                QMetaObject::invokeMethod(&station, "rawIqDataForStream", Qt::DirectConnection,
+                    Q_ARG(int, slice->streamIndex()), Q_ARG(QVector<float>, iq));
+            }
+        };
+        QTRY_VERIFY_WITH_TIMEOUT((feed(), frames.count() >= 3), 10000);
+        const auto asks = [&controls] { return countControl(controls, QStringLiteral("subscribe")); };
+        const auto settle = [&] {
+            for (int i = 0; i < 8; ++i) {
+                feed();
+                QTest::qWait(RemoteMediaController::kPlannerIntervalMs);
+            }
+        };
+        const int asksBefore = asks();
+
+        if (scenario == 2) {
+            // The pan alone goes to 40 m; the receiver stays on 20 m.
+            follow(kToHz);
+            gui.planNowForTest();
+            QTRY_COMPARE(refusals, 1);
+            QTRY_COMPARE(pan->remoteDisplayStatus(), QStringLiteral("Refused: out of range"));
+            settle();
+            QCOMPARE(asks(), asksBefore + 1);
+            // The receiver moves, and still not there.
+            slice->setFrequency(kElsewhereHz);
+            QTRY_COMPARE(mirrored->frequency(), kElsewhereHz);
+            settle();
+            QCOMPARE(asks(), asksBefore + 1);
+            QCOMPARE(pan->remoteDisplayStatus(), QStringLiteral("Refused: out of range"));
+            slice->setFrequency(kToHz);
+        } else {
+            // Typed in the window. The planner runs before the frequency's
+            // own message goes.
+            mirrored->setFrequency(kToHz);
+            gui.planNowForTest();
+            if (scenario == 1) {
+                QTRY_COMPARE(held.size(), 1);
+                QTRY_COMPARE(slice->frequency(), kToHz);
+                settle();   // the Core's word of the move is here
+                // With a display budget it ended the pan's old display, which
+                // answers the ask: the pan has asked again already.
+                QCOMPARE(asks(), asksBefore + (budget ? 2 : 1));
+                holding = false;
+                clientLink->arriveFromAnyThreadForTest(held.takeFirst());
+            }
+            QTRY_COMPARE(refusals, 1);
+        }
+        QTRY_VERIFY(asks() >= asksBefore + 2);
+        QVERIFY(std::abs(lastControl(controls, QStringLiteral("subscribe"))
+                             .value(QStringLiteral("centreHz")).toDouble() - kToHz) < kSpanHz);
+        QTRY_VERIFY(pan->remoteDisplayStatus().isEmpty());
+        const int framesAtAsk = frames.count();
+        QTRY_VERIFY_WITH_TIMEOUT((feed(), frames.count() >= framesAtAsk + 3), 10000);
+        // Drawn, and at rest: the accepted view may be fitted to the Core's
+        // bins once, and nothing more is asked.
+        settle();
+        const int asksAtRest = asks();
+        QVERIFY(asksAtRest <= asksBefore + 3);
+        settle();
+        QCOMPARE(asks(), asksAtRest);
+        QCOMPARE(refusals, 1);
         client.disconnectFromStation(QStringLiteral("test complete"));
     }
 

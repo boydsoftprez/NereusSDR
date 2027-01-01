@@ -446,9 +446,9 @@ private slots:
         for (QWidget* w : closing) { QVERIFY(w && w->isEnabled()); }
         QCheckBox* const tx = tick(&page, QStringLiteral("TX OC pin 1, band 20m"));
         QCheckBox* const rx = tick(&page, QStringLiteral("RX OC pin 1, band 20m"));
-        QCheckBox* const action = tick(&page, QStringLiteral("Pin 1: Tune"));
+        QCheckBox* const action = tick(tab->hfTabForTest(), QStringLiteral("Pin 1: Tune"));
         QVERIFY(tx && rx && action && tx->isEnabled() && action->isEnabled());
-        const auto actionBefore = b.model.ocMatrix().pinAction(0);
+        const auto actionBefore = b.model.ocMatrix().pinAction(OcGroup::Hf, 0);
         QVERIFY(actionBefore != OcMatrix::TXPinAction::Tune);
         b.key(true);
         for (QWidget* w : closing) {
@@ -458,7 +458,7 @@ private slots:
         QVERIFY(!tx->isEnabled());
         QVERIFY(rx->isEnabled());   // a receive pin does not move on transmit
         action->click();
-        QCOMPARE(b.model.ocMatrix().pinAction(0), actionBefore);
+        QCOMPARE(b.model.ocMatrix().pinAction(OcGroup::Hf, 0), actionBefore);
         b.key(false);
         // Never open while the station itself would still refuse.
         if (b.model.stationOnAirRefusal(nullptr)) { QVERIFY(!tx->isEnabled()); }
@@ -466,7 +466,7 @@ private slots:
         for (QWidget* w : closing) { QTRY_VERIFY(w->isEnabled()); }
         QVERIFY(tx->isEnabled());
         action->click();
-        QCOMPARE(b.model.ocMatrix().pinAction(0), OcMatrix::TXPinAction::Tune);
+        QCOMPARE(b.model.ocMatrix().pinAction(OcGroup::Hf, 0), OcMatrix::TXPinAction::Tune);
     }
 
     void theResetsClearTheAmpPinsAndSaySo()
@@ -529,7 +529,7 @@ private slots:
         s.proxy.setValue(hw(QStringLiteral("oc/rx/31m/pin7")), QStringLiteral("True"));
         QTRY_VERIFY(oc.dxFollowsBand() && oc.pinEnabled(Band::Band20m, kOut10, true));
         QTRY_COMPARE(int(oc.maskFor(Band::Band31m, /*tx=*/false)), 0x40);
-        QTRY_COMPARE(oc.pinAction(kOut10), OcMatrix::TXPinAction::Tune);
+        QTRY_COMPARE(oc.pinAction(OcGroup::Hf, kOut10), OcMatrix::TXPinAction::Tune);
         // The lamps come back.
         s.core.model.reportDxOutputsForTest(0x10);
         QTRY_COMPARE(s.window.dxOutputsByte(), 0x10);
@@ -1300,7 +1300,7 @@ private slots:
         oc.setPin(Band::Band20m, kOut7, false, true);
         oc.setPin(Band::Band20m, kOut7, true, true);
         oc.setPin(Band::Band40m, kOut10, true, true);
-        oc.setPinAction(kOut10, OcMatrix::TXPinAction::Tune);
+        oc.setPinAction(OcGroup::Hf, kOut10, OcMatrix::TXPinAction::Tune);
         b.model.reportBandOutputsForTest(0x05, int(Band::Band20m), false);
         b.model.reportDxOutputsForTest(0x12);
         shoot(b.model, QStringLiteral("anvelina-follow-band"), true);

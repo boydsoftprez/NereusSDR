@@ -1,6 +1,8 @@
 // Regression: a synthetic Qt Cocoa table cell must not delete its borrowed
 // parent ID, and incompatible/intercepted methods must never be overwritten.
 // JJ Boyd (KG4VCF), 2026-10-03, with OpenAI Codex assistance.
+// 2026-12-24: The Transverters list; J.J. Boyd (KG4VCF), AI-assisted via
+// Claude Code.
 // 2026-10-31: Align native lifecycle assertions with the Oct15 intentional
 // item-view reset contract; J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // 2026-10-09: native audio plan Task 16, the audio card case runs on a fake
@@ -26,6 +28,9 @@
 #include "core/StepAttenuatorFacade.h"
 #include "models/RadioModel.h"
 #include "gui/setup/DeviceCard.h"
+#include "gui/setup/hardware/TransvertersTab.h"
+#include "core/RadioDiscovery.h"
+#include "models/TransverterTable.h"
 #include "gui/setup/AudioTxInputPage.h"
 #include "core/AudioDeviceConfig.h"
 #include "core/AudioEngine.h"
@@ -34,7 +39,9 @@
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QAccessible>
+#include <QCheckBox>
 #include <QComboBox>
+#include <QTableWidget>
 #include <QPushButton>
 #include <QStackedWidget>
 #include <QTreeWidget>
@@ -46,6 +53,7 @@
 #include <QSignalBlocker>
 #include <QStandardPaths>
 #include <QtTest>
+#include <functional>
 #include <memory>
 #include <thread>
 #import <Cocoa/Cocoa.h>
@@ -450,6 +458,81 @@ private slots:
             QCOMPARE(selected->text(QAccessible::Name), refreshed->currentText());
         }
         engine.stop();
+    }
+
+    // The Transverters list, its cells read through the real macOS elements
+    // before every change: Add crashed with one already listed.
+    void transverterListAfterNativeRead()
+    {
+        QString reason;
+        QVERIFY2(installQtCocoaAccessibilityOwnershipGuard(&reason), qPrintable(reason));
+        QAccessible::setActive(true);
+        NereusSDR::RadioModel model;
+        model.setHpsdrModelForTest(NereusSDR::HPSDRModel::ANAN7000D);
+        model.setBoardRowForTest(NereusSDR::BoardCapsTable::forModel(NereusSDR::HPSDRModel::ANAN7000D));
+        const QString mac = QStringLiteral("00:1c:c0:a2:22:5e");
+        NereusSDR::RadioInfo info;
+        info.macAddress = mac;
+        model.setLastRadioInfoForTest(info);
+        model.loadTransverterTable(mac);
+        NereusSDR::TransvertersTab tab(&model);
+        auto* const list = tab.findChild<QTableWidget*>(QStringLiteral("transverterList"));
+        auto* const add = tab.findChild<QPushButton*>(QStringLiteral("transverterAdd"));
+        auto* const remove = tab.findChild<QPushButton*>(QStringLiteral("transverterRemove"));
+        QVERIFY(list && add && remove);
+        // The names VoiceOver gets from the native rows.
+        const auto nativeNames = [list]() {
+            NSAutoreleasePool* pool = [[NSAutoreleasePool alloc] init];
+            Class cls = NSClassFromString(@"QMacAccessibilityElement");
+            id element = [cls elementWithId:QAccessible::uniqueId(
+                QAccessible::queryAccessibleInterface(list))];
+            QStringList names;
+            for (id row in [element accessibilityRows]) {
+                NSArray* const cells = [row accessibilityChildren];
+                for (NSUInteger column = 0; column < cells.count; ++column) {
+                    QAccessibleInterface* const cell = [[cells objectAtIndex:column] qtInterface];
+                    if (column == 1) {
+                        names << (cell ? cell->text(QAccessible::Name) : QStringLiteral("<gone>"));
+                    }
+                }
+            }
+            [pool drain];
+            return names;
+        };
+        const auto pooled = [](const std::function<void()>& change) {
+            NSAutoreleasePool* pool = [[NSAutoreleasePool alloc] init];
+            change();
+            [pool drain];
+            // The boxes of rows built again.
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        };
+
+        for (int count = 1; count <= 3; ++count) {
+            nativeNames();
+            pooled([add] { add->click(); });
+            QCOMPARE(list->rowCount(), count);
+            QCOMPARE(nativeNames().size(), count);
+        }
+        QCOMPARE(nativeNames(), QStringList({"VHF0", "VHF1", "VHF2"}));
+        NereusSDR::Transverter named = model.transverterTable().slot(1);
+        named.name = QStringLiteral("432");
+        named.beginMhz = 432;
+        named.endMhz = 434;
+        named.loMhz = 404;
+        pooled([&] { model.transverterTable().setSlot(1, named); });
+        QCOMPARE(nativeNames(), QStringList({"VHF0", "432", "VHF2"}));
+        auto* const box = tab.findChild<QCheckBox*>(QStringLiteral("transverterEnabled1"));
+        QVERIFY(box && box->isEnabled());
+        pooled([box] { box->click(); });
+        QVERIFY(model.transverterTable().slot(1).enabled);
+        QCOMPARE(nativeNames(), QStringList({"VHF0", "432", "VHF2"}));
+        pooled([&] { tab.selectSlot(1); });
+        pooled([remove] { remove->click(); });
+        QCOMPARE(nativeNames(), QStringList({"VHF0", "VHF2"}));
+        pooled([remove] { remove->click(); });
+        nativeNames();
+        pooled([remove] { remove->click(); });
+        QCOMPARE(tab.selectedSlot(), -1);
     }
 
     void radeProfileRefreshAfterNativePopupRebuild_data()

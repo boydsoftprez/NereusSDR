@@ -2023,6 +2023,32 @@ nereus_add_test(tst_band_from_name)
 # 2 m is its own band (JJ's ruling 2026-09-28; R-IOS-26, R-R3-49).
 nereus_add_test(tst_band_2m)
 nereus_add_test(tst_band_2m_stores)
+# The transverters' bands VHF0 to VHF13 and their per-band state.
+nereus_add_test(tst_band_transverter_slots)
+# The table of transverters: selection, translation, checks and storage.
+nereus_add_test(tst_transverter_table)
+# A slice on a transverter: the air's frequency above, the IF in the radio.
+nereus_add_test(tst_transverter_frequency)
+target_compile_definitions(tst_transverter_frequency PRIVATE NEREUS_BUILD_TESTS)
+# Transmit through a transverter on the P1 and P2 wire: relay, PA, drive gate.
+nereus_add_test(tst_transverter_tx_wire)
+target_compile_definitions(tst_transverter_tx_wire PRIVATE NEREUS_BUILD_TESTS)
+# What the model sends for a transmit slice on a transverter, and refuses.
+nereus_add_test(tst_transverter_tx_model)
+target_compile_definitions(tst_transverter_tx_model PRIVATE NEREUS_BUILD_TESTS)
+# This suite exercises the real CW release and hang timers across all key sources.
+set_tests_properties(tst_transverter_tx_model PROPERTIES TIMEOUT 360)
+# The 4O3A amplifier and tuner while the transmit slice is on a transverter.
+nereus_add_test(tst_accessory_transverter_band)
+target_compile_definitions(tst_accessory_transverter_band PRIVATE NEREUS_BUILD_TESTS)
+# Transverters between a Core and its devices, older apps included.
+nereus_add_test(tst_transverter_link
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS session)
+target_compile_definitions(tst_transverter_link PRIVATE NEREUS_BUILD_TESTS)
+# Setup > Hardware Config > Transverters.
+nereus_add_test(tst_transverters_tab)
+target_compile_definitions(tst_transverters_tab PRIVATE NEREUS_BUILD_TESTS)
 nereus_add_test(tst_band_link_fit EXTRA_LABELS session)
 nereus_add_test(tst_slice_has_settings_for)
 nereus_add_test(tst_band_defaults)
@@ -2965,7 +2991,8 @@ nereus_add_test(tst_preamp_mode)
 # ── Phase 3P-D Task 1: OcMatrix model + per-MAC persistence ──────────────────
 # Verifies per-band × per-pin × {RX,TX} bit assignments, TXPinAction mapping
 # (Thetis enums.cs:443 TXPinActions [@501e3f5]), and AppSettings round-trip
-# under hardware/<mac>/oc/{rx,tx}/<band>/pin<n> and .../actions/pin<n>/action.
+# under hardware/<mac>/oc/{rx,tx}/<band>/pin<n> and .../actions/pin<n>/action
+# (HF; .../actions/{transverter,swl}/pin<n>/action for the other groups).
 nereus_add_test(tst_oc_matrix)
 nereus_add_test(tst_usb_bcd_output fakes/LoopbackTransport.cpp)
 target_compile_definitions(tst_usb_bcd_output PRIVATE NEREUS_BUILD_TESTS)
@@ -3008,6 +3035,10 @@ target_compile_definitions(tst_oc_outputs_dx_group PRIVATE NEREUS_BUILD_TESTS)
 nereus_add_test(tst_oc_outputs_swl_tab)
 target_compile_definitions(tst_oc_outputs_swl_tab PRIVATE NEREUS_BUILD_TESTS)
 
+# ── OC Outputs > Transverters: a row per transverter, their TX pin actions ───
+nereus_add_test(tst_oc_outputs_transverters_tab)
+target_compile_definitions(tst_oc_outputs_transverters_tab PRIVATE NEREUS_BUILD_TESTS)
+
 # ── Phase 3L: N2ADR Filter preset helper ─────────────────────────────────────
 # Locks the per-band write table that backs both the N2ADR UI toggle
 # (Hl2IoBoardTab::onN2adrToggled) and the app-launch reconcile
@@ -3033,17 +3064,17 @@ target_compile_definitions(tst_hl2_options_wiring_thread PRIVATE NEREUS_BUILD_TE
 
 # ── Phase 3P-D Task 3: P1RadioConnection ↔ OcMatrix codec wiring ─────────────
 # Verifies:
-#   - Without OcMatrix wired: bank 0 C2 = 0 (legacy m_ocOutput fallback).
-#   - Matrix with pin 0 set for 20m RX: C2 = 0x02 ((mask=0x01) << 1).
+#   - Before any band outputs arrive: bank 0 C2 = 0.
+#   - Pin 0 set for 20m RX: C2 = 0x02 ((mask=0x01) << 1).
 #   - MOX selects TX matrix path: pin 1 for 40m TX → C2 = 0x04.
-#   - Detaching matrix (setOcMatrix(nullptr)) reverts to legacy 0.
+#   - Pins cleared: C2 = 0.
 nereus_add_test(tst_p1_oc_matrix_wiring)
 target_compile_definitions(tst_p1_oc_matrix_wiring PRIVATE NEREUS_BUILD_TESTS)
 
 # ── OC transmit pin actions (2026-10-26) ─────────────────────────────────────
 # OcMatrix::maskFor(band, tx, tune, twoTone) masks each TX pin by its TX pin
 # action (Thetis Penny.cs adjustForTXAction); receive is unchanged. Also the
-# P1 OC byte with setOcTxModes, and RadioModel's TUNE flag order (raised
+# P1 OC byte (setBandOutputs), and RadioModel's TUNE flag order (raised
 # before the key, dropped after MOX off, at once on a re-key or handover).
 nereus_add_test(tst_oc_matrix_tx_pin_action)
 target_compile_definitions(tst_oc_matrix_tx_pin_action PRIVATE NEREUS_BUILD_TESTS)
@@ -3899,6 +3930,7 @@ nereus_add_test(tst_workspace_colour_sweep
     visual/PreviewScenes.cpp
     visual/ControlsSheet.cpp
     visual/PreviewData.cpp
+    fakes/FakeBandStackAccess.h
     fakes/RemoteWindowHarness.cpp)
 target_compile_definitions(tst_workspace_colour_sweep PRIVATE NEREUS_BUILD_TESTS
     NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data") # The invented log.
@@ -3953,6 +3985,20 @@ target_compile_definitions(tst_popup_style_coverage PRIVATE
 # setup.cs:19832-20375. 8 cases: hermes, anan10, anan100, anan7000d,
 # anan8000d, anan_g2, anan_g2_1k, hermeslite.
 nereus_add_test(tst_sku_ui_profile)
+
+# Transverter plan Task 1: which receive jacks each radio offers, and the ADC
+# and antenna relays each one uses (src/core/RxJack.h).
+nereus_add_test(tst_rx_jack_table)
+
+# Transverter plan Task 2: a slice's own receive jack, remembered per band,
+# with Setup's Antenna Control as the default.
+nereus_add_test(tst_slice_rx_jack)
+target_compile_definitions(tst_slice_rx_jack PRIVATE NEREUS_BUILD_TESTS)
+
+# Transverter plan Task 4: which slice the receive antenna relays serve, and
+# what the others are told.
+nereus_add_test(tst_first_receiver_arbiter)
+target_compile_definitions(tst_first_receiver_arbiter PRIVATE NEREUS_BUILD_TESTS)
 
 # ── Phase 3P-I-b T2: AntennaLabels facade — antennaLabels() + rxOnlyLabels() ─
 # Exercises the delegator surface: antennaLabels(caps) empty-on-no-alex,
@@ -9006,9 +9052,13 @@ target_compile_definitions(tst_spectrum_widget_additions PRIVATE
 
 # -- The GPU spectrum trace and its peak hold sit on their grid line with
 #    the band plan shown and with the 1 Hz normalization on, and a new bin
-#    count redraws the normalized grid. Ported from Longpath PR 100
+#    count redraws the static overlay. Ported from Longpath PR 100
 #    (tests/tst_spectrum_trace_on_grid.cpp [@383f058]), 2026-10-22 --
 nereus_add_test(tst_spectrum_trace_on_grid)
+
+# The level scale and the grid stand still and the receive offset moves the
+# trace alone (NereusSDR-original, 2026-12-22).
+nereus_add_test(tst_spectrum_level_scale)
 
 # NB Blank's decision (WaterfallImpulseBlanker, NereusSDR-original, 2026-10-22):
 # a row's median against the median of accepted rows, at most two rows blanked
@@ -10328,6 +10378,15 @@ target_compile_definitions(tst_remote_window_slice_a_close PRIVATE NEREUS_BUILD_
 # after SpectrumWidget::removeVfoWidget(), then exercises later property writes.
 # NereusSDR-native lifecycle boundary; no upstream port applies.
 nereus_add_test(tst_slice_flag_presentation_lifetime)
+
+# The flag's "Not receiving" line: its words, and when it shows and clears.
+nereus_add_test(tst_vfo_widget_receive_conflict)
+target_compile_definitions(tst_vfo_widget_receive_conflict PRIVATE NEREUS_BUILD_TESTS)
+
+# The flag on a transverter: the name tag, the IF line and the held receive
+# antenna button; the band flyout's row and the Band menu's submenu.
+nereus_add_test(tst_vfo_widget_transverter)
+target_compile_definitions(tst_vfo_widget_transverter PRIVATE NEREUS_BUILD_TESTS)
 
 # R1 Task 10: DaemonApp connects the daemon to a radio (or runs discovery)
 # and creates min(cfg.sliceCount, connected-board-maxSlices) slices via

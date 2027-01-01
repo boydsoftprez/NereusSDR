@@ -24,6 +24,9 @@
 //   Held       another device holds transmit (setTransmitPermitted false):
 //              VOICE dims, its messages are disabled with the reason, and
 //              the box offers Take transmit, as TUNE and MOX are gated.
+//   Locked     nothing can transmit (receive only, a TX inhibit, no radio):
+//              VOICE is disabled as TUNE and MOX are, with the same reason.
+//              A message going out can still be stopped.
 //   Older Core VOICE stays, disabled, with the access's reason (V9).
 //   Switched  Setup > Recordings' "Show the VOICE button beside TUNE and
 //   off       MOX" (this computer's VoiceButtonShown, on by default) off:
@@ -41,6 +44,8 @@
 //   2026-11-17 - J.J. Boyd (KG4VCF), JJ's request: a switch in Setup takes
 //                 VOICE out of the row (VoiceButtonShown). AI-assisted
 //                 implementation via Anthropic Claude Code.
+//   2026-12-22 - J.J. Boyd (KG4VCF), VOICE is locked with TUNE and MOX
+//                 (setTransmitLocked). AI-assisted via Claude Code.
 // =================================================================
 
 #include <QFrame>
@@ -124,6 +129,8 @@ public:
     /// not permitted, VOICE dims and its messages are disabled with
     /// `reason`.
     void setTransmitPermitted(bool permitted, const QString& reason);
+    /// Locked with TUNE and MOX (TxApplet::applyReceiveOnlyLock).
+    void setTransmitLocked(bool locked, const QString& reason);
     /// The box offers Take transmit (TxApplet::setTakeTransmitOffered).
     void setTakeTransmitOffered(bool offered);
 
@@ -167,6 +174,7 @@ private:
     void stopSending();
     void positionBox();
     QString unavailableReason() const;
+    bool lockedNow() const;
     qint64 now() const;
     void applyShownSetting();
 
@@ -177,12 +185,15 @@ private:
     qint64 m_snapshotAtMs = 0;
     bool m_permitted = true;
     QString m_permittedReason;
+    bool m_locked = false;
+    QString m_lockedReason;
     bool m_takeOffered = false;
     bool m_awaitingAnswer = false;
     QString m_lastRefusal;
     double m_fill = 0.0;
     QString m_lastStyle;
     QIcon m_icon;
+    QIcon m_lockedIcon;
 
     QTimer* m_timer = nullptr;
     QFrame* m_box = nullptr;

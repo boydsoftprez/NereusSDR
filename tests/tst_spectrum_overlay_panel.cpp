@@ -70,6 +70,8 @@
 // places every dot; a widget added later is filtered; an outside click
 // closes the pill. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
 // Code.
+// 2026-12-23: Transverters (VHF0-VHF13): the ANT flyout on one. J.J. Boyd
+// (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -88,6 +90,7 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSlider>
@@ -103,6 +106,7 @@
 #include "core/BoardCapabilities.h"
 #include "core/ControlRanges.h"
 #include "core/StepAttenuatorFacade.h"
+#include "core/UnbuiltFeatureList.h"
 #include "core/spectrum/WaterfallPalettes.h"
 #include "gui/SpectrumOverlayPanel.h"
 #include "gui/SpectrumWidget.h"
@@ -110,6 +114,7 @@
 #include "models/DisplaySettingsModel.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
+#include "models/TransverterTable.h"
 
 using namespace NereusSDR;
 
@@ -906,6 +911,45 @@ private slots:
         QCOMPARE(first->rxAntenna(), QStringLiteral("ANT1"));
         QCOMPARE(first->txAntenna(), QStringLiteral("ANT1"));
         QCOMPARE(first->vaxChannel(), 1);
+    }
+
+    // On a transverter Setup chooses the receive input (the flag's reason).
+    void transverter_holds_the_receive_antenna()
+    {
+        UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+        const auto reset = qScopeGuard([] { UnbuiltFeatures::resetForTest(); });
+        RadioModel radio;
+        radio.setBoardForTest(HPSDRHW::Saturn);
+        Transverter t;
+        t.used = true;
+        t.enabled = true;
+        t.name = QStringLiteral("144H");
+        t.beginMhz = 144.0;
+        t.endMhz = 146.0;
+        t.loMhz = 116.0;
+        QVERIFY(radio.transverterTable().setSlot(0, t));
+        SliceModel* const slice = radio.sliceById(radio.addSlice());
+        slice->setFrequency(14200000.0);
+        PanelHarness h;
+        h.panel->setSliceResolver([slice]() { return slice; });
+        h.panel->setRadioModel(&radio);
+        h.panel->bindToPanSlice();
+        QComboBox* const rx = rxAntennaCombo(h);
+        QVERIFY(rx->isEnabled());
+        const QString usual = rx->toolTip();
+
+        slice->setFrequency(144200000.0);
+        QCOMPARE(slice->transverterSlot(), 0);
+        QVERIFY(!rx->isEnabled());
+        QCOMPARE(rx->toolTip(), QStringLiteral("Set by 144H in Setup"));
+        QVERIFY(txAntennaCombo(h)->isEnabled());
+        t.name = QStringLiteral("2M");
+        QVERIFY(radio.transverterTable().setSlot(0, t));
+        QCOMPARE(rx->toolTip(), QStringLiteral("Set by 2M in Setup"));
+
+        slice->setFrequency(14200000.0);
+        QVERIFY(rx->isEnabled());
+        QCOMPARE(rx->toolTip(), usual);
     }
 
     void changing_the_pan_slice_rebinds_and_missing_slice_disables()

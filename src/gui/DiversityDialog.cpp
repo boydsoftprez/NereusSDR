@@ -23,6 +23,9 @@
 //   2026-12-26 - Checked by software instead of a press, Auto null acts as
 //                 clicked. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
+//   2026-12-23: Transverters (VHF0-VHF13): disabled, with the reason, for a
+//               slice already on the RX2 jack; the memories follow the
+//               slice's band. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-12 - #864. Reflect a refused diversity request immediately.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-05-27 — Created for Phase 3F Sub-Epic G Task 4 (simplified,
@@ -56,6 +59,7 @@
 #include "core/MoxController.h"
 #include "core/PureSignal.h"
 #include "gui/widgets/DiversityRadarWidget.h"
+#include "gui/widgets/DimCover.h"
 #include "models/Band.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
@@ -65,6 +69,9 @@
 #include <QCheckBox>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QPushButton>
 #include <QResizeEvent>
@@ -73,8 +80,13 @@
 #include <QVBoxLayout>
 
 #include <cmath>
+#include <initializer_list>
 
 namespace NereusSDR {
+
+namespace {
+constexpr double kDimmedOpacity = 0.4;
+} // namespace
 
 DiversityDialog::DiversityDialog(RadioModel* radioModel, QWidget* parent)
     : QDialog(parent)
@@ -97,8 +109,6 @@ DiversityDialog::DiversityDialog(RadioModel* radioModel, QWidget* parent)
 
     m_autoNullBox = new QCheckBox(tr("Auto null broadband noise"), this);
     m_autoNullBox->setObjectName(QStringLiteral("diversityAutoNull"));
-    m_autoNullBox->setToolTip(tr("Requires two synchronized antenna inputs at the Core. "
-                                 "Turn off to return to your manual phase and gain."));
     main->addWidget(m_autoNullBox);
     connect(m_autoNullBox, &QCheckBox::toggled, this, [this](bool enabled) {
         if (m_radioModel) { m_radioModel->setDiversityAutoNull(enabled); }
@@ -273,10 +283,28 @@ void DiversityDialog::bindSlice()
     refreshPauseState();
 }
 
+QString DiversityDialog::rx2JackReason() const
+{
+    const SliceModel* const slice = sliceA();
+    if (slice == nullptr) { return {}; }
+    // The Core's words, which a remote window has too.
+    const QJsonArray targets = QJsonDocument::fromJson(m_radioModel->diversityState().toUtf8())
+                                   .object().value(QStringLiteral("targets")).toArray();
+    for (const QJsonValue& value : targets) {
+        const QJsonObject target = value.toObject();
+        if (target.value(QStringLiteral("sliceId")).toInt(-1) == slice->sliceIndex()
+            && target.value(QStringLiteral("reasonCode")) == QStringLiteral("rx2JackInUse")) {
+            return target.value(QStringLiteral("reason")).toString();
+        }
+    }
+    return {};
+}
+
 void DiversityDialog::applyOwnerPresence()
 {
     const bool present = sliceA() != nullptr;
-    const bool editable = present && !sliceA()->isReadOnlyListener();
+    const QString jackReason = rx2JackReason();
+    const bool editable = present && !sliceA()->isReadOnlyListener() && jackReason.isEmpty();
     const bool unsupported = present && m_radioModel->role() == RadioModel::Role::Remote
         && m_radioModel->isConnected() && !m_radioModel->boardCapabilities().hasDiversityReceiver;
     m_enableBox->setEnabled(editable && !unsupported);
@@ -285,13 +313,28 @@ void DiversityDialog::applyOwnerPresence()
         const QSignalBlocker blocker(m_autoNullBox);
         m_autoNullBox->setChecked(automatic);
     }
-    m_autoNullBox->setEnabled(present && m_radioModel->canSetDiversityAutoNull());
+    m_autoNullBox->setEnabled(present && jackReason.isEmpty() && m_radioModel->canSetDiversityAutoNull());
     const bool manual = editable && !automatic && !unsupported;
     m_phaseSlider->setEnabled(manual);
     m_gainSlider->setEnabled(manual);
     m_radar->setEnabled(manual);
+    m_enableBox->setToolTip(jackReason);
+    m_autoNullBox->setToolTip(jackReason.isEmpty()
+        ? tr("Requires two synchronized antenna inputs at the Core. "
+             "Turn off to return to your manual phase and gain.")
+        : jackReason);
+    m_phaseSlider->setToolTip(jackReason);
+    m_gainSlider->setToolTip(jackReason);
+    m_radar->setToolTip(jackReason);
+    // Grayed as well as disabled, so the reason below is what stands out.
+    for (QWidget* const part : std::initializer_list<QWidget*>{
+             m_enableBox, m_autoNullBox, m_phaseSlider->parentWidget(), m_gainSlider->parentWidget(),
+             m_radar->parentWidget(), m_memButtons->button(0)->parentWidget()}) {
+        DimCover::apply(part, jackReason.isEmpty() ? 1.0 : kDimmedOpacity);
+    }
     for (QAbstractButton* btn : m_memButtons->buttons()) {
         btn->setEnabled(manual);
+        btn->setToolTip(jackReason);
     }
     if (!present) {
         m_statusLabel->setText(QStringLiteral(
@@ -339,9 +382,11 @@ void DiversityDialog::refreshFromSlice()
     m_gainSlider->setValue(static_cast<int>(s->diversityGainDb() * 10.0));
     m_phaseLabel->setText(QString::number(s->diversityPhaseDeg(), 'f', 1));
     m_gainLabel->setText(QString::number(s->diversityGainDb(), 'f', 1));
+    const QString jackReason = rx2JackReason();
     m_statusLabel->setText(m_radioModel->role() == RadioModel::Role::Remote
         && m_radioModel->isConnected() && !m_radioModel->boardCapabilities().hasDiversityReceiver
         ? tr("Diversity requires two synchronized receiver inputs. This radio has no pair.")
+        : !jackReason.isEmpty() ? tr("Status: %1.").arg(jackReason)
         : m_radioModel->diversityAutoNull()
         ? tr("Auto null · %1").arg(m_radioModel->diversityAutoNullStatus())
         : s->diversityEnabled()
@@ -376,7 +421,7 @@ void DiversityDialog::storeMemory(int slot)
 {
     auto* s = sliceA();
     if (!s || slot < 0 || slot >= 8) { return; }
-    const Band band = bandFromFrequency(s->frequency());
+    const Band band = s->band();
     m_memorySlots[slot].phaseDeg  = s->diversityPhaseDeg();
     m_memorySlots[slot].gainDb    = s->diversityGainDb();
     m_memorySlots[slot].populated = true;
@@ -419,7 +464,7 @@ void DiversityDialog::loadMemoryFromSettings()
 {
     auto* s = sliceA();
     if (!s) { return; }
-    const Band band = bandFromFrequency(s->frequency());
+    const Band band = s->band();
     auto& settings = AppSettings::instance();
     for (int i = 0; i < 8; ++i) {
         const QString prefix = memoryPrefix(band, i);

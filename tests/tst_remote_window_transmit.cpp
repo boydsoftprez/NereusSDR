@@ -17,6 +17,8 @@
 // Modification history (NereusSDR):
 //   2026-12-25: The TUNE button's TUNE pulses with the Core's pulsed TUNE on.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-22: the window that held a key ended on the air is told why. J.J.
+//               Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-10-26: CW transmit, remote CW (R-CW-48, R-CW-49): the window's
 //               CWX applet sends, stops and keys through the Core's CWX
 //               sender, a Core without remoteCwVersion sends nothing, and
@@ -157,6 +159,7 @@
 #include "core/TciServer.h"
 #include "core/TxChannel.h"
 #include "core/TxSliceArbiter.h"
+#include "core/UnbuiltFeatureList.h"
 #include "core/WdspEngine.h"
 #include "core/safety/TransmitHolder.h"
 #include "core/safety/TxRefusal.h"
@@ -1051,9 +1054,9 @@ private slots:
         h.client.disconnectFromStation(QStringLiteral("test complete"));
     }
 
-    // One band has one transmit antenna: setting it on one slice shows on
-    // the other slice's flag. And the transmit filter follows RADE.
-    void aWindowShowsTheOtherSlicesAntennaAndTheRadeFilter()
+    // Setup edits reach both slices. A pick on A leaves B's own TX choice
+    // intact for handoff. The transmit filter still follows RADE.
+    void aWindowKeepsTheOtherSlicesAntennaAndShowsTheRadeFilter()
     {
         Test::QuietRadioConnection radio;
         Test::RemoteAudioSessionHarness h;
@@ -1079,9 +1082,13 @@ private slots:
         QTRY_COMPARE(a->txAntenna(), QStringLiteral("ANT3"));
         QTRY_COMPARE(b->txAntenna(), QStringLiteral("ANT3"));
         a->setTxAntenna(QStringLiteral("ANT1"));
-        QTRY_COMPARE(coreB->txAntenna(), QStringLiteral("ANT1"));
-        QTRY_COMPARE(b->txAntenna(), QStringLiteral("ANT1"));
+        QTRY_COMPARE(coreA->txAntenna(), QStringLiteral("ANT1"));
+        QCOMPARE(coreB->txAntenna(), QStringLiteral("ANT3"));
+        QCOMPARE(b->txAntenna(), QStringLiteral("ANT3"));
         QCOMPARE(a->txAntenna(), QStringLiteral("ANT1"));
+        h.station.alexControllerMutable().setTxAnt(Band::Band20m, 2);
+        QTRY_COMPARE(a->txAntenna(), QStringLiteral("ANT2"));
+        QTRY_COMPARE(b->txAntenna(), QStringLiteral("ANT2"));
 
         const TransmitModel& core = h.station.transmitModel();
         const TransmitModel& shown = h.remote.transmitModel();
@@ -2123,6 +2130,34 @@ private slots:
         h.client.disconnectFromStation(QStringLiteral("test complete"));
         AppSettings::instance().remove(QStringLiteral("MoxTimeOutEnabled"));
         AppSettings::instance().remove(QStringLiteral("MoxTimeOutSeconds"));
+    }
+
+    // The Core ends a key tuned out of the band, and the window that held it
+    // says why, once.
+    void aKeyTunedOutOfTheBandSaysWhy()
+    {
+        UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+        const auto asBefore = qScopeGuard([] { UnbuiltFeatures::resetForTest(); });
+        Test::RemoteAudioSessionHarness h;
+        h.pairWindow = true;
+        h.makeTransmitReady();
+        h.openFakeMicrophoneLine();
+        h.station.installBandPlanMoxCheckForTest();
+        h.connectSession();
+        QTRY_VERIFY(h.client.capabilities().txPermitted);
+        QSignalSpy refused(&h.remote, &RadioModel::remoteTransmitRefused);
+        QVERIFY(pressMoxUntilKeyed(h));
+        QTRY_VERIFY(h.remote.isTransmitting());
+        refused.clear();
+        h.station.txBoundSlice()->setFrequency(13500000.0);
+        QTRY_VERIFY(!h.station.moxController()->isMox());
+        QTRY_COMPARE(refused.count(), 1);
+        const QString why = refused.first().first().toString();
+        QVERIFY(!why.isEmpty());
+        QCOMPARE(why, h.client.transmitState()->stopText());
+        QTRY_VERIFY(!h.remote.isTransmitting());
+        QCOMPARE(refused.count(), 1);
+        h.client.disconnectFromStation(QStringLiteral("test complete"));
     }
 
     // Merge of the trunk into the transmit lane: the window-only transmit

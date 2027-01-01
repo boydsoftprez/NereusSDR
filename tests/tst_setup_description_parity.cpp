@@ -9,6 +9,9 @@
 // white-grey (the slim frequency row); the description keeps the phone's own
 // yellow default, which phones validate exactly. J.J. Boyd (KG4VCF),
 // AI-assisted via Anthropic Claude Code.
+// 2026-12-22: Transverters (VHF0-VHF13): the native antenna grids show no
+// XVTR row; the phone's table keeps its 15.
+// J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 #include <QtTest>
 
 #include "core/setup/SetupDescriptionService.h"
@@ -1198,6 +1201,11 @@ private slots:
             const Band band = static_cast<Band>(bands.at(b).toObject().value("band").toInt());
             const QString label = bands.at(b).toObject().value("label").toString();
             QCOMPARE(label, bandLabel(band));
+            if (band == Band::XVTR) {
+                // The native table shows no XVTR row; the phone's keeps it.
+                QVERIFY(page.gainSpinForTest(band) == nullptr);
+                continue;
+            }
             for (int c = 0; c < columns.size(); ++c) {
                 const QJsonObject column = columns.at(c).toObject();
                 const QString field = column.value("field").toString();
@@ -1758,7 +1766,7 @@ private slots:
             QCOMPARE(group->toolTip(), table.value("tooltip").toString());
             const QJsonArray columns = table.value("columns").toArray();
             const QJsonArray rows = table.value("rows").toArray();
-            QCOMPARE(rows.size(), kPerBandStateCount);
+            QCOMPARE(rows.size(), kFirstTransverterStateSlot);
             QStringList describedColumns;
             for (const QJsonValue& rawColumn : columns) {
                 describedColumns << rawColumn.toObject().value("id").toString();
@@ -1801,8 +1809,8 @@ private slots:
                 QCOMPARE(matches.first()->text(), header.value("label").toString());
             }
             // One row per antenna-list entry, in list order: 160m .. XVTR,
-            // then 2 m (band 27, R-IOS-26).
-            QCOMPARE(rows.size(), kPerBandStateCount);
+            // then 2 m (band 27, R-IOS-26). The phone needs all 15; the
+            // native grid shows no XVTR row.
             for (int slot = 0; slot < rows.size(); ++slot) {
                 const QJsonObject row = rows.at(slot).toObject();
                 const int band = static_cast<int>(bandFromPerBandStateSlot(slot));
@@ -1813,6 +1821,10 @@ private slots:
                         && label->property("nereusAntennaBand").toInt() == band) {
                         labels.append(label);
                     }
+                }
+                if (band == static_cast<int>(Band::XVTR)) {
+                    QCOMPARE(labels.size(), 0);
+                    continue;
                 }
                 QCOMPARE(labels.size(), 1);
                 QCOMPARE(labels.first()->text(), row.value("label").toString());
@@ -1906,6 +1918,8 @@ private slots:
             QVERIFY(header != nullptr);
             QCOMPARE(header->text(), columns.at(i).toObject().value("label").toString());
             for (int band = 0; band < 14; ++band) {
+                // The native grid shows no XVTR row.
+                if (band == static_cast<int>(Band::XVTR)) { continue; }
                 QAbstractButton* button = nullptr;
                 for (QAbstractButton* candidate : group->findChildren<QAbstractButton*>()) {
                     if (candidate->property("nereusAntennaBand").toInt() == band

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 // Modification history (NereusSDR):
 // 2026-10-24: Roundtable plan Task 16, the fake Core's Roundtable hooks. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23: Transverters (VHF0-VHF13): Additions.transverters. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Foundation
 import LinkSessionTestSupport
@@ -445,6 +446,9 @@ public final class FakeStation: @unchecked Sendable {
         if additions.contains(.band2m) {
             setupPanelState.withBand2m()
         }
+        if additions.contains(.transverters) {
+            setupPanelState.withTransverters()
+        }
         self.sliceIds = sliceIds
         self.effectiveMaxSlices = effectiveMaxSlices
         self.takesDeviceCommands = takesDeviceCommands
@@ -833,6 +837,9 @@ public final class FakeStation: @unchecked Sendable {
         if additions.contains(.band2m) {
             set("band2mVersion", 1)
         }
+        if additions.contains(.transverters) {
+            set("transvertersVersion", 1)
+        }
         for (name, value) in bandStackCapabilityVersions(additions) {
             set(name, value)
         }
@@ -945,17 +952,19 @@ public final class FakeStation: @unchecked Sendable {
     /// made with ``Additions/bands``, else without any (a Core before band
     /// select; the suite's catalogues carry the grid).
     public func catalogue(_ json: String) -> String {
-        Self.catalogue(json, bands: additions.contains(.bands), band2m: additions.contains(.band2m))
+        Self.catalogue(json, bands: additions.contains(.bands), band2m: additions.contains(.band2m),
+                       transverters: additions.contains(.transverters))
     }
 
     /// A catalogue `json` with ``bands`` (a Core with band select) or without
     /// any grid (a Core before it).
-    public static func catalogue(_ json: String, bands: Bool, band2m: Bool = false) -> String {
+    public static func catalogue(_ json: String, bands: Bool, band2m: Bool = false,
+                                 transverters: Bool = false) -> String {
         guard var object = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] else {
             return json
         }
         if bands {
-            object["bands"] = Self.bandGrid(band2m: band2m).map { ["id": $0.id, "label": $0.label] as [String: Any] }
+            object["bands"] = (Self.bandGrid(band2m: band2m) + (transverters ? Self.transverterButtons : [])).map { ["id": $0.id, "label": $0.label] as [String: Any] }
         } else {
             guard object.removeValue(forKey: "bands") != nil else {
                 return json
@@ -1178,14 +1187,15 @@ public final class FakeStation: @unchecked Sendable {
         }
         if invoke.verb == Self.selectBandVerb {
             guard let band = argument("band"),
-                  Self.bandGrid(band2m: additions.contains(.band2m)).contains(where: { Int64($0.id) == band }) else {
+                  (Self.bandGrid(band2m: additions.contains(.band2m))
+                      + (additions.contains(.transverters) ? Self.transverterButtons : []))
+                      .contains(where: { Int64($0.id) == band }) else {
                 return [result(false, Self.unknownBandReason)]
             }
             let key = "slice:\(sliceId)"
             return [result(true, affected: [key]),
-                    .delta(LinkMessage.Delta(key: key, properties: [
-                        .init(ordinal: Self.bandOrdinal, name: "band", value: .enumeration(band)),
-                    ]))]
+                    .delta(LinkMessage.Delta(key: key, properties: Self.bandProperties(
+                        band, transverters: additions.contains(.transverters))))]
         }
         let count = lock.withLock { () -> Int64 in
             notchCount += 1

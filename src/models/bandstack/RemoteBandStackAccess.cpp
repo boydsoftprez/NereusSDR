@@ -9,6 +9,8 @@
 // Modification history (NereusSDR):
 //   2026-11-05 - New for NereusSDR by J.J. Boyd (KG4VCF), with AI-assisted
 //                 implementation via Anthropic Claude Code.
+//   2026-12-23 - Transverters (VHF0-VHF13): a recall names the transverter.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 #include "models/bandstack/RemoteBandStackAccess.h"
@@ -17,10 +19,13 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 
+#include <optional>
+
 #include "core/session/BandStackFacade.h"
 #include "core/session/IStationLink.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
+#include "models/TransverterTable.h"
 #include "models/bandstack/BandStackCommand.h"
 
 namespace NereusSDR {
@@ -219,6 +224,11 @@ QString RemoteBandStackAccess::recallText(const QJsonObject& before, int sliceId
                                    .value(QString(slice->sliceLetter())).toObject();
     const qint64 center = m_document.value(QStringLiteral("lastRecall")).toObject()
                               .value(QStringLiteral("centerHz")).toInteger();
+    const TransverterTable& table = m_model->transverterTable();
+    const auto nameOf = [&table](const QString& key) {
+        const std::optional<Band> band = BandStackStore::bandFromKey(key);
+        return band && isTransverterBand(*band) ? table.bandName(*band) : key;
+    };
     QJsonObject landed;
     qint64 latest = -1;
     for (auto it = places.constBegin(); it != places.constEnd(); ++it) {
@@ -244,19 +254,25 @@ QString RemoteBandStackAccess::recallText(const QJsonObject& before, int sliceId
             ++position;
         }
         return QStringLiteral("%1: %2 %3, %4 of %5")
-            .arg(band,
+            .arg(nameOf(band),
                  BandStackStore::displayFrequency(
                      landed.value(QStringLiteral("frequencyHz")).toInteger()),
                  landed.value(QStringLiteral("mode")).toString())
             .arg(position + 1)
             .arg(order.size());
     }
-    const QString band = bandKeyName(bandFromFrequency(static_cast<double>(center)));
+    // The document gives no band here. The slice's own tells 2 m from a
+    // transverter that covers it.
+    const int slot = table.selectFor(static_cast<double>(center), slice->transverterSlot(),
+                                     slice->band() == Band::Band2m);
+    const QString band = bandKeyName(slot >= 0 ? bandForTransverterSlot(slot)
+                                               : bandFromFrequency(static_cast<double>(center)));
     if (orderOn(m_document, band).isEmpty()) {
-        return QStringLiteral("%1: empty stack, tuned to the middle of the band").arg(band);
+        return QStringLiteral("%1: empty stack, tuned to the middle of the band")
+            .arg(nameOf(band));
     }
     return QStringLiteral("%1: %2 %3")
-        .arg(band, BandStackStore::displayFrequency(center), SliceModel::modeName(slice->dspMode()));
+        .arg(nameOf(band), BandStackStore::displayFrequency(center), SliceModel::modeName(slice->dspMode()));
 }
 
 void RemoteBandStackAccess::refreshState()

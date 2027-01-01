@@ -1,4 +1,6 @@
 // Modification history (NereusSDR):
+//   2026-12-28 - Transverters (VHF0-VHF13): the per-band rows name the
+//                transverter. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-12 - J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //                 Issue #296, pending FFT size edits when Setup closes.
 //   2026-10-05 — J.J. Boyd (KG4VCF). Independent per-pan Clarity ownership.
@@ -61,6 +63,10 @@
 // spectrumFillAlpha_loadReadsModel, spectrumFillTrace_loadReadsModel (now
 // the three ..._loadShowsTheDefault cases) and the saved-key half of
 // waterfallModes_normalUiAndRestoreKeepBothEnabled.
+//
+// 2026-12-22: Transverters (VHF0-VHF13): the display band picker leaves
+// their bands out.
+// J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 #include <QtTest/QtTest>
 #include <QSignalSpy>
@@ -115,6 +121,8 @@
 #include "models/PanadapterModel.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
+#include "models/TransverterTable.h"
+#include "core/UnbuiltFeatureList.h"
 
 using namespace NereusSDR;
 
@@ -384,6 +392,7 @@ private slots:
         auto* picker = page.findChild<QComboBox*>(QStringLiteral("setupDisplayBandPicker"));
         QVERIFY(picker);
         QVERIFY(picker->isEnabled());
+        QCOMPARE(picker->findData(static_cast<int>(Band::VHF0)), -1);
         picker->setCurrentIndex(picker->findData(static_cast<int>(Band::Band80m)));
         QCOMPARE(preview.band(), Band::Band80m);
         page.setDisplayPanIndex(1);
@@ -799,6 +808,7 @@ private slots:
     void appearanceHasSeparateTraceAndFillColours();
     void gridScalesWritesTheBandStoreOfThePanItIsGiven();
     void gridScalesWithNoPanGreysTheBandRowsWithANote();
+    void perBandRangeNamesTheTransverter();
     void setupInTheAppReachesEveryPan();
 
     // ---- Fix wave: I7, I9, M1 ----
@@ -2853,6 +2863,44 @@ void TestDisplaySetupBinding::gridScalesWritesTheBandStoreOfThePanItIsGiven()
     QCOMPARE(page.m_dbMaxSpin->toolTip(), QStringLiteral("The Core is not connected."));
     page.setStationSettingsAvailable(true, QString());
     QVERIFY(page.m_dbMaxSpin->isEnabled());
+}
+
+// A pan on a transverter: its rows go by the transverter's name, on both
+// pages, and follow a new one. Any other band reads as before.
+void TestDisplaySetupBinding::perBandRangeNamesTheTransverter()
+{
+    UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+    const auto reset = qScopeGuard([] { UnbuiltFeatures::resetForTest(); });
+    TwoPanFixture f;
+    Transverter transverter;
+    transverter.used = true;
+    transverter.name = QStringLiteral("144L");
+    transverter.beginMhz = 144.0;
+    transverter.endMhz = 146.0;
+    transverter.loMhz = 116.0;
+    QVERIFY(f.model.transverterTable().setSlot(0, transverter));
+    PanadapterModel given;
+    given.setBand(bandForTransverterSlot(0));
+    SetupDialog dialog(&f.model);
+    dialog.setBandGridModelProvider([&given] { return &given; });
+    dialog.selectPage(QStringLiteral("Levels"));
+    const auto shown = [&dialog](const QString& name) {
+        int count = 0;
+        for (const QLabel* label : dialog.findChildren<QLabel*>()) {
+            const QString text = label->text();
+            if (text.contains(QStringLiteral("VHF0"))) { return -1; }
+            if (text.contains(name)) { ++count; }
+        }
+        return count;
+    };
+    QVERIFY(shown(QStringLiteral("144L")) >= 2);   // the rows and the note
+    transverter.name = QStringLiteral("2ML");
+    QVERIFY(f.model.transverterTable().setSlot(0, transverter));
+    QVERIFY(shown(QStringLiteral("2ML")) >= 2);
+    QCOMPARE(shown(QStringLiteral("144L")), 0);
+    given.setBand(Band::Band20m);
+    QVERIFY(shown(QStringLiteral("20m")) > 0);
+    QCOMPARE(shown(QStringLiteral("2ML")), 0);
 }
 
 // With no pan the band rows are off, visible, and say what to do.

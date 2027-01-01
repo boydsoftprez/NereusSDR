@@ -23,6 +23,15 @@
 //                 Anthropic Claude Code.
 //   2026-12-23 - APF type, bandwidth and gain. Simo (IU3QEZ), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-12-23 - Transverters (VHF0-VHF13): the frequencies a typed number may
+//                reach. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): setTransverter, the name tag, the
+//                IF line and the held receive antenna button. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): limitedFrequencyHz. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - setReceiveConflict, the "Not receiving" line at the foot of
+//                 the flag. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-11-15 - The RXL tag on the "You control" line: rxlTagForTest,
 //                topLineForTest, rxlTagText. J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
@@ -424,6 +433,7 @@ warren@wpratt.com
 #include "gui/WheelStepAccumulator.h"
 #include "gui/roundtable/RoundtableTagLayout.h"
 
+#include <functional>
 #include <QWidget>
 #include <QLabel>
 #include <QPushButton>
@@ -477,7 +487,10 @@ public:
     // suffix ("7.23 MHz" / "7230 kHz" / "7230000 Hz" / "7.23M" / "7230k"), or
     // a plain number (best-fit unit by Red Pitaya range). Separate from the
     // returnPressed lambda so the logic is unit-testable. See issue #73.
-    static double parseUserFrequency(const QString& raw);
+    // `admits` says whether a frequency above 61.44 MHz can be tuned (a
+    // transverter covers it), for a plain number in MHz, kHz or Hz.
+    static double parseUserFrequency(const QString& raw,
+                                     const std::function<bool(double)>& admits = {});
 
     // --- State setters (called from model, guarded against re-emit) ---
 
@@ -489,6 +502,14 @@ public:
     void setRfGain(int gain);
     void setRxAntenna(const QString& ant);
     void setTxAntenna(const QString& ant);
+    /// The amber line at the foot of the flag: why this slice does not hear
+    /// its own antenna. Empty hides it.
+    void setReceiveConflict(const QString& text);
+    /// The transverter the slice is on: its name tag in the header, the IF
+    /// and the jack under it, and the receive antenna button showing that
+    /// jack, held because Setup sets it. An empty name clears it all.
+    void setTransverter(const QString& name, bool receiveOnly, double ifHz,
+                        const QString& jack);
     void setStepHz(int hz);
     void setSliceIndex(int index);
     void setTxSlice(bool isTx);
@@ -621,6 +642,8 @@ public:
     int litDigitPlaceForTest() const;
     QRect digitBoxForTest(int place) const;
 
+    // `hz` held to what the shown slice can be tuned to.
+    double limitedFrequencyHz(double hz) const;
     // Opens the frequency for typing, as a double click on it does. The caller
     // decides whether this window may change the slice.
     void beginFrequencyEdit();
@@ -1212,6 +1235,20 @@ private:
     TxBadgeOffer m_txBadgeOffer;
     bool txBadgeTakeOffered() const;
     QLabel*      m_splitBadge{nullptr};
+    // Transverters: the header's name tag, the IF line, and what
+    // setTransverter was last given (an empty name off a transverter).
+    QLabel*      m_transverterTag{nullptr};
+    QLabel*      m_transverterLine{nullptr};
+    QString      m_transverterName;
+    QString      m_transverterJack;
+    /// The slice's own receive antenna, which the button shows again off
+    /// the transverter.
+    QString      m_rxAntText{QStringLiteral("ANT1")};
+    void updateRxAntennaButton();
+    bool headerFitsRxAntenna(const QString& text) const;
+    /// Shows or hides a row or header child; in a folded flag the unfold
+    /// does it.
+    void setChildShown(QWidget* child, bool shown);
     QLabel*      m_sliceBadge{nullptr};
     QStringList  m_antennaList{QStringLiteral("ANT1"), QStringLiteral("ANT2"), QStringLiteral("ANT3")};
 
@@ -1343,6 +1380,7 @@ private:
     QPushButton*        m_speakersBtn{nullptr};
     QPushButton*        m_headphonesBtn{nullptr};
     QLabel*             m_outputNotice{nullptr};
+    QLabel*             m_receiveConflictLine{nullptr};
     bool                m_headphonesAvailable{false};
     QString             m_headphonesProblem;  // R-R3-45
     bool                m_headphonesEnabled{false};  // R-R3-45 fix wave

@@ -10,6 +10,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): their lists' own key. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-12 - Check refused band buttons against both saved memories.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Verify the receiver memory when changing via both controls.
@@ -18,6 +20,8 @@
 //                 AI-assisted implementation via Anthropic Claude Code.
 //   2026-11-07 - A recall during the restore's hold writes no saved keys.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-23 - Transverters (VHF0-VHF13): each has a list of its own.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -36,12 +40,14 @@
 #include "core/MoxController.h"
 #include "core/RadioDiscovery.h"
 #include "core/SettingsFileWriter.h"
+#include "core/UnbuiltFeatureList.h"
 #include "core/WdspTypes.h"
 #include "core/safety/BandPlanGuard.h"
 #include "core/session/BandStackFacade.h"
 #include "models/Band.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
+#include "models/TransverterTable.h"
 #include "models/bandstack/BandStackController.h"
 #include "models/bandstack/BandStackSeeds.h"
 
@@ -63,6 +69,26 @@ RadioInfo radioWith(const QString& mac)
     info.macAddress = mac;
     return info;
 }
+
+Transverter transverter(const QString& name, double beginMhz, double endMhz,
+                        RxJack input = RxJack::XvtrIn)
+{
+    Transverter t;
+    t.used = true;
+    t.enabled = true;
+    t.name = name;
+    t.beginMhz = beginMhz;
+    t.endMhz = endMhz;
+    t.loMhz = beginMhz - 28.0;
+    t.input = input;
+    return t;
+}
+
+// Transverters are in this build while one of these is alive.
+struct Transverters {
+    Transverters() { UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true); }
+    ~Transverters() { UnbuiltFeatures::resetForTest(); }
+};
 
 BandStackRecallRequest press(int sliceId, Band band,
                              BandStackDirection direction = BandStackDirection::Next,
@@ -637,6 +663,128 @@ private slots:
                  QStringLiteral("Band XVTR ignored: transverter settings are not available"));
         QVERIFY(!bench.controller->performRecall(press(0, Band::XVTR), nullptr));
         QCOMPARE(bench.a->frequency(), 14100000.0);
+    }
+
+    // ── Transverters ─────────────────────────────────────────────────────
+
+    void transverter_firstPressIsItsMiddleInUsb_andItsListIsItsOwn()
+    {
+        const Transverters built;
+        Bench bench;
+        QVERIFY(bench.radio.transverterTable().setSlot(0, transverter(QStringLiteral("144H"), 144, 146)));
+        QSignalSpy report(bench.controller, &BandStackController::reportRecall);
+        bench.a->setDspMode(DSPMode::LSB);
+        QString refusal;
+        QVERIFY2(bench.controller->performRecall(press(0, Band::VHF0), &refusal), qPrintable(refusal));
+        QCOMPARE(bench.a->band(), Band::VHF0);
+        QCOMPARE(bench.a->frequency(), 145000000.0);
+        QCOMPARE(bench.a->dspMode(), DSPMode::USB);
+        QCOMPARE(report.first().at(1).toString(),
+                 QStringLiteral("144H: empty stack, tuned to the middle of the band"));
+
+        const qsizetype on2m = bench.controller->store().entries(Band::Band2m).size();
+        for (const double hz : {144200000.0, 144300000.0}) {
+            bench.a->setFrequency(hz);
+            QVERIFY2(bench.controller->add(0, {}, &refusal), qPrintable(refusal));
+        }
+        QCOMPARE(bench.controller->store().entries(Band::VHF0).size(), 2);
+        QCOMPARE(bench.controller->store().entries(Band::Band2m).size(), on2m);
+        report.clear();
+        QVERIFY(bench.controller->performRecall(press(0, Band::VHF0), nullptr));
+        QCOMPARE(bench.a->frequency(), 144200000.0);
+        QCOMPARE(report.first().at(1).toString(), QStringLiteral("144H: 144.200 USB, 1 of 2"));
+        QVERIFY(bench.controller->performRecall(step(0), nullptr));
+        QCOMPARE(bench.a->frequency(), 144300000.0);
+
+        // Away and back: the place is the transverter's.
+        QVERIFY(bench.controller->performRecall(press(0, Band::Band20m), nullptr));
+        QCOMPARE(bench.a->transverterSlot(), -1);
+        QVERIFY(bench.controller->performRecall(press(0, Band::VHF0), nullptr));
+        QCOMPARE(bench.a->band(), Band::VHF0);
+        QCOMPARE(bench.a->frequency(), 144300000.0);
+
+        // Another region's defaults are for the ham bands.
+        QVERIFY(bench.controller->reseed(nullptr));
+        QCOMPARE(bench.controller->store().entries(Band::VHF0).size(), 2);
+    }
+
+    // 144.200 is in 2 m too: the 2 m button is another band, not another press.
+    void transverter_andTwoMetersAtOneFrequencyAreTwoBands()
+    {
+        const Transverters built;
+        Bench bench;
+        QVERIFY(bench.radio.transverterTable().setSlot(0, transverter(QStringLiteral("144H"), 144, 146)));
+        QVERIFY(bench.controller->performRecall(press(0, Band::VHF0), nullptr));
+        bench.a->setFrequency(144200000.0);
+        QVERIFY(bench.controller->add(0, {}, nullptr));
+        const QString kept = idAt(*bench.controller, Band::VHF0, 144200000);
+        bench.a->setFrequency(144210000.0);
+        const BandStackRecallPlan plan = bench.controller->planRecall(press(0, Band::Band2m));
+        QVERIFY2(plan.valid, qPrintable(plan.refusal));
+        QCOMPARE(plan.band, Band::Band2m);
+        // Leaving wrote 144H's entry, and nothing of it landed on 2 m.
+        QVERIFY(bench.controller->performRecall(press(0, Band::Band2m), nullptr));
+        QCOMPARE(bench.a->transverterSlot(), -1);
+        QCOMPARE(bench.a->band(), Band::Band2m);
+        QCOMPARE(bench.controller->store().entry(kept)->band, Band::VHF0);
+        QCOMPARE(bench.controller->store().entry(kept)->frequencyHz, qint64(144210000));
+    }
+
+    void transverter_entryOutsideItsRangeIsSkippedAndRefused()
+    {
+        const Transverters built;
+        Bench bench;
+        TransverterTable& table = bench.radio.transverterTable();
+        QVERIFY(table.setSlot(0, transverter(QStringLiteral("144H"), 144, 146)));
+        QVERIFY(bench.controller->performRecall(press(0, Band::VHF0), nullptr));
+        for (const double hz : {144100000.0, 144300000.0, 145600000.0}) {
+            bench.a->setFrequency(hz);
+            QVERIFY(bench.controller->add(0, {}, nullptr));
+        }
+        const QString outside = idAt(*bench.controller, Band::VHF0, 145600000);
+        bench.a->setFrequency(144300000.0);
+        QVERIFY(bench.controller->performRecall(
+            goTo(0, idAt(*bench.controller, Band::VHF0, 144300000)), nullptr));
+        QVERIFY(table.setSlot(0, transverter(QStringLiteral("144H"), 144, 145)));
+
+        QVERIFY(bench.controller->performRecall(step(0), nullptr));
+        QCOMPARE(bench.a->frequency(), 144100000.0);
+        QVERIFY(bench.controller->performRecall(step(0), nullptr));
+        QCOMPARE(bench.a->frequency(), 144300000.0);
+        QString refusal;
+        QVERIFY(!bench.controller->performRecall(goTo(0, outside), &refusal));
+        QVERIFY2(refusal.contains(QStringLiteral("outside 144H's range")), qPrintable(refusal));
+        QCOMPARE(bench.a->frequency(), 144300000.0);
+        QCOMPARE(bench.controller->store().entries(Band::VHF0).size(), 3);
+    }
+
+    void transverter_turnedOffIsRefused_andRemovedLeavesNothing()
+    {
+        const Transverters built;
+        Bench bench;
+        TransverterTable& table = bench.radio.transverterTable();
+        QVERIFY(table.setSlot(0, transverter(QStringLiteral("144H"), 144, 146)));
+        QVERIFY(bench.controller->performRecall(press(0, Band::VHF0), nullptr));
+        bench.a->setFrequency(144200000.0);
+        QVERIFY(bench.controller->add(0, {}, nullptr));
+        const QString id = idAt(*bench.controller, Band::VHF0, 144200000);
+        QVERIFY(bench.controller->edit(id, std::nullopt, true, nullptr));
+        QVERIFY(bench.controller->setReturn(Band::VHF0, BandStackReturnMode::Specific, id, nullptr));
+
+        Transverter off = table.slot(0);
+        off.enabled = false;
+        QVERIFY(table.setSlot(0, off));
+        QString refusal;
+        QVERIFY(!bench.controller->performRecall(press(0, Band::VHF0), &refusal));
+        QVERIFY2(!refusal.isEmpty() && !refusal.contains(QStringLiteral("VHF0")), qPrintable(refusal));
+        QCOMPARE(bench.controller->store().entries(Band::VHF0).size(), 1);
+
+        // Locked or not, a new one in the same slot starts empty.
+        table.removeSlot(0);
+        QVERIFY(bench.controller->store().entries(Band::VHF0).isEmpty());
+        QVERIFY(!snapshot(*bench.controller).contains("specific\""));
+        QVERIFY(publishedPlace(bench.radio, QChar(u'A'), QStringLiteral("VHF0")).isEmpty());
+        QVERIFY(!bench.controller->performRecall(press(0, Band::VHF0), &refusal));
     }
 
     void refusals_forAnEntryOrSliceThatIsGone()
@@ -1271,6 +1419,51 @@ private slots:
         Bench again;
         QCOMPARE(again.controller->store().entry(id)->name, QStringLiteral("Net"));
         QCOMPARE(again.controller->store().place(QChar(u'A'), Band::Band40m), id);
+    }
+
+    // v2026.12.2 throws the whole stack away at a band it does not know, so
+    // a transverter's spots are kept beside the document, never in it.
+    void document_isReadableByTheReleasedVersion_withATransvertersSpots()
+    {
+        const Transverters built;
+        auto& settings = AppSettings::instance();
+        QByteArray before;
+        QString id;
+        QString net;
+        {
+            Bench bench;
+            QVERIFY(bench.radio.transverterTable().setSlot(
+                0, transverter(QStringLiteral("144H"), 144, 146)));
+            bench.fill40({7150000});
+            net = idAt(*bench.controller, Band::Band40m, 7150000);
+            QVERIFY(bench.controller->performRecall(press(0, Band::VHF0), nullptr));
+            bench.a->setFrequency(144200000.0);
+            QVERIFY(bench.controller->add(0, {}, nullptr));
+            id = idAt(*bench.controller, Band::VHF0, 144200000);
+            QVERIFY(bench.controller->setReturn(Band::VHF0, BandStackReturnMode::Specific, id, nullptr));
+            before = snapshot(*bench.controller);
+        }
+        const QString written = settings.value(documentKey(kMacOne)).toString();
+        QVERIFY(written.contains(net));
+        QVERIFY2(!written.contains(QStringLiteral("VHF")), qPrintable(written));
+        QVERIFY(!written.contains(id));
+        {
+            Bench again;
+            QCOMPARE(snapshot(*again.controller), before);
+            QCOMPARE(again.controller->store().entry(id)->band, Band::VHF0);
+            QCOMPARE(again.controller->store().place(QChar(u'A'), Band::VHF0), id);
+        }
+
+        // As this branch wrote it before: all in the one document.
+        settings.setValue(documentKey(kMacTwo), QString::fromUtf8(before));
+        {
+            Bench joined(kMacTwo);
+            QCOMPARE(snapshot(*joined.controller), before);
+        }
+        QVERIFY(!settings.value(documentKey(kMacTwo)).toString().contains(QStringLiteral("VHF")));
+        Bench again(kMacTwo);
+        QCOMPARE(snapshot(*again.controller), before);
+        QVERIFY(!settings.contains(documentKey(kMacTwo) + QStringLiteral(".bad")));
     }
 
     void document_corrupt_keptAsBad_warned_andReseeded()

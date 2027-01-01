@@ -34,6 +34,9 @@
 //                while the wind-back latch holds too (console.cs:26126-26131
 //                [v2.10.3.15]), by J.J. Boyd (KG4VCF), with AI-assisted
 //                transformation via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): no trip while transmitting
+//                through the transverter output (setTransverterXvtrOutput).
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 // --- From console.cs ---
@@ -129,6 +132,11 @@ void SwrProtectionController::setDisableOnTune(bool on) noexcept
 void SwrProtectionController::setHfPaDisabled(bool on) noexcept
 {
     m_hfPaDisabled = on;
+}
+
+void SwrProtectionController::setTransverterXvtrOutput(bool on) noexcept
+{
+    m_transverterXvtrOutput = on;
 }
 
 void SwrProtectionController::setAlexFwdLimit(float watts) noexcept
@@ -264,12 +272,15 @@ void SwrProtectionController::ingest(float fwdW, float revW, bool tuneActive) no
             }
         }
 
-        // "Disable HF PA": no trip with the HF PA off. NereusSDR has no
-        // transverter bands, so the tx_xvtr_index arm never applies.
+        // "Disable HF PA": no trip with the HF PA off. Nor through the
+        // transverter output, which the SWR bridge does not see. NereusSDR
+        // differs from Thetis on purpose: a transverter driven from an
+        // antenna output gets full power through the bridge and stays
+        // protected, where Thetis passes every transverter.
         // console.cs:26109-26110 [v2.10.3.15]
         //   if (tx_xvtr_index >= 0 || hf_tr_relay)
         //       swr_pass = true;
-        if (m_hfPaDisabled) {
+        if (m_transverterXvtrOutput || m_hfPaDisabled) {
             swrPass = true;
         }
 

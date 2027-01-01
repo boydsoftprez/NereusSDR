@@ -45,6 +45,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23: Transverters (VHF0-VHF13): a band stack recall is asked about
+//               on the band it names, and a transverter goes by its own name.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): receivers are planned at the radio's
+//               own frequency; band words name the slice's band. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 //   2026-09-25: original implementation for NereusSDR by J.J. Boyd
 //               (KG4VCF), iPhone app plan Task 74 (R-IOS-02, R-IOS-30),
 //               with AI-assisted implementation via Anthropic Claude Code.
@@ -111,6 +117,11 @@
 //               (handleBandStackRecall; checkPanMove reads its target from
 //               planRecall, again at proceed). J.J. Boyd (KG4VCF), AI-assisted
 //               via Anthropic Claude Code.
+//   2026-12-22: a slice closed by a take or a pan move names the device that
+//               asked. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): a retune is asked about with the
+//               slice's receive jack, as the allocator now places by it.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 #include "core/session/StationServer.h"
@@ -443,7 +454,9 @@ QJsonArray savedSlicesJson(const QList<SavedSlice>& saved)
             {QStringLiteral("letter"), ReceiverPlanner::letterOf(s.id)},
             {QStringLiteral("frequencyHz"), s.frequencyHz},
             {QStringLiteral("mode"), static_cast<int>(s.dspMode)},
-            {QStringLiteral("band"), static_cast<int>(bandFromFrequency(s.frequencyHz))},
+            {QStringLiteral("band"), static_cast<int>(s.transverterSlot >= 0
+                                                       ? bandForTransverterSlot(s.transverterSlot)
+                                                       : bandFromFrequency(s.frequencyHz))},
         });
     }
     return out;
@@ -609,7 +622,15 @@ namespace {
 struct RecallTarget {
     int sliceId = -1;
     double frequencyHz = 0.0;
+    Band band = Band::GEN;
 };
+
+// A band in a question to another device: a transverter by its own name.
+QString bandWordsOn(const RadioModel& model, Band band)
+{
+    return isTransverterBand(band) ? model.transverterTable().bandName(band)
+                                   : ReceiverPlanner::bandWords(band);
+}
 
 std::optional<RecallTarget> recallTargetOf(const RadioModel& model, const SessionMessage& message)
 {
@@ -626,7 +647,7 @@ std::optional<RecallTarget> recallTargetOf(const RadioModel& model, const Sessio
     if (!plan.valid) {
         return std::nullopt;
     }
-    return RecallTarget{request->sliceId, static_cast<double>(plan.frequencyHz)};
+    return RecallTarget{request->sliceId, static_cast<double>(plan.frequencyHz), plan.band};
 }
 
 } // namespace
@@ -743,7 +764,7 @@ StationServer::PanMoveCheck StationServer::checkPanMove(const QByteArray& reques
         // Ruling 6.5: a write to one of the anchor's slices that leaves its
         // receiver's window while a slice not its own shares it.
         const double half = live.streamSampleRateHz(stream) / 2.0;
-        const double offset = centreHz - live.streamCentreHz(stream);
+        const double offset = centreHz - m_radioModel->streamCentreHz(stream);
         const bool inWindow = offset > -half && offset < half;
         bool othersThere = false;
         for (int id : members) {
@@ -1002,8 +1023,9 @@ bool StationServer::handleBandStackRecall(SessionTransport* transport, const Ses
         }
         const QJsonObject change{
             {QStringLiteral("label"), receiverLabel(check.stream)},
-            {QStringLiteral("from"), ReceiverPlanner::bandWords(slice->band())},
-            {QStringLiteral("to"), ReceiverPlanner::bandWords(bandFromFrequency(check.centreHz))},
+            {QStringLiteral("from"), bandWordsOn(*m_radioModel, slice->band())},
+            {QStringLiteral("to"), bandWordsOn(*m_radioModel,
+                m_radioModel->bandAfterTuning(*slice, check.centreHz))},
         };
         askPanMove(transport, message, check, change);
         return true;
@@ -1018,7 +1040,8 @@ bool StationServer::handleBandStackRecall(SessionTransport* transport, const Ses
     // Today's retune, on the allocator's copy performRecall asks too. Refused
     // when every receiver is in use: the refusal names who holds them and, for
     // a device with the feature, the chooser follows (section 6.4).
-    const QString refusal = m_radioModel->retuneRefusalFor(slice, target->frequencyHz);
+    const QString refusal = m_radioModel->retuneRefusalFor(slice, target->frequencyHz,
+                                                            target->band);
     if (refusal.isEmpty()) {
         return false;
     }
@@ -1070,8 +1093,9 @@ bool StationServer::handleSliceRetune(SessionTransport* transport, const Session
         QJsonObject change{
             {QStringLiteral("label"),
              receiverLabel(check.stream)},
-            {QStringLiteral("from"), ReceiverPlanner::bandWords(slice->band())},
-            {QStringLiteral("to"), ReceiverPlanner::bandWords(bandFromFrequency(frequencyHz))},
+            {QStringLiteral("from"), bandWordsOn(*m_radioModel, slice->band())},
+            {QStringLiteral("to"), bandWordsOn(*m_radioModel,
+                m_radioModel->bandAfterTuning(*slice, frequencyHz))},
         };
         askPanMove(transport, message, check, change);
         return true;
@@ -1094,7 +1118,9 @@ bool StationServer::handleSliceRetune(SessionTransport* transport, const Session
     SliceStreamAllocator copy = live;
     const bool sole = m_radioModel->slicesOnStream(stream).size() <= 1;
     const auto placement =
-        copy.retuneSlice(stream, sole, slice->streamCtunPinned(), frequencyHz);
+        copy.retuneSlice(stream, sole, slice->streamCtunPinned(),
+                         m_radioModel->ifHzAfterTuning(*slice, frequencyHz),
+                         m_radioModel->inputKeyForSliceAt(*slice, frequencyHz));
     if (placement.outcome != SliceStreamAllocator::Outcome::Rejected) {
         return false;
     }
@@ -1385,7 +1411,7 @@ void StationServer::applyPanMove(const PanMoveCheck& check, const QByteArray& re
     const auto close = [&](int id, const QByteArray& device) {
         const QList<QByteArray> listeners = m_radioModel->sliceOwnership()->listenersOf(id);
         SavedSlice closed;
-        if (closeSliceFor(id, saveForAbsentSubject(id), &closed)) {
+        if (closeSliceFor(id, saveForAbsentSubject(id), &closed, /*unclaimed=*/false, requester)) {
             closedBy[device].append(closed);
             for (const QByteArray& listener : listeners) {
                 if (listener != device) {
@@ -1544,7 +1570,8 @@ bool StationServer::heldFitsNow(const ConfirmStep::Question& question) const
         SliceStreamAllocator copy = live;
         const bool sole = m_radioModel->slicesOnStream(slice->streamIndex()).size() <= 1;
         return copy.retuneSlice(slice->streamIndex(), sole, slice->streamCtunPinned(),
-                                question.centreHz)
+                                m_radioModel->ifHzAfterTuning(*slice, question.centreHz),
+                                m_radioModel->inputKeyForSliceAt(*slice, question.centreHz))
                    .outcome
             != SliceStreamAllocator::Outcome::Rejected;
     }
@@ -1553,7 +1580,8 @@ bool StationServer::heldFitsNow(const ConfirmStep::Question& question) const
 }
 
 QHash<QByteArray, QList<SavedSlice>> StationServer::closeForTake(
-    const QList<int>& sliceIds, QHash<QByteArray, QList<SavedSlice>>* listenedBy)
+    const QList<int>& sliceIds, const QByteArray& taker,
+    QHash<QByteArray, QList<SavedSlice>>* listenedBy)
 {
     QHash<QByteArray, QList<SavedSlice>> closedBy;
     for (const int id : sliceIds) {
@@ -1563,7 +1591,7 @@ QHash<QByteArray, QList<SavedSlice>> StationServer::closeForTake(
         // Ruling 5.2's last paragraph: a slice held for a device that has
         // left is saved in its layout store; its notice has nobody to
         // reach, so the store is where its owner finds it again.
-        if (closeSliceFor(id, saveForAbsentSubject(id), &closed)) {
+        if (closeSliceFor(id, saveForAbsentSubject(id), &closed, /*unclaimed=*/false, taker)) {
             closedBy[device].append(closed);
             if (listenedBy != nullptr) {
                 for (const QByteArray& listener : listeners) {
@@ -2024,9 +2052,10 @@ SessionMessage StationServer::proceedPanMove(SessionTransport* transport,
                 if (slice != nullptr) {
                     prompt.change = QJsonObject{
                         {QStringLiteral("label"), receiverLabel(check.stream)},
-                        {QStringLiteral("from"), ReceiverPlanner::bandWords(slice->band())},
+                        {QStringLiteral("from"), bandWordsOn(*m_radioModel, slice->band())},
                         {QStringLiteral("to"),
-                         ReceiverPlanner::bandWords(bandFromFrequency(check.centreHz))},
+                         bandWordsOn(*m_radioModel,
+                             m_radioModel->bandAfterTuning(*slice, check.centreHz))},
                     };
                 }
             }
@@ -2136,7 +2165,7 @@ SessionMessage StationServer::proceedTakeReceiver(SessionTransport* transport,
     // Ruling 6.7: every other device's slice on it closes, then the held
     // request is applied on the freed receiver, before anyone can claim it.
     QHash<QByteArray, QList<SavedSlice>> listenedBy;
-    const QHash<QByteArray, QList<SavedSlice>> closedBy = closeForTake(now->closes, &listenedBy);
+    const QHash<QByteArray, QList<SavedSlice>> closedBy = closeForTake(now->closes, question.device, &listenedBy);
     if (!m_radioModel->slicesOnStream(target).isEmpty()
         && (request.need == ReceiverPlanner::Need::Retune
             || request.need == ReceiverPlanner::Need::PanMove)) {
@@ -2208,7 +2237,7 @@ SessionMessage StationServer::proceedTakeSlice(SessionTransport* transport,
             panId ? placement.reason : QStringLiteral("The Core could not read this request."), {});
     }
     QHash<QByteArray, QList<SavedSlice>> listenedBy;
-    const QHash<QByteArray, QList<SavedSlice>> closedBy = closeForTake({target}, &listenedBy);
+    const QHash<QByteArray, QList<SavedSlice>> closedBy = closeForTake({target}, question.device, &listenedBy);
     const SessionMessage result = applyHeld(transport, question, -1, invoke);
     int takerSlice = -1;
     for (const QByteArray& key : result.affectedKeys) {
@@ -2298,10 +2327,6 @@ SessionMessage StationServer::askTakeBack(SessionTransport* transport, const Ses
     }
     const ReceiverPlanner planner = questionPlanner(transport);
     const SliceStreamAllocator& live = m_radioModel->streamAllocator();
-    QList<double> savedFrequencies;
-    for (const SavedSlice& saved : record->closed) {
-        savedFrequencies.append(saved.frequencyHz);
-    }
     ConfirmStep::Question question;
     question.held = ConfirmStep::Held::TakeBack;
     question.noticeId = noticeId;
@@ -2332,7 +2357,7 @@ SessionMessage StationServer::askTakeBack(SessionTransport* transport, const Ses
         for (int i = 0; i < choices.size(); ++i) {
             choices[i].choice = i;
             const ReceiverPlanner::RestorePlacement placement =
-                planner.planRestoreAfterClosing(savedFrequencies, choices.at(i).closes);
+                planner.planRestoreAfterClosing(record->closed, choices.at(i).closes);
             choices[i].takeable = placement.fits;
             choices[i].why = placement.reason;
             question.choiceTargets.append(choices.at(i).stream);
@@ -2359,7 +2384,7 @@ SessionMessage StationServer::askTakeBack(SessionTransport* transport, const Ses
         for (int i = 0; i < choices.size(); ++i) {
             choices[i].choice = i;
             const ReceiverPlanner::RestorePlacement placement =
-                planner.planRestoreAfterClosing(savedFrequencies, choices.at(i).closes);
+                planner.planRestoreAfterClosing(record->closed, choices.at(i).closes);
             choices[i].takeable = placement.fits;
             choices[i].why = placement.reason;
         }
@@ -2375,7 +2400,7 @@ SessionMessage StationServer::askTakeBack(SessionTransport* transport, const Ses
         if (m_radioModel->slices().size() < m_radioModel->sliceCapForDevices()) {
             // A slice free by then disturbs nobody.
             const ReceiverPlanner::RestorePlacement placement =
-                planner.planRestoreAfterClosing(savedFrequencies, {});
+                planner.planRestoreAfterClosing(record->closed, {});
             json.append(QJsonObject{{QStringLiteral("choice"), json.size()},
                                     {QStringLiteral("sliceId"), -1},
                                     {QStringLiteral("takeable"), placement.fits},
@@ -2461,18 +2486,14 @@ SessionMessage StationServer::proceedTakeBack(SessionTransport* transport,
             return again.reason == QLatin1String(kWaitingReason) ? askAgain(invoke) : again;
         }
     }
-    QList<double> savedFrequencies;
-    for (const SavedSlice& saved : record->closed) {
-        savedFrequencies.append(saved.frequencyHz);
-    }
     const ReceiverPlanner::RestorePlacement placement =
-        receiverPlanner().planRestoreAfterClosing(savedFrequencies, closes);
+        receiverPlanner().planRestoreAfterClosing(record->closed, closes);
     if (!placement.fits) {
         return SessionMessages::commandResult(invoke.commandVerb, invoke.commandId, false,
                                               placement.reason, {});
     }
     QHash<QByteArray, QList<SavedSlice>> listenedBy;
-    const QHash<QByteArray, QList<SavedSlice>> closedBy = closeForTake(closes, &listenedBy);
+    const QHash<QByteArray, QList<SavedSlice>> closedBy = closeForTake(closes, question.device, &listenedBy);
     // On proceed the Core recreates the device's closed slices at their
     // frequencies, modes and pans, with their settings (5.3).
     QList<QByteArray> affected;
@@ -2491,7 +2512,7 @@ SessionMessage StationServer::proceedTakeBack(SessionTransport* transport,
             DeviceLayoutStore::writeSliceSettings(store, mac, sliceId, entry.settings);
         }
         const ReceiveSliceState state{sliceId, entry.panKey, entry.frequencyHz, entry.dspMode, {},
-                                      {}};
+                                      {}, entry.transverterSlot, entry.ifFrequencyHz};
         QString reason;
         if (m_radioModel->restoreSliceFor(device, sliceId, state, &reason) < 0) {
             qCInfo(lcReceivers) << "A slice taken back did not fit:" << reason;

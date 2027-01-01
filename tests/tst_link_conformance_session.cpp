@@ -23,6 +23,8 @@
 //                    Protocol 2, "Bench G2", same MAC); "orionMkII" is
 //                    an offline Orion MkII codec planner without receiver
 //                    samples ("hermesLite2")
+//   transverters     the Core has transverters, none set up yet; without
+//                    it the feature is off, as shipped (false)
 //   slices           slices the model holds before the client connects (1)
 //   panadapters      panadapters it holds (0)
 //   coreAccessories  the Core owns its accessories (the amplifier, RF-Kit
@@ -123,6 +125,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22  J.J. Boyd / KG4VCF  Transverters (VHF0-VHF13): stationSetup
+//                                    "transverters".
+//                                    AI-assisted via Claude Code.
 //   2026-09-24  J.J. Boyd / KG4VCF  iPhone app Task 3 (R-IOS-01): session
 //                                    conformance runner. AI-assisted
 //                                    transformation via Anthropic Claude
@@ -344,6 +349,7 @@
 #include "core/RotctldProcess.h"
 #include "core/StationRotorController.h"
 #include "core/StepAttenuatorController.h"
+#include "core/UnbuiltFeatureList.h"
 #include "core/accessories/AlexController.h"
 #include "core/dsp/DspAssetService.h"
 #include "core/meters/SliceMeterPump.h"
@@ -364,6 +370,7 @@
 #include "models/RadioModel.h"
 #include "models/RotorModel.h"
 #include "models/SliceModel.h"
+#include "models/TransverterTable.h"
 
 #include "LinkFixtures.h"
 #include "MultiDeviceHarness.h"
@@ -405,6 +412,7 @@ const QStringList kSetupKeys{
     QStringLiteral("stationRadios"),   QStringLiteral("deferOwnConnection"),
     QStringLiteral("coreListener"),    QStringLiteral("coreInterfaces"),
     QStringLiteral("mediaController"), QStringLiteral("logbook"),
+    QStringLiteral("transverters"),
 };
 
 // NEREUS_LINK_CONNECTABLE (see the file comment).
@@ -564,6 +572,10 @@ QString buildStation(const QJsonObject& setup, Station* station, quint16 major)
     // changes nothing in it, and the Core then has nothing to send.
     PluginCatalog::instance().forgetForTest();
 #endif
+    UnbuiltFeatures::resetForTest();
+    if (setup.value(QStringLiteral("transverters")).toBool(false)) {
+        UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+    }
     station->settings = std::make_unique<AppSettings>(
         station->dir.filePath(QStringLiteral("NereusSDR.settings")));
 
@@ -633,6 +645,9 @@ QString buildStation(const QJsonObject& setup, Station* station, quint16 major)
         // R-R3-49 (parity Task 3): the radio's TX profile bank, as a connect
         // scopes and loads it.
         station->model->scopeTxProfiles(info.macAddress);
+        if (setup.value(QStringLiteral("transverters")).toBool(false)) {
+            station->model->transverterTable().load(info.macAddress);
+        }
         // No WDSP channels, so the pump would write its no-reading value to
         // every slice on each poll, on real time. Stopped, nothing changes
         // on its own and every delta in a fixture is one the script caused.

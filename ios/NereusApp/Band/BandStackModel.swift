@@ -1,10 +1,14 @@
 // NereusSDR for iOS: one pan's band stack: the Core's document as this phone reads it, and the verbs that change it
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-12-23: Transverters (VHF0-VHF13): a transverter's stack, by its own key and
+//   under its name. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Combine
 import Foundation
 import NereusBand
 import NereusMirror
+import NereusModels
 import os
 
 /// One pan's band stack. The stack is the Core's: seeds, cycling, wrap and
@@ -181,6 +185,9 @@ final class BandStackModel: ObservableObject {
         slices.$activeSliceId.dropFirst().sink { [weak self] _ in
             self?.queueSliceRead()
         }.store(in: &watches)
+        slices.$transverters.dropFirst().sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }.store(in: &watches)
         band?.$catalog.dropFirst().sink { [weak self] _ in
             self?.objectWillChange.send()
             self?.queueSliceRead()
@@ -201,6 +208,28 @@ final class BandStackModel: ObservableObject {
         !label.isEmpty && label.allSatisfy(\.isNumber) ? label + "m" : label
     }
 
+    /// The Core's key for a band of its grid. A transverter's is its own
+    /// ("VHF0"), whatever it is called; ``title(_:)`` gives its name.
+    static func bandKey(_ band: StationCatalog.Band) -> String {
+        bandKey(id: band.id, bands: [(band.id, band.label)]) ?? band.name
+    }
+
+    /// A band's key as the operator reads it: a transverter's name, and any
+    /// other band's key as it is.
+    func title(_ key: String) -> String {
+        slices.transverters?.transverter(key: key)?.name ?? key
+    }
+
+    /// Why an entry cannot be gone to: Setup has since moved its
+    /// transverter's range away from it; nil when it can.
+    func outOfRangeReason(_ entry: BandStack.Entry) -> String? {
+        guard let transverter = slices.transverters?.transverter(key: entry.band),
+              !transverter.covers(hz: Double(entry.frequencyHz)) else {
+            return nil
+        }
+        return "Outside \(transverter.name)'s range"
+    }
+
     /// The Core's key for a slice's band number, nil for one this phone cannot name.
     /// A band with no grid button (GEN, XVTR, a shortwave broadcast band)
     /// takes the app's shared band name, which is the Core's key for it.
@@ -208,13 +237,16 @@ final class BandStackModel: ObservableObject {
         guard let id else {
             return nil
         }
+        if StationTransverters.isTransverter(band: id) {
+            return SetupDescription.bandName(id)
+        }
         return bands.first { $0.id == id }.map { bandKey(label: $0.label) } ?? SetupDescription.bandName(id)
     }
 
     /// The bands "40m \u{25BE}" lists: the Core's grid in its order, then any
     /// other band the stack or the slice is on.
     var pickerBands: [String] {
-        var keys = band?.catalog?.bands?.map { Self.bandKey(label: $0.label) } ?? []
+        var keys = band?.catalog?.bands?.map(Self.bandKey(_:)) ?? []
         for key in (stack?.entries.map(\.band) ?? []) + [currentBand].compactMap({ $0 }) where !keys.contains(key) {
             keys.append(key)
         }

@@ -44,6 +44,7 @@
 //
 // Modification history (NereusSDR):
 //   2026-12-27 - The unkey after a keyed retune takes the new band's power.
+//   2026-12-22 - The unkey after a keyed retune takes the new band's power.
 //                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 

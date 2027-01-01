@@ -21,6 +21,18 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): the ANT flyout shows the jack in
+//                use, and why it cannot be changed. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
+//   2026-12-23 - Transverters (VHF0-VHF13): a right-click on a
+//                transverter's button opens its band stack. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): the band flyout's row of
+//                transverters. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//                Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): the receive antenna picked here is
+//                its slice's own (comment only). J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-15 - The Waterfall tab's Overlays row gains a Passband pill
 //                (DisplayShowRxPassband). Brian Sutton (W4KZO),
 //                AI-assisted via Anthropic Claude Code.
@@ -993,6 +1005,22 @@ void SpectrumOverlayPanel::toggle()
 
 // ── Band flyout ───────────────────────────────────────────────────────────────
 
+namespace {
+
+QString bandButtonStyle()
+{
+    return QStringLiteral(
+        "QPushButton { background: rgba(30, 40, 55, 220); "
+        "border: 1px solid #304050; border-radius: 3px; "
+        "color: #c8d8e8; font-size: 11px; font-weight: bold; }"
+        "QPushButton:hover { background: rgba(0, 112, 192, 180); "
+        "border: 1px solid #0090e0; }");
+}
+
+constexpr int kBandGridColumns = 4;
+
+} // namespace
+
 void SpectrumOverlayPanel::buildBandFlyout()
 {
     m_bandFlyout = new QWidget(parentWidget());
@@ -1004,19 +1032,15 @@ void SpectrumOverlayPanel::buildBandFlyout()
     grid->setContentsMargins(2, 2, 2, 2);
     grid->setSpacing(2);
 
-    const QString bandBtnStyle =
-        "QPushButton { background: rgba(30, 40, 55, 220); "
-        "border: 1px solid #304050; border-radius: 3px; "
-        "color: #c8d8e8; font-size: 11px; font-weight: bold; }"
-        "QPushButton:hover { background: rgba(0, 112, 192, 180); "
-        "border: 1px solid #0090e0; }";
+    const QString bandBtnStyle = bandButtonStyle();
 
     // 4-column grid layout:
     // Row 0: 160, 80, 60, 40
     // Row 1: 30, 20, 17, 15
     // Row 2: 12, 10, 6, 2
     // Row 3: WWV
-    static constexpr int kCols = 4;
+    // Row 4 on: the transverters (setTransverterButtons)
+    static constexpr int kCols = kBandGridColumns;
     for (int i = 0; i < kBandGridCount; ++i) {
         int row = i / kCols;
         int col = i % kCols;
@@ -1042,6 +1066,53 @@ void SpectrumOverlayPanel::buildBandFlyout()
         grid->addWidget(btn, row, col);
     }
 
+    m_bandFlyout->adjustSize();
+}
+
+void SpectrumOverlayPanel::setTransverterButtons(const QList<TransverterButton>& buttons)
+{
+    if (buttons == m_transverterButtons) {
+        return;
+    }
+    m_transverterButtons = buttons;
+    auto* const grid = qobject_cast<QGridLayout*>(m_bandFlyout->layout());
+    for (QPushButton* old : std::as_const(m_transverterButtonWidgets)) {
+        grid->removeWidget(old);
+        old->hide();
+        // Out of the flyout now; it may be the button being clicked.
+        old->setParent(nullptr);
+        old->deleteLater();
+    }
+    m_transverterButtonWidgets.clear();
+
+    const QString style = bandButtonStyle()
+        + QStringLiteral("QPushButton:disabled { color: %1; }").arg(Style::kTextInactive);
+    constexpr int kFirstRow = (kBandGridCount + kBandGridColumns - 1) / kBandGridColumns;
+    int index = 0;
+    for (const TransverterButton& entry : buttons) {
+        QString text = entry.name;
+        auto* const btn = new QPushButton(
+            text.replace(QLatin1Char('&'), QStringLiteral("&&")), m_bandFlyout);
+        btn->setFixedSize(kBandBtnW, kBandBtnH);
+        btn->setStyleSheet(style);
+        btn->setEnabled(entry.enabled);
+        btn->setToolTip(entry.reason);
+        btn->setAccessibleDescription(entry.reason);
+        connect(btn, &QPushButton::clicked, this, [this, bandName = entry.bandName] {
+            emit bandSelected(bandName, 0.0, QString());
+        });
+        btn->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(btn, &QWidget::customContextMenuRequested, this,
+                [this, btn, bandName = entry.bandName](const QPoint& pos) {
+            emit bandContextRequested(bandName, btn->mapToGlobal(pos));
+        });
+        grid->addWidget(btn, kFirstRow + (index / kBandGridColumns), index % kBandGridColumns);
+        m_transverterButtonWidgets.append(btn);
+        // A child of a widget already on screen does not show by itself.
+        btn->show();
+        ++index;
+    }
+    themeFlyout(m_bandFlyout);
     m_bandFlyout->adjustSize();
 }
 
@@ -1108,8 +1179,8 @@ void SpectrumOverlayPanel::buildAntFlyout()
         vbox->addWidget(m_rxAntRow);
 
         // Widget → Model: user picks an antenna → resolved slice setRxAntenna.
-        // T12's RadioModel connect then routes to AlexController and
-        // T9's applyAlexAntennaForBand reaches the wire. Echo from the
+        // The pick is that slice's own (SliceModel::setRxJack), and
+        // applyAlexAntennaForBand reaches the wire. Echo from the
         // model side is guarded by m_updatingFromModel (shared with VAX
         // — same flag, different combo, doesn't matter because the
         // echoes arrive serially on the GUI thread).
@@ -4658,6 +4729,14 @@ void SpectrumOverlayPanel::setRadioModel(RadioModel* model)
         QObject::disconnect(m_rxAntConn);
         m_rxAntConn = {};
     }
+    if (m_rxJackConn) {
+        QObject::disconnect(m_rxJackConn);
+        m_rxJackConn = {};
+    }
+    if (m_transverterConn) {
+        QObject::disconnect(m_transverterConn);
+        m_transverterConn = {};
+    }
     if (m_txAntConn) {
         QObject::disconnect(m_txAntConn);
         m_txAntConn = {};
@@ -4665,6 +4744,7 @@ void SpectrumOverlayPanel::setRadioModel(RadioModel* model)
 
     if (m_radioModel) {
         QObject::disconnect(m_radioModel, nullptr, this, nullptr);
+        QObject::disconnect(&m_radioModel->transverterTable(), nullptr, this, nullptr);
     }
     m_radioModel = model;
 
@@ -4709,6 +4789,10 @@ void SpectrumOverlayPanel::setRadioModel(RadioModel* model)
     };
     connect(m_radioModel, &RadioModel::sliceAdded,   this, rebind);
     connect(m_radioModel, &RadioModel::sliceRemoved, this, rebind);
+    // A transverter's name or input edited in Setup.
+    const TransverterTable& table = m_radioModel->transverterTable();
+    connect(&table, &TransverterTable::slotChanged, this, &SpectrumOverlayPanel::showReceiveInput);
+    connect(&table, &TransverterTable::slotRemoved, this, &SpectrumOverlayPanel::showReceiveInput);
 
     bindToPanSlice();
 }
@@ -4746,6 +4830,8 @@ void SpectrumOverlayPanel::bindToPanSlice()
     // Phase 3P-I-a T18 — antenna Model→Widget subscriptions. Same
     // rebind-on-shuffle pattern as VAX above.
     if (m_rxAntConn) { QObject::disconnect(m_rxAntConn); m_rxAntConn = {}; }
+    if (m_rxJackConn) { QObject::disconnect(m_rxJackConn); m_rxJackConn = {}; }
+    if (m_transverterConn) { QObject::disconnect(m_transverterConn); m_transverterConn = {}; }
     if (m_txAntConn) { QObject::disconnect(m_txAntConn); m_txAntConn = {}; }
 
     SliceModel* s = resolvedSlice();
@@ -4773,7 +4859,6 @@ void SpectrumOverlayPanel::bindToPanSlice()
         // Core's receiver stream.
         m_vaxCmb->setEnabled(true);
         m_vaxCmb->setToolTip(QStringLiteral("Route this slice's RX audio to a VAX channel"));
-        if (m_rxAntCmb) { m_rxAntCmb->setEnabled(true); }
         if (m_txAntCmb) { m_txAntCmb->setEnabled(true); }
 
         // Phase 3P-I-a T18 — seed + subscribe antenna combos.
@@ -4781,19 +4866,14 @@ void SpectrumOverlayPanel::bindToPanSlice()
         // sync (AlexController → slice), so the combo label stays
         // coherent with the per-band state after a band change.
         if (m_rxAntCmb) {
-            m_updatingFromModel = true;
-            const int idx = m_rxAntCmb->findText(s->rxAntenna());
-            if (idx >= 0) { m_rxAntCmb->setCurrentIndex(idx); }
-            m_updatingFromModel = false;
-
+            showReceiveInput();
             m_rxAntConn = connect(s, &SliceModel::rxAntennaChanged,
-                                  this, [this](const QString& ant) {
-                if (!m_rxAntCmb) { return; }
-                m_updatingFromModel = true;
-                const int i = m_rxAntCmb->findText(ant);
-                if (i >= 0) { m_rxAntCmb->setCurrentIndex(i); }
-                m_updatingFromModel = false;
-            });
+                                  this, &SpectrumOverlayPanel::showReceiveInput);
+            m_rxJackConn = connect(s, &SliceModel::rxJackChanged,
+                                   this, &SpectrumOverlayPanel::showReceiveInput);
+            // Onto a transverter or off it: its input is Setup's.
+            m_transverterConn = connect(s, &SliceModel::transverterSlotChanged,
+                                        this, &SpectrumOverlayPanel::showReceiveInput);
         }
         if (m_txAntCmb) {
             m_updatingFromModel = true;
@@ -4823,6 +4903,23 @@ void SpectrumOverlayPanel::bindToPanSlice()
         if (m_rxAntCmb) { m_rxAntCmb->setEnabled(false); }
         if (m_txAntCmb) { m_txAntCmb->setEnabled(false); }
     }
+}
+
+void SpectrumOverlayPanel::showReceiveInput()
+{
+    const SliceModel* const slice = resolvedSlice();
+    if (!m_rxAntCmb || !slice) { return; }
+    const QString held = m_radioModel->receiveInputHeldReason(*slice);
+    const QString input = m_radioModel->receiveInputLabel(*slice);
+    const int index = m_rxAntCmb->findText(input);
+    m_updatingFromModel = true;
+    // The transverter's input may be a jack the list does not offer.
+    m_rxAntCmb->setPlaceholderText(held.isEmpty() ? QString() : input);
+    if (index >= 0 || !held.isEmpty()) { m_rxAntCmb->setCurrentIndex(index); }
+    m_updatingFromModel = false;
+    m_rxAntCmb->setEnabled(held.isEmpty());
+    m_rxAntCmb->setToolTip(held);
+    m_rxAntCmb->setAccessibleDescription(held);
 }
 
 // Phase 3P-I-a T18 — repopulate RX/TX antenna combos from BoardCapabilities.
@@ -4876,11 +4973,10 @@ void SpectrumOverlayPanel::setBoardCapabilities(const BoardCapabilities& caps)
     if (show && m_radioModel) {
         if (SliceModel* s = resolvedSlice()) {
             m_updatingFromModel = true;
-            const int rxIdx = m_rxAntCmb->findText(s->rxAntenna());
-            if (rxIdx >= 0) { m_rxAntCmb->setCurrentIndex(rxIdx); }
             const int txIdx = m_txAntCmb->findText(s->txAntenna());
             if (txIdx >= 0) { m_txAntCmb->setCurrentIndex(txIdx); }
             m_updatingFromModel = false;
+            showReceiveInput();
         }
     }
 }

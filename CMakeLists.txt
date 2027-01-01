@@ -1073,6 +1073,7 @@ set(CORE_SOURCES
     src/core/BoardCapabilities.cpp
     src/core/BuildIdentity.cpp
     src/core/FFTRouter.cpp
+    src/core/RxJack.cpp
     src/core/SliceStreamAllocator.cpp
     # iPhone app Task 73 (R-IOS-02): whose each slice is, the held-for mark
     # and each owner's active slice.
@@ -1300,6 +1301,7 @@ set(CORE_SOURCES
     src/core/accessories/HfAutoMonitor.cpp
     src/core/accessories/N2adrPreset.cpp
     src/core/accessories/PennyLaneController.cpp
+    src/core/accessories/TransverterFacade.cpp
     src/core/accessories/UsbBcdOutput.cpp
     src/core/accessories/WaveNodeUsb.cpp
     src/core/audio/MasterMixer.cpp
@@ -1969,6 +1971,7 @@ if(MSVC)
 endif()
 
 set(MODEL_SOURCES
+    src/models/FirstReceiverArbiter.cpp
     src/models/RadioModel.cpp
     src/models/CwKeyerController.cpp
     src/models/RxDspWorker.cpp
@@ -1991,6 +1994,7 @@ set(MODEL_SOURCES
     src/models/PureSignalSettings.h
     src/models/SliceModel.cpp
     src/models/RxPluginController.cpp
+    src/models/TransverterTable.cpp
     src/models/NewSliceDefaults.cpp
     src/models/PanadapterModel.cpp
     src/models/MeterModel.cpp
@@ -2507,7 +2511,9 @@ set(GUI_SOURCES
     src/gui/setup/hardware/OcAmpPins.cpp
     src/gui/setup/hardware/OcOutputsHfTab.cpp
     src/gui/setup/hardware/OcOutputsSwlTab.cpp
-    src/gui/setup/hardware/XvtrTab.cpp
+    src/gui/setup/hardware/OcOutputsTransvertersTab.cpp
+    src/gui/setup/hardware/OcPinActionBox.cpp
+    src/gui/setup/hardware/TransvertersTab.cpp
     src/gui/setup/hardware/CalibrationTab.cpp
     src/gui/LevelCalGridFollowGuard.cpp
     src/gui/setup/hardware/PaCalibrationGroup.cpp
@@ -4617,6 +4623,10 @@ install(FILES LICENSE LICENSE-DUAL-LICENSING
 # --------------------------------------------------------------------------
 # Tests (Qt6::Test). Opt-in via -DNEREUS_BUILD_TESTS=ON.
 # --------------------------------------------------------------------------
+option(NEREUS_BENCH_TRANSVERTERS "Expose transverter controls for bench checks" OFF)
+if(NEREUS_BENCH_TRANSVERTERS)
+    set_property(SOURCE src/core/UnbuiltFeatureList.cpp APPEND PROPERTY COMPILE_DEFINITIONS NEREUS_BENCH_TRANSVERTERS)
+endif()
 option(NEREUS_BUILD_TESTS "Build NereusSDR test suite" OFF)
 if(NEREUS_BUILD_TESTS)
     # Propagate the define to the object library so test-guard blocks

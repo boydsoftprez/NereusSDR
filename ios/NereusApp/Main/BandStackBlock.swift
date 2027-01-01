@@ -1,5 +1,8 @@
 // NereusSDR for iOS: a pan's band stack under the band grid: a band's list, its arrows, its menus, add and reorder
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-12-23: Transverters (VHF0-VHF13): a transverter's stack under its name, and an
+//   entry outside its range greyed with the reason. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import NereusBand
 import NereusMirror
@@ -94,7 +97,7 @@ struct BandStackBlock: View {
     }
 
     private var clearTitle: String {
-        "Clear the unlocked entries on \(clearing ?? "")?"
+        "Clear the unlocked entries on \(clearing.map(model.title) ?? "")?"
     }
 
     // MARK: A Core or a moment with no stack
@@ -152,7 +155,7 @@ struct BandStackBlock: View {
             return PanSheetModel.noSliceReason
         }
         if model.isViewingAnotherBand, let band = model.shownBand {
-            return "Tune to \(band) to add a spot there. Tap a row to go."
+            return "Tune to \(model.title(band)) to add a spot there. Tap a row to go."
         }
         return nil
     }
@@ -181,16 +184,16 @@ struct BandStackBlock: View {
                     } label: {
                         let count = model.stack?.entries(band: key).count ?? 0
                         if key == band {
-                            Label("\(key)  \(count)", systemImage: "checkmark")
+                            Label("\(model.title(key))  \(count)", systemImage: "checkmark")
                         } else {
-                            Text("\(key)  \(count)")
+                            Text("\(model.title(key))  \(count)")
                         }
                     }
                 }
             }
         } label: {
             HStack(spacing: 5) {
-                Text(band ?? "Band")
+                Text(band.map(model.title) ?? "Band")
                     .font(.system(size: 12, weight: .bold))
                 Text(Self.down)
                     .font(.system(size: 9))
@@ -202,16 +205,17 @@ struct BandStackBlock: View {
             .background { WorkspaceFace(.raised) }
         }
         .menuOrder(.fixed)
-        .accessibilityLabel("Band stack for \(band ?? "no band")")
+        .accessibilityLabel("Band stack for \(band.map(model.title) ?? "no band")")
         .accessibilityIdentifier("bandStackPicker")
     }
 
     /// The band's "...": where it returns a slice, and Clear unlocked.
     private func bandMenu(_ band: String, width: CGFloat) -> some View {
+        let name = model.title(band)
         let mode = model.stack?.returnMode(band: band)
         let entries = model.stack?.entries(band: band) ?? []
         return Menu {
-            Section("When \(band) opens, return to") {
+            Section("When \(name) opens, return to") {
                 returnChoice("Current entry", band: band, mode: .current, chosen: mode == .current)
                 returnChoice("Last frequency used", band: band, mode: .lastUsed, chosen: mode == .lastUsed)
                 if entries.isEmpty {
@@ -226,7 +230,7 @@ struct BandStackBlock: View {
                 }
             }
             Divider()
-            Button("Clear unlocked \(band) entries", role: .destructive) {
+            Button("Clear unlocked \(name) entries", role: .destructive) {
                 clearing = band
             }
         } label: {
@@ -237,7 +241,7 @@ struct BandStackBlock: View {
                 .background { WorkspaceFace(.raised) }
         }
         .menuOrder(.fixed)
-        .accessibilityLabel("\(band) options")
+        .accessibilityLabel("\(name) options")
         .accessibilityIdentifier("bandStackBandMenu")
     }
 
@@ -281,6 +285,7 @@ struct BandStackBlock: View {
     private func row(_ entry: BandStack.Entry) -> some View {
         let active = model.activeSlicePlace(band: entry.band) == entry.id
         let inReorder = model.reorder != nil
+        let outOfRange = model.outOfRangeReason(entry)
         return HStack(spacing: 0) {
             if model.isRenaming(entry.id, on: surface) {
                 renameFace(entry, active: active)
@@ -290,14 +295,14 @@ struct BandStackBlock: View {
                         model.goTo(entry.id)
                     }
                 } label: {
-                    rowFace(entry, active: active)
+                    rowFace(entry, active: active, outOfRange: outOfRange)
                 }
                 .buttonStyle(.plain)
-                .disabled(!model.hasActiveSlice)
+                .disabled(!model.hasActiveSlice || outOfRange != nil)
                 .allowsHitTesting(!inReorder)
                 .accessibilityLabel(Self.rowWords(entry, specific: isSpecific(entry)))
                 .accessibilityAddTraits(active ? .isSelected : [])
-                .accessibilityHint(model.hasActiveSlice ? "" : PanSheetModel.noSliceReason)
+                .accessibilityHint(model.hasActiveSlice ? outOfRange ?? "" : PanSheetModel.noSliceReason)
                 .accessibilityIdentifier("bandStackRow.\(entry.id)")
             }
             if inReorder {
@@ -349,7 +354,7 @@ struct BandStackBlock: View {
         }
     }
 
-    private func rowFace(_ entry: BandStack.Entry, active: Bool) -> some View {
+    private func rowFace(_ entry: BandStack.Entry, active: Bool, outOfRange: String?) -> some View {
         let narrow = width < Self.narrowWidth
         return HStack(spacing: 4) {
             VStack(alignment: .leading, spacing: 0) {
@@ -374,8 +379,15 @@ struct BandStackBlock: View {
                 }
                 .font(.system(size: 11))
                 .lineLimit(1)
+                if let outOfRange {
+                    Text(outOfRange)
+                        .font(.system(size: 11))
+                        .foregroundStyle(ChromeColours.buttonOnAmberText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .padding(.vertical, 4)
+            .opacity(outOfRange == nil ? 1 : 0.6)
             Spacer(minLength: 0)
             ForEach(model.otherSlices(on: entry), id: \.id) { slice in
                 SliceLetterBadge(letter: slice.letter, colour: BandColours.slice(slice.colour), size: 15, points: 9)
@@ -590,7 +602,7 @@ struct BandStackBlock: View {
                 .accessibilityIdentifier("bandStackReason")
         }
         if shownEntries.isEmpty, let band = model.shownBand {
-            SheetNote("No saved entries on \(band).")
+            SheetNote("No saved entries on \(model.title(band)).")
                 .padding(.top, 6)
                 .accessibilityIdentifier("bandStackEmpty")
         }

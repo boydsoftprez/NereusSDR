@@ -16,6 +16,7 @@
 #include "core/accessories/PennyLaneController.h"
 #include "core/codec/IP1Codec.h"
 #include "models/Band.h"
+#include "models/BandDefaults.h"
 #include "models/RadioModel.h"
 
 #include <QCryptographicHash>
@@ -41,7 +42,7 @@ void fillPins(OcMatrix& oc)
     }
     const A actions[] = {A::Mox, A::Tune, A::TwoTone, A::MoxTune, A::MoxTwoTone, A::TuneTwoTone,
                          A::MoxTuneTwoTone};
-    for (int pin = 0; pin < 7; ++pin) { oc.setPinAction(pin, actions[pin]); }
+    for (int pin = 0; pin < 7; ++pin) { oc.setPinAction(OcGroup::Hf, pin, actions[pin]); }
 }
 
 // A row of its own for every band: its number on receive, and the number
@@ -64,20 +65,28 @@ void fillEveryRow(OcMatrix& oc)
     }
 }
 
+BandOutputs outputsFor(const OcMatrix& oc, quint64 hz, int state)
+{
+    const Band band = BandDefaults::outputPinBandFromFrequency(double(hz));
+    return {oc.maskFor(band, false), oc.maskFor(band, true, state == 2, state == 3),
+            int(band), int(band), oc.dxFollowsBand(), oc.dxMaskFor(band, false, false, false),
+            oc.dxMaskFor(band, true, state == 2, state == 3)};
+}
+
 // Every state a radio is put in, in one order.
 template <typename Connection, typename Packets>
-QByteArray fingerprint(Connection& conn, Packets packets)
+QByteArray fingerprint(Connection& conn, Packets packets, const OcMatrix& oc)
 {
     QCryptographicHash hash(QCryptographicHash::Sha256);
     for (quint64 hz : {k20m, k40m, k31m}) {
         for (int slot = 0; slot < 5; ++slot) { conn.setReceiverFrequency(slot, hz); }
         conn.setTxFrequency(hz);
         for (int state = 0; state < 4; ++state) {
-            conn.setOcTxModes(state == 2, state == 3);
+            conn.setBandOutputs(outputsFor(oc, hz, state));
             conn.setMox(state != 0);
             hash.addData(packets(conn));
         }
-        conn.setOcTxModes(false, false);
+        conn.setBandOutputs(outputsFor(oc, hz, 0));
         conn.setMox(false);
     }
     return hash.result().toHex();
@@ -118,9 +127,9 @@ QByteArray sent(HPSDRModel model, const OcMatrix& oc, quint8 byHand, Packets pac
 {
     Connection conn;
     setUp(conn, model);
-    conn.setOcMatrix(&oc);
+
     conn.setOcExtrasByte(byHand);
-    return fingerprint(conn, packets);
+    return fingerprint(conn, packets, oc);
 }
 
 QByteArray sent(HPSDRModel model, bool p2, const OcMatrix& oc, quint8 byHand)
@@ -136,11 +145,11 @@ void enter(Connection& conn, const OcMatrix& oc, quint64 hz, int state,
            HPSDRModel model = HPSDRModel::ANVELINAPRO3)
 {
     setUp(conn, model);
-    conn.setOcMatrix(&oc);
+
     conn.setOcExtrasByte(0x0A);   // the hand switches, which must not show
     for (int slot = 0; slot < 5; ++slot) { conn.setReceiverFrequency(slot, hz); }
     conn.setTxFrequency(hz);
-    conn.setOcTxModes(state == 2, state == 3);
+    conn.setBandOutputs(outputsFor(oc, hz, state));
     conn.setMox(state != 0);
 }
 
@@ -249,7 +258,7 @@ private slots:
         oc.setPin(Band::Band40m, kOut10, false, true);
         oc.setPin(Band::Band20m, kOut9, true, true);
         oc.setPin(Band::Band40m, kOut10, true, true);
-        oc.setPinAction(kOut9, OcMatrix::TXPinAction::Tune);
+        oc.setPinAction(OcGroup::Hf, kOut9, OcMatrix::TXPinAction::Tune);
         // Receive, transmit, TUNE, two-tone. Bit 1 is DX OUT 7, bit 4 is 10.
         const int on20[] = {0x02, 0x00, 0x08, 0x00};
         const int on40[] = {0x10, 0x10, 0x10, 0x10};
@@ -285,7 +294,7 @@ private slots:
         oc.setAmpPin(Group::Hf, 2, false, true);
         oc.setAmpPin(Group::Hf, kOut8, false, true);
         oc.setAmpPin(Group::Hf, kOut8, true, true);
-        oc.setPinAction(2, OcMatrix::TXPinAction::Mox);
+        oc.setPinAction(OcGroup::Hf, 2, OcMatrix::TXPinAction::Mox);
         // Receive, transmit, TUNE, two-tone.
         const int pinsOff[] = {0b011, 0b101, 0b001, 0b001};
         const int pinsOn[] = {0b111, 0b111, 0b011, 0b011};

@@ -22,6 +22,9 @@
 //  Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): why a slice on the
+//                RX2 jack cannot use diversity. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-05-27 — Created for Phase 3F Sub-Epic G Task 4 (simplified,
 //                bench-minimum). NereusSDR-original code (no Thetis
 //                port; no upstream attribution required). The full
@@ -109,6 +112,9 @@ private:
     // reason when there is none.
     void bindSlice();
     void applyOwnerPresence();
+    // "144V already uses the RX2 jack": diversity adds that jack as its second
+    // signal, so there is nothing to combine. Empty when it can be used.
+    QString rx2JackReason() const;
 
     // Phase 3F Sub-Epic G Task 3: 8 per-band memory slots.
     // Left-click recalls slot N into Slice A; right-click stores

@@ -22,6 +22,8 @@
 //   2026-11-17 - J.J. Boyd (KG4VCF), JJ's request: VoiceButtonShown takes
 //                 VOICE out of the row and TUNE and MOX close up.
 //                 AI-assisted implementation via Anthropic Claude Code.
+//   2026-12-22 - J.J. Boyd (KG4VCF), VOICE is locked with TUNE and MOX
+//                 (setTransmitLocked). AI-assisted via Claude Code.
 // =================================================================
 
 #include "gui/recordings/VoiceButton.h"
@@ -214,6 +216,8 @@ VoiceButton::VoiceButton(TxKeyingSection* section, RecordingsAccess* access)
     connect(m_timer, &QTimer::timeout, this, &VoiceButton::refresh);
     if (QPushButton* voice = button()) {
         m_icon = waveIcon(QColor(0xdc, 0xdc, 0xe1));
+        m_lockedIcon = waveIcon(WorkspacePreview::roleColour(
+            QColor(QString::fromLatin1(Style::kDisabledText)), "disabled-text"));
         voice->setIcon(m_icon);
         voice->setIconSize(QSize(13, 10));
         voice->installEventFilter(this);
@@ -323,6 +327,22 @@ void VoiceButton::setTransmitPermitted(bool permitted, const QString& reason)
     m_permitted = permitted;
     m_permittedReason = reason;
     refresh();
+}
+
+void VoiceButton::setTransmitLocked(bool locked, const QString& reason)
+{
+    if (m_locked == locked && m_lockedReason == reason) {
+        return;
+    }
+    m_locked = locked;
+    m_lockedReason = reason;
+    refresh();
+}
+
+// Not while a message goes out or waits to repeat: VOICE is what stops it.
+bool VoiceButton::lockedNow() const
+{
+    return m_locked && !m_snapshot.sending.has_value();
 }
 
 void VoiceButton::setTakeTransmitOffered(bool offered)
@@ -514,8 +534,9 @@ void VoiceButton::refresh()
     }
     const QString why = unavailableReason();
     const bool usable = why.isEmpty();
+    const bool locked = usable && lockedNow();
     const std::optional<VoiceKeyerSnapshot::Sending>& s = m_snapshot.sending;
-    voice->setEnabled(usable);
+    voice->setEnabled(usable && !locked);
     QString text = QStringLiteral("VOICE");
     QString style = baseStyle();
     m_fill = 0.0;
@@ -542,22 +563,31 @@ void VoiceButton::refresh()
         voice->setAccessibleName(QStringLiteral("Stop the voice keyer"));
         voice->setToolTip(QStringLiteral("Click to stop the message (or press Escape)"));
     } else {
-        if (boxOpen()) {
+        if (locked) {
+            style += Style::buttonLockedStyle();
+        } else if (boxOpen()) {
             style += QStringLiteral("QPushButton { border-color: #4a76b0; }");
         }
         voice->setAccessibleName(QStringLiteral("Voice keyer"));
-        voice->setToolTip(usable ? (m_permitted ? QStringLiteral("Voice keyer: send one of your eight recorded messages")
-                                                : m_permittedReason)
-                                 : why);
+        voice->setToolTip(locked ? m_lockedReason
+                          : usable ? (m_permitted ? QStringLiteral("Voice keyer: send one of your eight recorded messages")
+                                                  : m_permittedReason)
+                                   : why);
     }
-    voice->setAccessibleDescription(usable ? (m_permitted ? QString() : m_permittedReason) : why);
+    voice->setAccessibleDescription(locked ? m_lockedReason
+                                    : usable ? (m_permitted ? QString() : m_permittedReason) : why);
     voice->setProperty("look", !usable ? "unavailable"
+                                       : locked ? "locked"
                                        : s.has_value() ? (s->waitingMs > 0 ? "waiting" : "sending")
                                                        : (m_permitted ? "idle" : "held"));
     if (voice->text() != text) {
         voice->setText(text);
-        // The message and its time need the room the sound bars take.
-        voice->setIcon(usable && s.has_value() ? QIcon() : m_icon);
+    }
+    // The message and its time need the room the sound bars take. Locked,
+    // the bars gray with the label.
+    const QIcon icon = usable && s.has_value() ? QIcon() : locked ? m_lockedIcon : m_icon;
+    if (voice->icon().cacheKey() != icon.cacheKey()) {
+        voice->setIcon(icon);
     }
     if (style != m_lastStyle) {
         m_lastStyle = style;
@@ -565,7 +595,8 @@ void VoiceButton::refresh()
     }
     // Held elsewhere: VOICE dims (it still opens the box, which says why).
     // An older Core dims all of it too, label and box with the icon.
-    const bool dim = !usable || (!m_permitted && !s.has_value());
+    // Locked, it has the disabled colors TUNE and MOX have instead.
+    const bool dim = !usable || (!m_permitted && !s.has_value() && !locked);
     if (dim && voice->graphicsEffect() == nullptr) {
         auto* effect = new QGraphicsOpacityEffect(voice);
         effect->setOpacity(kDimmedOpacity);
@@ -573,7 +604,7 @@ void VoiceButton::refresh()
     } else if (!dim && voice->graphicsEffect() != nullptr) {
         voice->setGraphicsEffect(nullptr);
     }
-    if (!usable && boxOpen()) {
+    if ((!usable || locked) && boxOpen()) {
         closeBox();
     }
     refreshBox();
@@ -663,7 +694,7 @@ void VoiceButton::refreshBox()
 void VoiceButton::openBox()
 {
     QPushButton* voice = button();
-    if (m_box == nullptr || voice == nullptr || !unavailableReason().isEmpty()) {
+    if (m_box == nullptr || voice == nullptr || !unavailableReason().isEmpty() || lockedNow()) {
         return;
     }
     m_lastRefusal.clear();

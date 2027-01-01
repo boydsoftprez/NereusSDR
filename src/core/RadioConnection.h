@@ -7,6 +7,8 @@
 // reproduced in this header.
 //
 // Modification history (NereusSDR):
+//   2027-01-01 - Integrate transverter routing with the digital voice bench.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-26 - letPostedCallsRunBeforeNextRead, so an unkey never waits
 //                behind received packets. J.J. Boyd (KG4VCF), AI-assisted
 //                via Anthropic Claude Code.
@@ -22,6 +24,20 @@
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-22: Count post-underrun silence and pre-trim queue depth
 //               on recovery. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-23: Transverters (VHF0-VHF13): reportCwKeyerStep and
+//               cwKeyerStepSent, for CW where the output pins switch. J.J.
+//               Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): the band outputs arrive as two
+//               bytes, one for receive and one for transmit
+//               (setBandOutputs); no band is read from a frequency here.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): reportTransmitRouteSent and
+//               transmitRouteSent, when the radio has been sent all that a
+//               key uses. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): TransverterTx and
+//               setTransverterTx, the transverter relay, the PA and the
+//               drive gate while the transmit slice is on a transverter.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-12 - #864. Snapshot diversity once per EP6 frame without
 //                delaying any slot. J.J. Boyd (KG4VCF) with OpenAI Codex.
 //   2026-10-26: "Gnd BPF2 on Tx" (setBpf2GndOnTx, bpf2GndOnTx). J.J. Boyd
@@ -173,6 +189,31 @@ struct AntennaRouting {
     bool tx        {false}; // current MOX state             (3M-1)
 };
 
+// What the radio must know when the transmit slice is on a transverter
+// (docs/architecture/2026-10-25-transverter-design.md section 5.6). The
+// default is a transmit slice on an ordinary band, and changes no byte.
+struct TransverterTx {
+    bool onTransverter{false};  // the transmit slice is on a transverter
+    bool relay{false};          // the radio's transverter relay (xvtr_enable)
+    bool paOff{false};          // the radio's own PA is off for it
+    bool operator==(const TransverterTx&) const = default;
+};
+
+// The band outputs (open collector pins 1-7 in bits 0-6). The connection
+// sends rx unkeyed and tx keyed. tx is already masked by the TX pin actions
+// for the TUNE and two-tone state in force. The bands are those the pins
+// belong to, reported with the byte (bandOutputsComposed); -1 is none.
+struct BandOutputs {
+    quint8 rx{0};
+    quint8 tx{0};
+    int rxBand{-1};
+    int txBand{-1};
+    bool dxFollowsBand{false};
+    quint8 dxRx{0};
+    quint8 dxTx{0};
+    bool operator==(const BandOutputs&) const = default;
+};
+
 // Per-ADC RX band-pass decision — Phase 3F.
 //
 // Composed by AlexController::recomputeBpf over the set of slice bands on
@@ -217,8 +258,8 @@ struct AlexRxBpf {
 // (RadioConnection::applyReceiverUpdate). Only what is set is applied.
 struct ReceiverUpdate {
     QVector<std::pair<int, quint64>> frequencies;   // hardware receiver, Hz
-    std::optional<QVector<quint64>> vfoHzBySlot;
     std::optional<AlexRxBpf> alexRxBpf;
+    std::optional<BandOutputs> bandOutputs;
     std::optional<quint32> slotMask;
     std::optional<int> receiverCount;
 };
@@ -247,6 +288,9 @@ class NEREUS_CORE_EXPORT RadioConnection : public QObject {
     Q_OBJECT
 
 public:
+    /// What reportCwKeyerStep repeats and reports.
+    enum class CwKeyerWire { Pins, Keyer };
+
     explicit RadioConnection(QObject* parent = nullptr);
     ~RadioConnection() override;
 
@@ -428,13 +472,6 @@ public slots:
     // RX1 when slice A is closed, and to announce every slot in use.
     // Non-pure so existing test mocks compile unchanged; P1 overrides.
     virtual void setLiveReceiverSlots(quint32 /*slotMask*/) {}
-
-    // The VFO frequency of the slice each hardware receiver slot serves,
-    // indexed by slot (0 = no slice, or not told). The OC outputs take their
-    // band from a VFO, not from a DDC centre, which differs under CTUN
-    // (Thetis: BandByFreq(VFOAFreq), plan Task 14). Non-pure so existing
-    // test mocks compile unchanged; P1 and P2 override.
-    virtual void setReceiverVfoFrequencies(const QVector<quint64>& /*vfoHzBySlot*/) {}
 
     // --- Hardware Control ---
     virtual void setAttenuator(int dB) = 0;
@@ -733,12 +770,16 @@ public slots:
         m_disable6mLnaOnTx = onTx;
     }
 
-    /// A band-output (OC) pin was edited in the matrix this connection
-    /// composes from (plan Task 14 fix wave, M2). Protocol 2 sends a
-    /// high-priority packet when the byte changes, as Thetis pushes a pin
-    /// edit at once; Protocol 1 carries bank 0 in its frame rotation, so the
-    /// base does nothing.
-    virtual void onBandOutputPinsChanged() {}
+    /// The band outputs for receive and transmit (BandOutputs). RadioModel
+    /// computes both from OcMatrix (RadioModel::pushBandOutputs) and queues
+    /// them on every change and ahead of the setMox they belong to; safe to
+    /// call before the connection runs. Protocol 2 sends a high-priority
+    /// packet when the byte in force changes, as Thetis pushes a pin edit or
+    /// a band change at once (NetworkIO.SetOCBits). Protocol 1 carries the
+    /// byte in bank 0, which comes round in its frame rotation, and goes next
+    /// when the byte changes while keyed.
+    virtual void setBandOutputs(BandOutputs outputs) { m_bandOutputs = outputs; }
+    BandOutputs bandOutputs() const noexcept { return m_bandOutputs; }
 
     /// "HPF Bypass" (the Alex tab's master switch, Thetis chkAlexHPFBypass
     /// "ByPass/55 MHz HPF"). An Alex board's high-pass word is 0x20, keyed
@@ -764,6 +805,44 @@ public slots:
     virtual void setPaDisabled(bool disabled) { m_paDisabled = disabled; }
     bool paDisabled() const noexcept { return m_paDisabled; }
 
+    /// Transmit through a transverter: its relay, the radio's PA, and the
+    /// Protocol 2 drive gate. RadioModel queues it whenever the transmit
+    /// slice's transverter, or that transverter's settings, change; it must
+    /// be queued before the setMox it belongs to.
+    ///   From Thetis console.cs:31602-31616 [v2.10.3.15] (the two calls)
+    ///     NetworkIO.SetXVTREnable(1); NetworkIO.DisablePA(1);
+    /// relay: P1 bank 16 C2 bit 0 (networkproto1.c:662), P2 high-priority
+    /// byte 1400 bit 0 (network.c:1028). paOff: the same bits as
+    /// setPaDisabled. Either one switches the PA off (radioPaDisabled).
+    ///
+    /// NereusSDR's own rule: a paOff that arrives while keyed acts at once;
+    /// one that clears while keyed waits for the unkey, so the radio's PA
+    /// never comes on under a key made for a transverter.
+    virtual void setTransverterTx(TransverterTx tx) { storeTransverterTx(tx, false); }
+    TransverterTx transverterTx() const noexcept { return m_transverterTx; }
+
+    /// Queued behind everything a new transmit band sends (the frequency,
+    /// drive, transverter relay, PA, antennas and attenuation): answers with
+    /// transmitRouteSent(token) once a frame or packet has carried all of it.
+    /// The radio can then be allowed to key itself. Protocol 2 sends each
+    /// change at once, so this answers at once; Protocol 1 waits for every
+    /// bank to go out.
+    virtual void reportTransmitRouteSent(quint64 token) { emit transmitRouteSent(token); }
+
+    /// CW on a transverter that the output pins switch (MoxController's
+    /// CwKeyerStep): sends the pins and MOX (Pins) or the keyer's enable
+    /// (Keyer), as they are now, more than once in case a packet is lost, and
+    /// answers with cwKeyerStepSent(token) once two have gone out. The wait
+    /// that follows is counted from the answer.
+    virtual void reportCwKeyerStep(CwKeyerWire, quint64 token) { emit cwKeyerStepSent(token); }
+
+    /// The PA state both protocols put on the wire: "Disable HF PA", the
+    /// transverter's paOff, or a paOff that is waiting for the unkey.
+    bool radioPaDisabled() const noexcept
+    {
+        return m_paDisabled || m_transverterTx.paOff || m_transverterPaOffHeld;
+    }
+
     /// The radio's speaker amplifier (R-SPK-09, R-SPK-15). Three inputs to
     /// speakerAmplifierOff (SpeakerAmplifier.h): the amplifier mode (0
     /// Normal, 1 Off while transmitting, 2 Always off), the radio speaker's
@@ -777,30 +856,6 @@ public slots:
     bool radioSpeakerMuted() const noexcept { return m_radioSpeakerMuted; }
     virtual void setSidetoneExpected(bool expected) { m_sidetoneExpected = expected; }
     bool sidetoneExpected() const noexcept { return m_sidetoneExpected; }
-
-    /// The OC transmit pin actions (Setup > OC Outputs "TX Pin Action
-    /// mapping") read the live TUNE and two-tone state, Thetis's _tuning
-    /// and SetupForm.TestIMD, beside MOX (OcMatrix::maskFor). RadioModel
-    /// hands them over on this object's thread, as it does setMox; safe to
-    /// call before the connection runs.
-    ///
-    /// Thetis sets _tuning before it keys and clears it after MOX is off
-    /// (console.cs:30059, 30157, 30173 [v2.10.3.15]; Thetis-Enhanced (EU2AV)
-    /// console.cs:30129, 30227, 30243 [@567a7ec]). RadioModel reproduces
-    /// that order (RadioModel::pushOcTxModes: TUNE's flag rises before the
-    /// key is queued and falls after MOX off is queued), so this object
-    /// only stores the pair and puts a changed byte on the wire.
-    void setOcTxModes(bool tune, bool twoTone)
-    {
-        const bool changed = tune != m_ocTune.load() || twoTone != m_ocTwoTone.load();
-        m_ocTune.store(tune);
-        m_ocTwoTone.store(twoTone);
-        if (changed) {
-            onOcTxModesChanged();
-        }
-    }
-    bool ocTune() const noexcept { return m_ocTune.load(); }
-    bool ocTwoTone() const noexcept { return m_ocTwoTone.load(); }
 
     /// The Anvelina PRO3 DX open collector outputs as their wire byte
     /// (AnvelinaDxOutputs::wireByte), which the codecs put in Protocol 2
@@ -1215,6 +1270,11 @@ signals:
     // noteSending() cut the transmit. From the thread that found the gap; the
     // receiver stops what keyed and clears the cut.
     void transmitCutAfterSendGap();
+    /// The answer to reportTransmitRouteSent. Protocol 1 emits it from the
+    /// thread that sends its frames: connect it queued.
+    void transmitRouteSent(quint64 token);
+    /// The answer to reportCwKeyerStep, from the same threads.
+    void cwKeyerStepSent(quint64 token);
 
     // --- Telemetry ---
     // Emitted when a C&C round-trip completes. rttMs is the elapsed time
@@ -1552,10 +1612,6 @@ private:
     ProgramStopWatch::Clock m_sendClock{&ProgramStopWatch::timeWithSleep};
     std::atomic<ProgramStopWatch::Time::rep> m_lastSend{kNotSent};
     std::mutex m_sendGapMutex;   // taken only once a gap was found
-    // setOcTxModes: the TUNE and two-tone flags the OC byte reads (atomic,
-    // read by whichever thread composes the frame).
-    std::atomic<bool> m_ocTune{false};
-    std::atomic<bool> m_ocTwoTone{false};
     // setOcExtrasByte: the DX open collector byte (atomic, read by whichever
     // thread composes the frame).
     std::atomic<quint8> m_ocExtrasByte{0};
@@ -1823,6 +1879,32 @@ protected:
     // "Disable HF PA" (setPaDisabled), Thetis prn->tx[0].pa. Written and read
     // on the connection thread.
     bool m_paDisabled{false};
+
+    // The band outputs (setBandOutputs). Written and read on the connection
+    // thread (on Protocol 1 under its frame lock).
+    BandOutputs m_bandOutputs;
+    // The byte and band in force, by the connection's MOX state.
+    quint8 bandOutputsByte(bool keyed) const noexcept
+    {
+        return keyed ? m_bandOutputs.tx : m_bandOutputs.rx;
+    }
+    int bandOutputsBand(bool keyed) const noexcept
+    {
+        return keyed ? m_bandOutputs.txBand : m_bandOutputs.rxBand;
+    }
+
+    // Transmit through a transverter (setTransverterTx). Written and read
+    // on the connection thread (on Protocol 1 under its frame lock).
+    TransverterTx m_transverterTx;
+    // paOff cleared while keyed: the PA stays off until the unkey.
+    bool m_transverterPaOffHeld{false};
+    void storeTransverterTx(TransverterTx tx, bool keyed)
+    {
+        if (keyed && m_transverterTx.paOff && !tx.paOff) {
+            m_transverterPaOffHeld = true;
+        }
+        m_transverterTx = tx;
+    }
 
     // The speaker amplifier inputs (setSpeakerAmplifierMode,
     // setRadioSpeakerMuted, setSidetoneExpected). Written and read on the

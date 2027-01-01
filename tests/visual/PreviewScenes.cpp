@@ -29,6 +29,43 @@
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-27: The QRZ panel beside the QSO Log and alone. J.J. Boyd
 //               (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-22: remote-transverter, remote-transverter-not-receiving and
+//               dialog-remote-transverters: a remote window with its Core's
+//               transverters. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//               Code.
+//   2026-12-23: transverter-antennas (the RX panel, the ANT flyout and the
+//               pan's menu on 144H), dialog-tuner-transverter and
+//               dialog-remote-transverters--no-transmit. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
+//   2026-12-23: setup-oc-transverters--hl2, setup-transverters--hl2-pins,
+//               setup-cw--transverter-pins and transverter-cw-pins: CW where
+//               the output pins switch. J.J. Boyd (KG4VCF), AI-assisted via
+//               Claude Code.
+//   2026-12-23: band-stack-transverter, dialog-diversity-transverter-rx2,
+//               container-transverter-vfo-display and
+//               setup-transverters--hl2-receive-only. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
+//   2026-12-22: setup-transverters--hl2, and --hl2-no-io-board: the page on
+//               a Hermes Lite 2. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//               Code.
+//   2026-12-22: level-scale-hf and level-scale-transverter, each in 2D and
+//               3D: the level scale beside a trace with a receive offset.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22: the tx-transverter scenes note VOICE as well as MOX. J.J.
+//               Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22: tx-transverter and tx-transverter-receive-only: the TX panel
+//               on 144H, and locked on 144V. J.J. Boyd (KG4VCF), AI-assisted
+//               via Claude Code.
+//   2026-12-22: Transverters: flag-transverter (144H beside 144V), its
+//               receive-only, 1296 and "Not receiving" poses, the BAND flyout
+//               and the Band menu with their transverters. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
+//   2026-12-22: flag-not-receiving: slice B's flag with the "Not receiving"
+//               line while the transmit slice A listens on XVTR IN. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22: menu-band-stack: the Band Stack panel open beside pan 1 with
+//               sample spots, and the list a band's right-click opens. J.J.
+//               Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-05: The rotor Setup page's scrolled scene (look-dialog-setup-
 //               rotor--scrolled) shows the new "Other programs" group.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -390,6 +427,12 @@
 //                dsr-rewind--roundtable (rewind with the Roundtable strip and panel paused) and
 //                voice-button--switched-off (VOICE off, TUNE and MOX close up).
 //                AI-assisted implementation via Anthropic Claude Code.
+//   2026-12-22 - J.J. Boyd (KG4VCF): setup-oc-transverters, and OC Outputs > HF with the
+//                transverters posed; AI-assisted via Claude Code.
+//   2026-12-22 - J.J. Boyd (KG4VCF): setup-transverters and setup-antenna-control, on the
+//                transverter mockup's radio. AI-assisted via Claude Code.
+//   2026-12-22 - J.J. Boyd (KG4VCF): the PA Gain scenes pose three transverters: 144H, 144V
+//                (receive only) and 1296. AI-assisted via Claude Code.
 
 #include "models/MainPowerMeter.h"
 #include "models/AmplifierModel.h"
@@ -584,7 +627,16 @@
 #include "gui/multidevice/TakeReceiverDialog.h"
 #include "gui/multidevice/TakeTransmitDialog.h"
 #include "gui/setup/AppearanceSetupPages.h"
+#include "core/OcMatrix.h"
+#include "core/PaProfile.h"
+#include "core/PaProfileManager.h"
+#include "models/TransverterTable.h"
+#include "core/accessories/AlexAntennaFacade.h"
+#include "core/accessories/TransverterFacade.h"
+#include "core/settings/SettingsProxy.h"
+#include "core/BoardCapabilities.h"
 #include "gui/setup/HardwarePage.h"
+#include "gui/setup/hardware/TransvertersTab.h"
 #include "gui/setup/KnobsSetupPage.h"
 #include "core/recordings/dsr/DsrRingFile.h"
 #include "gui/setup/CoresSetupPage.h"
@@ -595,6 +647,8 @@
 #include "gui/widgets/FilterPolicyDialog.h"
 #include "gui/widgets/FilterPresetEditDialog.h"
 #include "gui/widgets/TxBoundConfirmDialog.h"
+#include "fakes/FakeBandStackAccess.h"
+#include "gui/bandstack/BandStackPanel.h"
 #include "models/Band.h"
 #include "core/WdspTypes.h"
 #include "core/WdspEngine.h"
@@ -622,6 +676,7 @@
 #include "gui/SpectrumWidget.h"
 #include "gui/TitleBar.h"
 #include "gui/UnbuiltFeatures.h"
+#include "gui/setup/PaSetupPages.h"
 #include "gui/applets/CwxApplet.h"
 #include "core/CwTypes.h"
 #include "models/CwKeyerController.h"
@@ -632,6 +687,7 @@
 #include "gui/applets/RadeApplet.h"
 #include "gui/applets/RoundtableApplet.h"
 #include "gui/applets/TxApplet.h"
+#include "gui/applets/TxKeyingSection.h"
 #include "gui/applets/AmpApplet.h"
 #include "gui/applets/Rf2ksApplet.h"
 #include "gui/applets/TunerApplet.h"
@@ -677,6 +733,11 @@
 #include "gui/widgets/VfoWidget.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
+#include "core/HpsdrModel.h"
+#include "core/RxJack.h"
+#include "core/SkuUiProfile.h"
+#include "gui/SliceFlagPresentationBinding.h"
+#include "models/FirstReceiverArbiter.h"
 #include "core/FreeDVStation.h"
 #include "core/TxInterlockPolicy.h"
 #include "core/dsp/DspAssetService.h"
@@ -6501,6 +6562,53 @@ void runPopupScene(SceneContext& ctx, const std::function<void(SceneContext&)>& 
     shoot(ctx);
 }
 
+// Three spots on 40m (slice A's place, a named one and a locked one) and one
+// on 20m, in the shape BandStackAccess::document() gives.
+QJsonObject sampleBandStack()
+{
+    auto entry = [](const char* id, const char* band, qint64 hz, const char* mode, int low, int high,
+                    bool locked, const QString& name) {
+        return QJsonObject{{QStringLiteral("id"), QLatin1String(id)},
+                           {QStringLiteral("band"), QLatin1String(band)},
+                           {QStringLiteral("frequencyHz"), hz},
+                           {QStringLiteral("mode"), QLatin1String(mode)},
+                           {QStringLiteral("filterLowHz"), low},
+                           {QStringLiteral("filterHighHz"), high},
+                           {QStringLiteral("centerHz"), hz},
+                           {QStringLiteral("spanHz"), 192000},
+                           {QStringLiteral("locked"), locked},
+                           {QStringLiteral("seeded"), false},
+                           {QStringLiteral("name"), name},
+                           {QStringLiteral("lastUsedMs"), 0}};
+    };
+    auto order = [](const QStringList& ids) {
+        return QJsonObject{{QStringLiteral("order"), QJsonArray::fromStringList(ids)},
+                           {QStringLiteral("returnMode"), QStringLiteral("current")},
+                           {QStringLiteral("specificId"), QString()}};
+    };
+    return QJsonObject{
+        {QStringLiteral("schema"), 1},
+        {QStringLiteral("region"), QStringLiteral("United States")},
+        {QStringLiteral("options"), QJsonObject{{QStringLiteral("dupeProtection"), true},
+                                                {QStringLiteral("expiryMinutes"), 15},
+                                                {QStringLiteral("dwellSeconds"), 0}}},
+        {QStringLiteral("bands"),
+         QJsonObject{{QStringLiteral("40m"), order({QStringLiteral("a"), QStringLiteral("b"),
+                                                    QStringLiteral("c")})},
+                     {QStringLiteral("20m"), order({QStringLiteral("d")})}}},
+        {QStringLiteral("entries"),
+         QJsonArray{entry("a", "40m", 7185000, "LSB", -2800, -100, false, {}),
+                    entry("b", "40m", 7200000, "LSB", -2800, -100, false, QStringLiteral("Evening net")),
+                    entry("c", "40m", 7255500, "LSB", -2400, -100, true, {}),
+                    entry("d", "20m", 14225000, "USB", 100, 2800, false, {})}},
+        {QStringLiteral("places"),
+         QJsonObject{{QStringLiteral("A"), QJsonObject{{QStringLiteral("40m"), QStringLiteral("a")}}},
+                     {QStringLiteral("B"), QJsonObject{{QStringLiteral("20m"), QStringLiteral("d")}}}}},
+        {QStringLiteral("lastExpiry"), QJsonObject{{QStringLiteral("batchId"), QString()},
+                                                   {QStringLiteral("count"), 0}}},
+        {QStringLiteral("lastRecall"), QJsonObject{}}};
+}
+
 VfoWidget* flagA(SceneContext& ctx)
 {
     return flagForSlice(ctx.window, sliceOnPan(ctx.window, panIdAt(0)));
@@ -8824,6 +8932,36 @@ void appendMenuScenes(QVector<Scene>& scenes)
         // C27: the BAND flyout of pan 1's toolbar (a child panel, not a popup).
         runPopupScene(ctx, [](SceneContext& c) {
             shootPanFlyout(c, QStringLiteral("menu-pan-flyout-band"), QStringLiteral("BAND"));
+        });
+    });
+    add(QStringLiteral("menu-band-stack"), [](SceneContext& ctx) {
+        // The Band Stack panel beside the pans, then a band's right-click list.
+        // The stack is a sample: no Core runs here to hold one.
+        runPopupScene(ctx, [](SceneContext& c) {
+            captureWindow(c, QStringLiteral("menu-band-stack"));
+            if (!c.failure.isEmpty()) {
+                return;
+            }
+            SpectrumWidget* s = panOne(c);
+            SliceModel* slice = sliceOnPan(c.window, panIdAt(0));
+            if (s == nullptr || slice == nullptr) {
+                c.failure = QStringLiteral("no slice on pan 1");
+                return;
+            }
+            const QPoint at = globalAt(s, QPoint(s->width() / 3, s->height() / 4));
+            shootPopup(c, QStringLiteral("menu-band-stack--right-click"),
+                       [&c, slice, at] { c.window->openBandStackPopup(slice, Band::Band40m, at); },
+                       {.anchor = at});
+        }, [](SceneContext& c) {
+            auto* panel = c.window->findChild<BandStackPanel*>();
+            if (panel == nullptr) {
+                c.failure = QStringLiteral("no Band Stack panel");
+                return;
+            }
+            auto* stack = new FakeBandStackAccess(c.window);
+            stack->setDocument(sampleBandStack());
+            c.window->setBandStackAccessForTest(stack);
+            panel->setOpen(true, false);
         });
     });
     add(QStringLiteral("menu-pan-flyout-ant"), [](SceneContext& ctx) {
@@ -13842,6 +13980,9 @@ void appendLogbookSetupScenes(QVector<Scene>& scenes)
     }
 }
 
+// After PosedTransverters, which they stand on.
+void addTransverterScenes(QVector<Scene>& scenes);
+
 } // namespace
 
 // The screens release 2026.12.3 changed, at the end of this file.
@@ -13852,6 +13993,7 @@ void appendReleaseScenes(QVector<Scene>& scenes, bool setupPages);
 QVector<Scene> fixedScenes()
 {
     QVector<Scene> scenes;
+    addTransverterScenes(scenes);
 
     appendLogbookScenes(scenes);
     appendLogbookSetupScenes(scenes);
@@ -14059,6 +14201,28 @@ QVector<Scene> fixedScenes()
     scenes.append({QStringLiteral("flag-fold--two-band-look"), QStringLiteral("2v"), false,
                    [](SceneContext& ctx) {
         sceneFlagFoldTwoBand(ctx, QStringLiteral("flag-fold--two-band-look"));
+    }, true});
+    // Slice B wants ANT2 while the transmit slice A has the first receiver on
+    // XVTR IN. The window has no radio, so the flags' display setters pose it,
+    // with the words the app itself makes.
+    scenes.append({QStringLiteral("flag-not-receiving"), QStringLiteral("2v"), false,
+                   [](SceneContext& ctx) {
+        runWindowScene(ctx, twoBandPoses(), 0, [](SceneContext& c) {
+            VfoWidget* a = flagOnPan(c, 0);
+            VfoWidget* b = flagOnPan(c, 1);
+            if (a == nullptr || b == nullptr) {
+                c.failure = QStringLiteral("a pan has no flag");
+                return;
+            }
+            const SkuUiProfile sku = skuUiProfileFor(HPSDRModel::ANAN7000D);
+            a->setRxAntenna(SliceModel::rxAntennaLabelFor(RxJack::XvtrIn, sku));
+            b->setRxAntenna(SliceModel::rxAntennaLabelFor(RxJack::Ant2, sku));
+            b->setReceiveConflict(receiveConflictText(
+                ReceiveConflict{true, RxJack::Ant2, RxJack::XvtrIn, 0, true}, sku));
+        });
+        if (ctx.failure.isEmpty()) {
+            captureWindow(ctx, QStringLiteral("flag-not-receiving"));
+        }
     }, true});
     // Each tab of the open flag, in today's look and the workspace look:
     // the tab opened by a click on its tab, nothing else touched.
@@ -15165,9 +15329,12 @@ RadioInfo posedRadio(HPSDRHW board, HPSDRModel model = HPSDRModel::FIRST)
 // QTabBar (Your Cores), that is showing and holds a tab with that text.
 bool selectSetupTabs(SceneContext& ctx, QWidget* dialog, const QStringList& path)
 {
+    // Each tab of the path is inside the one before it: OC Outputs has a
+    // Transverters tab of its own.
+    QWidget* root = dialog;
     for (const QString& label : path) {
         bool found = false;
-        for (QTabWidget* tabs : dialog->findChildren<QTabWidget*>()) {
+        for (QTabWidget* tabs : root->findChildren<QTabWidget*>()) {
             if (found || !tabs->isVisible()) {
                 continue;
             }
@@ -15180,10 +15347,11 @@ bool selectSetupTabs(SceneContext& ctx, QWidget* dialog, const QStringList& path
                     return false;
                 }
                 tabs->setCurrentIndex(i);
+                root = tabs->widget(i);
                 found = true;
             }
         }
-        for (QTabBar* bar : dialog->findChildren<QTabBar*>()) {
+        for (QTabBar* bar : root->findChildren<QTabBar*>()) {
             if (found || !bar->isVisible() || qobject_cast<QTabWidget*>(bar->parentWidget()) != nullptr) {
                 continue;
             }
@@ -15690,6 +15858,672 @@ void sceneDsrSetup(SceneContext& ctx, const QString& name, DsrSetupPose pose)
     box.hide();
 }
 
+// PA Gain with three transverters set up, one of them receive only, as the
+// transverter mockup shows it. Transverters are still on the unbuilt list,
+// so the feature is on just while the page takes the rows.
+void posePaGainTransverters(SceneContext& ctx, SetupDialog* d)
+{
+    auto* const page = d->findChild<PaGainByBandPage*>();
+    if (page == nullptr) {
+        ctx.failure = QStringLiteral("PA Gain is not in the dialog");
+        return;
+    }
+    UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+    page->setTransverterRows({{0, QStringLiteral("144H"), false},
+                              {1, QStringLiteral("144V"), true},
+                              {2, QStringLiteral("1296"), false}});
+    UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, false);
+    pump(kFinalSettleMs);
+    ctx.notes.append(QStringLiteral("three transverters posed: 144H, 144V (receive only), 1296"));
+}
+
+// The transverter mockup's radio: 144H and 144V on 2 m and 1296, on a radio
+// that can receive 2 m (or cannot, which keeps 1296 off). The feature is on
+// while this lives; afterwards the table, the bands' stores and the radio are
+// as they were.
+class PosedTransverters {
+public:
+    // On a Hermes Lite 2 the inputs are that radio's: Alt RX, on its I/O board,
+    // and the antenna.
+    PosedTransverters(RadioModel* model, bool receives2m, HPSDRHW board = HPSDRHW::Saturn,
+                      bool ioBoardFound = false)
+        : m_model(model)
+        , m_radio(model->currentRadioInfo())
+    {
+        const bool hl2 = board == HPSDRHW::HermesLite;
+        if (hl2) {
+            model->setBoardForTest(board);
+        }
+        m_ioBoardWas = model->ioBoard().isDetected();
+        model->ioBoardMutable().setDetected(ioBoardFound);
+        UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+        BoardCapabilities caps = model->boardCapabilities();
+        caps.receives2m = receives2m;
+        model->setBoardRowForTest(caps);
+        const RadioInfo radio = posedRadio(board);
+        model->setLastRadioInfoForTest(radio);
+        PaProfileManager* const profiles = model->paProfileManager();
+        m_profilesMac = profiles->macAddress();
+        profiles->setMacAddress(radio.macAddress);
+        profiles->load(hl2 ? HPSDRModel::HERMESLITE : HPSDRModel::ANAN_G2);
+        model->loadTransverterTable(radio.macAddress);
+
+        TransverterTable& table = model->transverterTable();
+        table.setSlot(0, transverter(QStringLiteral("144H"), 144.0, 116.0, 40.0,
+                                     hl2 ? RxJack::Hl2AltRx : RxJack::XvtrIn, true));
+        Transverter vertical = transverter(QStringLiteral("144V"), 144.0, 116.0, 40.0,
+                                           hl2 ? RxJack::Ant1 : RxJack::Rx2, true);
+        vertical.txThrough = TransmitThrough::ReceiveOnly;
+        table.setSlot(1, vertical);
+        table.setSlot(2, transverter(QStringLiteral("1296"), 1296.0, 1152.0, 0.0, RxJack::SameAsIfBand,
+                                     receives2m));
+        PaProfile drive = *profiles->activeProfile();
+        drive.setGainForBand(Band::VHF0, 59.0f);
+        profiles->saveProfile(drive.name(), drive);
+    }
+    // After the page opens: telling it its radio loads that radio's pins.
+    void posePins() const { posePins(m_model); }
+    static void posePins(RadioModel* model)
+    {
+        OcMatrix& pins = model->ocMatrixMutable();
+        pins.setPin(Band::VHF0, 0, false, true);
+        pins.setPin(Band::VHF0, 0, true, true);
+        pins.setPin(Band::VHF0, 1, true, true);
+        pins.setPin(Band::VHF1, 1, false, true);
+        pins.setPin(Band::VHF2, 2, false, true);
+        pins.setPin(Band::VHF2, 2, true, true);
+        pins.setPin(Band::VHF2, 3, true, true);
+    }
+    ~PosedTransverters()
+    {
+        for (int slot = 0; slot < 3; ++slot) {
+            m_model->transverterTable().removeSlot(slot);
+        }
+        m_model->ioBoardMutable().setDetected(m_ioBoardWas);
+        m_model->clearBoardRowForTest();
+        m_model->setLastRadioInfoForTest(m_radio);
+        m_model->paProfileManager()->setMacAddress(m_profilesMac);
+        UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, false);
+    }
+    Q_DISABLE_COPY_MOVE(PosedTransverters)
+
+private:
+    static Transverter transverter(const QString& name, double beginMhz, double loMhz, double rxGainDb,
+                                   RxJack input, bool enabled)
+    {
+        Transverter t;
+        t.used = true;
+        t.enabled = enabled;
+        t.name = name;
+        t.beginMhz = beginMhz;
+        t.endMhz = beginMhz + 2.0;
+        t.loMhz = loMhz;
+        t.rxGainDb = rxGainDb;
+        t.input = input;
+        return t;
+    }
+
+    RadioModel* m_model;
+    RadioInfo m_radio;
+    QString m_profilesMac;
+    bool m_ioBoardWas{false};
+};
+
+namespace {
+
+// A pan on a transverter's band: USB at `hz` with a few signals around it. The
+// radio hears them `gainDb` stronger, as the transverter sends them.
+PanPose transverterPose(int pan, double hz, int seed, double gainDb = 0.0)
+{
+    PanPose pose;
+    pose.panId = panIdAt(pan);
+    pose.sliceHz = hz;
+    pose.sMeterDbm = -84.0;
+    pose.spectrum.panId = pose.panId;
+    pose.spectrum.noiseDbm = kNoise20mDbm + gainDb;
+    pose.spectrum.seed = seed;
+    pose.spectrum.signalList = {{hz - 32000.0, -96.0 + gainDb, SignalShape::Usb},
+                                {hz, -84.0 + gainDb, SignalShape::Usb},
+                                {hz + 21000.0, -101.0 + gainDb, SignalShape::Usb}};
+    return pose;
+}
+
+// Puts the slice on pan `pan` on the transverter in `slot` by its button's
+// path, at the frequency `pose` names.
+void putOnTransverter(SceneContext& c, const PanPose& pose, int slot)
+{
+    SliceModel* const slice = sliceOnPan(c.window, pose.panId);
+    c.model->onBandButtonClicked(slice, bandForTransverterSlot(slot));
+    slice->setFrequency(pose.sliceHz);
+    if (slice->transverterSlot() != slot) {
+        c.failure = QStringLiteral("the slice on %1 is not on transverter %2").arg(pose.panId).arg(slot);
+    }
+}
+
+// 144H's list, one entry of it above the end of its range, beside the
+// ordinary bands' sample.
+QJsonObject transverterBandStack()
+{
+    QJsonObject document = sampleBandStack();
+    QJsonArray entries = document.value(QStringLiteral("entries")).toArray();
+    QStringList ids;
+    const auto add = [&](const QString& id, qint64 hz, const QString& mode, int low, int high,
+                         bool locked, const QString& name) {
+        QJsonObject entry = entries.first().toObject();
+        entry.insert(QStringLiteral("id"), id);
+        entry.insert(QStringLiteral("band"), QStringLiteral("VHF0"));
+        entry.insert(QStringLiteral("frequencyHz"), hz);
+        entry.insert(QStringLiteral("centerHz"), hz);
+        entry.insert(QStringLiteral("mode"), mode);
+        entry.insert(QStringLiteral("filterLowHz"), low);
+        entry.insert(QStringLiteral("filterHighHz"), high);
+        entry.insert(QStringLiteral("locked"), locked);
+        entry.insert(QStringLiteral("name"), name);
+        entries.append(entry);
+        ids.append(id);
+    };
+    add(QStringLiteral("x"), 144120000, QStringLiteral("USB"), 100, 2800, false,
+        QStringLiteral("Calling"));
+    add(QStringLiteral("y"), 144300000, QStringLiteral("USB"), 100, 2800, true, {});
+    add(QStringLiteral("z"), 146520000, QStringLiteral("FM"), -8000, 8000, false, {});
+    document.insert(QStringLiteral("entries"), entries);
+    QJsonObject bands = document.value(QStringLiteral("bands")).toObject();
+    bands.insert(QStringLiteral("VHF0"),
+                 QJsonObject{{QStringLiteral("order"), QJsonArray::fromStringList(ids)},
+                             {QStringLiteral("returnMode"), QStringLiteral("current")},
+                             {QStringLiteral("specificId"), QString()}});
+    document.insert(QStringLiteral("bands"), bands);
+    QJsonObject places = document.value(QStringLiteral("places")).toObject();
+    QJsonObject a = places.value(QStringLiteral("A")).toObject();
+    a.insert(QStringLiteral("VHF0"), QStringLiteral("x"));
+    places.insert(QStringLiteral("A"), a);
+    document.insert(QStringLiteral("places"), places);
+    return document;
+}
+
+void captureOnTransverters(SceneContext& ctx, const QString& name, const QVector<PanPose>& poses,
+                           const QVector<int>& onSlots,
+                           const std::function<void(SceneContext&)>& pose = {},
+                           bool txPanel = false)
+{
+    const PosedTransverters set(ctx.model, true);
+    // No radio connects here, so nothing else has the slices follow their
+    // band's antennas.
+    ctx.model->enableBandTrackingForTest();
+    runWindowScene(ctx, poses, 0, [&](SceneContext& c) {
+        for (int i = 0; i < poses.size() && c.failure.isEmpty(); ++i) {
+            putOnTransverter(c, poses.at(i), onSlots.at(i));
+        }
+        if (pose && c.failure.isEmpty()) {
+            pose(c);
+        }
+    });
+    if (!ctx.failure.isEmpty()) {
+        return;
+    }
+    auto* const tx = txPanel ? ctx.window->findChild<TxApplet*>() : nullptr;
+    if (tx != nullptr) {
+        scrollIntoView(tx);
+        const auto keying = tx->findChildren<TxKeyingSection*>();
+        if (!keying.isEmpty()) {
+            for (const QPushButton* const button :
+                 {keying.first()->moxButton(), keying.first()->voiceButton()}) {
+                ctx.notes.append(QStringLiteral("%1 is %2; its tooltip: %3")
+                                     .arg(button->text(), button->isEnabled() ? QStringLiteral("enabled")
+                                                                              : QStringLiteral("disabled"),
+                                          button->toolTip()));
+            }
+        }
+    }
+    captureWindow(ctx, name);
+    if (tx != nullptr) {
+        addDetail(ctx, name + QStringLiteral("--tx"), tx);
+    }
+}
+
+// 144H in CW with an output pin that a key switches.
+void poseCwOnPins(SceneContext& c, const PanPose& pose)
+{
+    PosedTransverters::posePins(c.model);
+    sliceOnPan(c.window, pose.panId)->setDspMode(DSPMode::CWU);
+    pump(kFinalSettleMs);
+    c.model->answerTransmitRouteForTest();
+    pump(kFinalSettleMs);
+    CwKeyerController* const keyer = c.model->cwKeyerController();
+    if (keyer->jackUnavailableReason().isEmpty()) {
+        c.failure = QStringLiteral("no reason on the radio's key jack: ") + keyer->refusal().text;
+    }
+}
+
+// The level scale beside a trace whose receive offset is not zero, with the
+// noise floor line and the peak markers and their numbers on.
+void poseLevelScale(SceneContext& c, const QString& panId, SpectrumRenderMode mode)
+{
+    SpectrumWidget* const pan = spectrumFor(c.window, panId);
+    if (pan == nullptr) {
+        c.failure = QStringLiteral("no spectrum on %1").arg(panId);
+        return;
+    }
+    pan->setShowNoiseFloor(true);
+    pan->setPeakBlobsEnabled(true);
+    pan->setSpectrumRenderMode(static_cast<int>(mode));
+}
+
+// 20 m with 20 dB of attenuation in: the frames arrive 20 dB down and the
+// station's receive offset puts them back.
+void captureLevelScaleHf(SceneContext& ctx, const QString& name, SpectrumRenderMode mode)
+{
+    constexpr double kAttenuationDb = 20.0;
+    PanPose pose = twoBandPoses().first();
+    pose.spectrum.noiseDbm -= kAttenuationDb;
+    for (auto& signal : pose.spectrum.signalList) {
+        signal.dbm -= kAttenuationDb;
+    }
+    runWindowScene(ctx, {pose}, 0, [&pose, mode](SceneContext& c) {
+        poseLevelScale(c, pose.panId, mode);
+        if (c.failure.isEmpty()) {
+            spectrumFor(c.window, pose.panId)->setStationCalOffsetDb(float(kAttenuationDb));
+        }
+    });
+    if (ctx.failure.isEmpty()) {
+        captureWindow(ctx, name);
+    }
+}
+
+// A remote window's own link put back when a posed one goes.
+class PosedCoreLink {
+public:
+    PosedCoreLink(RadioModel* model, const QString& transverters)
+        : m_model(model)
+        , m_own(dynamic_cast<StationClient*>(model->stationLink()))
+    {
+        m_link.transverters = true;
+        m_link.transmitSettings = 8;
+        model->attachStation(&m_link);
+        // What its Core's `transverters` object says.
+        model->transverterFacade()->applyStationValue("json", transverters);
+    }
+    ~PosedCoreLink()
+    {
+        if (m_model == nullptr) {
+            return;
+        }
+        if (m_own != nullptr) {
+            m_model->attachStation(m_own.data());
+        } else {
+            m_model->detachStation();
+        }
+    }
+    Q_DISABLE_COPY_MOVE(PosedCoreLink)
+
+private:
+    Test::FakeStationLink m_link;
+    QPointer<RadioModel> m_model;
+    QPointer<StationClient> m_own;
+};
+
+// A remote window on a Core with PosedTransverters' three, its slice tuned by
+// frequency, as typed; `conflict` is what the Core says of its receive jack.
+void captureRemoteTransverter(SceneContext& ctx, const QString& name, const PanPose& pose,
+                              const QString& conflict)
+{
+    const PosedTransverters set(ctx.model, true);
+    RadioDiscovery holdOff;
+    holdOff.holdOffScans(std::chrono::minutes{5});
+    GuiSessionCoordinator sessions;
+    if (MainWindow* const remote = openNeverDialledRemoteWindow(ctx, sessions)) {
+        RadioModel* const model = remote->radioModel();
+        const PosedCoreLink link(model, ctx.model->transverterFacade()->json());
+        model->setHpsdrModelForTest(HPSDRModel::ANAN_G2);
+        model->addSliceWithStationId(0, pose.panId);
+        SceneContext r = ctx;
+        r.window = remote;
+        r.model = model;
+        runWindowScene(r, {pose}, 0, [&](SceneContext& c) {
+            SliceModel* const slice = model->sliceById(0);
+            if (slice == nullptr || slice->transverterSlot() < 0) {
+                c.failure = QStringLiteral("the frequency picked no transverter");
+                return;
+            }
+            // The Core says which jack its slice is on.
+            const RxJack jack = model->transverterTable().slot(slice->transverterSlot()).input;
+            if (jack != RxJack::SameAsIfBand) {
+                slice->setRxAntenna(SliceModel::rxAntennaLabelFor(jack, slice->rxJackSku()));
+            }
+            slice->applyStationReceiveConflict(conflict);
+        });
+        if (r.failure.isEmpty()) {
+            captureWindow(r, name);
+        }
+        r.window = ctx.window;
+        r.model = ctx.model;
+        ctx = r;
+    }
+    sessions.shutdown();
+    RadioDiscovery::clearHoldOffForTest();
+}
+
+void captureRemoteTransvertersTab(SceneContext& ctx, const QString& name, bool transmitPermitted = true)
+{
+    const PosedTransverters set(ctx.model, true);
+    std::unique_ptr<PosedCoreLink> link;
+    runRemoteDialogScene(ctx, name, [&](SceneContext& c, MainWindow* remote) -> QWidget* {
+        RadioModel* const model = remote->radioModel();
+        model->setHpsdrModelForTest(HPSDRModel::ANAN_G2);
+        link = std::make_unique<PosedCoreLink>(model, ctx.model->transverterFacade()->json());
+        const QString page = QStringLiteral("Hardware Config");
+        if (auto* const proxy = dynamic_cast<SettingsProxy*>(AppSettings::instance().remoteBackend())) {
+            proxy->applySnapshot({{QString::fromLatin1(AppSettings::kDaemonProfileSeededKey),
+                                   QStringLiteral("True")}});
+        }
+        QMetaObject::invokeMethod(remote, "openSetupAtPage", Qt::DirectConnection, Q_ARG(QString, page));
+        auto* const setup = visibleTopLevel<SetupDialog>();
+        if (setup != nullptr) {
+            // The Core's settings have arrived.
+            setup->setStationSettingsAvailable(true);
+            setup->selectPage(page);
+        }
+        auto* const hardware = setup != nullptr ? setup->findChild<HardwarePage*>() : nullptr;
+        if (hardware == nullptr) {
+            c.failure = QStringLiteral("Hardware Config did not open");
+            return nullptr;
+        }
+        hardware->onCurrentRadioChanged(posedRadio(HPSDRHW::Saturn));
+        PosedTransverters::posePins(model);
+        // The Core takes this window's changes, transmit included.
+        model->alexAntennaFacade()->setWindowAvailability(true, {});
+        setup->setTransmitPermitted(transmitPermitted, transmitPermitted ? QString() : QStringLiteral(
+            "This device cannot transmit through this Core."));
+        poseSetupTree(setup, page);
+        pump(kDialogSettleMs);
+        if (!selectSetupTabs(c, setup, {QStringLiteral("Transverters")})) {
+            return nullptr;
+        }
+        auto* const tab = setup->findChild<TransvertersTab*>();
+        tab->selectSlot(0);
+        pump(kFinalSettleMs);
+        if (!transmitPermitted) {
+            for (const QCheckBox* const box : tab->findChildren<QCheckBox*>()) {
+                if (box->isVisible()) {
+                    c.notes.append(QStringLiteral("%1 is %2; its tooltip: %3")
+                                       .arg(box->accessibleName(), box->isEnabled() ? QStringLiteral("enabled")
+                                                                                    : QStringLiteral("disabled"),
+                                            box->toolTip()));
+                }
+            }
+        }
+        return setup;
+    });
+    link.reset();
+}
+
+void addTransverterScenes(QVector<Scene>& scenes)
+{
+    scenes.append({QStringLiteral("remote-transverter"), QStringLiteral("1"), false,
+                   [](SceneContext& ctx) {
+        captureRemoteTransverter(ctx, QStringLiteral("remote-transverter"),
+                                 transverterPose(0, 144120000.0, 144), {});
+    }, true});
+    scenes.append({QStringLiteral("remote-transverter-not-receiving"), QStringLiteral("1"), false,
+                   [](SceneContext& ctx) {
+        captureRemoteTransverter(
+            ctx, QStringLiteral("remote-transverter-not-receiving"),
+            transverterPose(0, 1296200000.0, 129),
+            QStringLiteral("{\"wanted\":\"%1\",\"held\":\"%2\",\"holderSlice\":1,"
+                           "\"keptForListeners\":true,\"listenerNames\":[\"Shack iPad\"]}")
+                .arg(jackKey(RxJack::Ant1), jackKey(RxJack::XvtrIn)));
+    }, true});
+    scenes.append({QStringLiteral("dialog-remote-transverters"), QStringLiteral("2v"), true,
+                   [](SceneContext& ctx) {
+        captureRemoteTransvertersTab(ctx, QStringLiteral("dialog-remote-transverters"));
+    }, true});
+    scenes.append({QStringLiteral("dialog-remote-transverters--no-transmit"), QStringLiteral("2v"), true,
+                   [](SceneContext& ctx) {
+        captureRemoteTransvertersTab(ctx, QStringLiteral("dialog-remote-transverters--no-transmit"), false);
+    }, true});
+    constexpr double kGainDb = 40.0;   // PosedTransverters' 2 m transverters
+    const PanPose h = transverterPose(0, 144120000.0, 144, kGainDb);
+    const PanPose v = transverterPose(1, 144300000.0, 145, kGainDb);
+    scenes.append({QStringLiteral("flag-transverter"), QStringLiteral("2v"), false,
+                   [h, v](SceneContext& ctx) {
+        captureOnTransverters(ctx, QStringLiteral("flag-transverter"), {h, v}, {0, 1});
+    }, true});
+    // The receive antenna controls away from the flag, and the pan's menu with
+    // its Extended view entry.
+    scenes.append({QStringLiteral("transverter-antennas"), QStringLiteral("1"), false,
+                   [h](SceneContext& ctx) {
+        const QString name = QStringLiteral("transverter-antennas");
+        const PosedTransverters set(ctx.model, true);
+        ctx.model->enableBandTrackingForTest();
+        runWindowScene(ctx, {h}, 0, [&h](SceneContext& c) { putOnTransverter(c, h, 0); });
+        if (!ctx.failure.isEmpty()) {
+            return;
+        }
+        auto* const rx = ctx.window->findChild<RxApplet*>();
+        PanadapterApplet* const pan = appletFor(ctx.window, panIdAt(0));
+        if (rx == nullptr || pan == nullptr) {
+            ctx.failure = QStringLiteral("no RX panel or pan 1");
+            return;
+        }
+        // The board's antenna buttons, as the window shows them on connect.
+        rx->setBoardCapabilities(ctx.model->boardCapabilities());
+        pump(kFinalSettleMs);
+        scrollIntoView(rx);
+        captureWindow(ctx, name);
+        addDetail(ctx, name + QStringLiteral("--rx"), rx);
+        for (const QPushButton* const button : rx->findChildren<QPushButton*>()) {
+            if (button->isVisible() && button->toolTip().startsWith(QStringLiteral("Set by"))) {
+                ctx.notes.append(QStringLiteral("%1 is %2; its tooltip: %3")
+                                     .arg(button->text(), button->isEnabled() ? QStringLiteral("enabled")
+                                                                              : QStringLiteral("disabled"),
+                                          button->toolTip()));
+            }
+        }
+        const QPoint at(pan->width() / 2, pan->height() / 3);
+        shootPopup(ctx, name + QStringLiteral("--menu"), [pan, at] { sendContextMenu(pan, at); },
+                   {.anchor = globalAt(pan, at)});
+        if (ctx.failure.isEmpty()) {
+            shootPanFlyout(ctx, name + QStringLiteral("--flyout"), QStringLiteral("ANT"));
+        }
+    }, true});
+    scenes.append({QStringLiteral("dialog-tuner-transverter"), QStringLiteral("1"), true,
+                   [](SceneContext& ctx) {
+        const PosedTransverters set(ctx.model, true);
+        ctx.model->enableBandTrackingForTest();
+        const PanPose pose = transverterPose(0, 144120000.0, 144, kGainDb);
+        runWindowScene(ctx, {pose}, 0, [&pose](SceneContext& c) { putOnTransverter(c, pose, 0); });
+        if (!ctx.failure.isEmpty()) {
+            return;
+        }
+        // The models outlive the host, which owns the panel.
+        TgxlConnection tgxl;
+        TunerModel tuner;
+        tuner.bindConnection(&tgxl);
+        QWidget host(ctx.window, Qt::Tool);
+        host.setWindowTitle(QStringLiteral("Tuner Genius on 144H"));
+        auto* const row = new QHBoxLayout(&host);
+        auto* const applet = new TunerApplet(ctx.model, &tuner, &host);
+        applet->setMinimumWidth(260);
+        row->addWidget(applet);
+        host.adjustSize();
+        host.show();
+        pump(kDialogSettleMs);
+        TunerModel::StationConnectionState station;
+        station.phase = TunerModel::ConnectionPhase::Connected;
+        tuner.setStationConnectionState(station);
+        tgxl.injectLineForTesting(QStringLiteral("V1.2.17"));
+        tgxl.injectLineForTesting(QStringLiteral("S0|state state=1 bypass=0 antA=1 3way=1"));
+        pump(kFinalSettleMs);
+        const QPushButton* const tune = applet->tuneButtonForTesting();
+        ctx.notes.append(QStringLiteral("TUNE is %1; its tooltip: %2")
+                             .arg(tune->isEnabled() ? QStringLiteral("enabled") : QStringLiteral("disabled"),
+                                  tune->toolTip()));
+        captureDialog(ctx, &host, QStringLiteral("dialog-tuner-transverter"));
+        host.close();
+    }, true});
+    scenes.append({QStringLiteral("level-scale-hf"), QStringLiteral("1"), false,
+                   [](SceneContext& ctx) {
+        captureLevelScaleHf(ctx, QStringLiteral("level-scale-hf"), SpectrumRenderMode::Mode2D);
+    }, true});
+    scenes.append({QStringLiteral("level-scale-hf--3d"), QStringLiteral("1"), false,
+                   [](SceneContext& ctx) {
+        captureLevelScaleHf(ctx, QStringLiteral("level-scale-hf--3d"), SpectrumRenderMode::Mode3D);
+    }, true});
+    scenes.append({QStringLiteral("level-scale-transverter"), QStringLiteral("1"), false,
+                   [h](SceneContext& ctx) {
+        captureOnTransverters(ctx, QStringLiteral("level-scale-transverter"), {h}, {0},
+                              [&h](SceneContext& c) {
+            poseLevelScale(c, h.panId, SpectrumRenderMode::Mode2D);
+        });
+    }, true});
+    scenes.append({QStringLiteral("level-scale-transverter--3d"), QStringLiteral("1"), false,
+                   [h](SceneContext& ctx) {
+        captureOnTransverters(ctx, QStringLiteral("level-scale-transverter--3d"), {h}, {0},
+                              [&h](SceneContext& c) {
+            poseLevelScale(c, h.panId, SpectrumRenderMode::Mode3D);
+        });
+    }, true});
+    scenes.append({QStringLiteral("flag-transverter-receive-only"), QStringLiteral("1"), false,
+                   [](SceneContext& ctx) {
+        captureOnTransverters(ctx, QStringLiteral("flag-transverter-receive-only"),
+                              {transverterPose(0, 144300000.0, 145, kGainDb)}, {1});
+    }, true});
+    // The CW page of Phone / CW where a key switches 144H's output pins.
+    scenes.append({QStringLiteral("transverter-cw-pins"), QStringLiteral("1"), false,
+                   [h](SceneContext& ctx) {
+        captureOnTransverters(ctx, QStringLiteral("transverter-cw-pins"), {h}, {0}, [&h](SceneContext& c) {
+            poseCwOnPins(c, h);
+            if (auto* const phcw = c.window->findChild<PhoneCwApplet*>()) {
+                phcw->showPage(1);
+                scrollIntoView(phcw);
+            }
+        });
+    }, true});
+    // The TX panel: as it is on 144H, and locked on 144V, which only receives.
+    scenes.append({QStringLiteral("tx-transverter"), QStringLiteral("1"), false,
+                   [h](SceneContext& ctx) {
+        captureOnTransverters(ctx, QStringLiteral("tx-transverter"), {h}, {0}, {}, true);
+    }, true});
+    scenes.append({QStringLiteral("tx-transverter-receive-only"), QStringLiteral("1"), false,
+                   [](SceneContext& ctx) {
+        captureOnTransverters(ctx, QStringLiteral("tx-transverter-receive-only"),
+                              {transverterPose(0, 144300000.0, 145, kGainDb)}, {1}, {}, true);
+    }, true});
+    scenes.append({QStringLiteral("flag-transverter-1296"), QStringLiteral("1"), false,
+                   [](SceneContext& ctx) {
+        captureOnTransverters(ctx, QStringLiteral("flag-transverter-1296"),
+                              {transverterPose(0, 1297000000.0, 129)}, {2});
+    }, true});
+    // 1296 listens on ANT1 while the transmit slice has the relays on XVTR IN.
+    scenes.append({QStringLiteral("flag-transverter-not-receiving"), QStringLiteral("2v"), false,
+                   [h](SceneContext& ctx) {
+        captureOnTransverters(ctx, QStringLiteral("flag-transverter-not-receiving"),
+                              {h, transverterPose(1, 1296200000.0, 129)}, {0, 2}, [](SceneContext& c) {
+            if (VfoWidget* const flag = flagOnPan(c, 1)) {
+                flag->setReceiveConflict(receiveConflictText(
+                    ReceiveConflict{true, RxJack::Ant1, RxJack::XvtrIn, 0, true},
+                    skuUiProfileFor(HPSDRModel::ANAN_G2)));
+            }
+        });
+    }, true});
+    // 144H's list with the Band Stack panel open, an entry outside its range
+    // among them, and the popup its band button opens.
+    scenes.append({QStringLiteral("band-stack-transverter"), QStringLiteral("1"), false,
+                   [h](SceneContext& ctx) {
+        const PosedTransverters set(ctx.model, true);
+        ctx.model->enableBandTrackingForTest();
+        Transverter off = ctx.model->transverterTable().slot(2);
+        off.enabled = false;
+        ctx.model->transverterTable().setSlot(2, off);
+        runWindowScene(ctx, {h}, 0, [&h](SceneContext& c) {
+            putOnTransverter(c, h, 0);
+            auto* const panel = c.window->findChild<BandStackPanel*>();
+            if (panel == nullptr) {
+                c.failure = QStringLiteral("no Band Stack panel");
+                return;
+            }
+            auto* const stack = new FakeBandStackAccess(c.window);
+            stack->setDocument(transverterBandStack());
+            c.window->setBandStackAccessForTest(stack);
+            panel->setOpen(true, false);
+        });
+        if (!ctx.failure.isEmpty()) {
+            return;
+        }
+        captureWindow(ctx, QStringLiteral("band-stack-transverter"));
+        if (auto* const panel = ctx.window->findChild<BandStackPanel*>()) {
+            addDetail(ctx, QStringLiteral("band-stack-transverter--panel"), panel);
+        }
+        if (auto* const number = ctx.window->findChild<QLabel*>(QStringLiteral("statusBandStackNumber"))) {
+            ctx.notes.append(QStringLiteral("status bar stack number: %1; its tooltip: %2")
+                                 .arg(number->accessibleName(), number->toolTip()));
+        }
+        SpectrumWidget* const s = panOne(ctx);
+        SliceModel* const slice = sliceOnPan(ctx.window, panIdAt(0));
+        const QPoint at = globalAt(s, QPoint(s->width() / 3, s->height() / 4));
+        shootPopup(ctx, QStringLiteral("band-stack-transverter--right-click"),
+                   [&ctx, slice, at] { ctx.window->openBandStackPopup(slice, Band::VHF0, at); },
+                   {.anchor = at});
+    }, true});
+    // 144V listens on the RX2 jack, which diversity needs for itself.
+    scenes.append({QStringLiteral("dialog-diversity-transverter-rx2"), QStringLiteral("1"), true,
+                   [](SceneContext& ctx) {
+        const PosedTransverters set(ctx.model, true);
+        ctx.model->enableBandTrackingForTest();
+        const PanPose pose = transverterPose(0, 144300000.0, 145, kGainDb);
+        runWindowScene(ctx, {pose}, 0, [&pose](SceneContext& c) { putOnTransverter(c, pose, 1); });
+        if (!ctx.failure.isEmpty()) {
+            return;
+        }
+        QMetaObject::invokeMethod(ctx.window, "openDiversityDialog", Qt::DirectConnection);
+        auto* const dialog = visibleTopLevel<DiversityDialog>();
+        if (dialog != nullptr) {
+            for (const QCheckBox* const box : dialog->findChildren<QCheckBox*>()) {
+                ctx.notes.append(QStringLiteral("%1 is %2; its tooltip: %3")
+                                     .arg(box->text(), box->isEnabled() ? QStringLiteral("enabled")
+                                                                        : QStringLiteral("disabled"),
+                                          box->toolTip()));
+            }
+        }
+        captureDialog(ctx, dialog, QStringLiteral("dialog-diversity-transverter-rx2"));
+    }, true});
+    // Meter containers on 144H: the VFO display of its slice.
+    scenes.append({QStringLiteral("container-transverter-vfo-display"), QStringLiteral("2v"), false,
+                   [h](SceneContext& ctx) {
+        const PosedTransverters set(ctx.model, true);
+        ctx.model->enableBandTrackingForTest();
+        const QJsonObject tall{{QStringLiteral("properties"),
+                                QJsonObject{{QStringLiteral("faceHeight"), kParityRoomyFaceHeightPx}}}};
+        ParityBuilt built;
+        const QVector<ParityBox> boxes = {
+            {QStringLiteral("VFO display, slice A"), DockEdge::Top,
+             {{QStringLiteral("meter.vfoDisplay"), QStringLiteral("VFO display (new)"), {}, tall}}}};
+        if (!runParityWindow(ctx, boxes, {{DockEdge::Top, kParityRoomyTopStripPx}}, built)) {
+            return;
+        }
+        putOnTransverter(ctx, h, 0);
+        pump(kFinalSettleMs);
+        captureParityWindow(ctx, QStringLiteral("container-transverter-vfo-display"));
+        captureParityContainer(ctx, QStringLiteral("container-transverter-vfo-display--slice-a"),
+                               built.containers.value(0));
+    }, true});
+    // On a radio that cannot receive 2 m, which keeps 1296 off.
+    scenes.append({QStringLiteral("band-flyout-transverters"), QStringLiteral("2v"), false,
+                   [](SceneContext& ctx) {
+        const PosedTransverters set(ctx.model, false);
+        runPopupScene(ctx, [](SceneContext& c) {
+            shootPanFlyout(c, QStringLiteral("band-flyout-transverters"), QStringLiteral("BAND"));
+        });
+    }, true});
+    scenes.append({QStringLiteral("band-menu-transverters"), QStringLiteral("2v"), false,
+                   [](SceneContext& ctx) {
+        const PosedTransverters set(ctx.model, false);
+        sceneMenuBar(ctx, QStringLiteral("band-menu-transverters"), QStringLiteral("Band"));
+    }, true});
+}
+
+} // namespace
+
 QVector<Scene> setupPageScenes(MainWindow* window)
 {
     QVector<Scene> scenes;
@@ -15721,6 +16555,9 @@ QVector<Scene> setupPageScenes(MainWindow* window)
                 : openSetupPageScene(ctx, index);
             if (d == nullptr) {
                 return;
+            }
+            if (label == QLatin1String("PA Gain")) {
+                posePaGainTransverters(ctx, d);
             }
             ctx.notes.append(QStringLiteral("Setup page %1 / %2 (registry index %3)%4")
                                  .arg(category, label).arg(index)
@@ -15770,6 +16607,9 @@ QVector<Scene> setupPageScenes(MainWindow* window)
             if (d == nullptr) {
                 return;
             }
+            if (leaf.label == QLatin1String("PA Gain")) {
+                posePaGainTransverters(ctx, d);
+            }
             ctx.notes.append(QStringLiteral("%1 (registry index %2)").arg(title).arg(leaf.index));
             captureSetupScrollSteps(ctx, d, name, title);
         }});
@@ -15785,6 +16625,9 @@ QVector<Scene> setupPageScenes(MainWindow* window)
             SetupDialog* d = openSetupTabScene(ctx, leaf.index, leaf.label, spec.path, spec.board);
             if (d == nullptr) {
                 return;
+            }
+            if (leaf.label == QLatin1String("PA Gain")) {
+                posePaGainTransverters(ctx, d);
             }
             d->resize(spec.size);
             pump(kFinalSettleMs);
@@ -15827,6 +16670,104 @@ QVector<Scene> setupPageScenes(MainWindow* window)
                     {QStringLiteral("to"), QJsonArray{d->width(), d->height()}}};
             }
         }});
+    }
+    // DSP > CW where a key switches 144H's output pins.
+    if (leafByStem.contains(QStringLiteral("cw"))) {
+        const SetupLeaf leaf = leafByStem.value(QStringLiteral("cw"));
+        const QString name = QStringLiteral("dialog-setup-cw--transverter-pins");
+        const QString title = where(leaf, {});
+        scenes.append({name, QStringLiteral("2v"), true, [name, leaf, title](SceneContext& ctx) {
+            const PosedTransverters set(ctx.model, true);
+            ctx.model->enableBandTrackingForTest();
+            const PanPose h = transverterPose(0, 144120000.0, 144);
+            SetupDialog* const d = openSetupPageScene(ctx, leaf.index);
+            if (d == nullptr) {
+                return;
+            }
+            // After the dialog, whose opening puts the slices back.
+            putOnTransverter(ctx, h, 0);
+            if (ctx.failure.isEmpty()) {
+                poseCwOnPins(ctx, h);
+            }
+            if (!ctx.failure.isEmpty()) {
+                return;
+            }
+            if (auto* const note = d->findChild<QLabel*>(QStringLiteral("cwKeyJackNote"))) {
+                scrollIntoView(note);
+            }
+            pump(kFinalSettleMs);
+            clearScrollBarHover(d);
+            ctx.notes.append(QStringLiteral("%1, the transmit slice on 144H in CW").arg(title));
+            captureDialog(ctx, d, name);
+        }});
+    }
+    // Hardware Config with the mockup's transverters: the Transverters tab on
+    // 144H, on 1296 with a radio that cannot receive 2 m, and Antenna Control.
+    if (leafByStem.contains(QStringLiteral("hardware-config"))) {
+        const SetupLeaf leaf = leafByStem.value(QStringLiteral("hardware-config"));
+        struct TransverterScene {
+            QString name;
+            QStringList path;
+            int slot;
+            bool receives2m;
+            bool scrolled;
+            HPSDRHW board{HPSDRHW::Saturn};
+            bool ioBoardFound{false};
+        };
+        const QStringList transverters{QStringLiteral("Transverters")};
+        const QList<TransverterScene> posed{
+            {QStringLiteral("transverters"), transverters, 0, true, false},
+            {QStringLiteral("transverters--scrolled"), transverters, 0, true, true},
+            {QStringLiteral("transverters--receive-only"), transverters, 1, true, false},
+            {QStringLiteral("transverters--no-2m"), transverters, 2, false, false},
+            {QStringLiteral("transverters--hl2"), transverters, 0, true, false, HPSDRHW::HermesLite, true},
+            {QStringLiteral("transverters--hl2-pins"), transverters, 0, true, false, HPSDRHW::HermesLite, true},
+            {QStringLiteral("transverters--hl2-receive-only"), transverters, 1, true, false,
+             HPSDRHW::HermesLite, true},
+            {QStringLiteral("transverters--hl2-no-io-board"), transverters, 0, true, false,
+             HPSDRHW::HermesLite, false},
+            {QStringLiteral("antenna-control"), {QStringLiteral("Antenna / ALEX")}, 0, true, false},
+            {QStringLiteral("oc-transverters"),
+             {QStringLiteral("OC Outputs"), QStringLiteral("Transverters")}, 0, true, false},
+            {QStringLiteral("oc-transverters--hl2"),
+             {QStringLiteral("Hermes Lite Control"), QStringLiteral("Transverters")}, 0, true, false,
+             HPSDRHW::HermesLite, true},
+            {QStringLiteral("oc-hf-with-transverters"), {QStringLiteral("OC Outputs")}, 0, true, false},
+        };
+        for (const TransverterScene& spec : posed) {
+            const QString name = QStringLiteral("dialog-setup-") + spec.name;
+            const QString title = where(leaf, spec.path);
+            scenes.append({name, QStringLiteral("2v"), true, [name, leaf, spec, title](SceneContext& ctx) {
+                const PosedTransverters set(ctx.model, spec.receives2m, spec.board, spec.ioBoardFound);
+                SetupDialog* d = openSetupTabScene(ctx, leaf.index, leaf.label, spec.path, spec.board);
+                if (d == nullptr) {
+                    return;
+                }
+                set.posePins();
+                if (auto* const tab = d->findChild<TransvertersTab*>()) {
+                    tab->selectSlot(spec.slot);
+                }
+                pump(kFinalSettleMs);
+                if (spec.name == QLatin1String("transverters--hl2-pins")
+                    || spec.name == QLatin1String("transverters--hl2-receive-only")) {
+                    // The warning is below the fold.
+                    if (auto* const tab = d->findChild<TransvertersTab*>()) {
+                        scrollIntoView(tab->findChild<QLabel*>(QStringLiteral("transverterKeyWarning")));
+                        pump(kFinalSettleMs);
+                        clearScrollBarHover(d);
+                    }
+                }
+                ctx.notes.append(QStringLiteral("%1 (registry index %2), three transverters posed: 144H, 144V "
+                                                "(receive only), 1296; the radio %3 receive 2 m")
+                                     .arg(title).arg(leaf.index)
+                                     .arg(spec.receives2m ? QStringLiteral("can") : QStringLiteral("cannot")));
+                if (spec.scrolled) {
+                    captureSetupScrollSteps(ctx, d, name, title);
+                } else {
+                    captureDialog(ctx, d, name);
+                }
+            }});
+        }
     }
     // Each knob device's drawing and rows, then one with a plain fix to read.
     if (leafByStem.contains(QStringLiteral("knobs"))) {

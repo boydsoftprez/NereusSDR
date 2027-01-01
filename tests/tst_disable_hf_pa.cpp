@@ -24,6 +24,10 @@
 // Thetis hides and unchecks the box on the Hermes and the Atlas kit
 // (setup.cs:6321-6327 [v2.10.3.15]); NereusSDR shows it disabled with the
 // reason and keeps the PA on there.
+//
+// Modification history (NereusSDR):
+//   2026-12-22: Transverters, the box and a transverter's PA off. J.J.
+//               Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -193,6 +197,28 @@ private slots:
         QVERIFY(p2Alex1(conn) & kTrxStatus);
         conn.setTrxRelay(false);
         conn.setMox(false);
+    }
+
+    // ── On a transverter that uses the PA, the box still switches it off ──
+    void transverter_eitherOneSwitchesThePaOff()
+    {
+        ConnectedP1 p1;
+        p1.setBoardForTest(HPSDRHW::Angelia);
+        p1.setTrxRelay(true);
+        ConnectedP2 p2;
+        p2.setBoardForTest(HPSDRHW::Saturn);
+        for (const bool box : {false, true}) {
+            for (const bool paOff : {false, true}) {
+                p1.setPaDisabled(box);
+                p2.setPaDisabled(box);
+                p1.setTransverterTx({true, true, paOff});
+                p2.setTransverterTx({true, true, paOff});
+                QCOMPARE(p1Bit7(p1), box || paOff);
+                QCOMPARE(p2Byte58(p2), quint8(box || paOff ? 0 : 1));
+                // The setting reads back as the operator left it.
+                QCOMPARE(p1.paDisabled(), box);
+            }
+        }
     }
 
     // ── The SWR protection lets a high SWR pass with the HF PA off ───────

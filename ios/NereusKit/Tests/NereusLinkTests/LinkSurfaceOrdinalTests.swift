@@ -8,6 +8,7 @@
 //   one place. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-10-27: CW transmit final fix wave F2: cwQskUnavailableReason pinned
 //   after the CW settings. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23: Transverters (VHF0-VHF13): the phone declares them. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 // 2026-10-31: Pin the additive NNR warning capability and read-only slice property.
 //   J.J. Boyd (KG4VCF), AI-assisted via Codex.
@@ -51,6 +52,9 @@
 //   J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-12-22: Station logbook: logbookVersion at 127, after manualRadioModel;
 //   coreBuildInfo at 128. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-22: Transverters: transvertersVersion at 127, before coreBuildInfo at 128, and
+//   the slice's two properties at 168 and 169, so nothing the phone reads moved.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Foundation
 import LinkTestSupport
@@ -68,7 +72,7 @@ import Testing
 
     @Test func newestCapabilitiesSitWhereTheSurfacePinsThem() throws {
         let capabilities = try #require(try Self.surface()["capabilities"] as? [[String: Any]])
-        #expect(capabilities.count == 140)
+        #expect(capabilities.count == 141)
         #expect(capabilities[69]["value"] == nil, "The loopback capture cannot advertise a live TX watch value")
         // The merged b44d638 surface inserts diversityControlVersion after
         // diversityPatternVersion. Capture b20ad1186 also includes the existing
@@ -161,7 +165,8 @@ import Testing
             (137, "logbookVersion", "i64"),
             // The HamDV map (feature `hamdv` 1) after the logbook; the build info moves to 139.
             (138, "stationHamdvVersion", "i64"),
-            (139, "coreBuildInfo", "utf8"),
+            (139, "transvertersVersion", "i64"),
+            (140, "coreBuildInfo", "utf8"),
         ]
         // Core trunk b26112687: sliceAccessVersion reads 3 (the Core's own
         // slice can be taken); nothing moved.
@@ -185,7 +190,7 @@ import Testing
             #expect((capabilities[index]["value"] as? NSNumber)?.intValue == 1)
         }
         #expect((capabilities[137]["value"] as? NSNumber)?.intValue == 2)
-        #expect(Set(capabilities.compactMap { $0["name"] as? String }).count == 140)
+        #expect(Set(capabilities.compactMap { $0["name"] as? String }).count == 141)
         for entry in expected {
             try #require(capabilities.count > entry.index)
             #expect(capabilities[entry.index]["name"] as? String == entry.name, "\(entry.name)")
@@ -473,6 +478,8 @@ import Testing
             ("anfGain", 170, "f64", "bidirectional"),
             ("anfLeakage", 171, "f64", "bidirectional"),
             ("anfPosition", 172, "enum", "bidirectional"),
+            ("transverterSlot", 179, "i64", "outbound"),
+            ("receiveConflictJson", 180, "utf8", "outbound"),
         ]
         for (name, ordinal, kind, direction) in expected {
             let entry = try #require(properties.first { $0["name"] as? String == name }, "\(name)")
@@ -503,8 +510,8 @@ import Testing
             #expect(entry["direction"] as? String == "outbound", "\(name)")
         }
         let ordinals = properties.compactMap { ($0["ordinal"] as? NSNumber)?.intValue }
-        #expect(properties.count == 179)
-        #expect(ordinals.sorted() == Array(0...178))
+        #expect(properties.count == 181)
+        #expect(ordinals.sorted() == Array(0...180))
     }
 
     /// The CFC profile the band editor reads (`cfcProfile` 1): the Core's

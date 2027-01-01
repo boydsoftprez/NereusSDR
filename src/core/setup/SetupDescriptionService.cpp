@@ -20,6 +20,8 @@
 // AI-assisted via OpenAI Codex.
 // 2026-10-24: General version 30, the Filters page's Limit filter edges to
 // sidebands row. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-22: Transverters (VHF0-VHF13): the antenna rows stay the 15 a phone
+// reads. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 #include "core/setup/SetupDescriptionService.h"
 #include "core/session/SessionCommandDispatcher.h"
 #include "core/session/MirrorSchema.h"
@@ -670,8 +672,11 @@ QJsonObject expectedAntennaRowsTable(bool tx, HPSDRModel model)
     }
     QJsonArray rows;
     // One row per entry of the antenna lists, in their order: 160m .. XVTR,
-    // then 2 m (R-IOS-26). A row carries its band's number (2 m is 27).
-    for (int slot = 0; slot < AlexAntennaFacade::kBandCount; ++slot) {
+    // then 2 m (R-IOS-26). A row carries its band's number (2 m is 27). The
+    // phone matches a row to its list entry by position and refuses a table
+    // with other rows, so XVTR stays here and the transverters' bands,
+    // after 2 m, are left out.
+    for (int slot = 0; slot < kFirstTransverterStateSlot; ++slot) {
         const int band = static_cast<int>(bandFromPerBandStateSlot(slot));
         const QString label = bandLabel(static_cast<Band>(band));
         QJsonArray cells;

@@ -73,6 +73,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): setTuningCheck. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-10-28 - A digit's wheel takes one step per mouse notch, or per
 //                 about 15 px of trackpad travel. J.J. Boyd (KG4VCF),
 //                 AI-assisted via xAI Grok.
@@ -93,6 +95,7 @@
 
 #include "gui/WheelStepAccumulator.h"
 
+#include <functional>
 #include <QColor>
 #include <QList>
 #include <QWidget>
@@ -187,7 +190,13 @@ public:
     // KLEMMT NICHT: der Aufrufer entscheidet, was ausserhalb des
     // Bereichs geschieht. Ein Parser, der klemmt, kann nicht mehr
     // sagen, ob die Eingabe unsinnig oder nur ausserhalb war.
-    static double parseUserFrequency(const QString& raw);
+    //
+    // `admits` says whether a frequency above 61.44 MHz can be tuned (a
+    // transverter covers it), for a plain number in MHz.
+    static double parseUserFrequency(const QString& raw,
+                                     const std::function<bool(double)>& admits = {});
+    /// The `admits` of the shown slice, for typed frequencies.
+    void setTuningCheck(std::function<bool(double)> admits) { m_admits = std::move(admits); }
 
     /// Die Ziffernzeile als Text, aus den echten Schildern in
     /// Layoutfolge gelesen. Fuer den Test, der die GRUPPIERUNG
@@ -250,6 +259,7 @@ private:
     QList<double>   m_decades;     ///< Hz je Ziffer, gleiche Reihenfolge
     QStackedWidget* m_stack{nullptr};
     QLineEdit*      m_edit{nullptr};
+    std::function<bool(double)> m_admits;
     QLabel*         m_vfoRow{nullptr};
     /// Reserviert im eigenen Layout (root) den Platz fuer Streifen/
     /// Bogen -- Groesse haengt von m_form ab, siehe setForm() und

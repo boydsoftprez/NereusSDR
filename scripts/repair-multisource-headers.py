@@ -268,23 +268,6 @@ FILE_MAP = {
         ],
         True,
     ),
-    # xvtr.cs (FlexRadio + Wigley 2010-2013 + Samphire dual-license)
-    "src/gui/setup/hardware/XvtrTab.cpp": (
-        [
-            "//   Copyright (C) 2004-2009  FlexRadio Systems",
-            "//   Copyright (C) 2010-2013  Doug Wigley (W5WC)",
-            "//   Copyright (C) 2019-2026  Richard Samphire (MW0LGE) — heavily modified",
-        ],
-        True,
-    ),
-    "src/gui/setup/hardware/XvtrTab.h": (
-        [
-            "//   Copyright (C) 2004-2009  FlexRadio Systems",
-            "//   Copyright (C) 2010-2013  Doug Wigley (W5WC)",
-            "//   Copyright (C) 2019-2026  Richard Samphire (MW0LGE) — heavily modified",
-        ],
-        True,
-    ),
     # display.cs (Flex/Wigley/VK6APH) + console.cs (Flex/Wigley)
     "src/gui/SpectrumWidget.cpp": (
         [

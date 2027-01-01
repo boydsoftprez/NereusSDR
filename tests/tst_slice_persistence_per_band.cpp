@@ -31,6 +31,11 @@
 //   Call migrateLegacyKeys() again — must be a no-op (no crash, no
 //   duplication, old keys absent).
 
+//
+// Modification history (NereusSDR):
+//   2026-12-22: a receive antenna pick changes only its own slice. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
+
 #include <QtTest/QtTest>
 #include <QTemporaryDir>
 
@@ -84,7 +89,8 @@ private:
                      QStringLiteral("AgcDecay"),     QStringLiteral("FilterLow"),
                      QStringLiteral("FilterHigh"),   QStringLiteral("DspMode"),
                      QStringLiteral("AgcMode"),      QStringLiteral("StepHz"),
-                     QStringLiteral("Frequency"),   QStringLiteral("NbMode") }) {
+                     QStringLiteral("Frequency"),   QStringLiteral("NbMode"),
+                     QStringLiteral("RxJack") }) {
                 s.remove(bp + field);
             }
         }
@@ -120,6 +126,30 @@ private slots:
 
     void cleanup() {
         resetSingleton();
+    }
+
+    // Transverter plan Task 2: a picked receive jack is remembered for the
+    // band it was picked on, and saving the slice on another band, or saving
+    // a slice nobody picked for, adds none.
+    void aPickedReceiveJackIsRememberedForItsBandOnly() {
+        auto& s = AppSettings::instance();
+        const QString on20 = QStringLiteral("Slice0/Band20m/RxJack");
+        const QString on40 = QStringLiteral("Slice0/Band40m/RxJack");
+        SliceModel writer;
+        writer.setSliceIndex(0);
+        writer.saveToSettings(Band::Band20m);
+        QVERIFY(!s.contains(on20));
+
+        writer.setRxAntenna(QStringLiteral("ANT2"));
+        writer.saveToSettings(Band::Band20m);
+        writer.saveToSettings(Band::Band40m);
+        QCOMPARE(s.value(on20).toString(), QStringLiteral("Ant2"));
+        QVERIFY(!s.contains(on40));
+
+        SliceModel reader;
+        reader.setSliceIndex(0);
+        QCOMPARE(reader.rxJackForBand(Band::Band20m), RxJack::Ant2);
+        QCOMPARE(reader.rxJackForBand(Band::Band40m), RxJack::Ant1);
     }
 
     // ── Test 1: round-trip all keys on one band ───────────────────────────────

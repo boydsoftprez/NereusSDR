@@ -12,6 +12,10 @@
 //
 // The 2 m band is written as static_cast<Band>(27): the number is the
 // contract.
+//
+// 2026-12-22: Transverters (VHF0-VHF13): no 2 m value lands on a
+// transverter band.
+// J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 #include <QtTest/QtTest>
 
@@ -114,6 +118,8 @@ private slots:
         QCOMPARE(t.powerForBand(Band::GEN), 20);
         QCOMPARE(t.tunePowerForBand(k2m), 23);
         QCOMPARE(t.tunePowerForBand(Band::GEN), 11);
+        QCOMPARE(t.powerForBand(Band::VHF0), 50);
+        QCOMPARE(t.tunePowerForBand(Band::VHF0), 50);
     }
 
     void step_attenuator_round_trip()
@@ -157,6 +163,8 @@ private slots:
         QCOMPARE(a.txAnt(k2m), 2);
         QCOMPARE(a.rxAnt(Band::GEN), 1);
         QCOMPARE(a.txAnt(Band::GEN), 1);
+        QCOMPARE(a.rxAnt(Band::VHF0), 1);
+        QCOMPARE(a.txAnt(Band::VHF0), 1);
     }
 
     void slice_band_memory_round_trip()

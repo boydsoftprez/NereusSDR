@@ -20,6 +20,8 @@
 // Both PTTs own their whole square, so a corner touch never reaches the
 // band under it to tune, and only a touch that lands in the circle
 // (inFace) can key. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23: Transverters (VHF0-VHF13): dim on a receive-only one, where a tap says
+//   why. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 // 2026-11-17: PR 808, JJ's call: sheets and panels over the band end above
 //   PTT (sheetClearance, \.pttClearance), so PTT stays and keys while they
@@ -98,7 +100,7 @@ struct PttButton: View {
                 // Never hidden: with no link it cannot be used; on a Core without
                 // remote transmit a tap says why.
                 .disabled(!linkUp)
-                .opacity(linkUp && transmit.offered ? 1 : 0.4)
+                .opacity(dimmed ? 0.4 : 1)
                 .accessibilityRepresentation {
                     Button("Push to talk, tap to key and tap again to unkey") {
                         transmit.tapPtt()
@@ -106,6 +108,7 @@ struct PttButton: View {
                     .disabled(!linkUp)
                 }
                 .accessibilityValue(spoken)
+                .accessibilityHint(transmit.receiveOnlyReason ?? "")
                 .accessibilityAddTraits(look == .keyed ? .isSelected : [])
                 .accessibilityIdentifier("ptt")
         case .hold:
@@ -116,13 +119,13 @@ struct PttButton: View {
                         holdObserver?(action)
                     }
                 }
-                .opacity(linkUp && transmit.offered ? 1 : 0.4)
+                .opacity(dimmed ? 0.4 : 1)
                 // Leaving the screen ends the press.
                 .onDisappear { transmit.releaseHeldPtt() }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Push to talk, press and hold to talk")
                 .accessibilityValue(spoken)
-                .accessibilityHint(linkUp ? Self.holdHint : "")
+                .accessibilityHint(linkUp ? transmit.receiveOnlyReason ?? Self.holdHint : "")
                 .accessibilityAddTraits(look == .keyed ? [.isButton, .isSelected] : .isButton)
                 .accessibilityRespondsToUserInteraction(linkUp)
                 // VoiceOver cannot rest a finger: its activate keys, and the next unkeys.
@@ -178,6 +181,13 @@ struct PttButton: View {
         } else {
             transmit.holdPtt()
         }
+    }
+
+    /// Drawn dim: there is no link, this Core takes no transmit from a
+    /// phone, or the transmit slice is on a receive-only transverter. A tap
+    /// on the last two says why; a key that is on is never dim.
+    private var dimmed: Bool {
+        !linkUp || !transmit.offered || (transmit.receiveOnlyReason != nil && !transmit.ptt.transmitting)
     }
 
     private var diameter: CGFloat {

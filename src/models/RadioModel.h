@@ -80,6 +80,95 @@
 //   2026-12-24 - txChannelChanged: each TX channel a connect builds, and its
 //                removal on disconnect. J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
+//   2026-12-23 - Transverters (VHF0-VHF13): a tuner cycle whose own
+//                key moves transmit onto a transverter (m_tgxlCycleKeying).
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-23 - Transverters (VHF0-VHF13): tunerTransverterReason,
+//                receiveInputHeldReason, receiveInputLabel and
+//                widebandAdcRateForSlice. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
+//   2026-12-23 - Transverters (VHF0-VHF13): transverterSeed,
+//                diversityJackRefusal and dropDiversityOnRx2Jack. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-23: Transverters (VHF0-VHF13): CW where the output pins switch
+//               (cwPinsSwitch, syncCwPinKeying). J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
+//   2026-12-22: every band: a change on the air that passes a band edge ends
+//               the key first (holdTransmitInsideRange). J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): transverterFacade; a remote window
+//               has the Core's transverters, and locks transmit for a receive
+//               only one. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22: transmitDriveWaits: a band changed to on the air or during
+//               the release is not keyed on the old band's drive. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): the Hermes Lite 2 I/O board's
+//               Alt RX input, for a transverter. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): the band outputs for receive and
+//               transmit are computed here and sent to the connection
+//               (bandOutputsNow, pushBandOutputs). J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
+//   2026-12-22 - bandPlanCheckForTxSlice takes onAir: a key already on is
+//                 checked against the transverter's range alone. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): a slice on a transverter that
+//                 leaves its range on the air stops transmitting first
+//                 (holdTransmitInsideRange). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): a slice on a transverter
+//                 transmits inside its range. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): what the transmit slice's
+//                 transverter needs from the radio is sent before anything
+//                 else of a band change and before each key, the radio's
+//                 keyer waits for it, and transmitRefusalReason for one that
+//                 is receive only. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Claude Code.
+//   2026-12-22 - The receive antenna stays with a listening device over the
+//                 transmit slice: transmitSliceHeldOut, devicesListeningOn.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): transverterGainOffsetDb in the
+//                 receive offset, effectiveJack, and the XVTR input only on a
+//                 transverter. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//                 Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): ifHzForSlice and its inverse,
+//                 streamCentreHz as heard on the air, the transverter in the
+//                 input keys, slices leaving a transverter that is off or
+//                 gone. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): resetTransverterBand, a
+//                 removed one leaves nothing in its slot. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): transverterTable, the radio's
+//                transverters. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//                Code.
+//   2026-12-22 - removeSlice names the device that caused it;
+//                m_slicesOnKeptRxAntenna; setListeningDeviceName. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - followKeyedTransmitSlice. J.J. Boyd (KG4VCF), AI-assisted
+//                via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): applyReceiveRoutingAfter,
+//                heardRxJack and slicesLosingRelaysTo. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
+//   2026-12-22 - followTxAntennaRow: an Antenna Control transmit edit reaches
+//                every slice on the band. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): PA edits and paOnAirBandIndex
+//                go by PA profile row. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): p1AdcWordOverride. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): applyReceiveRouting, which slice
+//                the receive antenna relays serve. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): a slice's receive antenna pick
+//                is that slice's alone; Antenna Control is each band's
+//                default (resetSliceJacksForBand). J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): slices share a receiver only on
+//                the same receive jack (inputKeyForSlice); a jack change
+//                places the slice again. J.J. Boyd (KG4VCF), AI-assisted
+//                via Claude Code.
 //   2026-12-17 - Bound RADE mic capture and drain to one PTT interval.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Expose the active response tap count to the mini graph.
@@ -1133,6 +1222,7 @@
 #include "core/TxInterlockPolicy.h"
 #include "core/TxChannel.h"  // TxChannel::RfHold (setRemoteRfHold)
 #include "core/TuneMemoryStore.h"
+#include "models/BandDefaults.h"
 #include "models/RotorCommandSink.h"
 #include "models/TunerModel.h"
 #include "models/ReceiverDspLoadSampler.h"
@@ -1147,6 +1237,7 @@
 #include "PanadapterModel.h"
 #include "MeterModel.h"
 #include "TransmitModel.h"
+#include "TransverterTable.h"
 #include "core/Hl2OptionsModel.h"
 #include "core/OcMatrix.h"
 #include "core/AnvelinaDxOutputs.h"
@@ -1161,12 +1252,15 @@
 #include "core/CalibrationController.h"
 #include "core/RadioDiscovery.h"
 #include "core/RadioConnection.h"
+#include "core/SharedInputLowPass.h"
 #include "core/codec/CwWireState.h"   // CW transmit: the pushed wire state
 #include "core/HardwareProfile.h"
 #include "core/codec/CodecContext.h"  // SliceConfig (Phase 3F Sub-Epic B Task 16)
 #include "core/DdcAssignment.h"       // DdcAssignment (Phase 3F Sub-Epic B Task 16)
 #include "core/StationNetwork.h"  // StationBind (R-R3-22 station listeners)
 #include "core/StationAccessoryAdmission.h"
+#include "core/RxJack.h"
+#include "models/FirstReceiverArbiter.h"
 #include "core/SkuUiProfile.h"  // issue #257 — setLastBandForTest passes the SKU into refreshAntennasFromAlex
 #include "core/safety/PulsedTuneSampleGate.h"
 #include "core/safety/SwrProtectionController.h"
@@ -1205,6 +1299,7 @@ class QTimer;   // Core speaker's delay readout (native audio plan Task 21)
 #include "core/session/RemoteMicSource.h"
 #include <atomic>     // AM Mod Monitor flags
 #include <chrono>     // the PTT levels' clock
+#include <chrono>
 #include <array>      // std::array (HL2 temp averaging ring)
 #include <functional> // R-R3-21 DSP > Options apply observer (test seam)
 #include <vector>
@@ -1290,6 +1385,7 @@ class PsccPump;
 // MicProfileManager); the active profile is passed by reference to
 // TransmitModel::setPowerUsingTargetDbm at every drive-slider /
 // TUNE / two-tone callsite.
+class PaProfile;
 class PaProfileManager;
 // 3M-1c TX pump architecture redesign — TxWorkerThread.
 class TxWorkerThread;
@@ -1357,6 +1453,7 @@ class StationRotorController;
 namespace RotorLink { class RotorModel; }
 class RoundtableState;
 class BandStackFacade;
+class TransverterFacade;
 class RoundtableModel;
 class StationTciController;
 class StationTciModel;
@@ -2232,6 +2329,9 @@ public:
     /// Configured Thetis/local RF geometry, not a measured P2 sample rate.
     /// An unsupported/offline source or invalid rate has no offer.
     std::optional<double> widebandAdcRateHz(int adc) const;
+    /// The same for a slice's ADC. Empty on a transverter: the ADC's own
+    /// spectrum is not at its frequencies.
+    std::optional<double> widebandAdcRateForSlice(int sliceId) const;
     /// Owner-thread snapshots. Retired capture/configuration tokens are
     /// checked on reads as well as publication, including before queued
     /// retirement notifications have reached this model.
@@ -2285,6 +2385,86 @@ public:
     // bank 17).
     const AnvelinaDxOutputs& anvelinaDxOutputs() const { return m_anvelinaDxOutputs; }
     AnvelinaDxOutputs&       anvelinaDxOutputsMutable() { return m_anvelinaDxOutputs; }
+
+    // The radio's transverters, loaded per MAC at connect time and saved with
+    // the other settings after an edit. Empty while Transverters is on the
+    // unbuilt list. In a remote window the Core's, as transverterFacade()
+    // last heard them; nothing is loaded or saved there.
+    const TransverterTable& transverterTable() const { return m_transverterTable; }
+    TransverterTable&       transverterTable()       { return m_transverterTable; }
+    /// The `transverters` object: Setup reads and changes the table through
+    /// it, here and in a remote window.
+    TransverterFacade* transverterFacade() const { return m_transverterFacade; }
+    // The connect path's load, checked against the board connected to.
+    void loadTransverterTable(const QString& mac);
+
+    // A slice's frequency is the one on the air. The radio tunes the IF: the
+    // same frequency brought down by the slice's transverter, or unchanged
+    // on none. The stream allocator and the connection hold the IF; every
+    // public frequency and center of a stream is the one on the air.
+    double ifHzForSlice(const SliceModel& slice, double skyHz) const;
+    double skyHzForSlice(const SliceModel& slice, double ifHz) const;
+    /// The band `slice` would be on at `frequencyHz`, and what the radio
+    /// would tune for it. `named` as in SliceModel::bandAfterTuning.
+    Band bandAfterTuning(const SliceModel& slice, double frequencyHz,
+                         std::optional<Band> named = std::nullopt) const;
+    double ifHzAfterTuning(const SliceModel& slice, double frequencyHz,
+                           std::optional<Band> named = std::nullopt) const;
+    /// The Antenna Control row a band is received and transmitted on: a
+    /// transverter's is its IF band's, any other's its own.
+    Band antennaBand(Band band) const;
+    /// Where a slice saved at `frequencyHz` on `transverterSlot` (-1: none)
+    /// comes back: on it, or on `ifFrequencyHz` when it no longer covers it.
+    struct SavedTuning {
+        double frequencyHz{0.0};
+        std::optional<Band> band;
+    };
+    SavedTuning savedTuning(double frequencyHz, int transverterSlot,
+                            double ifFrequencyHz) const;
+    /// The ifFrequencyHz a saved slice needs, 0 on no transverter.
+    double savedIfHz(const SliceModel& slice) const;
+    /// The transverter a receiver hears through, or -1.
+    int streamTransverterSlot(int stream) const;
+    /// What the radio tunes for `skyHz` on this receiver.
+    double streamIfHz(int stream, double skyHz) const;
+    /// Where a transverter's band opens the first time: the middle of its
+    /// range, in USB. Not valid when it is not set up.
+    BandSeed transverterSeed(Band band) const;
+    /// Why the slice on the air may not go to `band`, or empty: it moves
+    /// onto a transverter only while not transmitting, the release of a key
+    /// included.
+    QString transverterRefusalWhileKeyed(const SliceModel& slice, Band band) const;
+    /// "144V is receive only": the transmit slice is on a transverter set to
+    /// Receive only. Nothing transmits and the transmit controls are locked
+    /// with these words; nullopt otherwise. In a remote window the transmit
+    /// slice is the one the Core marks, or else the active one.
+    std::optional<QString> transmitRefusalReason() const;
+    /// Why the Tuner Genius does not tune, or empty: the transmit slice, as
+    /// transmitRefusalReason finds it, is on a transverter. The tuner is
+    /// between the radio and an HF antenna, whichever way the transverter
+    /// transmits.
+    QString tunerTransverterReason() const;
+    /// The transmit slice moved to, from or between transverters and the
+    /// radio has not yet been sent all of it. The radio's own keyer stays
+    /// off meanwhile (CwKeyerGate).
+    bool transmitRoutePending() const { return m_transmitRoutePending; }
+    /// Between the end of one key and receive: the drive is still that key's
+    /// band's, and the transmit slice is on another ordinary band.
+    bool transmitDriveWaits() const;
+    /// True while the transmit slice is on a transverter whose OC pins a CW
+    /// key would change. The app switches the pins ahead of its own key; a
+    /// key in the radio's jack sends before the app knows, so the radio's
+    /// keyer stays off in receive (JJ's decision, 2026-12-22).
+    bool transmitPinsSwitchOnCwKey() const;
+    /// The same, as it holds for the key now on: true from its first step to
+    /// its last (MoxController's CwKeyerStep), and unchanged by a pin edit
+    /// that waits for the unkey.
+    bool cwPinsSwitch() const;
+    /// What drives TUNE on the band the radio transmits on.
+    DrivePowerSource tuneDrivePowerSourceInUse() const
+    {
+        return m_transmitModel.tuneDrivePowerSourceForBand(driveTxBand());
+    }
 
     // HL2 I/O board model — single instance; non-null on any HL2 connection.
     // Pushed into P1RadioConnection::setIoBoard() at connect time so the
@@ -2387,9 +2567,6 @@ public:
     // switchRadio) is the operator's and counts as their disconnect: it
     // restarts the window or the Core run, so a new radio starts unlocked.
     bool isRadioLinkDown() const { return m_radioLinkDown; }
-    /// Between the end of one key and receive: the drive is still that key's
-    /// band's, and the transmit slice is on another band.
-    bool transmitDriveWaits() const;
     /// A change on the air passed a band edge and ended the key: the
     /// frequency, filter, mode and relays wait for receive.
     bool transmitHeldForUnkey() const { return m_transmitHeldForUnkey && isTransmitting(); }
@@ -2524,6 +2701,73 @@ public:
     // (AntennaAlexAntennaControlTab — Phase 3P-F Task 3).
     const AlexController& alexController()        const { return m_alexController; }
     AlexController&       alexControllerMutable()       { return m_alexController; }
+
+    /// The receive jacks a slice can be put on: those the connected radio
+    /// has and this connection can switch to. ANT1 to ANT3 with no radio
+    /// known yet.
+    QList<RxJack> sliceRxJacks() const;
+    /// Whether a jack picked for slice `sliceId` may be written to the
+    /// settings now.
+    bool mayStoreRxJack(int sliceId) const
+    {
+        return m_role == Role::Local && !sliceKeysAreHeld(sliceId);
+    }
+    /// The receive input a slice is on, for the stream allocator: slices
+    /// share a receiver only when their keys are equal.
+    /// adc * 10000 + relayJack * 100 + transverterSlot + 1, where relayJack is
+    /// int(RxJack) + 1 for a jack that goes through the Alex relays and 0 for
+    /// the RX2 jack. adc and relayJack are 0 on a radio with no Alex, which
+    /// has one receive input. The slot is -1 on no transverter.
+    int inputKeyForSlice(const SliceModel& slice) const;
+    int inputKeyForJack(RxJack jack) const;
+    /// The jack `slice` really receives on: its transverter's input, or for
+    /// SameAsIfBand the jack of the IF band's Antenna Control row. XVTR IN
+    /// only on a transverter.
+    RxJack effectiveJack(const SliceModel& slice) const;
+    /// Why `slice`'s receive input cannot be picked outside Setup: it is on a
+    /// transverter, whose input is chosen there. Empty off one.
+    QString receiveInputHeldReason(const SliceModel& slice) const;
+    /// The receive input to show for `slice`: on a transverter the jack it
+    /// really receives on, else its own pick.
+    QString receiveInputLabel(const SliceModel& slice) const;
+    /// The jack `band`'s Antenna Control row gives a slice on `band`.
+    RxJack bandRxJack(Band band) const;
+    /// `jack` as a slice on `band` can have it: XVTR IN on a band with no
+    /// transverter is the band's ANT, which is what the relays connect, and
+    /// Alt RX (Hermes Lite 2) is offered only as a transverter's input.
+    RxJack rxJackOnBand(RxJack jack, Band band) const;
+    /// The key of a slice at `frequencyHz` on `jack`. With "Use TX antenna for
+    /// RX" that is the antenna the band transmits on, whichever ANT it names.
+    /// `named` is its band when the frequency alone does not say (a slice on
+    /// a transverter).
+    int inputKeyForJackAt(RxJack jack, double frequencyHz,
+                          std::optional<Band> named = std::nullopt) const;
+    /// The key the slice will have once tuned to `frequencyHz`, on the jack
+    /// band tracking gives it there.
+    int inputKeyForSliceAt(const SliceModel& slice, double frequencyHz,
+                           std::optional<Band> named = std::nullopt) const;
+    /// The key of a slice at `frequencyHz` on its band's default jack.
+    int defaultInputKeyAt(double frequencyHz, std::optional<Band> named = std::nullopt) const;
+    /// Whether a jack picked for `slice` can be had. It cannot when the slice
+    /// shares its receiver and none is free for the new jack: the operator is
+    /// told why (sliceRetuneRejected) and nothing changes.
+    bool admitRxJackPick(const SliceModel& slice, RxJack jack);
+    /// The other slices that hear their antenna now and would not once `jack`
+    /// is picked for `slice`: the pick takes the relays from them.
+    QList<int> slicesLosingRelaysTo(const SliceModel& slice, RxJack jack) const;
+    /// Decide which slice the receive antenna relays serve, send their
+    /// routing, and tell each slice whether it hears its own jack. Runs on
+    /// every change that can move them. While the radio transmits nothing is
+    /// sent: the return to receive runs it again.
+    void applyReceiveRouting();
+    /// Everything remembered for a transverter's band goes back to what a new
+    /// radio starts with, for a removed transverter: the next one in its slot
+    /// inherits nothing. Its band stack is emptied too. A slice still on
+    /// the band would store its settings there again: move it first.
+    void resetTransverterBand(int slot);
+    /// Antenna Control's receive cell for `band` changed: every slice
+    /// forgets the jack it was given on that band and takes the new default.
+    void resetSliceJacksForBand(Band band);
 
     // Reads local hardware policy in direct mode, Core telemetry in remote mode.
     const AlexController::AlexAdcState& filterChainState(int chain) const;
@@ -3291,7 +3535,11 @@ public:
     /// when the station's object.destroy arrives at
     /// removeSliceWithStationId(). The session's own inbound path must
     /// call that one, never this.
-    void removeSlice(int sliceId);
+    ///
+    /// `causedBy` (Local): the device whose change closes a slice that is
+    /// not its own. Its own listening then does not hold the receive antenna
+    /// (ruling 5.11a); empty, that is the slice's device.
+    void removeSlice(int sliceId, const QByteArray& causedBy = {});
 
     /// Slice control plan Task 7 (Local role): closes the slice only when
     /// SliceOwnership reports it unclaimed (no controller, nobody
@@ -3346,6 +3594,18 @@ public:
     /// otherDeviceHoldsRefusal() and a device's read empty.
     using CwxHolderRefusalFn = std::function<QString(const QByteArray& device)>;
     void setCwxHolderRefusal(CwxHolderRefusalFn probe) { m_cwxHolderRefusal = std::move(probe); }
+    /// What a sentence calls a device listening on the kept receive antenna
+    /// (ReceiveConflict::listenerNames). The Core's session server installs
+    /// it; unset, nobody is named.
+    using ListeningDeviceNameFn = std::function<QString(const QByteArray& device)>;
+    void setListeningDeviceName(ListeningDeviceNameFn name)
+    {
+        m_listeningDeviceName = std::move(name);
+    }
+    /// The devices or their names changed: a blocked slice's conflict names
+    /// the ones the antenna is kept for, and with none left the transmit
+    /// slice gets its antenna.
+    void refreshKeptAntennaListeners();
     QString cwxHolderRefusal(const QByteArray& device) const;
     /// CW transmit (R-CW-04, R-CW-36): the serial key reader on
     /// TransmitModel::cwSerialPort, reading while a connection is up and
@@ -3377,10 +3637,13 @@ public:
     void setCwxAppletShown(bool shown) { if (m_cwxAppletSetShown) { m_cwxAppletSetShown(shown); } }
     /// CW transmit: the band-plan half of the MOX pre-check for the
     /// transmit slice's carrier (region, extended, US 60 m, prevent TX on
-    /// a different band and the band edges), shared by the MOX pre-check
+    /// a different band and the band edges, or its transverter's receive-only
+    /// setting and range), shared by the MOX pre-check
     /// and the CW keyer gate. `ignoreFilter` is Thetis's bIgnoreFilter.
     /// `onAir` asks for a key already on: the band edges alone, and never the
     /// check for transmit on a different band.
+    /// `onAir` asks for a key already on: on a transverter its range alone,
+    /// elsewhere the band edges alone, and never the check for transmit on a different band.
     safety::BandPlanGuard::MoxCheckResult bandPlanCheckForTxSlice(bool ignoreFilter,
                                                                   bool onAir = false) const;
     /// CW transmit: the keyer's connection wiring (key status in, the wire
@@ -3816,7 +4079,9 @@ public:
     /// rollback in wireSliceSignals uses, or empty when it would not be. Asks
     /// the allocator with the inputs bindSliceToStream gives it and changes
     /// nothing. A slice with no live receiver is never refused here.
-    QString retuneRefusalFor(const SliceModel* slice, double frequencyHz) const;
+    /// `named` is the band a band button or a memory names.
+    QString retuneRefusalFor(const SliceModel* slice, double frequencyHz,
+                             std::optional<Band> named = std::nullopt) const;
 
     /// A slice's held and current per-band memory for `band` goes to settings,
     /// as a band change saves the band it leaves. Writes nothing while
@@ -4248,9 +4513,10 @@ public:
     // True for the four DSP > Options RX buffer size keys
     // (DspOptionsBufferSize{Phone,Fm,Cw,Dig}Rx).
     static bool isRxDspBufferSizeKey(const QString& key);
-    // The PA band the radio transmits on (Thetis _adjustingBand): the
-    // transmit slice's band, else the last band, when it is 160 m..6 m or
-    // XVTR; -1 when that band has no PA values. A remote window whose Core
+    // The PA profile row (PaProfile::rowForBand) of the band the radio
+    // transmits on (Thetis _adjustingBand): the transmit slice's band, else
+    // the last band, when it is 160 m..6 m, XVTR or a transverter's; -1 when
+    // that band has no PA values. A remote window whose Core
     // sends paTransmitBand takes the Core's row.
     int paOnAirBandIndex() const;
     // The paTransmitBand property: paOnAirBandIndex().
@@ -4266,6 +4532,10 @@ public:
     // reset. `band`: the PA row the edit changes. `requesterHoldsTransmit`:
     // the device asking holds transmit.
     QString paOnAirEditRefusal(bool profileAction, int band, bool requesterHoldsTransmit) const;
+    // `rest` is the key after hardware/<mac>/pa/. The active profile as a
+    // write of `value` there would leave it: its own string (whose
+    // transverter rows stay) or its transverter rows. Empty for any other.
+    std::optional<PaProfile> activePaProfileWith(const QString& rest, const QString& value) const;
     // The same rule for a window's raw PA profile keys
     // (hardware/<mac>/pa/profile/...): on the air only a change to the
     // active profile's transmitting band, from the device that holds
@@ -5065,6 +5335,10 @@ public:
     { m_otherDeviceHoldsRefusal = std::move(probe); }
     QString otherDeviceHoldsRefusal() const
     { return m_otherDeviceHoldsRefusal ? m_otherDeviceHoldsRefusal() : QString(); }
+    /// Whether this window's device holds transmit. The Core's own window
+    /// does unless another device does; a remote one only while the Core
+    /// names this device the holder.
+    bool holdsTransmitHere() const;
     void reportTransmitHolderChanged() { emit transmitHolderChanged(); }
     /// The amplifier is changing over: from any operate=0 or operate=1
     /// written to it (PgxlConnection::operateCommanded) until its status
@@ -5339,7 +5613,7 @@ public:
     struct PaProfileRequest {
         PaProfileAction action = PaProfileAction::Select;
         QString name;
-        int band = -1;     // Band 0 (160m) .. 13 (XVTR)
+        int band = -1;     // PA profile row: 0 (160m) .. 13 (XVTR), 14 .. 27 (VHF0 .. VHF13)
         int step = -1;     // drive step 0 (10%) .. 8 (90%)
         double value = 0.0;
         bool on = false;
@@ -5442,8 +5716,9 @@ public:
     // RXCalibrationOffset (console.cs:21022) sums per-radio meter cal +
     // XVTR + 6m offsets.  NereusSDR applies the per-radio meter cal
     // (defaults from rxMeterCalOffsetDefaultFor() and the user override
-    // AppSettings key RX1_MeterCalOffsetDb) and the RX1 6 m LNA gain offset
-    // (rx6mGainOffsetDb); the XVTR offset rides a future transverter epic.
+    // AppSettings key RX1_MeterCalOffsetDb), the RX1 6 m LNA gain offset
+    // (rx6mGainOffsetDb) and the gain of the transverter RX1's slice is on
+    // (transverterGainOffsetDb).
     //
     // Consumed by MeterPoller::pollSMeter and MeterPoller::poll for the
     // SignalPeak / SignalAvg / SIGNAL_MAX_BIN bindings only; matches
@@ -5459,6 +5734,10 @@ public:
     // RXPreampOffset(1) (console.cs:21029-21037 [v2.10.3.15]); the rest is
     // the receive calibration. 0 on a Remote model.
     double rxPreampOffsetDb() const;
+    // Minus the gain of the transverter slice `sliceId` is on, Thetis
+    // RX1XVTRGainOffset and RX2XVTRGainOffset for its receiver; 0 on no
+    // transverter and on a Remote model.
+    double transverterGainOffsetDb(int sliceId) const;
     // The RX1 6 m LNA gain offset's part of rxMeterOffsetDb(), Thetis
     // RX1_6mGainOffset: minus Setup > Calibration's Rx1 6m LNA on 6 m, when
     // the radio has an Alex and the 6 m LNA is in circuit, else 0. 0 on a
@@ -5468,17 +5747,19 @@ public:
     // RXOffset(rx) (console.cs:21080-21083 [v2.10.3.15]) for the receiver
     // whose attenuator that ADC carries. Slice A's ADC (and any ADC while
     // diversity links them, or an ADC not in use) is RX1's:
-    // rxMeterOffsetDb(). The other ADC in use is RX2's: its own attenuator
+    // rxMeterOffsetDb() without a transverter's gain, which belongs to a
+    // slice. The other ADC in use is RX2's: its own attenuator
     // (or, with the step attenuator off, its preamp,
     // rx2_preamp_offset[rx2_preamp_mode]) plus the receive calibration,
     // whose meter cal Thetis starts from the same per-radio value
-    // (console.cs:999). The RX2 XVTR and 6 m LNA terms are not ported, as
-    // RX1's XVTR term is not. 0 on a Remote model.
+    // (console.cs:999). The RX2 6 m LNA term is not ported. 0 on a Remote
+    // model.
     double rxMeterOffsetDbForAdc(int adc) const;
     // The preamp half of rxMeterOffsetDbForAdc (RXPreampOffset(rx)).
     double rxPreampOffsetDbForAdc(int adc) const;
     // The offset for what a slice hears, and for a stream's spectrum: the
-    // ADC it is on (sliceAdcIndex / adcForStream).
+    // ADC it is on (sliceAdcIndex / adcForStream) and the gain of the
+    // transverter it is on.
     double rxMeterOffsetDbForSlice(int sliceId) const;
     double rxMeterOffsetDbForStream(int stream) const;
     // The meter cal term of the receive calibration: Setup's value
@@ -5604,6 +5885,8 @@ public:
     class ZeroBeatService* zeroBeatServiceForTest();
     // Recompute rxMeterOffsetDb() and emit rxMeterOffsetChanged if it moved.
     void refreshRxMeterOffset();
+    // rxMeterOffsetDb() without a transverter's gain.
+    double rx1OffsetWithoutTransverterDb() const;
     // Level Cal: moves a one-value calibration of an earlier build to the
     // connected model's entry. True when a key moved.
     bool foldLegacyLevelCal();
@@ -6151,15 +6434,17 @@ public:
     /// iPhone app Task 75: band tracking (the per-band antenna switch) for
     /// every slice, on a model with no connection; see crossBandForSlice.
     void enableBandTrackingForTest();
+    /// The radio's answer that it has been sent the transverter's switching,
+    /// for a window with no connection (the visual previews).
+    void answerTransmitRouteForTest() { onTransmitRouteSent(m_transmitRouteToken); }
     /// The band whose receive antenna is kept on the relay, if any.
     std::optional<NereusSDR::Band> keptReceiveAntennaBandForTest() const {
-        return m_keptRxAntennaBand;
+        return m_keptRxAntenna ? std::optional(m_keptRxAntenna->band) : std::nullopt;
     }
     void setLastBandForTest(NereusSDR::Band b) {
         const bool cross = (b != m_lastBand);
         m_lastBand = b;
         if (cross) {
-            applyAlexAntennaForBand(b);
             // Mirror the production T10 path so tests catch regressions
             // in the slice-label refresh (see RadioModel.cpp frequencyChanged
             // handler for the canonical version).
@@ -6172,14 +6457,19 @@ public:
                     NereusSDR::skuUiProfileFor(m_hardwareProfile.model);
                 m_activeSlice->refreshAntennasFromAlex(m_alexController, b, &sku);
             }
+            applyReceiveRouting();
         }
     }
     void onConnectedForTest() {
-        applyAlexAntennaForBand(m_lastBand);
+        applyReceiveRouting();
     }
     // Phase 3P-I-b (T6): expose with isTx parameter for composition tests.
     void applyAlexAntennaForBandForTest(NereusSDR::Band band, bool isTx) {
-        applyAlexAntennaForBand(band, isTx);
+        if (isTx) {
+            applyAlexAntennaForBand(band, true);
+        } else {
+            applyReceiveRouting();
+        }
     }
     void setCapsForTest(bool hasAlex) {
         m_testCapsOverride  = true;
@@ -6440,6 +6730,10 @@ public:
     // of BoardCapsTable::all(), including rows no HPSDRModel resolves to).
     void setBoardRowForTest(const BoardCapabilities& caps) {
         m_testWidebandCaps = caps;
+        reconcileWidebandDemand();
+    }
+    void clearBoardRowForTest() {
+        m_testWidebandCaps.reset();
         reconcileWidebandDemand();
     }
 
@@ -7637,6 +7931,12 @@ signals:
     // Task 16: the effective receive-only state or its reason changed
     // (isRxOnly, isRxOnlyForced, rxOnlyReason).
     void rxOnlyChanged(bool on);
+    /// transmitRefusalReason() changed.
+    void transmitRefusalReasonChanged();
+    void tunerTransverterReasonChanged();
+    /// The key is about to be ended for this reason (holdTransmitInsideRange),
+    /// told to the device that holds it.
+    void transmitKeyDropping(const QString& reason);
 
     // TX safety (2026-09-30): isRadioLinkDown changed.
     void radioLinkDownChanged(bool down);
@@ -7969,15 +8269,6 @@ private:
     // The transmit slice's band, else m_lastBand: the band refreshTransmitTuneBand
     // hands the TUNE path and applyTransmitBand.
     Band transmitSliceBand() const;
-    bool transmitDriveIsOldBands() const;
-    // While transmitting: a new frequency, XIT, filter or mode is checked
-    // before any of it is sent. One past a band edge ends the key and is
-    // held back until the unkey.
-    void holdTransmitInsideRange();
-    bool m_transmitHeldForUnkey{false};
-    // The new band's drive now, for a key asked for during a release
-    // (MoxController::setBandDriveSettle).
-    void settleTransmitDrive();
     // Port of Thetis's TXBand setter (console.cs:17511-17545 [v2.10.3.15]):
     // on a transmit band change, saves PWR into the old band's slot and
     // loads the new band's stored power into PWR. `initializing` is the
@@ -8035,45 +8326,50 @@ private:
     // Full port of Thetis HPSDR/Alex.cs:310-413 UpdateAlexAntSelection.
     // Phase 3P-I-b (T6): adds isTx branch, Ext1/Ext2OnTx mapping, xvtrActive
     // gating, and rxOutOverride clamp. MOX coupling and Aries clamp deferred
-    // to Phase 3M-1 (TX bring-up). isTx defaults to false so existing callers
-    // are unaffected.
+    // to Phase 3M-1 (TX bring-up). With isTx false only applyReceiveRouting
+    // calls it.
     //
     // Source: Thetis HPSDR/Alex.cs:310-413 [@501e3f5].
-    void applyAlexAntennaForBand(NereusSDR::Band band, bool isTx = false);
+    void applyAlexAntennaForBand(NereusSDR::Band band, bool isTx);
     // Reconciles the TX-bound slice's stored antenna intent into the
     // per-band Alex state. Called at every authority boundary (slice edit,
     // TX handoff, and immediately before MOX routing).
     void applyTxAntennaFromBoundSlice();
-    /// The band's transmit antenna changed in Antenna Control, or was loaded:
-    /// every slice on the band names it, so none later writes its old one
-    /// back when it is handed transmit. Not for a row the transmit slice
-    /// wrote itself: the other slices' own transmit picks stay theirs.
+    /// Antenna Control's transmit cell for `band` was edited: every slice on
+    /// the band names the new antenna, so none later writes its old one back
+    /// when it is handed transmit. Not for a row the transmit slice wrote
+    /// itself: the other slices' own transmit picks stay theirs.
     void followTxAntennaRow(Band band);
-    /// The keyed transmit slice was tuned to `band`: its transmit antenna
-    /// goes on the relays at once. Nothing for any other slice, or unkeyed.
-    void followKeyedTransmitSlice(const SliceModel* slice, Band band);
-    /// The slice on the lowest receiver among those `wanted` takes (all,
-    /// without one); nullptr for none.
-    SliceModel* firstReceiverSlice(
-        const std::function<bool(const SliceModel*)>& wanted = {}) const;
-    /// After a slice closes: the receive antenna stays while a slice that is
-    /// left is on its band, or on one with the same receive routing, else
-    /// followFirstReceiverAntenna. Every slice on the band in use names the
-    /// antenna in use.
-    void settleReceiveAntennaAfterClose();
-    /// The receive antenna is the one the remaining first receiver's slice
-    /// is on.
-    void followFirstReceiverAntenna();
-    /// Send the receive routing again if the transmit slice's transmit
-    /// antenna is not the one the last receive message carried.
-    void refreshReceiveTxAntenna();
     /// Name the slice's RX and TX antennas from Setup's per-band antenna
     /// table for the band its frequency is in. The table is the only store
-    /// of a band's antennas; a slice keeps no copy of its own.
+    /// of a band's antennas; a slice remembers only a receive jack picked
+    /// for it, which wins over the table.
     void refreshSliceAntennasFromAlex(SliceModel* slice);
+    /// The receive half of that for every slice on `band`.
+    void refreshRxJacksOnBand(Band band);
+    /// An older build's Slice<N>/RxAntenna, one label for the whole slice,
+    /// becomes the jack remembered for the slice's last band, once.
+    void migrateSliceRxAntenna(const SliceModel* slice);
+    /// A new receiver on a used letter takes the jack of the slice it copies,
+    /// not the one the letter had.
+    void seedRxJackForNewReceiver(SliceModel* slice, const SliceModel* seedFrom);
+    /// The memory to go with it, once the new receiver is sure to stay.
+    void rememberSeededRxJack(const SliceModel* slice, const SliceModel* seedFrom);
+    /// Place again every slice whose jack is no longer its receiver's
+    /// (SliceModel::rxJackChanged). Slices that changed together stay
+    /// together. One that needs a receiver of its own when none is free goes
+    /// back to the jack its receiver is on, and the operator is told.
+    void settleStreamInputKeys();
+    /// After a jack changed: settleStreamInputKeys, then the relays, once.
+    void settleChangedRxJacks();
+    /// Several slices' jacks change as one: settled once, at the end.
+    void changeRxJacksTogether(const std::function<void()>& change);
+    QString rxJackRefusal(const SliceModel& slice, const QString& reason) const;
+    /// SliceModel::rxJackPicked: a pick is the operator's own choice, and
+    /// ends the keeping of an antenna for another device.
+    void onSliceRxJackPicked(SliceModel* slice);
     // A slice tuned onto the station's current band (no crossing) takes
-    // that band's antenna labels; while the receive antenna is kept, the
-    // transmit label only.
+    // that band's antennas, or the kept receive antenna, as at a crossing.
     void refreshSliceLabelsOnStationBand(SliceModel* slice, Band band);
 
     void connectToRadioImpl(const RadioInfo& info, bool preserveSlices, bool byOperator = false);
@@ -8118,9 +8414,110 @@ private:
     /// keeps the receive antenna while another device listens (ruling
     /// 5.11a).
     void crossBandForSlice(SliceModel* slice, Band newBand);
-    bool receiveAntennaDiffers(Band a, Band b) const;
-    QString receiveAntennaLabel(Band band) const;
+    /// `slice` is now on `band`: when it is the one on the air, the relays
+    /// take that band's transmit antenna at once.
+    void followKeyedTransmitSlice(const SliceModel* slice, Band band);
+    /// The receive side of the antenna relay: a band's Antenna Control row
+    /// (antennaBand) and the jack on it.
+    struct RxRelayAntenna {
+        Band   band{Band::Band20m};
+        RxJack jack{RxJack::Ant1};
+        bool   transverter{false};  ///< For a slice on a transverter.
+    };
+    /// `jack` for a slice on `band`, which can be a transverter's.
+    RxRelayAntenna relayAntenna(Band band, RxJack jack) const;
+    /// The jack Antenna Control's `row` gives, on a transverter or not.
+    RxJack rowRxJack(Band row, bool onTransverter) const;
+    /// Whether the relays may use XVTR IN on `row`.
+    bool usesXvtrInput(Band row, bool onTransverter) const;
+    /// The antenna `slice` will be on once tuned to `frequencyHz`, as
+    /// crossBandForSlice and refreshSliceLabelsOnStationBand will decide it
+    /// after the tune is placed. Its own when it is not moving.
+    RxRelayAntenna rxAntennaAfterTuning(const SliceModel& slice, double frequencyHz,
+                                        std::optional<Band> named = std::nullopt) const;
+    /// The antenna `slice` means by `jack` on `band`: the kept one when it
+    /// was put on that, otherwise its band's.
+    RxRelayAntenna namedRxAntenna(const std::optional<RxRelayAntenna>& kept,
+                                  const SliceModel& slice, Band band, RxJack jack) const;
+    /// `slice` takes `other`'s jack, and is on the kept antenna if `other` is.
+    void followRxJackOf(SliceModel* slice, const SliceModel& other);
+    RxRelayAntenna rxAntennaOf(const SliceModel& slice) const;
+    /// What the relays are set to for `antenna` in receive, "Use TX antenna
+    /// for RX" included. Every comparison of two antennas goes through this.
+    AlexController::RxPorts rxRelayPorts(const RxRelayAntenna& antenna) const;
+    /// The jack really heard on `antenna`: with that switch on, an ANT jack is
+    /// the ANT its band transmits on.
+    RxJack heardRxJack(const RxRelayAntenna& antenna) const;
+    int inputKeyForAntenna(const RxRelayAntenna& antenna) const;
+    /// The part of an input key that says which transverter `band` is.
+    static int transverterKey(Band band);
+    Band antennaBandOf(const SliceModel& slice) const;
+    /// The band the radio itself is tuned to for `slice`.
+    Band radioBandOf(const SliceModel& slice) const;
+    /// The slot's transverter changed, or is gone. Slices it still covers
+    /// stay on the air where they are and the radio moves under them; the
+    /// others go to the frequency the radio was tuned to for them.
+    void settleSlicesOnTransverter(int slot);
+    /// Tells the meters, the panadapters and TCI when the gain of the
+    /// transverter a slice is on is not what it was.
+    void refreshTransverterGains();
+    /// Puts a live receiver on another center (the radio's own frequency).
+    void recentreStream(int stream, double ifCentreHz);
+    /// Its slices' offsets, and streamCentreChanged, from where it is now.
+    void publishStreamCentre(int stream);
+    /// Whether `slice` hears its own antenna with the relays on `onRelays`.
+    bool hearsRelays(const SliceModel& slice, const RxRelayAntenna& onRelays) const;
+    /// Which antenna the relays should be on, and the slice they serve there:
+    /// -1 when no slice is on it.
+    struct RxRelayChoice {
+        RxRelayAntenna antenna;
+        int            ownerId{-1};
+        bool           ownerIsTx{false};
+    };
+    /// FirstReceiverArbiter's answer for the slices as they are now.
+    RxRelayChoice rxRelayChoice() const;
+    /// The same with `kept` kept and, when `picking` is not null, that slice
+    /// on `picked`.
+    RxRelayChoice rxRelayChoice(const std::optional<RxRelayAntenna>& kept,
+                                const SliceModel* picking, RxJack picked) const;
+    /// m_keptRxAntenna once `jack` is picked for `slice`: a pick on the
+    /// station's band ends the keeping, one on the kept band moves it.
+    std::optional<RxRelayAntenna> keptRxAntennaAfterPick(const SliceModel& slice,
+                                                         RxJack jack) const;
+    /// What makes the relays be decided again, other than tuning.
+    enum class RxRoutingCause { SliceAdded, SliceRemoved, TransmitHandoff };
+    /// applyReceiveRouting after `slice` was added, removed or handed
+    /// transmit. While another device listens through the relays the antenna
+    /// stays, and the slice's device is told (receiveAntennaKept), as when it
+    /// tunes (ruling 5.11a). `causedBy` as in removeSlice.
+    void applyReceiveRoutingAfter(RxRoutingCause cause, SliceModel* slice,
+                                  const QByteArray& causedBy = {});
+    /// The antenna the last applyReceiveRouting chose.
+    RxRelayAntenna rxRelayAntenna() const;
+    /// Tell each slice whether it hears its own jack
+    /// (SliceModel::receiveConflict).
+    void publishReceiveConflicts();
+    JackRoute rxJackRoute(RxJack jack) const;
+    bool rxJackUsesRelays(RxJack jack) const;
+    /// Whether another device's listening holds the relays against `tuner`
+    /// arriving on a band that wants another antenna (ruling 5.11a).
+    bool mustKeepRxAntenna(const SliceModel* tuner, const RxRelayAntenna& arriving) const;
+    /// `slice` is now on `band`: it takes its jack there, or the kept one.
+    void takeRxJackOnBand(SliceModel* slice, Band band);
+    bool receiveAntennaDiffers(const RxRelayAntenna& a, const RxRelayAntenna& b) const;
+    /// Whether two jacks a slice hears are different inputs of this radio.
+    /// Without an Alex only the HL2 I/O board's Alt RX is another input.
+    bool heardJacksDiffer(RxJack a, RxJack b) const;
+    QString receiveAntennaLabel(const RxRelayAntenna& antenna) const;
+    /// The devices listening on the relays' antenna, leaving out the tuner's
+    /// own.
     QList<QByteArray> devicesListeningThroughRelay(const SliceModel* tuner) const;
+    /// The same for the relays on `onRelays`, leaving out `causedBy` instead
+    /// when it is not empty.
+    QList<QByteArray> devicesListeningOn(const RxRelayAntenna& onRelays, const SliceModel* tuner,
+                                         const QByteArray& causedBy = {}) const;
+    /// Whether the kept antenna keeps the transmit slice from its own.
+    bool transmitSliceHeldOut() const;
     void wireBandTrackingForTest(SliceModel* slice);
 
     /// The transmitter's RADE passband snap: entering RADE keeps the
@@ -8300,11 +8697,24 @@ private:
     // R-SPK-15: the CW or Tune flag, sent to the connection on a change.
     bool computeSidetoneExpected() const;
     void refreshSidetoneExpected();
-    // The OC transmit pin actions' TUNE and two-tone inputs
-    // (RadioConnection::setOcTxModes), queued to the connection's thread as
-    // setMox is. TUNE is isTune() or m_ocTuneHold.
-    void pushOcTxModes();
-    // Constructor wiring for pushOcTxModes and m_ocTuneHold.
+    // The band outputs (RadioConnection::setBandOutputs), queued to the
+    // connection's thread as setMox is. Called on every change of what they
+    // are made from; sends only a change unless `always`. Nothing moves while
+    // the transmit slice is changing under a key.
+    void pushBandOutputs(bool always = false);
+    BandOutputs bandOutputsNow() const;
+    // The slice whose receiver stands in for RX1: the lowest running.
+    const SliceModel* firstReceiverStandIn() const;
+    int m_receiveStandInId{-1};
+    BandOutputs m_bandOutputsSent;
+    const RadioConnection* m_bandOutputsSentTo{nullptr};
+    // transmitPinsSwitchOnCwKey as the keyer was last told it.
+    bool m_transmitPinsSwitch{false};
+    // An edit would move the transmit pins under a CW key: it waits for the
+    // unkey.
+    bool m_cwPinsHeld{false};
+    // Constructor wiring for the TX pin actions' TUNE and two-tone state and
+    // for m_ocTuneHold.
     void wireOcTxModes();
     // R-CW-39: the computer sidetone (AudioEngine::setCwSidetoneRun) runs
     // while the transmit slice is in CW with cwSidetone and
@@ -8588,6 +8998,11 @@ public:
     // inputs inline in console.cs:8186-8538 [v2.10.3.15]).
     std::array<NereusSDR::SliceConfig, 5> buildStreamConfigsForCodec() const;
 
+    /// The Protocol 1 ADC routing word stored for this radio
+    /// (hardware/<mac>/p1AdcCntrl), when there is one. It is sent unchanged
+    /// and wins over the slices' jacks.
+    std::optional<quint16> p1AdcWordOverride() const;
+
     // Phase 3F Sub-Epic I Task 7b: run the per-board codec over the current
     // stream set and return its DdcAssignment. Pure: no wire I/O, no model
     // mutation, safe to call while disconnected. Split out of
@@ -8642,6 +9057,11 @@ private:
     QPointer<StationServer> m_diversityStationServer;
 public:
     QString diversityEligibility(int sliceId, QString* code = nullptr) const;
+    /// Why a slice that listens on the RX2 jack cannot use diversity, which
+    /// adds that jack as its second signal; empty for any other slice.
+    QString diversityJackRefusal(const SliceModel& slice) const;
+    /// Turns diversity off when its slice has moved to the RX2 jack.
+    void dropDiversityOnRx2Jack();
     QString legacyDiversityRefusal(int sliceId, bool enabled) const;
     void publishDiversityState(bool structural = true);
     void wireDiversitySlice(SliceModel* slice);
@@ -8724,14 +9144,14 @@ public:
     /// `currentStream` and retuning, may share with it (either way round;
     /// SliceStreamAllocator::rejoinStream and canFoldDown decide geometry
     /// and which receiver is freed). A receiver qualifies only when the
-    /// move changes nothing for anyone already on it: every slice there is
-    /// on the same pan, has the receive label `joinLabel` (the label `slice`
-    /// will have on its new band), and is not in Diversity; its DDC reads
+    /// move changes nothing for anyone already on it: its input key is
+    /// `inputKey` (the one `slice` will have on its new band); every slice
+    /// there is on the same pan and not in Diversity; its DDC reads
     /// the same ADC as `currentStream`'s (receiveAdcForStream, both known);
     /// its C-Tune pin equals `currentStream`'s; and, where slices have
     /// owners, the receiver's anchoring device is the slice's own.
     QVector<int> rejoinCandidateStreams(const SliceModel* slice, int currentStream,
-                                        const QString& joinLabel) const;
+                                        int inputKey) const;
 
     /// The ADC the radio has been told `stream`'s DDC reads: the codec's
     /// published assignment (adcForStream), which is what the wire carries
@@ -8771,6 +9191,7 @@ public:
     void retireStream(int streamIndex);
     // iPhone app Task 74: claim a stream, or move a live one, centred on
     // `centreHz` (bindSliceToStream's NewStream / RetunedStream arm).
+    /// `centreHz` is what the radio tunes.
     void activateStreamAt(int streamIndex, double centreHz, int claimRateHz = 0);
 
     /// Emit ddcAssignmentRequested and drive the per-board codec recompute.
@@ -8790,14 +9211,17 @@ public:
     /// made the first one deaf.
     void republishAlexAdcSlices();
 
-    /// Plan Task 14: tell the connection the VFO frequency of the slice each
-    /// hardware receiver slot serves, so the OC outputs take their band from
-    /// a VFO (Thetis BandByFreq(VFOAFreq)) and not from a DDC centre, which
-    /// differs under CTUN. Where several slices share a slot, the lowest
-    /// slice letter speaks for it, as VFO A does in Thetis. Runs on the same
-    /// triggers as republishAlexAdcSlices.
-    void republishReceiverVfoFrequencies();
+    /// The VFO frequency of the slice each hardware receiver slot serves.
+    /// Where several slices share a slot, the lowest slice letter speaks for
+    /// it, as VFO A does in Thetis.
     QVector<quint64> receiverVfoHzBySlot() const;
+    /// The receivers a low-pass on a shared input chooses from, and the
+    /// slices on each.
+    struct LowPassReceivers {
+        QList<SharedInputLowPass::Candidate> candidates;
+        QList<QList<const SliceModel*>> slicesOf;
+    };
+    LowPassReceivers lowPassReceivers(const QList<const SliceModel*>& counted) const;
 
     /// Phase 3F Sub-Epic I closeout, defect H1: put the DSP side of the pool
     /// back in step with the allocator after anything moves a stream's rate
@@ -8885,10 +9309,10 @@ public:
     /// Current allocator geometry for a live stream. These are read-only
     /// production accessors for daemon media consumers; they deliberately
     /// forward the same allocator values exposed by the older test seams
-    /// below, rather than deriving geometry from a slice frequency.
-    double streamCentreHz(int streamIndex) const {
-        return m_streamAllocator.streamCentreHz(streamIndex);
-    }
+    /// below, rather than deriving geometry from a slice frequency. The
+    /// center is the frequency on the air, above the allocator's by the
+    /// receiver's transverter.
+    double streamCentreHz(int streamIndex) const;
     int streamSampleRateHz(int streamIndex) const {
         return m_streamAllocator.streamSampleRateHz(streamIndex);
     }
@@ -8909,9 +9333,7 @@ public:
     /// centre, so a test can reconstruct the frequency WDSP is actually
     /// demodulating (centre + the slice's shift offset) and require it to
     /// match what the VFO reads.
-    double streamCentreHzForTest(int streamIndex) const {
-        return m_streamAllocator.streamCentreHz(streamIndex);
-    }
+    double streamCentreHzForTest(int streamIndex) const { return streamCentreHz(streamIndex); }
     int streamSampleRateHzForTest(int streamIndex) const {
         return m_streamAllocator.streamSampleRateHz(streamIndex);
     }
@@ -9074,7 +9496,7 @@ private:
     /// `mayCloseLast` (slice control plan Task 7): the claims rule's close
     /// of an unclaimed slice, which may leave the Core with no slice.
     void removeSliceImpl(int sliceId, bool persist = true, bool mayCloseLast = false,
-                         bool requireUnclaimed = false);
+                         bool requireUnclaimed = false, const QByteArray& causedBy = {});
     void bindReceiveLayoutSlices();
     bool activateRestoredVoiceReceivers(QStringList* problems);
     bool startRestoredVoiceReceiver(int id, QString* error);
@@ -9334,6 +9756,60 @@ private:
     // The Anvelina DX open collector outputs, beside the OC matrix (the
     // DX OUT 7..10 UI and the connection read the same instance).
     AnvelinaDxOutputs m_anvelinaDxOutputs;
+
+    // The radio's transverters. Dirty from an edit until it is saved.
+    TransverterTable m_transverterTable;
+    // As settleSlicesOnTransverter last saw them, for the LO an edit replaced.
+    std::array<Transverter, kTransverterCount> m_transvertersInUse{};
+    // By slice id, as refreshTransverterGains last announced them; a slice
+    // with no offset has no entry.
+    QMap<int, double> m_transverterGainsTold;
+    // What a key needs from the radio for the transmit slice's transverter.
+    struct TransmitRoute {
+        int slot{-1};
+        bool used{false};
+        double loMhz{0.0};
+        double loErrorKhz{0.0};
+        TransmitThrough txThrough{TransmitThrough::XvtrOutput};
+        bool operator==(const TransmitRoute&) const = default;
+    };
+    TransmitRoute transmitRouteNow() const;
+    // Run first on every change of the transmit slice, its tuning or its
+    // transverter, ahead of the frequency and the drive: closes the radio's
+    // keyer and sends the transverter relay and PA state. Does nothing
+    // between ordinary bands.
+    void syncTransmitRoute();
+    /// Locks or opens the transmit controls when transmitRefusalReason()
+    /// changes.
+    void updateTransmitLock();
+    // The relay and PA to the radio, and the relay to the SWR protection.
+    // Neither moves while a change is held for the unkey.
+    void pushTransverterTx();
+    void holdKeyerForTransmitRoute();
+    // Asks the connection to answer once it has sent everything queued up
+    // to now (RadioConnection::reportTransmitRouteSent).
+    void requestTransmitRouteReport();
+    void onTransmitRouteSent(quint64 token);
+    // The new band's drive now, for a key that is not tried again
+    // (MoxController::setBandDriveSettle).
+    void settleTransmitDrive();
+    bool transmitDriveIsOldBands() const;
+    TransmitRoute m_transmitRoute;
+    bool m_transmitRoutePending{false};
+    // While transmitting on a transverter: a new frequency, XIT, filter or
+    // mode is checked before any of it is sent. One that may not be
+    // transmitted on ends the key and is held back until the unkey.
+    // `leaving`: the transmit slice was on a transverter until this change.
+    void holdTransmitInsideRange(bool leaving = false);
+    bool m_transmitHeldForUnkey{false};
+    quint64 m_transmitRouteToken{0};
+    QString m_transmitRefusalTold;
+    QString m_tunerTransverterTold;
+    /// The transverter the transmit slice is on (transmitRefusalReason);
+    /// not used on none.
+    const Transverter& transmitTransverterShown() const;
+    bool m_transverterTableDirty{false};
+    bool m_loadingTransverterTable{false};
 
     // HL2 Options model — 9 HL2-specific behavior knobs.  Owned here
     // so the Hl2OptionsTab and (eventually) the P1 codec wire-format
@@ -9819,14 +10295,29 @@ private:
     // applyTransmitBand first runs.
     Band m_txBand{Band::Band20m};
     bool m_txBandKnown{false};
-    /// iPhone app Task 75 (ruling 5.11a): the band whose receive antenna the
-    /// relay keeps while another device listens through it; empty when the
-    /// relay follows m_lastBand as always.
-    std::optional<Band> m_keptRxAntennaBand;
+    /// iPhone app Task 75 (ruling 5.11a): the antenna the relays keep while
+    /// another device listens through it; empty when FirstReceiverArbiter
+    /// alone decides.
+    std::optional<RxRelayAntenna> m_keptRxAntenna;
+    /// The slices put on m_keptRxAntenna (tuned or added while it was kept).
+    /// Any other slice whose jack has the same name means its own band's
+    /// antenna, which "Use TX antenna for RX" can make another one. Means
+    /// nothing while no antenna is kept.
+    QSet<int> m_slicesOnKeptRxAntenna;
+    /// The transmit slice being closed, while it hands transmit over: it is
+    /// no longer listening (removeSlice).
+    const SliceModel* m_sliceHandingOnTransmit{nullptr};
     /// applyTxAntennaFromBoundSlice is writing the band's transmit row.
     bool m_txAntennaRowFromSlice{false};
-    /// The transmit antenna the last receive message carried; 0 for none yet.
-    int m_receiveTxAntSent{0};
+    /// The antenna the last applyReceiveRouting chose.
+    std::optional<RxRelayAntenna> m_rxRelayAntenna;
+    /// A jack or band changed and the relays have not been decided again.
+    bool m_rxRoutingDue{false};
+    /// Above 0 while jacks change together or are being settled.
+    int m_rxJackSettleHeld{0};
+    /// Slices told this pass that no receiver is free for their jack: one
+    /// Antenna Control edit reaches a slice by more than one path.
+    QSet<int> m_rxJackRefusalTold;
     bool m_bandTrackingForTest{false};
 
     // Settings save coalescing: a save is wanted (m_settingsSaveScheduled),
@@ -9924,6 +10415,7 @@ private:
     enum class SettingsSaveMode { Blocking, Background };
     void flushPendingSettingsSave(SettingsSaveMode mode);
     void scheduleSettingsSaveRetry();
+    void saveTransverterTableIfDirty();
     void onBackgroundSettingsSaveFinished(quint64 ticket, bool saved, const QString& error);
     QString m_settingsSaveError;
     QSet<int> m_dirtySettingsSliceIds;
@@ -10718,6 +11210,7 @@ private:
     std::unique_ptr<RfKitBandFollow>      m_rfKitBandFollow;
     std::unique_ptr<BandStackController>  m_bandStackController;
     BandStackFacade*                      m_bandStackFacade{nullptr};
+    TransverterFacade*                    m_transverterFacade{nullptr};
     BandStackAccess*                      m_bandStackAccess{nullptr};
     // CAT setup from a connected desktop: the `stationCat` object and, on
     // the Core, its publisher (destroyed first in ~RadioModel).
@@ -10823,6 +11316,11 @@ private:
     /// Tune-ended lane: every end before the carrier keyed names its own
     /// reason; RemoteKeying fills in a backstop for one that does not.
     void finishTgxlAutotuneCycle(const QString& unkeyedReason = QString());
+    /// The next setTune(true) is a tuner cycle's carrier; setTune takes it.
+    bool m_tgxlCycleKeying{false};
+    /// Why that setTune refused: its keying gate moved transmit onto a
+    /// transverter. Empty otherwise.
+    QString m_tgxlCycleTransverterRefusal;
     /// Task 77 fix round 4: counts cycles, so a failsafe timer left from an
     /// ended cycle never acts on a new one.
     quint64 m_tgxlCycleGeneration{0};
@@ -11152,6 +11650,24 @@ private:
     // Sends `state` to the connection when it differs from the last one
     // sent to it (queued onto the connection's thread).
     void pushCwWireState(const CwWireState& state);
+    // CW on a transverter that the output pins switch. MoxController's
+    // CwKeyerStep owns the order; these are its inputs and what follows it:
+    // the connection's reports, the host key line's flow and the hang time of
+    // the CW the app itself sends.
+    void wireCwPinSequence();
+    void requestCwKeyerStep(RadioConnection::CwKeyerWire what, quint64 token);
+    void syncCwPinKeying();
+    void onCwKeyLineActivity();
+    void onCwAppHangTimer();
+    void dropCwKeying();
+    QTimer* m_cwAppHangTimer{nullptr};
+    MoxController::CwKeyerStep m_cwKeyerStepSeen{MoxController::CwKeyerStep::Off};
+    bool m_cwAppHangEnds{false};   // the app's hang time is letting go of MOX
+    // The key line's posts to onCwKeyLineActivity: one at a time.
+    std::shared_ptr<std::atomic<bool>> m_cwActivityPosted{
+        std::make_shared<std::atomic<bool>>(false)};
+    // The radio's own key was last down.
+    std::chrono::steady_clock::time_point m_cwJackLastDown{};
     // The radio's key status (RadioConnection::radioKeyStatus).
     void onCwRadioKeyStatus(bool dot, bool dash, bool keyOut);
     // R-CW-10: in QSK the TX time-out counts while the radio reports
@@ -11223,6 +11739,7 @@ private:
     QByteArray m_cwxRequestDevice;
     QByteArray m_cwxSendingFor;
     CwxHolderRefusalFn m_cwxHolderRefusal;
+    ListeningDeviceNameFn m_listeningDeviceName;
     // ── CW transmit: the serial key reader (R-CW-04, R-CW-36) ─────────────
     // Made after the CWX sender (its straight key keys through it); its
     // settings, the keyer gate and the PTT line. `input` null: the

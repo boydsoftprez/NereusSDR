@@ -176,6 +176,11 @@ mw0lge@grange-lane.co.uk
 // Ported from Thetis CAT/CATCommands.cs and console.cs [v2.10.3.15].
 // Modification history (NereusSDR):
 // 2026-12-23 - ZZCM. Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
+// 2026-12-23 - Transverters (VHF0-VHF13): ZZUA answers their names; ZZOA and
+//              ZZOC read the antennas of the band the radio tunes. J.J. Boyd
+//              (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-22 - ZZOA reads the slice's own receive antenna. J.J. Boyd
+//              (KG4VCF), AI-assisted via Claude Code.
 // 2026-10-04 - Read the service desired global tuple during reconfiguration.
 //              J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // 2026-10-04 - TX/global CAT compatibility by J.J. Boyd (KG4VCF),
@@ -218,6 +223,7 @@ mw0lge@grange-lane.co.uk
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
+#include "models/TransverterTable.h"
 #include <QCoreApplication>
 #include <QRegularExpression>
 #include <QScopeGuard>
@@ -950,8 +956,21 @@ CatCommandResult CatGlobalCommands::execute(const CatRequest& request,CatSession
     // From Thetis CAT/CATCommands.cs:6984-6988 [v2.10.3.15].
     //Reads the XVTR Band Names
     // [original inline comment from CATCommands.cs:6983]
-    // Source console.cs9655 enumerates14 enabled transverter labels each left-pad5; no transverter catalogue/enable/label model. Generic Band::XVTR seed invalid, not14 configurations
-    if (code == "ZZUA") { return {CatResultKind::Error,"?;",kUnavailable}; }
+    // From Thetis console.cs:9655-9666 [v2.10.3.15]. CATGetXVTRBandNames. With no transverter set up it stays unavailable.
+    if (code == "ZZUA") {
+        const TransverterTable& transverters=model->transverterTable();
+        if (!transverters.anyUsed()) { return {CatResultKind::Error,"?;",kUnavailable}; }
+        constexpr int kNameWidth=5;
+        QByteArray names;
+        for (int slot=0; slot<kTransverterCount; ++slot) {
+            const Transverter& transverter=transverters.slot(slot);
+            QByteArray name=transverter.used && transverter.enabled ? transverter.name.toLatin1() : QByteArray();
+            // A character CAT cannot carry, above all its own ';', must not end the answer.
+            for (char& c:name) { if (c<' ' || c>'~' || c == ';') { c='_'; } }
+            names+=name.rightJustified(kNameWidth,' ');
+        }
+        return payload(names);
+    }
     // From Thetis CAT/CATCommands.cs:7014 [v2.10.3.15].
     //-MW0LGE_21j  xPA on/off
     // [original inline comment from CATCommands.cs:7014]
@@ -1692,7 +1711,18 @@ CatCommandResult CatGlobalCommands::execute(const CatRequest& request,CatSession
         if (!target || !model->isConnected() || !model->boardCapabilities().hasAlexTxRouting) { return error(); }
         const CatVfo targetVfo=target == m_adapter.resolveSlice(binding,CatVfo::Primary) ? CatVfo::Primary : CatVfo::Secondary;
         if (m_adapter.resolveSlice(binding,targetVfo) != target || !m_adapter.mayRead(binding,targetVfo)) { return error(); }
-        if (get) { return payload(number(code == "ZZOC" ? model->alexController().txAnt(target->band()) : model->alexController().rxAnt(target->band()),width)); }
+        // The slice's own ANT; on a receive-only input, the band's ANT, as before.
+        const auto receiveAnt=[&]() {
+            switch (target->rxJack()) {
+            case RxJack::Ant1: return 1;
+            case RxJack::Ant2: return 2;
+            case RxJack::Ant3: return 3;
+            default: return model->alexController().rxAnt(model->antennaBand(target->band()));
+            }
+        };
+        if (get) { return payload(number(code == "ZZOC" ? model->alexController().txAnt(model->antennaBand(target->band())) : receiveAnt(),width)); }
+        // A transverter's input is the one Setup gives it, so a slice on one picks none.
+        if (code == "ZZOA" && target->transverterSlot() >= 0) { return error(); }
         const CatWriteToken antennaWrite=m_adapter.prepareWrite(binding,targetVfo,code == "ZZOC" ? "txAntenna":"rxAntenna");
         bool ok=false; const int antenna=std::clamp(request.suffix.toInt(&ok),1,3);
         if (!ok || !valid() || !m_adapter.revalidateWrite(antennaWrite) || !model->otherDeviceHoldsRefusal().isEmpty()) { return error(); }

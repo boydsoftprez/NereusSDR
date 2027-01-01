@@ -1,5 +1,7 @@
 // NereusSDR for iOS: the fake Core serves a newer Core's band grid, band select, notch at a slice and Re-tune only when made with them
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-12-23: Transverters (VHF0-VHF13): the fake Core's. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Foundation
 import LinkSessionTestSupport
@@ -200,6 +202,26 @@ struct FakeStationAdditionsTests {
                                                                             CommandArgument(name: "band", value: .int(27))])
         #expect(refused.reason == FakeStation.unknownBandReason)
         await older.session.disconnect()
+    }
+
+    @Test("with transverters the fake sends its enabled ones after the grid, and selects their bands")
+    func transverters() async throws {
+        let rig = try await connected([.bands, .bandSelect, .transverters])
+        defer { rig.feeding.cancel() }
+        #expect(rig.mirror.transvertersOffered)
+        try await rig.station.deliverTransverters()
+        #expect(await poll { rig.mirror.transverters?.transverters.map(\.name) == ["144H", "144V", "1296", "432"] })
+        let catalogue = try #require(try JSONSerialization.jsonObject(
+            with: Data(rig.station.catalogue(#"{"modes":[]}"#).utf8)) as? [String: Any])
+        let bands = try #require(catalogue["bands"] as? [[String: Any]])
+        #expect(bands.suffix(3).map { $0["label"] as? String } == ["144H", "144V", "1296"])
+        #expect(bands.suffix(3).map { $0["id"] as? Int } == [28, 29, 30])
+        let select = try await invoke(rig, FakeStation.selectBandVerb, [CommandArgument(name: "sliceId", value: .int(0)),
+                                                                         CommandArgument(name: "band", value: .int(29))])
+        #expect(select.accepted)
+        #expect(await poll { rig.mirror.object("slice:0")?["band"] == .enumeration(29) })
+        #expect(rig.mirror.object("slice:0")?["transverterSlot"] == .int(1))
+        await rig.session.disconnect()
     }
 
     @Test("Re-tune is refused in the refused-display shape only by a Core that offers it")

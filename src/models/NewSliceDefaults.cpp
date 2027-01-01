@@ -10,6 +10,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): a new slice set to open on 2 m
+//                opens on 2 m itself. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
 //   2026-11-24 - The operator's defaults for a slice they open.
 //                NereusSDR-original. Brian Sutton (W4KZO), AI-assisted via
 //                xAI Grok.
@@ -565,7 +568,10 @@ void NewSliceDefaults::apply(SliceModel& slice, const SliceModel* seed, bool use
     if (useBand && band != kFollowSlice) {
         const BandSeed opening = BandDefaults::seedFor(static_cast<Band>(band));
         if (opening.valid) {
-            slice.setFrequencyIgnoringBandPlan(opening.frequencyHz);
+            // 2 m by name, so a transverter that covers it does not take it.
+            const bool twoMeters = opening.band == Band::Band2m;
+            slice.setFrequencyIgnoringBandPlan(
+                opening.frequencyHz, twoMeters ? std::optional(opening.band) : std::nullopt);
             // The band's usual mode, unless Mode names one of its own.
             if (modeChoice() == kFollowSlice) {
                 slice.setDspModeForNewReceiver(opening.mode);

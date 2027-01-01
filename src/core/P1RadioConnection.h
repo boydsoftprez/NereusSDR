@@ -14,6 +14,21 @@
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-27 - onStartRepeat: the start again until the first data.
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-23 - Transverters (VHF0-VHF13): reportCwKeyerStep. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): the band outputs arrive as two
+//                bytes, one for receive and one for transmit
+//                (setBandOutputs); no band is read from a frequency here.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - wireTxDrive: no drive above 61.44 MHz off a transverter.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): reportTransmitRouteSent waits
+//                until every bank has gone out, and the radio's keyer goes
+//                off ahead of a transverter's banks. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): setTransverterTx and the frame
+//                that carries banks 10 and 16 together. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-02 - Test seams setDiscoveredRadioForTest and codecForTest, for
 //                the two-receiver PureSignal map tests. J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
@@ -191,7 +206,6 @@
 #include "codec/CodecContext.h"
 #include "codec/P1CodecHl2.h"
 
-namespace NereusSDR { class OcMatrix; }                  // forward decl — full header in .cpp
 namespace NereusSDR { class CalibrationController; }     // R-R3-49: frequency correction
 namespace NereusSDR { class IoBoardHl2; }                // forward decl — full header in .cpp
 namespace NereusSDR { class HermesLiteBandwidthMonitor; }// forward decl — full header in .cpp
@@ -311,11 +325,6 @@ public:
     // Test seam — production code reads m_micDecimationFactor directly.
     int micDecimationFactor() const noexcept { return m_micDecimationFactor; }
 
-    // Wire RadioModel's OcMatrix so buildCodecContext() can source the OC
-    // byte from maskFor(currentBand, mox) at C&C compose time.
-    // Phase 3P-D Task 3 — called by RadioModel::connectToRadio().
-    void setOcMatrix(const OcMatrix* matrix);
-
     // R-R3-49: Setup > Calibration's frequency correction factor, applied to
     // every VFO frequency sent (Thetis NetworkIO.VFOfreq). Null: factor 1.0.
     void setCalibrationController(const CalibrationController* cal);
@@ -393,7 +402,7 @@ public slots:
     // while PureSignal transmits) leaves the stand-in where it was, so the
     // filters do not move for a state that lasts one transmission.
     void setLiveReceiverSlots(quint32 slotMask) override;
-    void setReceiverVfoFrequencies(const QVector<quint64>& vfoHzBySlot) override;
+    void setBandOutputs(BandOutputs outputs) override;
 
     void setSampleRate(int sampleRate) override;
 
@@ -442,6 +451,15 @@ public slots:
     // "Disable HF PA": bank 10 C3 bit 7 (and the HL2's C2 bit 3), on the
     // next frame (RadioConnection::setPaDisabled).
     void setPaDisabled(bool disabled) override;
+    // Transmit through a transverter: banks 10 (the PA) and 16 (the relay)
+    // together in the next frame (RadioConnection::setTransverterTx).
+    void setTransverterTx(TransverterTx tx) override;
+    // Answers once every bank of the rotation has gone out after the call,
+    // whatever forced banks or HL2 I2C frames come between.
+    void reportTransmitRouteSent(quint64 token) override;
+    // Bank 0 (the pins, with MOX in its C0) or bank 13 (the CW enable), in
+    // every other frame, kCwStepSends times.
+    void reportCwKeyerStep(CwKeyerWire what, quint64 token) override;
     // The Alex tab's receive filter rows: the high-pass is re-selected at
     // once (RadioConnection::setAlexHpfEdges).
     void setAlexHpfEdges(const codec::alex::AlexHpfEdges& edges) override;
@@ -621,10 +639,6 @@ private slots:
     void onStartRepeat();
 
 private:
-    // RadioConnection::setOcTxModes: a change forces bank 0 (the OC byte's
-    // bank) onto the next frame, as setMox does.
-    void onOcTxModesChanged() override { m_forceBank0Next = true; }
-
     // ── The announced receiver count has two inputs ──────────────────────
     //
     // Two independent things need a say in how many receivers the wire
@@ -1115,6 +1129,38 @@ private:
     // Cleared by sendCommandFrame() after it emits bank 10.
     bool    m_forceBank10Next{false};
 
+    // Transverters: the next frame carries banks 10 and 16, ahead of every
+    // other forced bank, so the PA bit, the transverter relay and the MOX
+    // bit of a key queued behind them leave in one frame. Set by a changed
+    // setTransverterTx, cleared by composeCommandFrame. No forced bank is
+    // lost: the others follow, and every frame carries MOX.
+    bool    m_forceTransverterBanksNext{false};
+
+    // Transverters: the CW enable went off with a transverter in use or
+    // arriving. Bank 13 then goes ahead of every other forced bank, so the
+    // radio cannot key itself on the new drive, frequency or PA. Not while
+    // MOX is on: the PA bit goes first then. Never set on an ordinary band.
+    bool    m_keyerOffFirst{false};
+
+    // reportTransmitRouteSent: the banks still to go out, one bit each, and
+    // the token to answer with once they have (0 for none). Frame lock.
+    quint32 m_routeBanksToSend{0};
+    quint64 m_routeToken{0};
+    quint64 m_routeSentToken{0};
+    void noteBankSent(int bank);
+
+    // reportCwKeyerStep: the bank it repeats, the frames left to do it in,
+    // how many must still go out before the answer, and the token to answer
+    // with. Frame lock. A frame is 2.6 ms, so five in every other frame end
+    // inside the 30 ms the pins are given to settle.
+    static constexpr int kCwStepSends = 5;
+    static constexpr int kCwStepSendsToAnswer = 2;
+    int     m_cwStepBank{0};
+    int     m_cwStepFrames{0};
+    int     m_cwStepToAnswer{0};
+    quint64 m_cwStepToken{0};
+    quint64 m_cwStepSentToken{0};
+
     // 3M-1b G.3: force the next sendCommandFrame() to jump to bank 11 so
     // the mic_trs bit (C1 bit 4) lands on the wire within ≤1 frame of
     // setMicTipRing().  Mirrors the m_forceBank10Next pattern exactly.
@@ -1240,12 +1286,8 @@ private:
     // whose firmware and N2ADR board read the same bits.
     bool alexLpfPresent() const;
 
-    // The frequency whose band selects the OC outputs: the transmitting
-    // slice's while keyed, the RX1 stand-in's while not (plan Task 14).
-    quint64 ocBandFrequencyHz() const;
-
     // The receivers counted on the input, in slot order, with their DDC
-    // centres and slice VFOs (shared-input filters, ruling (c)).
+    // centres (shared-input filters, ruling (c)).
     QList<SharedInputLowPass::Candidate> countedCandidates() const;
 
     // HL2 mic decimation state.  At sample rates above 48 kHz the radio
@@ -1260,9 +1302,6 @@ private:
     int     m_micDecimationCount{0};
 
     quint64 m_rxFreqHz[7]{};
-    // Each slot's slice VFO frequency (setReceiverVfoFrequencies). 0 = not
-    // told, and the band falls back to the slot's DDC centre above.
-    quint64 m_rxVfoHz[7]{};
     quint64 m_txFreqHz{0};
     // THREAD SAFETY: written only from the connection thread; every compose
     // function and fillTxZone() read it there too.
@@ -1568,9 +1607,6 @@ private:
 
     // Hardware config from profile
     int     m_txDrive{0};
-    // The drive bank 10 C1 carries: m_txDrive, or 0 while the radio would
-    // transmit above 61.44 MHz.
-    int wireTxDrive() const;
     bool    m_paEnabled{false};
     bool    m_duplex{true};
     bool    m_diversity{false};
@@ -1596,7 +1632,6 @@ private:
         int ocByte{0};
         int bandIdx{0};
         bool mox{false};
-        const void* matrix{nullptr};
         IoBoardHl2* ioBoard{nullptr};
     };
     mutable std::optional<TxEdgeLogLine> m_pendingTxEdgeLog;
@@ -1637,17 +1672,14 @@ private:
 
     const BoardCapabilities* m_caps{nullptr};
 
-    // Non-owning pointer to RadioModel's OcMatrix.  When non-null,
-    // buildCodecContext() derives ctx.ocByte from
-    // m_ocMatrix->maskFor(bandFromFrequency(rx0Hz), m_mox) instead of
-    // the legacy m_ocOutput field.  Null in test seams that don't wire
-    // RadioModel (falls back to m_ocOutput == 0).  Phase 3P-D Task 3.
-    const OcMatrix* m_ocMatrix{nullptr};
     // R-R3-49: non-owning; RadioModel's CalibrationController.
     const CalibrationController* m_calController{nullptr};
     // The frequency the radio is sent for a tuned one: corrected by the
     // calibration factor as Thetis's VFOfreq does.
     quint64 wireFrequencyHz(quint64 tunedHz) const;
+    // The drive bank 10 C1 carries: m_txDrive, or 0 while the radio itself
+    // would transmit above 61.44 MHz.
+    int wireTxDrive() const;
 
     // Non-owning pointer to RadioModel's IoBoardHl2.  Set via setIoBoard()
     // at connect time; null on non-HL2 boards and in tests that don't wire

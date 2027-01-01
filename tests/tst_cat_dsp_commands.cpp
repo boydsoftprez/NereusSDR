@@ -1,4 +1,6 @@
 // no-port-check: NereusSDR-original production CAT DSP regressions.
+// 2026-12-22 J.J. Boyd (KG4VCF), AI-assisted via Claude Code: the squelch level on a transverter.
+// 2026-12-22 J.J. Boyd (KG4VCF), AI-assisted via Claude Code: ZZOA reads the slice's own antenna.
 // 2026-10-04 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 #include <QtTest>
 #define private public
@@ -21,6 +23,8 @@
 #include <QJsonObject>
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
+#include "models/TransverterTable.h"
+#include "core/UnbuiltFeatureList.h"
 using namespace NereusSDR;
 class DspCatMockConnection : public RadioConnection {
     Q_OBJECT
@@ -122,6 +126,19 @@ private slots:
 
  void init() { AppSettings::instance().clear(); }
  void cleanup() { AppSettings::instance().clear(); }
+ // ZZOA reads the slice's own receive antenna, not its band's Antenna Control
+ // row; on a receive-only input, the row's ANT.
+ void receiveAntennaReadbackIsTheSlicesOwn() {
+  P2CodecOrionMkII codec; StepAttenuatorController controller; RadioModel model;
+  const quint64 id=start(model); QVERIFY(id); prepare(model,controller,codec);
+  SliceModel* slice=model.sliceById(0); AlexController& alex=model.alexControllerMutable();
+  alex.setRxAnt(slice->band(),2); QCOMPARE(model.catService()->processFrame(id,"ZZOA;"),QByteArray("ZZOA2;"));
+  slice->setRxJack(RxJack::Ant3); QCOMPARE(alex.rxAnt(slice->band()),2);
+  QCOMPARE(model.catService()->processFrame(id,"ZZOA;"),QByteArray("ZZOA3;"));
+  slice->setRxJack(RxJack::RxOnly1); QCOMPARE(slice->rxJack(),RxJack::RxOnly1);
+  QCOMPARE(model.catService()->processFrame(id,"ZZOA;"),QByteArray("ZZOA2;"));
+  model.setStepAttController(nullptr);
+ }
  void nativeReadbackAndScaling() {
   RadioModel model; const quint64 id=start(model); CatService& service=*model.catService();
   QCOMPARE(service.processFrame(id,"ZZAG075;"),QByteArray()); QCOMPARE(model.audioEngine()->volume(),0.75f); QCOMPARE(model.sliceById(0)->afGain(),50);
@@ -139,6 +156,20 @@ private slots:
   QCOMPARE(service.processFrame(id,"ZZAY1;"),QByteArray()); QCOMPARE(model.sliceById(0)->apfType(),1); QCOMPARE(service.processFrame(id,"ZZAY9;"),QByteArray()); QCOMPARE(service.processFrame(id,"ZZAY;"),QByteArray("ZZAY3;"));
   QCOMPARE(service.processFrame(id,"ZZNG075;"),QByteArray()); QCOMPARE(model.sliceById(0)->nr4Reduction(),15.0);
   QCOMPARE(service.processFrame(id,"ZZOL9999;"),QByteArray()); QCOMPARE(model.sliceById(0)->diglOffsetHz(),5000);
+ }
+ // The squelch level is read and set where the signal reads: 40 dB lower on a
+ // transverter with 40 dB of gain.
+ void squelchOnATransverterFollowsItsGain() {
+  UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters,true); const auto reset=qScopeGuard([] { UnbuiltFeatures::resetForTest(); });
+  P2CodecOrionMkII codec; StepAttenuatorController controller; RadioModel model; const quint64 id=start(model); QVERIFY(id); prepare(model,controller,codec); CatService& service=*model.catService();
+  model.loadTransverterTable(QStringLiteral("AA:BB:CC:DD:1C:02"));
+  Transverter t; t.used=true; t.enabled=true; t.name=QStringLiteral("144H"); t.beginMhz=144; t.endMhz=146; t.loMhz=116; t.rxGainDb=40; QVERIFY(model.transverterTable().setSlot(0,t));
+  SliceModel* slice=model.sliceById(0); slice->setLocked(false);
+  const auto level=[&](double hz) { slice->setFrequency(hz); slice->setDspMode(DSPMode::USB); slice->setSsqlEnabled(false); slice->setAmsqThresh(-70); return service.processFrame(id,"ZZSQ;").mid(4,3).toInt(); };
+  const int on10m=level(28120000.0); const int on144=level(144120000.0);
+  QCOMPARE(slice->transverterSlot(),0); QVERIFY2(on10m > 0 && on10m <= 120,qPrintable(QString::number(on10m))); QCOMPARE(on144,on10m+40);
+  QCOMPARE(service.processFrame(id,"ZZSQ100;"),QByteArray()); QCOMPARE(slice->amsqThresh(),-100-model.rxMeterOffsetDbForSlice(0)); QCOMPARE(service.processFrame(id,"ZZSQ;"),QByteArray("ZZSQ100;"));
+  model.setStepAttController(nullptr);
  }
  void squelchModesExtremesAndNativeChanges() {
   P2CodecOrionMkII codec; StepAttenuatorController controller; RadioModel model; const quint64 id=start(model); prepare(model,controller,codec); CatService& service=*model.catService(); SliceModel* slice=model.sliceById(0);

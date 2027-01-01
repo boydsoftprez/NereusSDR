@@ -9,6 +9,8 @@
 // Modification history (NereusSDR):
 //   2026-12-23 - APF type, bandwidth and gain; a new flag shows the slice's
 //                 APF. Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
+//   2026-12-22 -- wireSliceFlagTransverter, by J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-09-21 -- Extracted by J.J. Boyd (KG4VCF), with AI-assisted
 //                 implementation via OpenAI Codex.
 //   2026-09-23 -- Frequency, mode, filter, AGC, gain, step and
@@ -18,14 +20,25 @@
 //   2026-12-25 -- The flag starts at the slice's present values. Found
 //                 and first fixed by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
+//   2026-12-22 -- receiveConflictText names the devices the antenna is kept
+//                 for, by J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 -- receiveConflictText and the flag's "Not receiving" line,
+//                 by J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 #include "SliceFlagPresentationBinding.h"
 
+#include "core/RxJack.h"
+#include "core/SkuUiProfile.h"
+#include "core/session/ReceiverPlanner.h"
+#include "models/FirstReceiverArbiter.h"
+#include "models/RadioModel.h"
 #include "models/SliceModel.h"
+#include "models/TransverterTable.h"
 #include "widgets/VfoWidget.h"
 
 #include <QObject>
+#include <QPointer>
 
 namespace NereusSDR {
 
@@ -99,6 +112,35 @@ QList<QMetaObject::Connection> wireSliceFlagPresentation(
     return connections;
 }
 
+QString receiveConflictText(const ReceiveConflict& conflict, const SkuUiProfile& sku)
+{
+    if (!conflict.blocked) {
+        return {};
+    }
+    const QString held = jackLabel(sku, conflict.held);
+    const QString wanted = jackLabel(sku, conflict.wanted);
+    if (!conflict.listenerNames.isEmpty()) {
+        return QStringLiteral("Not receiving: the first receiver is staying on %1 while %2 "
+                              "%3 on it. This slice needs %4.")
+            .arg(held, ReceiverPlanner::joinWords(conflict.listenerNames),
+                 conflict.listenerNames.size() == 1 ? QStringLiteral("listens")
+                                                    : QStringLiteral("listen"),
+                 wanted);
+    }
+    if (conflict.keptForListeners
+        || (!conflict.holderIsTx && conflict.holderSliceIndex < 0)) {
+        // Kept for a device with no name here, or for one that has gone.
+        return QStringLiteral("Not receiving: the first receiver is staying on %1. "
+                              "This slice needs %2.").arg(held, wanted);
+    }
+    const QString holder = conflict.holderIsTx
+        ? QStringLiteral("the transmit slice")
+        : QStringLiteral("slice %1").arg(
+              QChar(QLatin1Char(static_cast<char>('A' + conflict.holderSliceIndex))));
+    return QStringLiteral("Not receiving: the first receiver is listening on %1 for %2. "
+                          "This slice needs %3.").arg(held, holder, wanted);
+}
+
 QList<QMetaObject::Connection> wireSliceFlagStatePresentation(
     SliceModel* slice, VfoWidget* flag, SliceFlagHostHooks hooks)
 {
@@ -109,7 +151,7 @@ QList<QMetaObject::Connection> wireSliceFlagStatePresentation(
     // The flag is the context of every connection, so Qt disconnects them
     // before the flag is freed; the lambdas may therefore use it directly.
     QList<QMetaObject::Connection> connections;
-    connections.reserve(9);
+    connections.reserve(10);
     connections.append(QObject::connect(slice, &SliceModel::frequencyChanged, flag,
         [flag, hook = std::move(hooks.frequencyChanged)](double hz) {
             flag->setFrequency(hz);
@@ -137,7 +179,43 @@ QList<QMetaObject::Connection> wireSliceFlagStatePresentation(
                                          flag, &VfoWidget::setRxAntenna));
     connections.append(QObject::connect(slice, &SliceModel::txAntennaChanged,
                                          flag, &VfoWidget::setTxAntenna));
+    const auto showConflict = [slice, flag] {
+        flag->setReceiveConflict(
+            receiveConflictText(slice->receiveConflict(), slice->rxJackSku()));
+    };
+    connections.append(QObject::connect(slice, &SliceModel::receiveConflictChanged,
+                                         flag, showConflict));
+    // A flag built or moved to another pan while the slice is blocked.
+    showConflict();
     return connections;
+}
+
+void wireSliceFlagTransverter(const RadioModel* model, SliceModel* slice, VfoWidget* flag)
+{
+    if (!model || !slice || !flag) {
+        return;
+    }
+    // The table and the radio outlive a slice, so the slice is guarded.
+    const auto refresh = [model, slice = QPointer<const SliceModel>(slice), flag] {
+        const Transverter transverter =
+            slice ? model->transverterTable().slot(slice->transverterSlot()) : Transverter{};
+        if (!transverter.used || transverter.name.isEmpty()) {
+            flag->setTransverter({}, false, 0.0, {});
+            return;
+        }
+        flag->setTransverter(transverter.name,
+                             transverter.txThrough == TransmitThrough::ReceiveOnly,
+                             model->ifHzForSlice(*slice, slice->frequency()),
+                             jackLabel(slice->rxJackSku(), model->effectiveJack(*slice)));
+    };
+    QObject::connect(slice, &SliceModel::frequencyChanged, flag, refresh);
+    QObject::connect(slice, &SliceModel::transverterSlotChanged, flag, refresh);
+    QObject::connect(slice, &SliceModel::rxJackChanged, flag, refresh);
+    QObject::connect(slice, &SliceModel::rxAntennaChanged, flag, refresh);
+    QObject::connect(&model->transverterTable(), &TransverterTable::slotChanged, flag, refresh);
+    QObject::connect(&model->transverterTable(), &TransverterTable::slotRemoved, flag, refresh);
+    QObject::connect(model, &RadioModel::currentRadioChanged, flag, refresh);
+    refresh();
 }
 
 }  // namespace NereusSDR

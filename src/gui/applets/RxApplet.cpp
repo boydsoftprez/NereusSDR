@@ -17,6 +17,14 @@
 //                 Claude Code.
 //   2026-12-26 - Only the closest filter preset's button is lit. J.J. Boyd
 //                (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-24 - syncCombo resets the model before its rows change
+//                (resetItemsBeforeRowChange). J.J. Boyd (KG4VCF), AI-assisted
+//                via Claude Code.
+//   2026-12-23 - Transverters (VHF0-VHF13): the receive antenna button shows
+//                the jack in use, and why it cannot be changed. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): the RX antenna button shows the slice's own jack.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-17 - Show FreeDV's all-band USB recommendation for RADE.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
@@ -403,6 +411,9 @@ private:
 
 // Logical size of the lock button's icon inside its 20 x 20 button.
 constexpr int kLockIconPx = 16;
+// From Thetis console.resx:8277 [v2.10.3.15] — chkRxAnt.ToolTip
+constexpr const char* kRxAntennaTip =
+    "Toggles receive antenna between RX and TX antennas for RX1";
 } // namespace
 
 // ─── RxApplet ─────────────────────────────────────────────────────────────────
@@ -437,17 +448,18 @@ RxApplet::RxApplet(SliceModel* slice, RadioModel* model, QWidget* parent)
         m_pan = m_model->panadapters().first();
         connect(m_pan, &PanadapterModel::bandChanged,
                 this, &RxApplet::populateAntennaButtons);
-        populateAntennaButtons(m_pan->band());
+        populateAntennaButtons();
     }
 
-    // Also repopulate when AlexController antennaChanged fires for the current band.
+    // Also repopulate when AlexController antennaChanged fires. The slice's
+    // band need not be the pan's.
     if (m_model) {
         connect(&m_model->alexControllerMutable(), &AlexController::antennaChanged,
-                this, [this](Band band) {
-            if (m_pan && band == m_pan->band()) {
-                populateAntennaButtons(band);
-            }
-        });
+                this, &RxApplet::populateAntennaButtons);
+        // A transverter's name or input edited in Setup.
+        const TransverterTable& table = m_model->transverterTable();
+        connect(&table, &TransverterTable::slotChanged, this, &RxApplet::populateAntennaButtons);
+        connect(&table, &TransverterTable::slotRemoved, this, &RxApplet::populateAntennaButtons);
     }
 
     // Stage C2: subscribe to FilterPresetStore so user edits/reorders/resets
@@ -920,7 +932,8 @@ void RxApplet::buildUi()
             "  font-size: 10px; font-weight: bold; padding: 0 2px;"
             "}"
             "QPushButton:hover { color: #66aaff; }"  // §A2 one-off hover derived from #4488ff
-        ));
+            "QPushButton:disabled { color: %1; }"    // as the flag's
+        ).arg(NereusSDR::Style::kTextInactive));
         connect(m_rxAntBtn, &QPushButton::clicked, this, [this] {
             showRxAntennaMenu(m_rxAntBtn);
         });
@@ -1564,8 +1577,7 @@ void RxApplet::buildUi()
     m_sliceBadge->setToolTip(QStringLiteral("Slice identifier"));
     // From Thetis console.resx:5787 — chkVFOLock.ToolTip
     m_lockBtn->setToolTip(QStringLiteral("Keeps the VFO from changing while in the middle of a QSO."));
-    // From Thetis console.resx:8277 — chkRxAnt.ToolTip
-    m_rxAntBtn->setToolTip(QStringLiteral("Toggles receive antenna between RX and TX antennas for RX1"));
+    m_rxAntBtn->setToolTip(QString::fromLatin1(kRxAntennaTip));
     // NereusSDR native — no single Thetis TX-antenna tooltip
     m_txAntBtn->setToolTip(QStringLiteral("Select the transmit antenna port"));
     // NereusSDR native — filter width label, no Thetis equivalent control
@@ -1908,6 +1920,19 @@ void RxApplet::holdForListening(QWidget* control)
     control->setProperty(kSavedEnabled, QVariant());
 }
 
+void RxApplet::setRowControlState(QWidget* control, bool enabled, const QString& tip,
+                                  const QString& description)
+{
+    if (!control) { return; }
+    // Held for listening, the state is what the restore brings back.
+    if (control->property(kSavedEnabled).isValid()) {
+        control->setProperty(kSavedDesc, description);
+    } else {
+        control->setAccessibleDescription(description);
+    }
+    setAttControlState(control, enabled, tip);
+}
+
 void RxApplet::setAttControlState(QWidget* control, bool enabled, const QString& tip)
 {
     if (!control) { return; }
@@ -2073,7 +2098,7 @@ void RxApplet::setAntennaList(const QStringList& ants)
     m_antList = ants;
     // Update button labels to show current selection if changed
     if (m_slice) {
-        m_rxAntBtn->setText(m_slice->rxAntenna());
+        showReceiveInput();
         m_txAntBtn->setText(m_slice->txAntenna());
     }
     pushStateToCopies();
@@ -2232,7 +2257,7 @@ void RxApplet::syncFromModel()
     }
 
     // Antenna buttons
-    m_rxAntBtn->setText(m_slice->rxAntenna());
+    showReceiveInput();
     m_txAntBtn->setText(m_slice->txAntenna());
 
     // Filter label + preset buttons + passband widget
@@ -2358,10 +2383,13 @@ void RxApplet::connectSlice(SliceModel* s)
     });
 
     // Antenna changes → update button labels
-    connect(s, &SliceModel::rxAntennaChanged, this, [this](const QString& ant) {
-        m_rxAntBtn->setText(ant);
+    connect(s, &SliceModel::rxAntennaChanged, this, [this] {
+        showReceiveInput();
         pushStateToCopies();
     });
+    // Onto a transverter or off it: its input is Setup's.
+    connect(s, &SliceModel::transverterSlotChanged, this, &RxApplet::populateAntennaButtons);
+    connect(s, &SliceModel::rxJackChanged, this, &RxApplet::populateAntennaButtons);
     connect(s, &SliceModel::txAntennaChanged, this, [this](const QString& ant) {
         m_txAntBtn->setText(ant);
         pushStateToCopies();
@@ -2630,69 +2658,50 @@ void RxApplet::updateAgcAutoVisuals(bool autoOn, float noiseFloorDbm, double off
     pushStateToCopies();
 }
 
-// Phase 3P-F Task 4: Per-band antenna populate from AlexController.
+// Phase 3P-F Task 4: antenna buttons follow the band.
 //
-// Reads the per-band RX and TX antenna assignments from AlexController and
-// pushes them into SliceModel so the applet buttons reflect the active band.
-// Called at construction and on every PanadapterModel::bandChanged() crossing.
+// Shows the slice's own receive and transmit antennas on the buttons.
+// Called at construction, on every PanadapterModel::bandChanged() crossing
+// and on an Antenna Control edit, both of which reach the slice first
+// (RadioModel). It never writes: the band's default put into the slice here
+// would be taken for the operator's pick.
 //
-// We update the button text directly (in addition to the SliceModel setter)
-// because connectSlice() may not have been called yet at construction time —
-// the ctor wires the panadapter and populates before setSlice() is called by
-// the host widget (which is what drives connectSlice / signal subscriptions).
-void RxApplet::populateAntennaButtons(Band band)
+// We update the button text directly because connectSlice() may not have
+// been called yet at construction time — the ctor wires the panadapter and
+// populates before setSlice() is called by the host widget (which is what
+// drives connectSlice / signal subscriptions).
+void RxApplet::populateAntennaButtons()
 {
     if (!m_model || !m_slice) { return; }
-
-    const AlexController& alex = m_model->alexController();
-
-    // RX antenna: AlexController stores 1/2/3; map to "ANT1"/"ANT2"/"ANT3".
-    const int rxNum = alex.rxAnt(band);
-    QString rxLabel = QStringLiteral("ANT") + QString::number(rxNum);
-    // Match SliceModel::refreshAntennasFromAlex's RX-only resolution while
-    // leaving TX intent below with the slice. An ANT-only echo would clear
-    // the RX-only mux through RadioModel's rxAntennaChanged handler.
-    // 4 and 5 (XVTR with an input) are named by the XVTR box.
-    const int rxOnlySlot = AlexController::rxOnlyLabelSlot(alex.rxOnlyAnt(band));
-    if (rxOnlySlot >= 0) {
-        const SkuUiProfile sku = skuUiProfileFor(m_model->hardwareProfile().model);
-        const QString& label = sku.rxOnlyLabels[static_cast<size_t>(rxOnlySlot)];
-        if (!label.isEmpty()) {
-            rxLabel = label;
-        }
-    }
-
+    showReceiveInput();
     // TX antenna is bound-slice intent, not an AlexController read-back.
     // RadioModel reconciles that intent into Alex on a bound-slice edit,
-    // TX handoff, and pre-MOX. Reading stale per-band Alex state here would
-    // overwrite the newly bound slice during applet construction.
-    const QString txLabel = m_slice->txAntenna();
-
-    // Update button text directly — bypasses the connectSlice() signal chain
-    // so the change is immediate regardless of whether the slice is "connected".
-    // Task 15: on a slice another device controls, the band's antenna is
-    // that device's to apply; show the slice's own antenna and never write.
-    if (isListening()) {
-        m_rxAntBtn->setText(m_slice->rxAntenna());
-        m_txAntBtn->setText(txLabel);
-        pushStateToCopies();
-        return;
-    }
-
-    m_rxAntBtn->setText(rxLabel);
-    m_txAntBtn->setText(txLabel);
-
-    // RX remains a per-band Alex read-back. TX already came from SliceModel
-    // above, so the UI must not write controller state back into its authority.
-    if (m_slice->rxAntenna() != rxLabel) {
-        m_slice->setRxAntenna(rxLabel);
-    }
+    // TX handoff, and pre-MOX.
+    m_txAntBtn->setText(m_slice->txAntenna());
     pushStateToCopies();
+}
+
+void RxApplet::showReceiveInput()
+{
+    if (!m_rxAntBtn || !m_slice) { return; }
+    m_rxAntBtn->setText(m_model ? m_model->receiveInputLabel(*m_slice) : m_slice->rxAntenna());
+    applyReceiveInputHold(m_rxAntBtn);
+}
+
+void RxApplet::applyReceiveInputHold(QPushButton* button)
+{
+    const QString held = m_model && m_slice ? m_model->receiveInputHeldReason(*m_slice) : QString();
+    setRowControlState(button, held.isEmpty(),
+                       held.isEmpty() ? QString::fromLatin1(kRxAntennaTip) : held, held);
 }
 
 void RxApplet::showRxAntennaMenu(QPushButton* anchor)
 {
-    if (!anchor || isListening()) { return; }  // Task 15: another device controls it
+    // Task 15: another device controls it. On a transverter Setup does.
+    if (!anchor || isListening()
+        || (m_model && m_slice && !m_model->receiveInputHeldReason(*m_slice).isEmpty())) {
+        return;
+    }
     // B3: AntennaPopupBuilder — capability-gated popup (Phase 3P-I-a T22).
     // From Longpath src/gui/ConnectionPanel.cpp:1536-1570 [@383f058]
     ScopedChildWidget<QMenu> menuOwner(this);   // stirbt nicht mit dem Rahmen, siehe ScopedChildWidget.h
@@ -3218,6 +3227,7 @@ void syncCombo(const QComboBox* from, QComboBox* to)
         }
     }
     if (!same) {
+        resetItemsBeforeRowChange(to);
         to->clear();
         for (int i = 0; i < from->count(); ++i) {
             to->addItem(from->itemText(i), from->itemData(i));
@@ -3241,6 +3251,7 @@ void RxApplet::syncCopy(RxAntennasSection* section)
 {
     if (!m_rxAntBtn || !m_txAntBtn) { return; }
     section->rxButton()->setText(m_rxAntBtn->text());
+    applyReceiveInputHold(section->rxButton());
     section->txButton()->setText(m_txAntBtn->text());
     // Through the parts: a copy that hides a button keeps it hidden.
     // A different applet tab may hide the source. Independent copies

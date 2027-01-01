@@ -27,6 +27,9 @@
 //   2026-12-21: Receive plugins phase 2: rxPluginsVersion, last,
 //               right before coreBuildInfo. Brian Sutton
 //               (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): transvertersVersion, after
+//               manualRadioModel. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//               Code.
 //   2026-12-07: Zero beat: zeroBeatVersion, after txSsbModMonitorVersion and before
 //               coreBuildInfo, for a peer that declared zeroBeat.
 //               Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
@@ -762,6 +765,9 @@ QList<MirrorUpdate> StationCapabilities::toUpdates() const
     if (stationHamdvVersion > 0) {
         updates.append(intEntry("stationHamdvVersion", stationHamdvVersion));
     }
+    if (transvertersVersion > 0) {
+        updates.append(intEntry("transvertersVersion", transvertersVersion));
+    }
     if (coreBuildInfo) {
         const QByteArray json = coreBuildInfo->toJson();
         if (!json.isEmpty()) updates.append(stringEntry("coreBuildInfo", QString::fromUtf8(json)));
@@ -799,6 +805,7 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
     int outputPinsEntries = 0;
     int nnrLoadWarningEntries = 0;
     int usbBcdEntries = 0;
+    int transverterEntries = 0;
     int displayCodecEntries = 0;
     int stationRoundtableEntries = 0;
     int bandStackEntries = 0;
@@ -865,6 +872,11 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
             const qlonglong version = u.value.typeId() == QMetaType::LongLong ? u.value.toLongLong() : 0;
             caps.stationHamdvVersion = ++hamdvEntries == 1 && u.ordinal == 0 && u.kind == MirrorWireKind::Int64
                 && version > 0 && version <= 65535 ? static_cast<int>(version) : 0;
+        } else if (u.name == "transvertersVersion") {
+            const bool sound = ++transverterEntries == 1 && u.ordinal == 0
+                && u.kind == MirrorWireKind::Int64 && u.value.typeId() == QMetaType::LongLong
+                && u.value.toLongLong() > 0 && u.value.toLongLong() <= 65535;
+            caps.transvertersVersion = sound ? static_cast<int>(u.value.toLongLong()) : 0;
         } else if (u.name == "nnrLoadWarningVersion") {
             if (++nnrLoadWarningEntries == 1 && u.ordinal == 0
                 && u.kind == MirrorWireKind::Int64

@@ -9,6 +9,7 @@
 // =================================================================
 // Modification history (NereusSDR):
 //   2026-12-27 isBindPending: the transmit slice closed under a key, the
+//   2026-12-22 isBindPending: the transmit slice closed under a key, the
 //              next bound in receive. J.J. Boyd (KG4VCF), AI-assisted via
 //              Claude Code.
 //   2026-10-14 Preserve saved TX intent until roster restoration completes.

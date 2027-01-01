@@ -42,6 +42,8 @@
 // (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-11-05: Band stack plan Task 4: BandStackFacade joins it. J.J. Boyd
 // (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-22: Transverters (VHF0-VHF13): TransverterFacade joins it. J.J. Boyd
+// (KG4VCF), AI-assisted via Claude Code.
 // 2026-11-15: Recording plan Task 5: RecordingsFacade joins it. J.J. Boyd
 // (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-09-29: R-R3-49 / R-IOS-18: PaProfilesFacade joins it. J.J. Boyd
@@ -99,6 +101,7 @@
 #include "core/session/SliceMarker.h"
 #include "core/session/StationVaxFacade.h"
 #include "core/session/TransmitStateFacade.h"
+#include "core/accessories/TransverterFacade.h"
 #include "core/session/BandStackFacade.h"
 #include "core/session/LogbookFacade.h"
 #include "core/session/RecordingsFacade.h"
@@ -1011,7 +1014,9 @@ private:
                  // Rotor control plan Task 4b: the Core's rotor, read-only.
                  &RotorLink::RotorModel::staticMetaObject,
                  // Roundtable plan Task 11: the Core's Roundtable connection.
-                 &RoundtableState::staticMetaObject };
+                 &RoundtableState::staticMetaObject,
+                 // Transverters: the Core's transverters, read-only.
+                 &TransverterFacade::staticMetaObject };
     }
 };
 

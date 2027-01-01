@@ -6,6 +6,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): on one the menu has its name and
+//                picks nothing. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//                Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): names the slice's own band. J.J.
+//                Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-05-27 Created in C++20/Qt6 for NereusSDR by J.J. Boyd (KG4VCF),
 //              with AI-assisted transformation via Anthropic Claude Code.
 // =================================================================
@@ -26,15 +31,15 @@ namespace NereusSDR {
 AntennaPickerMenu::AntennaPickerMenu(SliceModel* slice,
                                      AlexController* /*alex*/,
                                      const BoardCapabilities& caps,
-                                     QWidget* parent)
+                                     QWidget* parent,
+                                     const QString& transverterName)
     : QMenu(parent)
 {
-    // SliceModel doesn't currently expose a public band accessor; derive
-    // the band from its frequency via the canonical Band:: free function.
-    const Band sliceBand = bandFromFrequency(slice->frequency());
+    const Band sliceBand = slice->band();
     addSection(QStringLiteral("Slice %1 - Antenna for %2")
                    .arg(slice->sliceLetter())
-                   .arg(bandLabel(sliceBand)));
+                   .arg(transverterName.isEmpty() ? bandLabel(sliceBand)
+                                                  : transverterName));
 
     QStringList antennas = {QStringLiteral("ANT1"), QStringLiteral("ANT2"), QStringLiteral("ANT3")};
     if (caps.antennaInputCount < 3) {
@@ -70,6 +75,15 @@ AntennaPickerMenu::AntennaPickerMenu(SliceModel* slice,
     addAction(QStringLiteral("EXT1   RX only"));
     addAction(QStringLiteral("EXT2   RX only"));
     addAction(QStringLiteral("BYPS   RX only, no Alex"));
+
+    if (!transverterName.isEmpty()) {
+        setToolTipsVisible(true);
+        for (QAction* act : actions()) {
+            if (act->isSeparator()) { continue; }
+            act->setEnabled(false);
+            act->setToolTip(QStringLiteral("Set by %1 in Setup").arg(transverterName));
+        }
+    }
 }
 
 AntennaPickerMenu::~AntennaPickerMenu() = default;

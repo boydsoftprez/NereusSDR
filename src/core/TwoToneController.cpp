@@ -8,6 +8,8 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): power follows the slice's band. J.J.
+//               Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-10-04: CAT accepted-intent tags and guarded cycle lifetimes,
 //                NereusSDR-original, by J.J. Boyd (KG4VCF), AI-assisted
 //                via OpenAI Codex.
@@ -738,7 +740,7 @@ void TwoToneController::continueActivation()
     if (m_paProfileManager) {
         if (const PaProfile* profile = m_paProfileManager->activeProfile()) {
             Band band = m_slice
-                ? bandFromFrequency(m_slice->frequency())
+                ? m_slice->band()
                 : Band::Band20m;
             if (m_txBand) {
                 band = m_txBand();
@@ -1121,7 +1123,7 @@ void TwoToneController::restoreSavedPower()
     if (m_savedPwrBandMoved && m_paProfileManager) {
         if (const PaProfile* profile = m_paProfileManager->activeProfile()) {
             Band band = m_slice
-                ? bandFromFrequency(m_slice->frequency())
+                ? m_slice->band()
                 : Band::Band20m;
             if (m_txBand) {
                 band = m_txBand();

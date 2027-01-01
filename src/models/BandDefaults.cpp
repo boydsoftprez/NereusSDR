@@ -36,6 +36,8 @@
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - outputPinBandFromFrequency, for the output pins.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): no fixed seed for their bands.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 //=================================================================
@@ -233,6 +235,23 @@ BandSeed seedFor(Band b)
         case Band::Band14m:  return { Band::Band14m,  kSwl14mHz,  kSwlMode, true };
         case Band::Band13m:  return { Band::Band13m,  kSwl13mHz,  kSwlMode, true };
         case Band::Band11m:  return { Band::Band11m,  kSwl11mHz,  kSwlMode, true };
+        // A transverter's band has no fixed seed: its range is the
+        // operator's, in the transverter table.
+        case Band::VHF0:
+        case Band::VHF1:
+        case Band::VHF2:
+        case Band::VHF3:
+        case Band::VHF4:
+        case Band::VHF5:
+        case Band::VHF6:
+        case Band::VHF7:
+        case Band::VHF8:
+        case Band::VHF9:
+        case Band::VHF10:
+        case Band::VHF11:
+        case Band::VHF12:
+        case Band::VHF13:
+            return { b, 0.0, DSPMode::USB, false };
         case Band::Count:    break;
     }
     return { Band::GEN, 0.0, DSPMode::USB, false };

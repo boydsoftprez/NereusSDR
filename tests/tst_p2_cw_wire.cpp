@@ -28,6 +28,9 @@
 //   2026-10-26: CW transmit early fix wave I1: clearing the cut sends
 //               CmdTx and high priority. J.J. Boyd (KG4VCF), AI-assisted
 //               via Claude Code.
+//   2026-12-23: Transverters (VHF0-VHF13): the order on the wire where the
+//               output pins switch. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//               Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -236,6 +239,76 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(lastByte(fake.txPackets(), 9), 31, kPacketWaitMs);
         QCOMPARE(txCount(), before + 2);
         QCOMPARE(int(quint8(fake.txPackets().at(before)[9])), 30);
+    }
+
+    // Transverters: where the output pins switch for CW, the enable is sent
+    // only with MOX on, each time with a high-priority packet behind it, and
+    // goes off ahead of MOX.
+    void theKeyerFollowsThePins()
+    {
+        P2FakeRadio fake;
+        QVERIFY(fake.start());
+        P2RadioConnection connection;
+        configureConnection(connection, fake);
+        QVERIFY(establish(connection, fake));
+        BandOutputs outputs;
+        outputs.rx = 0x01;
+        outputs.tx = 0x02;
+        connection.setBandOutputs(outputs);
+        CwWireState on = keyerOn();
+        on.breakIn = false;
+        on.pinsFirst = true;
+        connection.setCwWireState(on);
+        QTRY_COMPARE_WITH_TIMEOUT(lastByte(fake.txPackets(), 9), 30, kPacketWaitMs);
+        QCOMPARE(lastByte(fake.txPackets(), 5) & 0x82, 0);   // asked for in receive
+
+        QSignalSpy sent(&connection, &RadioConnection::cwKeyerStepSent);
+        const auto lastHigh = [&fake](int offset) { return lastByte(fake.highPriorityPackets(), offset); };
+        const int highBefore = int(fake.highPriorityPackets().size());
+        connection.setMox(true);
+        connection.reportCwKeyerStep(RadioConnection::CwKeyerWire::Pins, 7);
+        QTRY_COMPARE_WITH_TIMEOUT(sent.size(), 1, kPacketWaitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(fake.highPriorityPackets().size() >= highBefore + 3, kPacketWaitMs);
+        QCOMPARE(lastHigh(4) & 0x02, 0x02);
+        QCOMPARE(lastHigh(1401) >> 1, 0x02);
+        QCOMPARE(lastByte(fake.txPackets(), 5) & 0x02, 0);
+
+        const int highAtEnable = int(fake.highPriorityPackets().size());
+        connection.setCwWireState(on);
+        connection.reportCwKeyerStep(RadioConnection::CwKeyerWire::Keyer, 8);
+        QTRY_COMPARE_WITH_TIMEOUT(sent.size(), 2, kPacketWaitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(lastByte(fake.txPackets(), 5) & 0x82, 0x02, kPacketWaitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(fake.highPriorityPackets().size() >= highAtEnable + 3,
+                                 kPacketWaitMs);
+
+        // A key that waited: both its edges go out, the second on a timer.
+        const std::shared_ptr<CwKeyLine> line = connection.cwKeyLine();
+        line->hold();
+        line->setCwx(true);
+        QTest::qWait(60);
+        line->setCwx(false);
+        flushKeyChanges(connection);
+        QCOMPARE(lastHigh(5), 0x00);
+        const int highAtPass = int(fake.highPriorityPackets().size());
+        line->pass();
+        const auto sawKey = [&fake, highAtPass](int bits) {
+            const QVector<QByteArray> packets = fake.highPriorityPackets();
+            for (int i = highAtPass; i < packets.size(); ++i) {
+                if (int(quint8(packets.at(i).at(5))) == bits) { return true; }
+            }
+            return false;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(sawKey(0x01), kPacketWaitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(lastHigh(5), 0x00, kPacketWaitMs);
+
+        // MOX off while the keyer is on: CmdTx turns it off.
+        const int txBefore = int(fake.txPackets().size());
+        connection.setMox(false);
+        QTRY_COMPARE_WITH_TIMEOUT(lastByte(fake.txPackets(), 5) & 0x02, 0, kPacketWaitMs);
+        QVERIFY(fake.txPackets().size() > txBefore);
+        QTRY_COMPARE_WITH_TIMEOUT(lastHigh(4) & 0x02, 0, kPacketWaitMs);
+        connection.setCwWireState(on);
+        QVERIFY(!connection.cwWireState().enable);
     }
 
     void keyBurstFromAnotherThreadSendsHighPriorityBounded()

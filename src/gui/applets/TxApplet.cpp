@@ -41,6 +41,14 @@
 //   2026-12-25 - The audio stage lights row and its panel menu switch, off by
 //                default. Idea by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
+//   2026-12-22 - VOICE is locked with TUNE, MOX, 2TONE and VOX. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): MOX, TUNE, 2TONE and VOX are
+//                 locked on a receive-only transverter, and RF Power stays
+//                 live when TUNE uses the transverter's own power. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): the transmit slice's own band. J.J.
+//                Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-11-16 - VOICE in each keying row (recording plan Task 12): a
 //                 VoiceButton per row on the model's recordings access,
@@ -819,6 +827,10 @@ void TxApplet::wireControls()
     // (console.cs:46651, 46673, 30206, 44832 [v2.10.3.15]).
     connect(&tx, &TransmitModel::tuneDrivePowerSourceChanged,
             this, [this](DrivePowerSource) { applyDriveSourceGate(); });
+    connect(&tx, &TransmitModel::tunePowerFromTransverterChanged,
+            this, [this](bool) { applyDriveSourceGate(); });
+    connect(m_model, &RadioModel::transmitBandChanged,
+            this, [this]() { applyDriveSourceGate(); });
     connect(&tx, &TransmitModel::twoToneDrivePowerSourceChanged,
             this, [this](DrivePowerSource) { applyDriveSourceGate(); });
     connect(&tx, &TransmitModel::tuneChanged,
@@ -914,6 +926,7 @@ void TxApplet::wireControls()
             removeReceiveOnlyLock();
             applyReceiveOnlyLock();
         };
+        connect(m_model, &RadioModel::transmitRefusalReasonChanged, this, relock);
         connect(m_model, &RadioModel::txInhibitedChanged, this, relock);
         connect(m_model, &RadioModel::txInhibitReasonChanged, this, relock);
         // TX safety (2026-09-30): and a lost radio link locks MOX, TUN and
@@ -1476,15 +1489,18 @@ void TxApplet::applyDriveSourceGate()
         return;
     }
     const TransmitModel& tx = m_model->transmitModel();
-    const DrivePowerSource tuneSource = tx.tuneDrivePowerSource();
+    const DrivePowerSource tuneSource = m_model->tuneDrivePowerSourceInUse();
     const DrivePowerSource twoToneSource = tx.twoToneDrivePowerSource();
 
     bool rfOn = true;
     bool tuneOn = true;
     QString rfReason;
     QString tuneReason;
-    const QString tuneSetup = tr("TUNE's drive source is chosen in "
-                                 "Setup > Transmit > Power.");
+    const QString tuneSetup = tuneSource != tx.tuneDrivePowerSource()
+        ? tr("On a transverter TUNE uses its RF Power, as chosen with the "
+             "transverters.")
+        : tr("TUNE's drive source is chosen in "
+             "Setup > Transmit > Power.");
     const QString twoToneSetup = tr("The two-tone test's drive source is "
                                     "chosen in Setup > Test > Two-Tone IMD.");
     if (tx.isTune()) {
@@ -1660,7 +1676,7 @@ Band TxApplet::txBand() const
     // Slice control plan Task 11 fix: the band followTransmitSlice holds
     // (Thetis's _tx_band), which a retune under MOX does not change.
     if (m_txBandKnown && slice == m_followedTxSlice.data()) { return m_txBand; }
-    return bandFromFrequency(slice->frequency());
+    return slice->band();
 }
 
 SliceModel* TxApplet::transmitSlice() const
@@ -1821,7 +1837,7 @@ void TxApplet::followTransmitSlice()
         return;
     }
     if (moved || !m_txBandKnown) {
-        m_txBand = bandFromFrequency(slice->frequency());
+        m_txBand = slice->band();
         m_txBandKnown = true;
     }
     m_moxModeConnection = connect(slice, &SliceModel::dspModeChanged,
@@ -1836,7 +1852,7 @@ void TxApplet::followTransmitSlice()
     });
     onMoxModeChanged(slice->dspMode());
     if (moved) {
-        setCurrentBand(bandFromFrequency(slice->frequency()));
+        setCurrentBand(slice->band());
     }
 }
 
@@ -1844,7 +1860,7 @@ void TxApplet::takeTransmitSliceBand()
 {
     const SliceModel* const slice = m_followedTxSlice.data();
     if (!slice) { return; }
-    const Band band = bandFromFrequency(slice->frequency());
+    const Band band = slice->band();
     m_txBand = band;
     m_txBandKnown = true;
     if (band != m_currentBand) {
@@ -2040,6 +2056,7 @@ void TxApplet::removeReceiveOnlyLock()
 
 void TxApplet::applyReceiveOnlyLock()
 {
+    applyVoiceLock();
     // HL2 port part 2: receive only or a TX inhibit (transmitButtonsLocked).
     if (!m_model || !m_model->transmitButtonsLocked()) {
         return;
@@ -2071,6 +2088,22 @@ void TxApplet::applyReceiveOnlyLock()
     if (m_model->transmitLockCoversVox()) {
         for (TxVoxSection* s : allVoxSections()) {
             lock(s->button());
+        }
+    }
+}
+
+// VOICE redraws itself with the voice keyer, so it holds its own lock. It
+// keys as TUNE and MOX do, and locks whenever TUNE does.
+void TxApplet::applyVoiceLock()
+{
+    const bool locked = m_model && m_model->transmitButtonsLocked();
+    const QString reason = locked
+        ? m_model->transmitLockReasonAlongside(
+              m_transmitPermitted ? QString() : m_transmitPermissionReason)
+        : QString();
+    for (const QPointer<VoiceButton>& voice : std::as_const(m_voiceButtons)) {
+        if (voice) {
+            voice->setTransmitLocked(locked, reason);
         }
     }
 }
@@ -2155,6 +2188,7 @@ void TxApplet::addVoiceButton(TxKeyingSection* section)
     // (No destroyed() hook: the applet's own row goes after this list does.)
     m_voiceButtons.removeAll(QPointer<VoiceButton>());
     m_voiceButtons.append(voice);
+    applyVoiceLock();
 }
 
 QList<QPushButton*> TxApplet::transmitSliceButtons() const

@@ -1,6 +1,8 @@
 // NereusSDR for iOS: the Core's catalogue, the lists and ranges the app's controls draw from
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 // 2026-10-12: J.J. Boyd (KG4VCF), V2 opt-in/authority gate; AI-assisted via OpenAI Codex.
+// 2026-12-23: Transverters (VHF0-VHF13): a band that is a transverter, and
+//   a band's name in words. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Foundation
 import os
@@ -686,9 +688,31 @@ public struct StationCatalog: Equatable, Sendable {
 
     /// One button of the band grid: `id` is the Core's band number, the
     /// value a slice's `band` carries; `label` is the desktop grid's text.
+    ///
+    /// The Core's transverters follow the grid's bands, by the names set up
+    /// for them, to a phone that declares `transverters`.
     public struct Band: Equatable, Sendable, Decodable {
+        /// The numbers of the transverters' bands, slot 0 first.
+        // From src/models/Band.h (VHF0 = 28 to VHF13 = 41)
+        public static let transverterIds: ClosedRange<Int> = 28...41
+
         public let id: Int
         public let label: String
+
+        public var isTransverter: Bool {
+            Self.transverterIds.contains(id)
+        }
+
+        /// The label is an amateur band's metres alone ("40"). A
+        /// transverter's name may be all digits too ("1296") and is not.
+        public var isInMetres: Bool {
+            !isTransverter && !label.isEmpty && label.allSatisfy(\.isNumber)
+        }
+
+        /// The band as a line of text names it: "40m", "WWV", "1296".
+        public var name: String {
+            isInMetres ? label + "m" : label
+        }
 
         public init(id: Int, label: String) {
             self.id = id

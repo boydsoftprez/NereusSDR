@@ -37,6 +37,13 @@
 //               commands; a Core that is loading a plugin is waited for, not
 //               given up. Brian Sutton (W4KZO), AI-assisted via Anthropic
 //               Claude Code.
+//   2026-12-28 - coreReceiverOf: where the Core has a slice's receiver.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): the Core's transverters, shown and
+//                changed here (transvertersVersion 1). J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): a slice's transverter band is the
+//                Core's. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-17 - Live FreeDV QSY requests. J.J. Boyd (KG4VCF), with OpenAI Codex.
 //   2026-12-07: Zero beat: declares zeroBeat; zeroBeatAvailable and
 //               requestZeroBeat (verb zeroBeat, zeroBeatVersion 1). Simo
@@ -703,6 +710,7 @@
 #include "core/session/SystemProxy.h"
 #include "core/session/StationClient.h"
 #include "core/session/RemoteStationOptions.h"
+#include "core/UnbuiltFeatureList.h"
 #include "core/session/BandLinkFit.h"
 #include "core/session/ModMonitorRecord.h"
 #include "core/session/SsbModMonitorRecord.h"
@@ -749,6 +757,7 @@
 #include "core/roundtable/RoundtableState.h"
 #include "core/session/BandStackFacade.h"
 #include "core/session/LogbookFacade.h"
+#include "core/accessories/TransverterFacade.h"
 #include "core/accessories/UsbBcdOutput.h"
 #include "core/accessories/WaveNodeUsb.h"
 #include "core/session/RecordingsFacade.h"
@@ -774,6 +783,7 @@
 #include "models/AudioTools.h"
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
+#include "models/TransverterTable.h"
 #include "models/TunerModel.h"
 
 #include <QCryptographicHash>
@@ -1144,6 +1154,11 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     m_declaredFeatures.insert(QByteArrayLiteral("radioAntennaRows"), kRadioAntennaRowsVersion);
     // R-IOS-26 / R-R3-49: this window knows 2 m as its own band (Band 27).
     m_declaredFeatures.insert(QByteArray(BandLinkFit::kFeature), 1);
+    // This window knows the transverters' bands (Band 28..41;
+    // transvertersVersion 1).
+    if (UnbuiltFeatures::isBuilt(UnbuiltFeature::Transverters)) {
+        m_declaredFeatures.insert(QByteArray(BandLinkFit::kTransvertersFeature), 1);
+    }
     // Manage Radios offers the models the Core accepts for each radio's
     // board, from the Core's own list (stationRadios' models, radioModels 1),
     // never a guess from the model alone.
@@ -1501,7 +1516,15 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
             [this]() {
                 m_remoteTransmit->coreStopped(
                     m_transmitState->stopSerial(), m_transmitState->keyed(),
-                    static_cast<quint32>(m_transmitState->stopEpoch()));
+                    static_cast<quint32>(m_transmitState->stopEpoch()),
+                    // tellCoreStop already reports the holder's stop once per
+                    // serial. Use the key epoch only if the holder has cleared.
+                    stationTransvertersAvailable()
+                            && m_transmitState->holderDeviceId().isEmpty()
+                            && m_transmitState->stopText() != TransmitState::stationText()
+                            && m_transmitState->stopReason()
+                                == QLatin1String(TransmitState::kStopStation)
+                        ? m_transmitState->stopText() : QString());
             },
             Qt::QueuedConnection);
         // Its words too, once the whole update is in. A stop that came with
@@ -2596,6 +2619,7 @@ void StationClient::attachTransport(SessionTransport* transport, const QString& 
     m_capabilities.remoteDisplayBudgetVersion = 0;
     m_capabilities.radioAntennaRowsVersion = 0;
     m_capabilities.band2mVersion = 0;
+    m_capabilities.transvertersVersion = 0;
     m_capabilities.coreBuildInfo.reset();
     m_capabilities.displayBudget.reset();
     m_capabilities.displayBudgetReason.reset();
@@ -2862,6 +2886,7 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
     }
     m_capabilities.radioAntennaRowsVersion = 0;
     m_capabilities.band2mVersion = 0;
+    m_capabilities.transvertersVersion = 0;
     m_enrolledDeviceKey = false;
     m_hygieneValidateId = 0;
     m_hygieneValidateMac.clear();
@@ -3018,6 +3043,8 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
             // Band stack plan Task 4: so does the Core's band stack.
             m_radioModel->bandStackFacade()->clearStationValues();
             m_stationLogbook->clearStationValues();
+            // And its transverters.
+            m_radioModel->transverterFacade()->clearStationValues();
             // Recording plan Task 5: and its recordings. The Core keeps
             // recording; the next snapshot shows it again (section 7).
             m_radioModel->recordingsFacade()->clearStationValues();
@@ -4714,6 +4741,18 @@ void StationClient::handleCapabilities(const SessionMessage& message)
         m_objects.remove(QByteArrayLiteral("logbook"));
         m_stationLogbook->clearStationValues();
     }
+    // Transverters (transvertersVersion 1): the Core's transverters, read only;
+    // the transverter.* verbs change them. Against a Core that does not offer
+    // them the key is not held.
+    if (m_radioModel->role() == RadioModel::Role::Remote) {
+        TransverterFacade* transverters = m_radioModel->transverterFacade();
+        if (stationTransvertersAvailable()) {
+            m_objects.insert(QByteArrayLiteral("transverters"), transverters);
+        } else {
+            m_objects.remove(QByteArrayLiteral("transverters"));
+            transverters->clearStationValues();
+        }
+    }
 
     // Recording plan Task 5 (recordingsVersion 1): the Core's recordings,
     // read only; never written back. Against a Core that does not offer them
@@ -6187,6 +6226,10 @@ bool StationClient::applyClientOnlyProperty(QObject* target, const QByteArray& c
         auto* logbook = qobject_cast<LogbookFacade*>(target);
         return logbook != nullptr && logbook->applyStationValue(propertyName, native);
     }
+    if (className == "TransverterFacade") {
+        auto* transverters = qobject_cast<TransverterFacade*>(target);
+        return transverters != nullptr && transverters->applyStationValue(propertyName, native);
+    }
     // Recording plan Task 5: a plain state apply; changes only by the
     // recordings.* verbs.
     if (className == "RecordingsFacade") {
@@ -6289,6 +6332,21 @@ bool StationClient::applyClientOnlyProperty(QObject* target, const QByteArray& c
         // exactly as on the daemon, so the frequency delta in the same
         // batch already produced it. Accepted rather than counted as a
         // gap, because nothing is actually missing.
+        // A transverter's is not in the frequency: only the Core says so.
+        slice->applyStationBand(static_cast<Band>(native.toInt()));
+        return true;
+    }
+    // transvertersVersion 1: the slot goes with the band above.
+    if (propertyName == "transverterSlot") {
+        const int slot = native.toInt();
+        if (slot != slice->transverterSlot()) {
+            slice->applyStationBand(slot >= 0 ? bandForTransverterSlot(slot)
+                                              : bandFromFrequency(slice->frequency()));
+        }
+        return true;
+    }
+    if (propertyName == "receiveConflictJson") {
+        slice->applyStationReceiveConflict(native.toString());
         return true;
     }
     return false;
@@ -6705,6 +6763,9 @@ StationClient::CommandOutcome StationClient::requestSelectBand(int sliceId, int 
     if (band == static_cast<int>(Band::Band2m) && !station2mAvailable()) {
         return {false, station2mUnavailableReason()};
     }
+    if (isTransverterBand(static_cast<Band>(band)) && !stationTransvertersAvailable()) {
+        return IStationLink::sendTransverterCommand({}, {});
+    }
     return sendCommand("slice.selectBand", sliceId,
                        { intArgument("sliceId", sliceId), intArgument("band", band) },
                        QStringLiteral("the band change"));
@@ -6804,6 +6865,49 @@ StationClient::CommandOutcome StationClient::sendBandStackCommand(const QString&
         }
     }
     return sendCommand(verb.toUtf8(), sliceId, wire, QStringLiteral("the band stack change"));
+}
+
+std::optional<StationClient::CoreReceiver> StationClient::coreReceiverOf(int sliceId) const
+{
+    const auto values = m_coreValues.constFind(QByteArrayLiteral("slice:") + QByteArray::number(sliceId));
+    if (values == m_coreValues.cend()) {
+        return std::nullopt;
+    }
+    const auto frequency = values->constFind(QByteArrayLiteral("frequency"));
+    const auto shift = values->constFind(QByteArrayLiteral("shiftOffsetHz"));
+    const auto rate = values->constFind(QByteArrayLiteral("sampleRateHz"));
+    if (frequency == values->cend() || shift == values->cend() || rate == values->cend()) {
+        return std::nullopt;
+    }
+    return CoreReceiver{frequency->value.toDouble() - shift->value.toDouble(),
+                        rate->value.toDouble()};
+}
+
+bool StationClient::transvertersAvailable() const
+{
+    return stationLinkReady() && stationTransvertersAvailable();
+}
+
+StationClient::CommandOutcome StationClient::sendTransverterCommand(const QString& verb,
+                                                                    const QJsonObject& arguments)
+{
+    if (!transvertersAvailable()) {
+        return IStationLink::sendTransverterCommand(verb, arguments);
+    }
+    QList<MirrorUpdate> wire;
+    for (auto it = arguments.constBegin(); it != arguments.constEnd(); ++it) {
+        const QByteArray name = it.key().toUtf8();
+        const QJsonValue value = it.value();
+        if (value.isBool()) {
+            wire.append(boolArgument(name, value.toBool()));
+        } else if (value.isObject()) {
+            wire.append(stringArgument(name, QString::fromUtf8(QJsonDocument(value.toObject())
+                                                                   .toJson(QJsonDocument::Compact))));
+        } else {
+            wire.append(intArgument(name, value.toInt()));
+        }
+    }
+    return sendCommand(verb.toUtf8(), -1, wire, QStringLiteral("the transverter change"));
 }
 
 bool StationClient::sliceControlledHere(int sliceId) const
@@ -9893,6 +9997,10 @@ void StationClient::handleCommandResult(const SessionMessage& message)
                 profiles->reportStationRequestRefused();
             }
         }
+        // A refused transverter change: Setup shows the Core's values again.
+        if (pending.verb.startsWith("transverter.")) {
+            m_radioModel->transverterFacade()->restoreStationValues();
+        }
         // R-R3-46 fix wave: a refused band antenna leaves the window's
         // values as the Core's; the Setup tab that showed the click re-reads.
         if (pending.verb == "setAlexRxAntenna" || pending.verb == "setAlexTxAntenna"
@@ -10068,8 +10176,18 @@ void StationClient::send(const SessionMessage& message)
     }
     // R-IOS-26 / R-R3-49: a Core without 2 m reads the per-band lists and
     // maps without their 2 m entry.
-    const QByteArray wire = SessionMessages::encode(message);
+    // One without the transverters reads them as they were before those.
+    QByteArray wire = SessionMessages::encode(message);
+    if (!stationTransvertersAvailable()) {
+        wire = BandLinkFit::forStationWithoutTransverters(wire);
+    }
     m_transport->sendText(station2mAvailable() ? wire : BandLinkFit::forStationWithout2m(wire));
+}
+
+bool StationClient::stationTransvertersAvailable() const
+{
+    return m_agreedMinor >= kRadioIdentitySessionProtocolMinor
+        && m_capabilities.transvertersVersion >= 1;
 }
 
 bool StationClient::station2mAvailable() const

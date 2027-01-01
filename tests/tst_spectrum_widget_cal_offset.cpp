@@ -26,6 +26,10 @@
 //   - keyed, DUP on and DUP off, the result is what it was with the user
 //     term at 0, and the user term is added once.
 //
+// Modification history (NereusSDR):
+//   2026-12-22: both terms move the trace and leave the scale. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
+//
 // Isolation: TestSandboxInit redirects the settings path away from the
 // operator's profile, and init()/cleanup() clear the in-process store
 // around every slot. The reset cases use their own file in a temporary
@@ -248,7 +252,9 @@ private slots:
         SpectrumWidget w;
         w.setStationCalOffsetDb(kStationDb);
         w.setDbmCalOffset(kUserDb);
-        QCOMPARE(w.dbmToYf(-60.0f, rect), plain.dbmToYf(-69.5f, rect));
+        QCOMPARE(w.rawToYf(-60.0f, rect), plain.rawToYf(-69.5f, rect));
+        // The scale beside it stands still.
+        QCOMPARE(w.dbmToYf(-60.0f, rect), plain.dbmToYf(-60.0f, rect));
     }
 
     void user_offset_keeps_its_range()

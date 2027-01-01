@@ -12,6 +12,9 @@
 //   line on a small phone. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-11-17: PR 808 design calls, "This iPad's mic" on an iPad. J.J. Boyd
 //   (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23: Transverters (VHF0-VHF13): messages dim on a receive-only
+//   transverter and say why; Stop still works. J.J. Boyd (KG4VCF),
+//   AI-assisted via Claude Code.
 
 import Combine
 import Foundation
@@ -111,6 +114,9 @@ final class VoiceKeyerModel {
     /// Why this phone may not transmit now, in the Core's words with its
     /// fix; nil when it may. Fed from ``TransmitModel``'s permission.
     var held: TxRefusalInfo?
+    /// "144V is receive only" while the transmit slice is on a transverter
+    /// that cannot transmit; nil on every other band. Fed from ``TransmitModel``.
+    var receiveOnlyReason: String?
     /// The message Record records into.
     var recordInto = 1
     /// What happened last, or why a tap did nothing.
@@ -126,8 +132,12 @@ final class VoiceKeyerModel {
     var shared: RecordingsListModel.SharedFiles?
     /// The Core's words for a refusal on the pan, which shows them under the flag.
     @ObservationIgnored var showRefusal: (String) -> Void = { _ in }
+    /// Shows ``receiveOnlyReason`` over the band, as a tap on PTT does.
+    @ObservationIgnored var showReceiveOnly: () -> Void = {}
     /// The transmit permission's feed, kept while the model lives.
     @ObservationIgnored var heldFeed: AnyCancellable?
+    /// The receive-only transverter's feed, kept while the model lives.
+    @ObservationIgnored var receiveOnlyFeed: AnyCancellable?
 
     @ObservationIgnored private var stamp: (sending: VoiceKeyerState.Sending, at: Date)?
     @ObservationIgnored private let folder: URL
@@ -171,9 +181,17 @@ final class VoiceKeyerModel {
         slots.first { $0.empty }?.n
     }
 
-    /// Why a message cannot be sent now: no Core, or transmit held elsewhere.
+    /// Why a message cannot be sent now: no Core, transmit held elsewhere,
+    /// or a receive-only transverter.
     var sendReason: String? {
-        reason ?? held?.reason
+        reason ?? blocked?.reason
+    }
+
+    /// What keeps a message off the air on a connected Core: transmit held
+    /// elsewhere, then a receive-only transverter, in PTT's order. Stopping
+    /// a message never asks it.
+    var blocked: TxRefusalInfo? {
+        held ?? receiveOnlyReason.map { TxRefusalInfo(reason: $0) }
     }
 
     /// Take transmit is the fix for ``held``.
@@ -270,8 +288,8 @@ final class VoiceKeyerModel {
         if client.voiceKeyer?.sending?.n == n {
             return await stop() ? .stopped : .refused
         }
-        if let held {
-            say(held.reason, refusal: true)
+        if let blocked {
+            say(blocked.reason, refusal: true)
             return .refused
         }
         return await send(n) ? .sent : .refused
@@ -309,10 +327,15 @@ final class VoiceKeyerModel {
         return true
     }
 
-    /// The round VOICE: stops a message going out; otherwise false, and the
-    /// messages open over the pan.
+    /// The round VOICE: stops a message going out; on a receive-only
+    /// transverter says so, as PTT does; otherwise false, and the messages
+    /// open over the pan.
     func voiceTapped() async -> Bool {
         guard progress() != nil else {
+            if reason == nil, held == nil, receiveOnlyReason != nil {
+                showReceiveOnly()
+                return true
+            }
             return false
         }
         await stop()
@@ -684,7 +707,7 @@ struct VoiceKeyerPage: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: WorkspacePalette.panelRadius))
             .opacity(enabled ? 1 : WorkspacePalette.disabledOpacity)
-            if let held = model.held, enabled {
+            if let held = model.blocked, enabled {
                 ToolPageParts.Reason(text: held.reason, identifier: "voiceKeyer.held")
                 if let take, model.offersTake {
                     TakeTransmitButton(take: take, identifier: "voiceKeyer.takeTransmit")
@@ -888,7 +911,7 @@ private struct MessageRow: View {
         let slot = model.slot(n)
         let sending = progress?.n == n
         let target = model.recorder.isRecording && model.recorder.slot == n
-        let dim = enabled && !slot.empty && model.held != nil && !sending
+        let dim = enabled && !slot.empty && model.blocked != nil && !sending
         HStack(spacing: 10) {
             Button {
                 Task { await model.tapMessage(n) }
@@ -919,7 +942,7 @@ private struct MessageRow: View {
             .accessibilityLabel(slot.empty ? "M\(n), empty" : "M\(n), " + model.label(n))
             .accessibilityValue(model.rowDetail(n, progress: progress))
             .accessibilityHint(sending ? "Stops it" : slot.empty ? "Records or imports into it"
-                               : model.held?.reason ?? "Sends it on the air")
+                               : model.blocked?.reason ?? "Sends it on the air")
             .accessibilityIdentifier("voiceKeyer.message\(n)")
             MoreMenu(model: model, n: n, enabled: enabled)
         }
@@ -957,7 +980,7 @@ private struct MoreMenu: View {
         let onAir = model.client.voiceKeyer?.onAirReason(n)
         return Menu {
             Section("M\(n) · " + (slot.empty ? "empty" : model.label(n) + " · " + VoiceKeyerModel.lengthText(slot.lengthMs))) {
-                item("Send on the air", reason: slot.empty ? empty : model.held?.reason) {
+                item("Send on the air", reason: slot.empty ? empty : model.blocked?.reason) {
                     Task { await model.send(n) }
                 }
                 item("Listen", detail: VoiceKeyerModel.listenDetail, reason: slot.empty ? empty : nil) {

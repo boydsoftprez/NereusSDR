@@ -1,4 +1,9 @@
 // no-port-check: NereusSDR-original. See PaProfilesFacade.h.
+//
+// Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): the phone's table keeps the 14
+//                rows it knows. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//                Code.
 #include "core/session/PaProfilesFacade.h"
 
 #include "core/PaProfile.h"
@@ -66,8 +71,9 @@ QString PaProfilesFacade::jsonFor(const PaProfileManager& manager, HPSDRModel mo
         names.append(name);
     }
     QJsonArray bands;
-    for (int n = 0; n < PaProfile::kBandCount; ++n) {
-        const Band band = static_cast<Band>(n);
+    // The phone's table has the 14 rows before the transverters'.
+    for (int n = 0; n < PaProfile::kFirstTransverterRow; ++n) {
+        const Band band = PaProfile::bandForRow(n);
         QJsonArray adjust;
         for (int step = 0; step < PaProfile::kDriveSteps; ++step) {
             adjust.append(oneDecimal(profile->getAdjust(band, step)));

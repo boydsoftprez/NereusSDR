@@ -26,6 +26,23 @@
 //   2026-12-23 - rxPluginStateKey: a plugin's state is no longer saved under
 //                 a Slice key. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): transverterSlot and
+//               receiveConflictJson go over the link, and a frequency entered
+//               in a remote window picks a transverter. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): transverterSlot, the band and
+//                the highest frequency of a slice on a transverter. J.J.
+//                Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - rxJackSku is public, for the flag's "Not receiving" line.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - rxJackNamed, a receive antenna's jack by its name. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): receiveConflict, why a slice
+//                does not hear its own jack. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): each slice has its own receive
+//                jack (rxJack, setRxJack), remembered per band. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-12 - Track the pending WDSP gain source.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Track a Max Gain edit awaiting its threshold.
@@ -378,6 +395,8 @@
 #include "Band.h"
 #include "core/ControlRanges.h"
 #include "core/NbFamily.h"
+#include "core/RxJack.h"
+#include "models/FirstReceiverArbiter.h"
 #include "core/SampleRateCatalog.h"
 #include "core/WdspTypes.h"
 #include "core/dsp/NnrSettings.h"
@@ -916,6 +935,11 @@ private:
                NOTIFY lastDigitalVoiceGridChanged)
     Q_PROPERTY(QString digitalVoiceNotice READ digitalVoiceNotice NOTIFY digitalVoiceNoticeChanged)
     Q_PROPERTY(bool mondrianLite READ mondrianLite NOTIFY mondrianLiteChanged)
+    // Transverters (transvertersVersion 1): the transverter this slice is on,
+    // -1 on none, and why it does not hear its own jack (receiveConflict as
+    // JSON text, empty while it does). Outbound, no WRITE. Append-only.
+    Q_PROPERTY(int transverterSlot READ transverterSlot NOTIFY transverterSlotChanged)
+    Q_PROPERTY(QString receiveConflictJson READ receiveConflictJson NOTIFY receiveConflictChanged)
 
 public:
     // Receive-layout admission bounds: general receive defaults, not a
@@ -942,6 +966,31 @@ public:
     // Authoritative Core state must update a locked Remote view. Ordinary
     // operator tuning still uses setFrequency and keeps the lock guard.
     bool applyStationFrequency(double freq);
+    /// The Core's band for its slice, which alone says it is on a
+    /// transverter. Remote only.
+    bool applyStationBand(Band band);
+
+    /// The transverter the slice is on, or -1. Its frequency is always the
+    /// one on the air; what the radio tunes is RadioModel::ifHzForSlice's.
+    int transverterSlot() const;
+    /// Puts the slice on a transverter (or, with -1, on none) at the
+    /// frequency it has. Tuning selects one by itself.
+    void setTransverterSlot(int slot);
+
+    /// The band the slice would be on at `freq`: a transverter's when one
+    /// covers it. `named` is the band a band button, a memory or a band
+    /// command names, which wins over the frequency.
+    Band bandAfterTuning(double freq, std::optional<Band> named = std::nullopt) const;
+
+    /// The top of what this slice can be tuned to where it is now: its
+    /// transverter's, 2 m's, or the radio's own.
+    double maxReceiveFrequencyHz() const;
+    /// Whether the slice can be tuned to `hz`: the radio receives it, or a
+    /// transverter covers it.
+    bool admitsReceiveFrequency(double hz) const;
+    /// `hz` held to what the operator can tune this slice to, for a control
+    /// that stops at the ends.
+    double limitReceiveFrequencyHz(double hz, double minimumHz) const;
 
     // ---- Demodulation mode ----
 
@@ -1078,6 +1127,39 @@ public:
     void setRfGain(int gain);
 
     // ---- Antenna selection ----
+    // The receive jack is this slice's own. setRxJack is the operator's
+    // pick: it changes no other slice and not Setup's Antenna Control, and
+    // is remembered for the band (Slice<N>/Band<key>/RxJack). A slice with
+    // nothing remembered is on its band's Antenna Control row. rxAntenna is
+    // the jack's name on this radio; setRxAntenna is setRxJack by that name.
+    // A name the radio has no jack for changes nothing, and
+    // rxAntennaChanged gives the control that sent it the real one back.
+
+    RxJack rxJack() const { return m_rxJack; }
+    void setRxJack(RxJack jack);
+    /// Whether the radio's receive antenna is on another slice's jack, so
+    /// this slice does not hear its own. RadioModel sets it.
+    ReceiveConflict receiveConflict() const { return m_receiveConflict; }
+    QString receiveConflictJson() const;
+    /// A remote window's copy, as the Core's receiveConflictJson says it.
+    void applyStationReceiveConflict(const QString& json);
+    /// The connected radio's names for its jacks (jackLabel).
+    SkuUiProfile rxJackSku() const;
+
+    /// The settings key of slice `sliceIndex`'s remembered jack on `band`.
+    static QString rxJackSettingsKey(int sliceIndex, NereusSDR::Band band);
+    /// The jack remembered for `band`; empty when there is none or the
+    /// connected radio does not have it.
+    std::optional<RxJack> storedRxJack(NereusSDR::Band band) const;
+    /// The jack this slice uses on `band`: the remembered one, otherwise the
+    /// band's Antenna Control row.
+    RxJack rxJackForBand(NereusSDR::Band band) const;
+    /// The jack this radio calls `label`; none when it has no such jack.
+    std::optional<RxJack> rxJackNamed(const QString& label) const;
+    /// `jack` as a slice shows it: ANT1 to ANT3, the radio's name for a
+    /// receive-only input (BYPS, EXT1, XVTR and so on), or RX2.
+    static QString rxAntennaLabelFor(RxJack jack, const NereusSDR::SkuUiProfile& sku);
+
     // Per-slice RX/TX antenna (e.g., "ANT1", "ANT2", "ANT3").
     // Maps to Alex antenna register bits on OpenHPSDR radios.
     // From AetherSDR SliceModel::rxAntenna/txAntenna pattern.
@@ -1127,9 +1209,9 @@ public:
 
     // Remote Daemon R2 Task 6: plain getter over m_currentBand for the
     // Q_PROPERTY above. Deliberately does not compute or normalise
-    // anything; setFrequency is the only writer of m_currentBand, via
-    // Band::bandFromFrequency(), so this accessor cannot diverge from what
-    // the frequency-driven bandChanged signal already announced.
+    // anything. The band goes with the frequency (commitTuning), so ask
+    // this rather than bandFromFrequency(frequency()), which never knows a
+    // transverter.
     Band band() const { return m_currentBand; }
 
     // Remote Daemon R2 Task 12: per-slice S-meter reading, in dBm.
@@ -1896,7 +1978,8 @@ public:
     // A parentless SliceModel is refused.  It cannot prove the Local role or
     // that no RadioModel-owned receive resources are live, including in unit
     // tests; exercise this path with an offline Local RadioModel parent.
-    bool restoreReceiveState(double frequencyHz, NereusSDR::DSPMode mode);
+    bool restoreReceiveState(double frequencyHz, NereusSDR::DSPMode mode,
+                             std::optional<Band> transverterBand = std::nullopt);
 
     static void migrateLegacyKeys();
 
@@ -1983,9 +2066,10 @@ public slots:
     // for the given band. Called by RadioModel on
     // AlexController::antennaChanged for the current band so VFO Flag /
     // RxApplet button labels stay in sync when the user edits the per-band
-    // grid in Setup. Relies on AlexController::setRxAnt/setTxAnt being
-    // idempotent (no signal on equal value) to avoid a feedback loop
-    // with the T12 slice→AlexController write path.
+    // grid in Setup. Relies on AlexController::setTxAnt being idempotent
+    // (no signal on equal value) to avoid a feedback loop with the T12
+    // slice→AlexController write path. The receive side takes the slice's
+    // remembered jack for the band before the band's row, and is not a pick.
     //
     // Issue #257: when the per-band AlexController state has rxOnlyAnt != 0
     // (user picked EXT1 / EXT2 / BYPS / XVTR), the indicator must show the
@@ -1997,14 +2081,6 @@ public slots:
                                  NereusSDR::Band band,
                                  const NereusSDR::SkuUiProfile* sku = nullptr);
 
-    // The receive-antenna label refreshAntennasFromAlex gives a slice on
-    // `band` (the SKU's RX-only label when the bypass input is chosen,
-    // otherwise ANT1..ANT3). Unlike RadioModel::receiveAntennaLabel it does
-    // not follow useTxAntForRx, as the slice's own refresh does not.
-    static QString rxAntennaLabelFor(const NereusSDR::AlexController& alex,
-                                     NereusSDR::Band band,
-                                     const NereusSDR::SkuUiProfile* sku = nullptr);
-
 signals:
     void nnrDiagnosticsRequested(int testMode, int outputMode);
     void frequencyChanged(double freq);
@@ -2012,6 +2088,8 @@ signals:
     // Uses Band::bandFromFrequency(freq) to detect crossings; emits once per
     // distinct Band change. Consumed by MainWindow to notify PgxlConnection.
     void bandChanged(NereusSDR::Band newBand);
+    /// The slice is on another transverter, or on none (-1).
+    void transverterSlotChanged(int slot);
     // Remote Daemon R2 Task 12: per-slice S-meter readings changed.
     void signalStrengthDbmChanged(double dbm);
     void signalPeakDbmChanged(double dbm);
@@ -2052,6 +2130,11 @@ signals:
     void afGainChanged(int gain);
     void rfGainChanged(int gain);
     void rxAntennaChanged(const QString& ant);
+    void rxJackChanged(RxJack jack);
+    /// The operator picked `jack` for this slice, whether or not it was on
+    /// it already. A band change or an Antenna Control edit is not a pick.
+    void rxJackPicked(RxJack jack);
+    void receiveConflictChanged();
     void txAntennaChanged(const QString& ant);
     void activeChanged(bool active);
     void txSliceChanged(bool tx);
@@ -2217,7 +2300,15 @@ private:
     friend class NewSliceDefaults;
     std::optional<int> pendingMaxGain(Band band) const;
     void setFrequencyIgnoringBandPlan(double freq, std::optional<Band> memory = std::nullopt);
+    // Shows and uses `jack` without it being a pick: nothing is remembered.
+    void followRxJack(RxJack jack);
+    void applyRxJack(RxJack jack, const QString& label);
+    void setReceiveConflict(const ReceiveConflict& conflict);
+    bool offersRxJack(RxJack jack) const;
     void applyFrequency(double freq, std::optional<Band> memory = std::nullopt);
+    void commitTuning(double freq, Band band);
+    /// A slice on the air may not go to a transverter; the operator is told.
+    bool refusesWhileKeyed(Band band);
     Band memoryForRestore(double frequencyHz) const;
     // Phase 3R Task J3 - resolves the RadeChannel model-path argument
     // used when setDspMode transitions into DSPMode::RADE_U or
@@ -2232,7 +2323,9 @@ private:
     QString radeModelPath() const;
 
     double  m_frequency{14225000.0};     // Default: 14.225 MHz (20m USB)
-    Band    m_currentBand{Band::Band20m}; // Phase 3P-II Task 64: tracks last emitted band
+    Band    m_currentBand{Band::Band20m}; // Moves with m_frequency
+    Band    m_announcedBand{Band::Band20m}; // Phase 3P-II Task 64: tracks last emitted band
+    quint64 m_tuningRevision{0};
     Band    m_receiverBand{Band::Band20m}; // Slice settings, including separate SWL memories
     // Remote Daemon R2 Task 12: per-slice S-meter reading, dBm. -140.0
     // matches MeterPoller.cpp's smeterDbm / TciServer.cpp's rx1Dbm "no WDSP
@@ -2295,7 +2388,10 @@ private:
     int     m_stepHz{100};               // kTuneStepList[5]; NereusSDR default kept pending maintainer review
     int     m_afGain{50};                // 0-100, maps to 0.0-1.0 volume
     int     m_rfGain{80};                // -20..120, AGC-T / WDSP AGC top (Thetis ptbRF, console.designer.cs:3708-3709 [v2.10.3.15])
-    QString m_rxAntenna{QStringLiteral("ANT1")};
+    RxJack  m_rxJack{RxJack::Ant1};
+    ReceiveConflict m_receiveConflict;
+    bool m_applyingStationFrequency{false};
+    QString m_rxAntenna{QStringLiteral("ANT1")};  // m_rxJack's name on this radio
     QString m_txAntenna{QStringLiteral("ANT1")};
     bool    m_active{false};
     bool    m_txSlice{false};

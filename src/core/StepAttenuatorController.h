@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): forgetBand, for a removed
+//                 one. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-10-16 — Issue #434: a second hardware key with no unkey between
 //                 (a key again inside MoxController's unkey wait) no longer
 //                 saves the TX S-ATT or forced-off preamp as the RX value.
@@ -73,6 +76,9 @@
 //                second ADC's 0-31 dB field (kRx2StepAttMaxDb,
 //                rx2MaxAttenuation), so no RX2 value wraps on the wire.
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): attenuator and preamp memory
+//                per transverter band. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
 // =================================================================
 
 //=================================================================
@@ -532,6 +538,9 @@ public:
     // console.cs:205/48012-48022 [v2.10.3.13]).
     // Default 0 dB for all bands.
     void setTxAttenuationForBand(Band band, int dB);
+    /// Forgets the attenuators and preamp modes remembered for `band`, in
+    /// memory and in the settings of the radio `mac`.
+    void forgetBand(const QString& mac, Band band);
     int txAttenuationForBand(Band band) const;
 
     /// Set the step-attenuator value applied during TX (MOX-engaged) on
@@ -851,12 +860,13 @@ private:
     // Thetis default: 31 dB per band (console.cs:1810 [v2.10.3.13]):
     //   setTXstepAttenuatorForBand((Band)i, 31);
     // NereusSDR default: 0 (no TX ATT until user configures it).
-    // Per-band TX ATT spans HF amateur + GEN/WWV/XVTR and 2 m.  SWL bands
+    // Per-band TX ATT spans HF amateur + GEN/WWV/XVTR, 2 m and the
+    // transverters' bands.  SWL bands
     // (Band::SwlFirst..SwlLast, Phase 3L extension) inherit ham-band
     // values — the HL2 ATT chip is a single hardware register regardless
     // of the SWL slice you tune to.  Sized by the per-band state slots
-    // (15: 160m .. XVTR and 2 m, Band.h).
-    std::array<int, static_cast<size_t>(kPerBandStateCount)> m_txAttByBand{};  // per-band state slots, 2 m at 14
+    // (29: 160m .. XVTR, 2 m and VHF0 .. VHF13, Band.h).
+    std::array<int, static_cast<size_t>(kPerBandStateCount)> m_txAttByBand{};  // per-band state slots, 2 m at 14, VHF0..VHF13 from 15
 
     // MOX state mirror — set by onMoxHardwareFlipped().  Auto-att (Classic +
     // Adaptive) reads this to skip overload-driven ATT bumps during TX, since

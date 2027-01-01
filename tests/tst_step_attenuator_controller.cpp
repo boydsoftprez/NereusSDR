@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): nothing is saved for one that was
+//                never set. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -460,6 +462,29 @@ private slots:
     // (c) loadSettings emits attenuationChanged so both the RX1 and RX2
     //     spinboxes (wired in GeneralOptionsPage) update.
     // ─────────────────────────────────────────────────────────────────────
+    void persistence_unusedTransverterBandsWriteNothing()
+    {
+        const QString mac = QStringLiteral("aa:bb:cc:de:ad:20");
+        const auto vhfKeys = [&mac]() {
+            QStringList keys;
+            for (const QString& key : AppSettings::instance().allKeys()) {
+                if (key.contains(mac) && key.contains(QStringLiteral("VHF"))) { keys << key; }
+            }
+            return keys;
+        };
+        StepAttenuatorController ctrl;
+        ctrl.setTickTimerEnabled(false);
+        ctrl.loadSettings(mac);
+        ctrl.saveSettings(mac);
+        QVERIFY2(vhfKeys().isEmpty(), qPrintable(vhfKeys().join(QLatin1Char(' '))));
+        const QString key = QStringLiteral("options/stepAtt/txBand/VHF0");
+        AppSettings::instance().setHardwareValue(mac, key, QStringLiteral("7"));
+        ctrl.loadSettings(mac);
+        ctrl.saveSettings(mac);
+        QCOMPARE(AppSettings::instance().hardwareValue(mac, key).toString(), QStringLiteral("7"));
+        QCOMPARE(vhfKeys().size(), 1);
+    }
+
     void persistence_enableRoundTrip_emitsStepAttEnabledChanged()
     {
         const QString mac = QStringLiteral("aa:bb:cc:de:ad:01");

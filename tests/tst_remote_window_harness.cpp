@@ -14,6 +14,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-28  J.J. Boyd / KG4VCF. The transverters are offered once the link
+//                is ready. AI-assisted via Claude Code.
 //   2026-10-16  J.J. Boyd / KG4VCF. A controlled slice keyed to a pan the
 //                window does not show is rehomed onto its pan, with no
 //                hidden pan. AI-assisted via Anthropic Claude Code.
@@ -232,6 +234,9 @@
 #include "core/accessories/AlexAntennaFacade.h"
 #include "core/accessories/AlexController.h"
 #include "core/RadioDiscovery.h"
+#include "core/UnbuiltFeatureList.h"
+#include "gui/SpectrumOverlayPanel.h"
+#include "models/TransverterTable.h"
 #include "gui/widgets/VfoWidget.h"
 #include "gui/widgets/StationBlock.h"
 #include "gui/widgets/StatusBadge.h"
@@ -2262,6 +2267,81 @@ private slots:
         QCOMPARE(client->sessionEpoch(), epoch);
         QCOMPARE(h.acceptedConnections(), 1);
         QVERIFY(client->isHandshakeComplete());
+    }
+
+    // The Core's transverters reach the window before the link counts as
+    // ready. The BAND flyout and Band > Transverters show them once it does,
+    // and the reason while there is no link.
+    void transvertersAreOfferedOnceTheLinkIsReady()
+    {
+        UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+        const auto reset = qScopeGuard([] { UnbuiltFeatures::resetForTest(); });
+        RemoteWindowHarness h;
+        h.station().loadTransverterTable(QStringLiteral("AA:BB:CC:DD:EE:01"));
+        Transverter transverter;
+        transverter.used = true;
+        transverter.enabled = true;
+        transverter.name = QStringLiteral("144L");
+        transverter.beginMhz = 144.0;
+        transverter.endMhz = 146.0;
+        transverter.loMhz = 116.0;
+        QVERIFY(h.station().transverterTable().setSlot(0, transverter));
+        QVERIFY(h.start());
+
+        // The flyout's one button and the menu's one entry, and why off.
+        struct Shown {
+            QString button, action, reason;
+            bool buttonOn = false, menuOn = false, actionOn = false;
+        };
+        const auto shown = [&h]() {
+            Shown s;
+            const auto* const panel = h.window()->findChild<SpectrumOverlayPanel*>();
+            // The flyout is the pan's child, beside the panel.
+            for (const QPushButton* b : panel ? panel->parentWidget()->findChildren<QPushButton*>()
+                                              : QList<QPushButton*>{}) {
+                if (b->text() == QStringLiteral("144L") || b->text() == QStringLiteral("XVTR")) {
+                    s.button = b->text();
+                    s.buttonOn = b->isEnabledTo(b->parentWidget());
+                    s.reason = b->toolTip();
+                }
+            }
+            for (const QMenu* menu : h.window()->findChildren<QMenu*>()) {
+                if (menu->title() == QStringLiteral("&Transverters") && !menu->actions().isEmpty()) {
+                    s.action = menu->actions().constFirst()->text();
+                    s.actionOn = menu->actions().constFirst()->isEnabled();
+                    s.menuOn = menu->menuAction()->isEnabled();
+                }
+            }
+            return s;
+        };
+        const auto offered = [&shown]() {
+            const Shown s = shown();
+            return s.button == QStringLiteral("144L") && s.buttonOn && s.reason.isEmpty()
+                && s.action == QStringLiteral("144L") && s.actionOn && s.menuOn;
+        };
+        const auto explained = [&shown]() {
+            const Shown s = shown();
+            return s.button == QStringLiteral("XVTR") && !s.buttonOn && !s.menuOn
+                && s.reason == QStringLiteral("Connect to the Core to change its transverters.");
+        };
+        // Never connected: no pan has its flyout yet, so the menu alone.
+        QCOMPARE(shown().action, QStringLiteral("XVTR"));
+        QVERIFY(!shown().menuOn);
+
+        QVERIFY(connectFromRadioMenu(h));
+        QCOMPARE(h.remoteModel()->transverterTable().slot(0).name, QStringLiteral("144L"));
+        QTRY_VERIFY(offered());
+
+        // The link goes, and comes back.
+        h.holdNextSnapshot();
+        h.dropLink();
+        QTRY_VERIFY(!h.client()->stationLinkReady());
+        QTRY_VERIFY(explained());
+        QTRY_VERIFY_WITH_TIMEOUT(h.acceptedConnections() == 2 && h.snapshotHeld(), 10000);
+        QVERIFY(explained());
+        h.releaseSnapshot();
+        QTRY_VERIFY_WITH_TIMEOUT(h.client()->isHandshakeComplete(), 10000);
+        QTRY_VERIFY(offered());
     }
 
     // Slice control plan Task 5: a window whose Core sends no

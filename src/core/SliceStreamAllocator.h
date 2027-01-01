@@ -32,6 +32,10 @@
 //                                    so no rejoin leaves a gap in the DDC
 //                                    enable mask. AI-assisted via Anthropic
 //                                    Claude Code.
+//   2026-12-22  J.J. Boyd / KG4VCF  Transverters (VHF0-VHF13): each stream
+//                                    has an input key, and only slices with
+//                                    that key share it. AI-assisted via
+//                                    Claude Code.
 // =================================================================
 #pragma once
 
@@ -49,6 +53,12 @@ namespace NereusSDR {
 /// number whose frequencies fall inside the stream's window share its I/Q
 /// (ChannelMaster cmaster.h:75-82 [v2.10.3.15]: one `_rcvr`, one noise
 /// blanker, one panadapter, but `audio[cmMAXSubRcvr]`).
+///
+/// A stream hears one receive input, so slices share it only when they are
+/// on the same one. The caller names the input with an `inputKey`: equal
+/// keys may share, different keys never do. What the number means is the
+/// caller's (RadioModel::inputKeyForSlice); 0 for every slice means the
+/// radio has one input and frequency alone decides.
 ///
 /// Pure policy: no Qt signals, no hardware, no WDSP. Everything it needs
 /// is passed in, so the whole decision surface is unit-testable.
@@ -82,10 +92,16 @@ public:
     /// demodulator channel.
     int  maxSlices() const { return m_maxSlices; }
 
-    /// Mark a stream active at a centre frequency and sample rate.
+    /// Mark a stream active at a centre frequency and sample rate. Its input
+    /// key stays as it was: 0 for an idle stream unless setStreamInputKey
+    /// set it.
     void activateStream(int streamIndex, double centreHz, int sampleRateHz);
 
-    /// Mark a stream idle (its last slice went away).
+    /// The receive input the stream's slices are on. Set it with every
+    /// placement taken: a sole occupant may bring a new key to its stream.
+    void setStreamInputKey(int streamIndex, int inputKey);
+
+    /// Mark a stream idle (its last slice went away). Its key returns to 0.
     void deactivateStream(int streamIndex);
 
     /// Where should a brand-new slice at `frequencyHz` go?
@@ -109,13 +125,23 @@ public:
     /// free DDC or refuse. Refusing is deliberate. Falling back to sharing
     /// would reintroduce the coupled pans this flag exists to prevent, and on
     /// a 2-DDC board "no third independent window" is the truth.
-    Placement placeSlice(double frequencyHz,
+    ///
+    /// Only a stream with this `inputKey` is shared.
+    Placement placeSlice(double frequencyHz, int inputKey,
                          bool preferOwnStream = false) const;
+    // The older (frequency, preferOwnStream) call would pass its bool as the key.
+    Placement placeSlice(double frequencyHz, bool preferOwnStream) const = delete;
     // Restore a later member of a known pan onto that pan's existing window.
-    // Refuse an out-of-window frequency without borrowing a different pan.
-    Placement joinStream(int streamIndex, double frequencyHz) const;
+    // Refuse an out-of-window frequency, or another receive input, without
+    // borrowing a different pan.
+    Placement joinStream(int streamIndex, double frequencyHz, int inputKey) const;
 
-    /// Where should an existing slice go after retuning to `frequencyHz`?
+    /// Where should an existing slice go after retuning to `frequencyHz`, or
+    /// after changing receive input at the same frequency?
+    ///
+    /// A sole occupant takes its stream along to a new `inputKey`. A slice
+    /// that shares its stream leaves it when the key differs, in or out of
+    /// the window.
     ///
     /// Two separate facts decide whether the stream's centre may move, and
     /// they are NOT interchangeable -- they were a single `mayRetuneStream`
@@ -140,7 +166,8 @@ public:
     Placement retuneSlice(int currentStream,
                           bool soleOccupant,
                           bool ddcPinned,
-                          double frequencyHz) const;
+                          double frequencyHz,
+                          int inputKey) const;
 
     /// How far inside another stream's window a lone slice must sit before
     /// it rejoins that stream: within this fraction of the half window, so
@@ -157,8 +184,8 @@ public:
     /// history as the operator clicks between them.
     ///
     /// The first of `candidateStreams` (other than `currentStream`) that is
-    /// active, runs at `currentStream`'s rate, and holds `frequencyHz`
-    /// within kRejoinHalfWindowFraction of its half window. The placement is
+    /// active, runs at `currentStream`'s rate, has this `inputKey`, and holds
+    /// `frequencyHz` within kRejoinHalfWindowFraction of its half window. The placement is
     /// JoinedExisting there with only the shift set: that stream's centre and
     /// rate do not change, so its occupants hear nothing new. nullopt when
     /// none qualifies, or `currentStream` is not active; the caller then
@@ -170,10 +197,11 @@ public:
     /// on a lower stream is handled the other way round (canFoldDown).
     ///
     /// The caller decides which streams are candidates (the same pan, the
-    /// same receive antenna and the same C-Tune pin; see
+    /// same receive input and the same C-Tune pin; see
     /// RadioModel::rejoinCandidateStreams) and asks only for a slice whose
     /// retune would otherwise move its own receiver (Outcome::RetunedStream).
     std::optional<Placement> rejoinStream(int currentStream, double frequencyHz,
+                                          int inputKey,
                                           const QVector<int>& candidateStreams) const;
 
     /// JJ's ruling 2026-10-22, the other way round: a lone slice on
@@ -183,7 +211,8 @@ public:
     /// above `lowerStream` and is the highest active stream (so freeing it
     /// leaves no gap in the DDC enable mask), both are active at one rate,
     /// and every frequency sits within kRejoinHalfWindowFraction of the half
-    /// window centred on `lowerCentreHz` at that rate.
+    /// window centred on `lowerCentreHz` at that rate. Receive inputs are the
+    /// caller's to compare: `lowerStream` may be about to change its own.
     bool canFoldDown(int lowerStream, double lowerCentreHz, int higherStream,
                      const QVector<double>& frequenciesHz) const;
 
@@ -195,6 +224,7 @@ public:
     bool isStreamActive(int streamIndex) const;
     double streamCentreHz(int streamIndex) const;
     int  streamSampleRateHz(int streamIndex) const;
+    int  streamInputKey(int streamIndex) const;
 
     /// Default rate for a newly claimed stream. Callers override per SKU.
     void setDefaultSampleRateHz(int rateHz) { m_defaultRateHz = rateHz; }
@@ -204,6 +234,7 @@ private:
         bool   active{false};
         double centreHz{0.0};
         int    sampleRateHz{0};
+        int    inputKey{0};
     };
 
     /// True when `frequencyHz` is strictly inside the stream's window.

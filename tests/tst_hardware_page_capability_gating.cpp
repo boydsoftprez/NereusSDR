@@ -7,12 +7,17 @@
 // comments to mi0bot setup.cs:20232 are documentary only — the ported
 // logic itself lives in HardwarePage.cpp where the attribution header
 // + PROVENANCE row already cover it.
+//
+// Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): the Transverters tab, in place
+//                of XVTR. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 #include <QtTest/QtTest>
 #include "core/SampleRateCatalog.h"
 #include "core/AppSettings.h"
 #include "gui/setup/HardwarePage.h"
 #include "gui/setup/hardware/RadioInfoTab.h"
+#include "gui/setup/hardware/TransvertersTab.h"
 #include "gui/UnbuiltFeatures.h"
 #include "core/HpsdrModel.h"
 #include "core/BoardCapabilities.h"
@@ -80,7 +85,7 @@ private slots:
         // because the I/O board pattern reuses OcMatrix for N2ADR Filter
         // pin assignments — mi0bot setup.cs:20232 [v2.10.3.13-beta2].
         QVERIFY( page.isTabVisibleForTest(HardwarePage::Tab::OcOutputs));
-        QVERIFY(!page.isTabVisibleForTest(HardwarePage::Tab::Xvtr));
+        QVERIFY(!page.isTabVisibleForTest(HardwarePage::Tab::Transverters));
         // Setup → Hardware → PureSignal tab retired in Phase 3M-4 Task 14;
         // no Tab::PureSignal enum value to assert against any more.
         QVERIFY(!hasTabTitled(page, QStringLiteral("Diversity")));
@@ -114,6 +119,45 @@ private slots:
         page.onCurrentRadioChanged(info);
 
         QVERIFY(page.isTabVisibleForTest(HardwarePage::Tab::BandwidthMonitor));
+    }
+
+    // Every board shows Transverters once it is built, the HL2 (no
+    // transverter jack) included, between OC Outputs and Calibration.
+    void transverters_show_once_built()
+    {
+        for (const HPSDRHW board : {HPSDRHW::HermesLite, HPSDRHW::Angelia, HPSDRHW::Saturn}) {
+            for (const bool built : {false, true}) {
+                UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, built);
+                const auto reset = qScopeGuard([] { UnbuiltFeatures::resetForTest(); });
+                RadioModel model;
+                model.setBoardForTest(board);
+                HardwarePage page(&model);
+                QCOMPARE(page.isTabVisibleForTest(HardwarePage::Tab::Transverters), built);
+                RadioInfo info;
+                info.boardType  = board;
+                info.macAddress = QStringLiteral("aa:bb:cc:11:22:33");
+                page.onCurrentRadioChanged(info);
+                QCOMPARE(page.isTabVisibleForTest(HardwarePage::Tab::Transverters), built);
+                QCOMPARE(page.tabTextForTest(HardwarePage::Tab::Transverters),
+                         QStringLiteral("Transverters"));
+                QVERIFY(!hasTabTitled(page, QStringLiteral("XVTR")));
+            }
+        }
+    }
+
+    // "Open OC Outputs" in the Transverters tab shows OC Outputs.
+    void transverters_open_oc_outputs()
+    {
+        UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+        const auto reset = qScopeGuard([] { UnbuiltFeatures::resetForTest(); });
+        RadioModel model;
+        model.setBoardForTest(HPSDRHW::Saturn);
+        HardwarePage page(&model);
+        QVERIFY(page.currentTabText() != QStringLiteral("OC Outputs"));
+        auto* const tab = page.findChild<TransvertersTab*>();
+        QVERIFY(tab != nullptr);
+        emit tab->ocOutputsRequested();
+        QCOMPARE(page.currentTabText(), QStringLiteral("OC Outputs"));
     }
 
     // Hermes Lite Control relabel — mi0bot setup.cs:20232 [v2.10.3.13-beta2]
@@ -322,7 +366,7 @@ private slots:
         QVERIFY( page.isTabVisibleForTest(HardwarePage::Tab::RadioInfo));
         QVERIFY(!page.isTabVisibleForTest(HardwarePage::Tab::AntennaAlex));
         QVERIFY(!page.isTabVisibleForTest(HardwarePage::Tab::OcOutputs));
-        QVERIFY(!page.isTabVisibleForTest(HardwarePage::Tab::Xvtr));
+        QVERIFY(!page.isTabVisibleForTest(HardwarePage::Tab::Transverters));
         // Setup → Hardware → PureSignal tab retired in Phase 3M-4 Task 14.
         QVERIFY(!hasTabTitled(page, QStringLiteral("Diversity")));
         // Calibration tab is always visible after IA reshape Phase 5 —

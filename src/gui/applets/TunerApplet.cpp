@@ -17,6 +17,8 @@
 //   2026-12-26 - A click made while the window was held up does not key
 //                 (TransmitButtonGuard). J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-12-23 - Transverters (VHF0-VHF13): TUNE is off on one, with the
+//                reason. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-04-18  Ported/adapted in C++20/Qt6 for NereusSDR by
 //                 J.J. Boyd (KG4VCF), with AI-assisted transformation
 //                 via Anthropic Claude Code.
@@ -95,6 +97,7 @@
 #include "core/MoxController.h"
 #include "gui/hotkeys/TransmitButtonGuard.h"
 #include "gui/RelayBar.h"
+#include "gui/StyleConstants.h"
 #include "gui/applets/AccessoryReadouts.h"
 #include "gui/instruments/BarInstrument.h"
 #include "gui/styles/WorkspacePreview.h"
@@ -116,6 +119,21 @@
 #include <QVBoxLayout>
 
 namespace NereusSDR {
+
+namespace {
+
+// TUNE at rest, and as the style guide shows a button that is off.
+QString tuneButtonStyle()
+{
+    return QStringLiteral(
+        "QPushButton { background: #1a3a5a; border: 1px solid #205070; "
+        "border-radius: 3px; color: #c8d8e8; font-size: 10px; font-weight: bold; }"
+        "QPushButton:hover { background: #204060; }"
+        "QPushButton:disabled { background: %1; color: %2; border: 1px solid %3; }")
+        .arg(Style::kDisabledBg, Style::kDisabledText, Style::kDisabledBorder);
+}
+
+} // namespace
 
 TunerApplet::TunerApplet(RadioModel* model, TunerModel* tunerModel, QWidget* parent,
                          TuneMemoryStore* tuneStore)
@@ -174,6 +192,10 @@ TunerApplet::TunerApplet(RadioModel* model, TunerModel* tunerModel, QWidget* par
     if (model && model->moxController()) {
         connect(model->moxController(), &MoxController::transmitBlockChanged,
                 this, [this](const QString&) { updateActuatingControls(); });
+    }
+    if (model) {
+        connect(model, &RadioModel::tunerTransverterReasonChanged,
+                this, &TunerApplet::updateActuatingControls);
     }
     updateActuatingControls();
     updateStationAvailability();
@@ -266,10 +288,7 @@ void TunerApplet::buildUI()
     m_tuneBtn = new QPushButton(QStringLiteral("TUNE"), this);
     TransmitButtonGuard::mark(m_tuneBtn, QStringLiteral("tuner.tune"));
     m_tuneBtn->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Expanding);
-    m_tuneBtn->setStyleSheet(QStringLiteral(
-        "QPushButton { background: #1a3a5a; border: 1px solid #205070; "
-        "border-radius: 3px; color: #c8d8e8; font-size: 10px; font-weight: bold; }"
-        "QPushButton:hover { background: #204060; }"));
+    m_tuneBtn->setStyleSheet(tuneButtonStyle());
     btnCol->addWidget(m_tuneBtn);
 
     // TUNE click orchestrates a full tune cycle:
@@ -291,7 +310,10 @@ void TunerApplet::buildUI()
     // NereusSDR-native; no AetherSDR equivalent (AetherSDR routes through
     // a real FlexRadio that handles the carrier internally).
     connect(m_tuneBtn, &QPushButton::clicked, this, [this]() {
-        if (!m_transmitPermitted || !m_tunerModel || transmitBlocked()) { return; }
+        if (!m_transmitPermitted || !m_tunerModel || transmitBlocked()
+            || !transverterReason().isEmpty()) {
+            return;
+        }
         // GUI-I4 (fix wave): a remote window tunes only through the Core.
         if (remoteWindow() && !remoteTuneControl()) { return; }
         // Fix round 1 (minor 1): the Core's radio on the air (its TUN among
@@ -677,6 +699,11 @@ bool TunerApplet::transmitBlocked() const
         && !m_model->moxController()->transmitBlockReason().isEmpty();
 }
 
+QString TunerApplet::transverterReason() const
+{
+    return m_model ? m_model->tunerTransverterReason() : QString();
+}
+
 void TunerApplet::updateActuatingControls()
 {
     const QString tooltip = m_transmitPermitted ? QString() : m_transmitPermissionReason;
@@ -698,6 +725,12 @@ void TunerApplet::updateActuatingControls()
     if (m_tuneBtn && m_model && transmitBlocked()) {
         m_tuneBtn->setEnabled(false);
         m_tuneBtn->setToolTip(m_model->transmitBlockReasonAlongside(tooltip));
+    }
+    // The tuner has no part in a transverter's signal path, in either window.
+    if (const QString off = transverterReason();
+        m_tuneBtn && m_transmitPermitted && !transmitBlocked() && !off.isEmpty()) {
+        m_tuneBtn->setEnabled(false);
+        m_tuneBtn->setToolTip(off);
     }
     // iPhone app plan Task 77 fix round 2 (one on-air rule in both windows):
     // TUNE switches the Power Genius to standby first, so on the air it
@@ -845,13 +878,13 @@ void TunerApplet::setTunerModel(TunerModel* model)
             const bool localOrchestration = m_transmitPermitted && m_model
                 && m_model->role() == RadioModel::Role::Local
                 && !m_model->receiveOnlyStationPolicy();
-            if (localOrchestration && transmitBlocked()) {
+            if (localOrchestration && (transmitBlocked() || !transverterReason().isEmpty())) {
                 // Task 16 fix wave 2 (Minor 3): a press on the TGXL itself
                 // while transmit is blocked keys nothing, and the operator
                 // is told why: startTgxlAutotune refuses before it touches
                 // the amplifier or the tuner and emits tuneRefused with the
                 // reason, as the applet's TUNE does. No carrier is ours to
-                // drop when the tuner finishes.
+                // drop when the tuner finishes. On a transverter the same.
                 m_model->startTgxlAutotune(/*fromHardware=*/true);
             } else if (localOrchestration && !m_carrierEngagedForTgxlTune) {
                 m_carrierEngagedForTgxlTune = true;
@@ -859,10 +892,7 @@ void TunerApplet::setTunerModel(TunerModel* model)
             }
         } else {
             // Restore normal style.
-            m_tuneBtn->setStyleSheet(QStringLiteral(
-                "QPushButton { background: #1a3a5a; border: 1px solid #205070; "
-                "border-radius: 3px; color: #c8d8e8; font-size: 10px; font-weight: bold; }"
-                "QPushButton:hover { background: #204060; }"));
+            m_tuneBtn->setStyleSheet(tuneButtonStyle());
 
             // Drop our orchestrated carrier (and ONLY ours) when TGXL
             // reports tune complete. An operator's manual TUN (engaged via

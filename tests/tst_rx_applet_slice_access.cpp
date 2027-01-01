@@ -13,6 +13,10 @@
 // "Your volume" is that surface).
 //
 // Modification history (NereusSDR):
+//   2026-12-22: XVTR on 20 m reads as the ANT it is. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
+//   2026-12-22: a receive antenna pick changes only its own slice. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 //   2026-10-14 - PR #262 RX-only applet echo regression. J.J. Boyd
 //                 (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-14 - PR #96 actual TX popup blocked-choice regression.
@@ -490,9 +494,8 @@ private slots:
         model.panadapters().first()->setBand(Band::Band20m);
         model.addSlice();
         model.addSlice();
-        // RadioModel keeps its active slice's antenna label in step with
-        // the band's (RadioModel.cpp, the antennaChanged handler); the
-        // applet here shows the other slice, so any write is the applet's.
+        // RadioModel moves every slice on the band to its new default; the
+        // applet only shows that, and never picks an antenna of its own.
         SliceModel* slice = model.sliceById(0) == model.activeSlice()
             ? model.sliceById(1) : model.sliceById(0);
         QVERIFY(slice);
@@ -500,16 +503,15 @@ private slots:
 
         RxApplet applet(slice, &model);
         applet.setSliceAccess(listened());
-        const QString before = slice->rxAntenna();
-        QSignalSpy rxAntSpy(slice, &SliceModel::rxAntennaChanged);
-
-        const int other = before == QStringLiteral("ANT3") ? 2 : 3;
+        const int other = slice->rxAntenna() == QStringLiteral("ANT3") ? 2 : 3;
+        QSignalSpy pickSpy(slice, &SliceModel::rxJackPicked);
         model.alexControllerMutable().setRxAnt(Band::Band20m, other);
 
-        QCOMPARE(rxAntSpy.count(), 0);
-        QCOMPARE(slice->rxAntenna(), before);
+        const QString now = QStringLiteral("ANT%1").arg(other);
+        QCOMPARE(pickSpy.count(), 0);
+        QCOMPARE(slice->rxAntenna(), now);
         // The button shows the slice's antenna, which the controller sets.
-        QCOMPARE(applet.findChild<QPushButton*>(QStringLiteral("m_rxAntBtn"))->text(), before);
+        QCOMPARE(applet.findChild<QPushButton*>(QStringLiteral("m_rxAntBtn"))->text(), now);
     }
 
     // PR #262: an applet's controller echo must preserve the RX-only mux.
@@ -568,9 +570,11 @@ private slots:
         QCOMPARE(model.alexController().rxOnlyAnt(Band::Band20m), 0);
         QCOMPARE(model.alexController().txAnt(Band::Band20m), 3);
         QSignalSpy txSpy(slice, &SliceModel::txAntennaChanged);
+        // XVTR is an input only on a transverter: here it is the band's ANT.
+        const QString shown = label == QStringLiteral("XVTR") ? QStringLiteral("ANT1") : label;
         if (initialPopulate) {
             model.alexControllerMutable().setRxOnlyAnt(Band::Band20m, slot);
-            QCOMPARE(slice->rxAntenna(), label);
+            QCOMPARE(slice->rxAntenna(), shown);
         }
 
         RxApplet applet(slice, &model);
@@ -580,15 +584,18 @@ private slots:
         if (!initialPopulate) {
             slice->setRxAntenna(label);
         }
-        QCOMPARE(model.alexController().rxOnlyAnt(Band::Band20m), slot);
-        QCOMPARE(slice->rxAntenna(), label);
-        QCOMPARE(button->text(), label);
+        // A pick leaves the band's row alone; only the Setup edit set it.
+        const int row = initialPopulate ? slot : 0;
+        QCOMPARE(model.alexController().rxOnlyAnt(Band::Band20m), row);
+        QCOMPARE(slice->rxAntenna(), shown);
+        QCOMPARE(button->text(), shown);
         QCOMPARE(slice->txAntenna(), QStringLiteral("ANT3"));
         QCOMPARE(txSpy.count(), 0);
 
-        // A real main-ANT selection must still release the RX-only mux.
+        // A real main-ANT selection takes the slice off the RX-only input.
         slice->setRxAntenna(QStringLiteral("ANT1"));
-        QCOMPARE(model.alexController().rxOnlyAnt(Band::Band20m), 0);
+        QCOMPARE(slice->rxJack(), RxJack::Ant1);
+        QCOMPARE(model.alexController().rxOnlyAnt(Band::Band20m), row);
         QCOMPARE(slice->rxAntenna(), QStringLiteral("ANT1"));
         QCOMPARE(button->text(), QStringLiteral("ANT1"));
     }
@@ -606,13 +613,13 @@ private slots:
         QVERIFY(slice);
         RxApplet applet(slice, &model);
         applet.setSliceAccess(listened());
-        const QString before = slice->rxAntenna();
-        QSignalSpy rxSpy(slice, &SliceModel::rxAntennaChanged);
+        QSignalSpy pickSpy(slice, &SliceModel::rxJackPicked);
         model.alexControllerMutable().setRxOnlyAnt(Band::Band20m, 1);
         QCOMPARE(model.alexController().rxOnlyAnt(Band::Band20m), 1);
-        QCOMPARE(rxSpy.count(), 0);
-        QCOMPARE(slice->rxAntenna(), before);
-        QCOMPARE(applet.findChild<QPushButton*>(QStringLiteral("m_rxAntBtn"))->text(), before);
+        QCOMPARE(pickSpy.count(), 0);
+        QCOMPARE(slice->rxAntenna(), QStringLiteral("BYPS"));
+        QCOMPARE(applet.findChild<QPushButton*>(QStringLiteral("m_rxAntBtn"))->text(),
+                 QStringLiteral("BYPS"));
     }
 
     void tx_popup_refuses_blocked_ports_data()

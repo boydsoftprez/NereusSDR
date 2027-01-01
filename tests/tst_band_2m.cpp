@@ -12,6 +12,9 @@
 //
 // The 2 m band is written as static_cast<Band>(27) here on purpose: the
 // number itself is the contract the link and the stores rely on.
+//
+// 2026-12-22: Transverters (VHF0-VHF13): 42 bands and 29 per-band state slots.
+// J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 #include <QtTest/QtTest>
 
@@ -38,7 +41,8 @@ private slots:
         QCOMPARE(static_cast<int>(Band::XVTR), 13);
         QCOMPARE(static_cast<int>(Band::Band120m), 14);
         QCOMPARE(static_cast<int>(Band::Band11m), 26);
-        QCOMPARE(static_cast<int>(Band::Count), 28);
+        QCOMPARE(static_cast<int>(Band::VHF0), 28);
+        QCOMPARE(static_cast<int>(Band::Count), 42);
     }
 
     void lookup_at_the_edges()
@@ -76,14 +80,15 @@ private slots:
         QCOMPARE(bandFromUiIndex(15), Band::GEN);
         QCOMPARE(uiIndexFromBand(Band::XVTR), 13);
         QCOMPARE(bandFromUiIndex(13), Band::XVTR);
-        // An SWL band has no button.
+        // A band with no button: SWL, and a transverter's.
+        QCOMPARE(uiIndexFromBand(Band::VHF0), -1);
         QCOMPARE(uiIndexFromBand(Band::Band120m), -1);
         QCOMPARE(uiIndexFromBand(Band::Band11m), -1);
     }
 
     void per_band_state_slots()
     {
-        QCOMPARE(kPerBandStateCount, 15);
+        QCOMPARE(kPerBandStateCount, 29);
         for (int i = 0; i < 14; ++i) {
             QCOMPARE(perBandStateSlot(static_cast<Band>(i)), i);
             QCOMPARE(bandFromPerBandStateSlot(i), static_cast<Band>(i));

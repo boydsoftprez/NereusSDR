@@ -27,6 +27,9 @@
 // Modification history (NereusSDR):
 //   2026-12-26: startTuner waits for the tuner's first status.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-23 - Transverters (VHF0-VHF13): the tuner does not tune on one,
+//                nor when its own TUNE moves transmit onto one. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-09-30: original implementation for NereusSDR by J.J. Boyd
 //               (KG4VCF), TGXL tune lane, with AI-assisted implementation
 //               via Anthropic Claude Code.
@@ -105,16 +108,19 @@
 #include "core/TgxlConnection.h"
 #include "core/TuneMemoryStore.h"
 #include "core/TxChannel.h"
+#include "core/UnbuiltFeatureList.h"
 #include "core/WdspEngine.h"
 #include "core/safety/RemoteTxWatchdog.h"
 #include "core/safety/TransmitHolder.h"
 #include "core/safety/TxRefusal.h"
 #include "core/session/TransmitStateFacade.h"
 #include "models/SliceModel.h"
+#include "models/TransverterTable.h"
 
 #include <QApplication>
 #include <QHostAddress>
 #include <QPointer>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -471,6 +477,22 @@ void armVoxAsHolder(Core& core, LoopbackTransport* app, const Device& device, qu
     QVERIFY2(result.value(QStringLiteral("accepted")).toBool(),
              qPrintable(result.value(QStringLiteral("reason")).toString()));
     core.model->setRemoteMicVoxArmed(id, true);
+}
+
+// The transmit slice on 144H.
+void putOnTransverter(Core& core, SliceModel* slice, TransmitThrough through)
+{
+    Transverter t;
+    t.used = true;
+    t.enabled = true;
+    t.name = QStringLiteral("144H");
+    t.beginMhz = 144.0;
+    t.endMhz = 146.0;
+    t.loMhz = 116.0;
+    t.txThrough = through;
+    QVERIFY(core.model->transverterTable().setSlot(0, t));
+    slice->setFrequency(144'200'000.0);
+    QCOMPARE(slice->transverterSlot(), 0);
 }
 
 // PR 670 fix wave: the tuner's own TUNE, with another device holding
@@ -2436,6 +2458,218 @@ private slots:
         QVERIFY(!core.model->isTune());
         QVERIFY(holder->isHeldBy(a.key.fingerprint()));
         QCOMPARE(tuner.count(QStringLiteral("autotune")), 1);
+    }
+
+    // Final review I6: the tuner sits between the radio and an HF antenna. On
+    // a transverter no TUNE for it keys, whoever presses it and either way
+    // the transverter transmits, and the amplifier is not touched.
+    void onATransverterNothingTunes_data()
+    {
+        QTest::addColumn<int>("through");
+        QTest::newRow("XVTR output") << int(TransmitThrough::XvtrOutput);
+        QTest::newRow("ANT1") << int(TransmitThrough::AntennaOutput);
+    }
+    void onATransverterNothingTunes()
+    {
+        QFETCH(int, through);
+        UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+        const auto reset = qScopeGuard([] { UnbuiltFeatures::resetForTest(); });
+        const QString kWhy = QStringLiteral("The tuner is not used on a transverter.");
+        TuningCore core;
+        allowTransmit(core);
+        Device a;
+        core.pair(a);
+        LoopbackTransport* app = core.signIn(a, kTransmitter);
+        QVERIFY(admitted(app));
+        FakeTuner tuner;
+        QVERIFY(startTuner(core, tuner));
+        ampOperating(core);
+        MoxController* const mox = core.model->moxController();
+        SliceModel* const slice = core.model->txBoundSlice();
+        QVERIFY(slice != nullptr);
+        putOnTransverter(core, slice, static_cast<TransmitThrough>(through));
+        QSignalSpy keyed(mox, &MoxController::moxStateChanged);
+        QSignalSpy refused(core.model.get(), &RadioModel::tuneRefused);
+        QSignalSpy operate(core.model->pgxlConnection(), &PgxlConnection::operateCommanded);
+
+        // The Tuner panel's TUNE.
+        core.model->startTgxlAutotune(/*fromHardware=*/false);
+        QCOMPARE(refused.count(), 1);
+        QCOMPARE(refused.last().at(0).toString(), kWhy);
+        QVERIFY(!core.model->isTgxlAutotuneInProgress());
+
+        // The tuner's own button, over the LAN and through its state.
+        tuner.push(QStringLiteral("S0|state tuning=1"));
+        tuner.lan.send(QStringLiteral("transmit tune on"));
+        QTRY_COMPARE(refused.count(), 2);
+        QCOMPARE(refused.last().at(0).toString(), kWhy);
+        tuner.lan.send(QStringLiteral("transmit tune off"));
+        tuner.push(QStringLiteral("S0|state tuning=0"));
+        QTRY_VERIFY(!core.model->tunerModel()->isTuning());
+
+        // A device's.
+        const QJsonObject answer = core.invoke(app, "tx.tunerTune", {kOn});
+        QVERIFY(!answer.value(QStringLiteral("accepted")).toBool());
+        QCOMPARE(answer.value(QStringLiteral("reason")).toString(), kWhy);
+        // Refused, it took nothing.
+        QVERIFY(!core.server->transmitHolder()->holder().has_value());
+
+        QTest::qWait(500);
+        QCOMPARE(keyed.count(), 0);
+        QVERIFY(!mox->isMox());
+        QVERIFY(!core.model->isTune());
+        QCOMPARE(tuner.count(QStringLiteral("autotune")), 0);
+        QCOMPARE(operate.count(), 0);
+
+        // Back on the radio's own bands it tunes again.
+        slice->setFrequency(14200000.0);
+        QCOMPARE(slice->transverterSlot(), -1);
+        core.model->startTgxlAutotune(/*fromHardware=*/false);
+        QVERIFY(core.model->isTgxlAutotuneInProgress());
+    }
+
+    // It went onto a transverter while the cycle waited for the amplifier.
+    void onATransverterBeforeTheCarrierTheCycleEnds()
+    {
+        UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+        const auto reset = qScopeGuard([] { UnbuiltFeatures::resetForTest(); });
+        TuningCore core;
+        allowTransmit(core);
+        FakeTuner tuner;
+        QVERIFY(startTuner(core, tuner));
+        ampOperating(core);
+        MoxController* const mox = core.model->moxController();
+        QSignalSpy keyed(mox, &MoxController::moxStateChanged);
+        QSignalSpy refused(core.model.get(), &RadioModel::tuneRefused);
+        core.model->startTgxlAutotune(/*fromHardware=*/false);
+        QVERIFY(core.model->isTgxlAutotuneInProgress());
+        QVERIFY(!mox->isMox());
+        putOnTransverter(core, core.model->txBoundSlice(), TransmitThrough::XvtrOutput);
+        core.model->pgxlConnection()->injectLineForTesting(
+            QStringLiteral("S0|status state=STANDBY"));
+        QTRY_VERIFY(!core.model->isTgxlAutotuneInProgress());
+        QCOMPARE(refused.last().at(0).toString(),
+                 QStringLiteral("The tuner is not used on a transverter."));
+        QTest::qWait(300);
+        QCOMPARE(keyed.count(), 0);
+        QCOMPARE(tuner.count(QStringLiteral("autotune")), 0);
+    }
+
+    // On a hosting desktop the key of the cycle itself moves transmit from
+    // the phone's 20 m slice to the desktop's, which is on a transverter:
+    // nothing keys, the amplifier goes back to operate, and transmit is left
+    // as the cycle's other refusals leave it.
+    void aTuneThatMovesOntoATransverterKeysNothing_data()
+    {
+        QTest::addColumn<bool>("phoneHolds");
+        QTest::addColumn<bool>("frontPanel");
+        QTest::newRow("front panel, the phone holds transmit") << true << true;
+        QTest::newRow("front panel, transmit is free") << false << true;
+        QTest::newRow("Tuner page, transmit is free") << false << false;
+    }
+    void aTuneThatMovesOntoATransverterKeysNothing()
+    {
+        QFETCH(bool, phoneHolds);
+        QFETCH(bool, frontPanel);
+        UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+        const auto reset = qScopeGuard([] { UnbuiltFeatures::resetForTest(); });
+        TuningCore core;
+        core.model->configureStreamPool(3, 5, 192000);
+        allowTransmit(core);
+        const QByteArray station = SliceOwnership::stationDevice();
+        core.server->deviceSessions()->registerHostingDevice(station, QStringLiteral("Mac"),
+                                                             QStringLiteral("Mac"));
+        core.server->setStationDeviceWords(QStringLiteral("Mac"), QStringLiteral("Mac"));
+        core.server->setStationNoticeHandler([](const SessionMessage&) {});
+        SliceOwnership* ownership = core.model->sliceOwnership();
+        if (!ownership->adoptUnowned(station).isEmpty()) {
+            core.model->setActiveSliceByIdFor(station, ownership->activeFor(station));
+        }
+        const int desktopSlice = ownership->activeRxFor(station);
+        QVERIFY(desktopSlice >= 0);
+        const QHash<QByteArray, int> sharesTx{
+            {"deviceAuth", 1}, {"sessionHolder", 1}, {"sliceAccess", 2}, {"remoteTx", 1}};
+        Device a;
+        core.pair(a);
+        const QByteArray phone = a.key.fingerprint();
+        LoopbackTransport* appA = core.signIn(a, sharesTx);
+        QVERIFY(admitted(appA));
+        if (ownership->ownedBy(phone).isEmpty()) {
+            core.invoke(appA, "addSlice", {utf8("initialPanId", QString())});
+        }
+        QVERIFY(!ownership->ownedBy(phone).isEmpty());
+        const int p = ownership->ownedBy(phone).first();
+        QVERIFY(p != desktopSlice);
+        core.model->sliceById(p)->setFrequency(14'200'000.0);
+        core.invoke(appA, "tx.take");
+        TransmitHolder* holder = core.server->transmitHolder();
+        QTRY_VERIFY(holder->isHeldBy(phone));
+        core.invoke(appA, "tx.setTxSlice", {int64("sliceId", p)});
+        TxSliceArbiter* arbiter = core.model->txSliceArbiter();
+        QTRY_COMPARE(arbiter->txBoundSliceId(), p);
+        if (!phoneHolds) {
+            holder->release(phone, QStringLiteral("The test let transmit go."));
+            QTRY_VERIFY(!holder->holder().has_value());
+            QCOMPARE(arbiter->txBoundSliceId(), p);
+        }
+        putOnTransverter(core, core.model->sliceById(desktopSlice),
+                         TransmitThrough::AntennaOutput);
+        QCOMPARE(core.model->sliceById(p)->transverterSlot(), -1);
+        FakeTuner tuner;
+        QVERIFY(startTuner(core, tuner));
+        ampOperating(core);
+        MoxController* const mox = core.model->moxController();
+        PgxlConnection* const amp = core.model->pgxlConnection();
+        QSignalSpy keyed(mox, &MoxController::moxStateChanged);
+        QSignalSpy refused(core.model.get(), &RadioModel::tuneRefused);
+        QSignalSpy operate(amp, &PgxlConnection::operateCommanded);
+
+        if (frontPanel) {
+            tuner.push(QStringLiteral("S0|state tuning=1"));
+            tuner.lan.send(QStringLiteral("transmit tune on"));
+        } else {
+            core.model->startTgxlAutotune(/*fromHardware=*/false);
+        }
+        QTRY_VERIFY(core.model->isTgxlAutotuneInProgress());
+        QCOMPARE(operate.count(), 1);
+        QCOMPARE(operate.last().at(0).toBool(), false);
+        QCOMPARE(arbiter->txBoundSliceId(), p);   // every check so far saw 20 m
+        amp->injectLineForTesting(QStringLiteral("S0|status state=STANDBY"));
+
+        QTRY_VERIFY(mox->isMox() || !core.model->isTgxlAutotuneInProgress());
+        QVERIFY2(!mox->isMox(), "the tune carrier keyed on the transverter");
+        QVERIFY(!core.model->isTune());
+        QCOMPARE(refused.count(), 1);
+        QCOMPARE(refused.last().at(0).toString(),
+                 QStringLiteral("The tuner is not used on a transverter."));
+        QTRY_COMPARE(operate.count(), 2);
+        QCOMPARE(operate.last().at(0).toBool(), true);
+        amp->injectLineForTesting(QStringLiteral("S0|status state=OPERATE"));
+        if (phoneHolds) {
+            QTRY_VERIFY(holder->isHeldBy(phone));
+        } else {
+            QTRY_VERIFY(!holder->holder().has_value());
+        }
+        if (frontPanel) {
+            QTRY_COMPARE(arbiter->txBoundSliceId(), p);
+            QVERIFY(!core.server->hasTunerLoanForTest());
+            tunerLetsGo(tuner);
+        }
+        QTest::qWait(300);
+        QCOMPARE(keyed.count(), 0);
+        QCOMPARE(operate.count(), 2);
+        QCOMPARE(tuner.count(QStringLiteral("autotune")), 0);
+
+        // The desktop's ordinary TUNE still works on its transverter.
+        if (!phoneHolds) {
+            QTRY_VERIFY(!core.model->ampChangingOver());
+            core.model->setTune(true);
+            QVERIFY(mox->isMox());
+            QVERIFY(core.model->isTune());
+            QCOMPARE(arbiter->txBoundSliceId(), desktopSlice);
+            core.model->setTune(false);
+            QTRY_COMPARE(mox->state(), MoxState::Rx);
+        }
     }
 
     // Pulsed tune is for a person's TUNE. Whatever starts a tune cycle, the

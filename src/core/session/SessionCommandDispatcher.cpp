@@ -14,6 +14,9 @@
 //   2026-12-21: Receive plugins phase 2: the rxPlugins.* verbs
 //               (rxPluginsVersion 1); all but scan are slice verbs. Brian
 //               Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): the transverter.* verbs, and
+//               slice.selectBand takes a transverter's band. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-07  Simo / IU3QEZ       Zero beat: the zeroBeat verb
 //                                    (zeroBeatVersion 1), a slice verb.
 //                                    AI-assisted via Anthropic Claude Code.
@@ -437,6 +440,9 @@
 //                                    `slice` whose sound it keeps (JJ's
 //                                    phone run, PR 808). AI-assisted via
 //                                    Anthropic Claude Code.
+//   2026-12-22  J.J. Boyd / KG4VCF  Transverters (VHF0-VHF13): the antenna
+//                                    verbs take their bands. AI-assisted
+//                                    via Claude Code.
 // =================================================================
 
 #include "core/roundtable/RoundtableWire.h"
@@ -449,6 +455,9 @@
 #include "core/session/SliceAccessPolicy.h"
 #include "models/bandstack/BandStackController.h"
 #include "models/RxPluginController.h"
+#include "core/accessories/TransverterFacade.h"
+#include "models/TransverterTable.h"
+#include "core/recordings/RecordingDisks.h"
 #include "core/recordings/RecordingNames.h"
 #include "core/recordings/RecordingService.h"
 #include "core/recordings/RecordingStore.h"
@@ -1019,6 +1028,19 @@ const QList<CommandVerbSpec>& SessionCommandDispatcher::verbSpecs()
          "bandStackVersion", 1, kRadioIdentitySessionProtocolMinor},
         {"bandStack.restoreExpired", {arg("batchId", kUtf8)}, "bandStackVersion", 1,
          kRadioIdentitySessionProtocolMinor},
+        // Transverters (transvertersVersion 1): Setup's changes to the Core's
+        // transverters. `fields` is a JSON object, as text, of the fields that
+        // changed, named as in the `transverters` object. The answer to add
+        // carries the slot taken.
+        {"transverter.add", {}, "transvertersVersion", 1, kRadioIdentitySessionProtocolMinor},
+        {"transverter.set", {arg("slot", kInt), arg("fields", kUtf8)}, "transvertersVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        {"transverter.remove", {arg("slot", kInt)}, "transvertersVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        {"transverter.setTunePower", {arg("enabled", kBool)}, "transvertersVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        {"transverter.setPower", {arg("slot", kInt), arg("percent", kInt)},
+         "transvertersVersion", 1, kRadioIdentitySessionProtocolMinor},
         // Recording plan Task 5 (recordingsVersion 1): the Core's recordings.
         // `slice` is a slice id; `ids` is a JSON array of recording ids, as
         // text. The answers to list and export carry values.
@@ -1576,10 +1598,11 @@ QString SessionCommandDispatcher::radioAntennaRowRefusal(const SessionMessage& i
                    || rxOnly.typeId() != QMetaType::Bool))) {
         return QStringLiteral("The Core could not read this request.");
     }
-    // A band number: 160m .. XVTR (0-13) or 2 m (27, R-IOS-26).
+    // A band number: 160m .. XVTR (0-13), 2 m (27, R-IOS-26) or a
+    // transverter's band (28-41).
     if (band < 0 || band >= static_cast<int>(Band::Count)
         || !hasPerBandState(static_cast<Band>(band))) {
-        return QStringLiteral("The Core keeps antennas for 160 m to 6 m, 2 m, GEN, WWV and XVTR.");
+        return QStringLiteral("The Core keeps antennas for 160 m to 6 m, 2 m, GEN, WWV and transverters.");
     }
     // The shared-setting classifier reads this row before the facade's
     // setter. Reject an unusable port here so no other device is asked to
@@ -2055,6 +2078,8 @@ void SessionCommandDispatcher::dispatch(const SessionMessage& invoke)
                || invoke.commandVerb == "bandStack.options"
                || invoke.commandVerb == "bandStack.restoreExpired") {
         handleBandStack(invoke);
+    } else if (invoke.commandVerb.startsWith("transverter.")) {
+        handleTransverter(invoke);
     } else if (invoke.commandVerb == "recordings.start" || invoke.commandVerb == "recordings.stop"
                || invoke.commandVerb == "recordings.list"
                || invoke.commandVerb == "recordings.play"
@@ -2236,7 +2261,11 @@ bool SessionCommandDispatcher::refusedWhileOnAir(const SessionMessage& invoke)
         QByteArrayLiteral("tuner.operate"), QByteArrayLiteral("tuner.bypass"),
         QByteArrayLiteral("tuner.antenna"), QByteArrayLiteral("rfkit.operate"),
         QByteArrayLiteral("rfkit.standby"), QByteArrayLiteral("rfkit.antenna"),
-        QByteArrayLiteral("setTxInterlockPolicy"), QByteArrayLiteral("setPgxlPowerCap")};
+        QByteArrayLiteral("setTxInterlockPolicy"), QByteArrayLiteral("setPgxlPowerCap"),
+        // A transverter's range, LO, output and power are the transmit path.
+        QByteArrayLiteral("transverter.add"), QByteArrayLiteral("transverter.set"),
+        QByteArrayLiteral("transverter.remove"), QByteArrayLiteral("transverter.setTunePower"),
+        QByteArrayLiteral("transverter.setPower")};
     bool waits = kTransmitPath.contains(invoke.commandVerb);
     if (invoke.commandVerb.startsWith("ps3.")) {
         waits = invoke.commandVerb != "ps3.twoTone" && invoke.commandVerb != "ps3.subscribeDisplay";
@@ -3182,13 +3211,21 @@ void SessionCommandDispatcher::handleSelectBand(const SessionMessage& invoke)
                    QStringLiteral("That receiver is no longer on the Core."), {});
         return;
     }
-    const BandGridEntry* entry = nullptr;
+    std::optional<Band> band;
     for (const BandGridEntry& candidate : kBandGrid) {
         if (static_cast<int>(candidate.band) == bandId) {
-            entry = &candidate;
+            band = candidate.band;
         }
     }
-    if (entry == nullptr) {
+    // One of the radio's transverters. onBandButtonClicked says why when it
+    // is off.
+    for (int slot = 0; slot < kTransverterCount; ++slot) {
+        if (static_cast<int>(bandForTransverterSlot(slot)) == bandId
+            && m_radioModel->transverterTable().slot(slot).used) {
+            band = bandForTransverterSlot(slot);
+        }
+    }
+    if (!band) {
         emitResult(invoke.commandVerb, invoke.commandId, false,
                    QStringLiteral("The Core has no band button for that band."), {});
         return;
@@ -3201,7 +3238,7 @@ void SessionCommandDispatcher::handleSelectBand(const SessionMessage& invoke)
     const QMetaObject::Connection conn = connect(
         m_radioModel, &RadioModel::bandClickIgnored, this,
         [&ignoredReason](Band, const QString& reason) { ignoredReason = reason; });
-    m_radioModel->onBandButtonClicked(slice, entry->band);
+    m_radioModel->onBandButtonClicked(slice, *band);
     QObject::disconnect(conn);
 
     if (!ignoredReason.isEmpty()) {
@@ -6170,11 +6207,12 @@ void SessionCommandDispatcher::handleSetAlexRxAntenna(const SessionMessage& invo
                    QStringLiteral("The Core has no antenna settings ready."), {});
         return;
     }
-    // A band number: 160m .. XVTR (0-13) or 2 m (27, R-IOS-26).
+    // A band number: 160m .. XVTR (0-13), 2 m (27, R-IOS-26) or a
+    // transverter's band (28-41).
     if (band < 0 || band >= static_cast<int>(Band::Count)
         || !hasPerBandState(static_cast<Band>(band))) {
         emitResult(invoke.commandVerb, invoke.commandId, false,
-                   QStringLiteral("The Core keeps antennas for 160 m to 6 m, 2 m, GEN, WWV and XVTR."), {});
+                   QStringLiteral("The Core keeps antennas for 160 m to 6 m, 2 m, GEN, WWV and transverters."), {});
         return;
     }
     const bool receiveOnly = rxOnly.toBool();
@@ -6210,15 +6248,99 @@ void SessionCommandDispatcher::handleSetAlexTxAntenna(const SessionMessage& invo
                    QStringLiteral("The Core has no antenna settings ready."), {});
         return;
     }
-    // A band number: 160m .. XVTR (0-13) or 2 m (27, R-IOS-26).
+    // A band number: 160m .. XVTR (0-13), 2 m (27, R-IOS-26) or a
+    // transverter's band (28-41).
     if (band < 0 || band >= static_cast<int>(Band::Count)
         || !hasPerBandState(static_cast<Band>(band))) {
         emitResult(invoke.commandVerb, invoke.commandId, false,
-                   QStringLiteral("The Core keeps antennas for 160 m to 6 m, 2 m, GEN, WWV and XVTR."), {});
+                   QStringLiteral("The Core keeps antennas for 160 m to 6 m, 2 m, GEN, WWV and transverters."), {});
         return;
     }
     const QString reason = alex->setTxAntForBand(Band(band), antenna);
     emitResult(invoke.commandVerb, invoke.commandId, reason.isEmpty(), reason, {});
+}
+
+// Transverters (transvertersVersion 1): Setup > Hardware Config >
+// Transverters from a remote window. The Core's own table refuses what the
+// local page would, and StationServer has applied the feature gate and, for
+// the drive and the transmit output, the transmit permission.
+void SessionCommandDispatcher::handleTransverter(const SessionMessage& invoke)
+{
+    const QByteArray& verb = invoke.commandVerb;
+    const auto answer = [&](const QString& refusal) {
+        emitResult(verb, invoke.commandId, refusal.isEmpty(), refusal,
+                   refusal.isEmpty() ? QList<QByteArray>{QByteArrayLiteral("transverters")}
+                                     : QList<QByteArray>{});
+    };
+    const QString notUnderstood = QStringLiteral("The transverter change was not understood.");
+    TransverterFacade* const transverters = m_radioModel->transverterFacade();
+    if (m_radioModel->role() != RadioModel::Role::Local || !transverters->hasRadio()) {
+        answer(QStringLiteral("Connect the Core to a radio to set up its transverters."));
+        return;
+    }
+    if (verb == "transverter.add") {
+        if (!invoke.arguments.isEmpty()) {
+            answer(notUnderstood);
+            return;
+        }
+        const int slot = transverters->addSlot();
+        if (slot < 0) {
+            answer(QStringLiteral("All %1 transverters are used. Remove one first.")
+                       .arg(kTransverterCount));
+            return;
+        }
+        emitResultAs(m_sessionOwner, SessionMessages::commandResult(
+            verb, invoke.commandId, true, {}, {QByteArrayLiteral("transverters")},
+            {{0, "slot", MirrorWireKind::Int64, static_cast<qlonglong>(slot)}}));
+        return;
+    }
+    if (verb == "transverter.setTunePower") {
+        QVariant on;
+        if (!hasExactlyArguments(invoke.arguments, {"enabled"})
+            || !findArgument(invoke.arguments, "enabled", &on)
+            || on.typeId() != QMetaType::Bool) {
+            answer(notUnderstood);
+        } else if (!refusedForTheHolder(verb, invoke.commandId)) {
+            transverters->setTunePowerFromTransverter(on.toBool());
+            answer({});
+        }
+        return;
+    }
+    int slot = -1;
+    const bool hasSlot = hasWireKind(invoke.arguments, "slot", MirrorWireKind::Int64)
+        && findIntArgument(invoke.arguments, "slot", &slot) == ArgumentStatus::Ok;
+    if (verb == "transverter.remove") {
+        if (!hasSlot || !hasExactlyArguments(invoke.arguments, {"slot"})) {
+            answer(notUnderstood);
+        } else if (!refusedForTheHolder(verb, invoke.commandId)) {
+            answer(transverters->applyRemoteRemove(slot));
+        }
+        return;
+    }
+    if (verb == "transverter.setPower") {
+        int percent = -1;
+        if (!hasSlot || !hasExactlyArguments(invoke.arguments, {"slot", "percent"})
+            || !hasWireKind(invoke.arguments, "percent", MirrorWireKind::Int64)
+            || findIntArgument(invoke.arguments, "percent", &percent) != ArgumentStatus::Ok) {
+            answer(notUnderstood);
+        } else if (!refusedForTheHolder(verb, invoke.commandId)) {
+            answer(transverters->applyRemotePower(slot, percent));
+        }
+        return;
+    }
+    QString text;
+    if (verb != "transverter.set" || !hasSlot
+        || !hasExactlyArguments(invoke.arguments, {"slot", "fields"})
+        || !findUtf8Argument(invoke.arguments, "fields", &text)) {
+        answer(notUnderstood);
+        return;
+    }
+    const QJsonObject fields = QJsonDocument::fromJson(text.toUtf8()).object();
+    if (TransverterFacade::changesTransmit(fields)
+        && refusedForTheHolder(verb, invoke.commandId)) {
+        return;
+    }
+    answer(transverters->applyRemoteEdit(slot, fields));
 }
 
 // R-R3-46 (parity Task 14, radioHardwareVersion 7): HL2 Options' I2C tool

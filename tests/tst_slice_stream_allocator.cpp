@@ -18,11 +18,21 @@
 //               freed, and canFoldDown brings a higher receiver's slices
 //               down instead. J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): the input key. The earlier cases
+//               all use one key, as a radio with one receive input does.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 #include <QtTest/QtTest>
 #include "core/SliceStreamAllocator.h"
 
 using namespace NereusSDR;
+
+namespace {
+// Every slice on one receive input: what a radio with no Alex always gives.
+constexpr int kKey = 0;
+constexpr int kAnt1Key = 200;
+constexpr int kRxOnlyKey = 500;
+} // namespace
 
 class TestSliceStreamAllocator : public QObject {
     Q_OBJECT
@@ -34,7 +44,7 @@ private slots:
         // Stream 0 active, centred 14.200 MHz, 192 kHz wide: +-96 kHz.
         alloc.activateStream(0, 14200000.0, 192000);
 
-        const auto r = alloc.placeSlice(14225000.0);
+        const auto r = alloc.placeSlice(14225000.0, kKey);
 
         QCOMPARE(r.outcome, SliceStreamAllocator::Outcome::JoinedExisting);
         QCOMPARE(r.streamIndex, 0);
@@ -62,7 +72,7 @@ private slots:
 
         // Same frequency the existing stream is centred on: the sharing
         // scan would otherwise take it every time.
-        const auto r = alloc.placeSlice(14200000.0, /*preferOwnStream=*/true);
+        const auto r = alloc.placeSlice(14200000.0, kKey, /*preferOwnStream=*/true);
 
         QCOMPARE(r.outcome, SliceStreamAllocator::Outcome::NewStream);
         QCOMPARE(r.streamIndex, 1);
@@ -79,7 +89,7 @@ private slots:
         alloc.configure(5, 5);
         alloc.activateStream(0, 14200000.0, 192000);
 
-        const auto r = alloc.placeSlice(14200000.0);
+        const auto r = alloc.placeSlice(14200000.0, kKey);
 
         QCOMPARE(r.outcome, SliceStreamAllocator::Outcome::JoinedExisting);
         QCOMPARE(r.streamIndex, 0);
@@ -95,7 +105,7 @@ private slots:
         alloc.activateStream(0, 14200000.0, 192000);
         alloc.activateStream(1, 7150000.0, 192000);
 
-        const auto r = alloc.placeSlice(14200000.0, /*preferOwnStream=*/true);
+        const auto r = alloc.placeSlice(14200000.0, kKey, /*preferOwnStream=*/true);
 
         QCOMPARE(r.outcome, SliceStreamAllocator::Outcome::Rejected);
         QCOMPARE(r.reason,
@@ -110,7 +120,7 @@ private slots:
         alloc.configure(5, 5);
         alloc.activateStream(0, 14200000.0, 192000);
 
-        const auto r = alloc.placeSlice(7150000.0);
+        const auto r = alloc.placeSlice(7150000.0, kKey);
 
         QCOMPARE(r.outcome, SliceStreamAllocator::Outcome::NewStream);
         QCOMPARE(r.streamIndex, 1);
@@ -125,7 +135,7 @@ private slots:
 
         // A through D, all inside +-96 kHz of 14.200.
         for (double f : {14150000.0, 14180000.0, 14225000.0, 14260000.0}) {
-            const auto r = alloc.placeSlice(f);
+            const auto r = alloc.placeSlice(f, kKey);
             QCOMPARE(r.outcome, SliceStreamAllocator::Outcome::JoinedExisting);
             QCOMPARE(r.streamIndex, 0);
         }
@@ -140,7 +150,7 @@ private slots:
 
         // Exactly +96 kHz is the Nyquist edge. Thetis uses a strict
         // inequality (console.cs:31920), so this must NOT join.
-        const auto r = alloc.placeSlice(14200000.0 + 96000.0);
+        const auto r = alloc.placeSlice(14200000.0 + 96000.0, kKey);
 
         QCOMPARE(r.outcome, SliceStreamAllocator::Outcome::NewStream);
     }
@@ -151,7 +161,7 @@ private slots:
         alloc.configure(/*userDdcCount*/ 1, /*maxSlices*/ 5);
         alloc.activateStream(0, 14200000.0, 192000);
 
-        const auto r = alloc.placeSlice(7150000.0);
+        const auto r = alloc.placeSlice(7150000.0, kKey);
 
         QCOMPARE(r.outcome, SliceStreamAllocator::Outcome::Rejected);
         // Plain English (R-R3-34); U+00A0 keeps "7.1500" and "MHz" together.
@@ -172,7 +182,7 @@ private slots:
         alloc.configure(5, 5);
         alloc.activateStream(0, 14200000.0, 192000);
 
-        const auto r = alloc.joinStream(0, 7150000.0);
+        const auto r = alloc.joinStream(0, 7150000.0, kKey);
 
         QCOMPARE(r.outcome, SliceStreamAllocator::Outcome::Rejected);
         QCOMPARE(r.reason,
@@ -186,12 +196,12 @@ private slots:
         SliceStreamAllocator alloc;
         alloc.configure(5, 5);
         alloc.activateStream(0, 14200000.0, 192000);
-        alloc.placeSlice(14225000.0);
+        alloc.placeSlice(14225000.0, kKey);
 
         const auto r = alloc.retuneSlice(/*currentStream*/ 0,
                                          /*soleOccupant*/ false,
                                          /*ddcPinned*/ false,
-                                         14180000.0);
+                                         14180000.0, kKey);
 
         QCOMPARE(r.outcome, SliceStreamAllocator::Outcome::JoinedExisting);
         QCOMPARE(r.streamIndex, 0);
@@ -207,7 +217,7 @@ private slots:
         // Only slice on stream 0: cheaper to move the DDC than to burn
         // another one.
         const auto r = alloc.retuneSlice(0, /*soleOccupant*/ true,
-                                         /*ddcPinned*/ false, 7150000.0);
+                                         /*ddcPinned*/ false, 7150000.0, kKey);
 
         QCOMPARE(r.outcome, SliceStreamAllocator::Outcome::RetunedStream);
         QCOMPARE(r.streamIndex, 0);
@@ -222,7 +232,7 @@ private slots:
 
         // Another slice still needs stream 0 where it is, so this one moves.
         const auto r = alloc.retuneSlice(0, /*soleOccupant*/ false,
-                                         /*ddcPinned*/ false, 7150000.0);
+                                         /*ddcPinned*/ false, 7150000.0, kKey);
 
         QCOMPARE(r.outcome, SliceStreamAllocator::Outcome::NewStream);
         QCOMPARE(r.streamIndex, 1);
@@ -255,7 +265,7 @@ private slots:
         const auto r = alloc.retuneSlice(/*currentStream*/ 1,
                                          /*soleOccupant*/ true,
                                          /*ddcPinned*/ true,
-                                         14240000.0);
+                                         14240000.0, kKey);
 
         QCOMPARE(r.outcome, SliceStreamAllocator::Outcome::RetunedStream);
         QCOMPARE(r.streamIndex, 1);       // NOT 2 -- no migration, no hole
@@ -271,7 +281,7 @@ private slots:
         alloc.activateStream(1, 14200000.0, 48000);
 
         const auto r = alloc.retuneSlice(1, /*soleOccupant*/ true,
-                                         /*ddcPinned*/ true, 14210000.0);
+                                         /*ddcPinned*/ true, 14210000.0, kKey);
 
         QCOMPARE(r.outcome, SliceStreamAllocator::Outcome::JoinedExisting);
         QCOMPARE(r.streamIndex, 1);
@@ -286,7 +296,7 @@ private slots:
         alloc.activateStream(0, 14200000.0, 48000);
 
         const auto r = alloc.retuneSlice(0, /*soleOccupant*/ false,
-                                         /*ddcPinned*/ true, 7150000.0);
+                                         /*ddcPinned*/ true, 7150000.0, kKey);
 
         QCOMPARE(r.outcome, SliceStreamAllocator::Outcome::NewStream);
         QCOMPARE(r.streamIndex, 1);
@@ -307,16 +317,16 @@ private slots:
 
         SliceStreamAllocator copy = live;
         copy.activateStream(0, 7000000.0, 192000);
-        const auto moved = copy.placeSlice(7150000.0);
+        const auto moved = copy.placeSlice(7150000.0, kKey);
         QCOMPARE(moved.outcome, SliceStreamAllocator::Outcome::NewStream);
         QCOMPARE(moved.streamIndex, 1);
         copy.activateStream(moved.streamIndex, moved.newStreamCentreHz, 192000);
         // A second slice the move leaves finds no receiver: it would close.
-        QCOMPARE(copy.placeSlice(7400000.0).outcome, SliceStreamAllocator::Outcome::Rejected);
+        QCOMPARE(copy.placeSlice(7400000.0, kKey).outcome, SliceStreamAllocator::Outcome::Rejected);
 
         QCOMPARE(live.streamCentreHz(0), 7074000.0);
         QVERIFY(!live.isStreamActive(1));
-        QCOMPARE(live.placeSlice(7150000.0).outcome,
+        QCOMPARE(live.placeSlice(7150000.0, kKey).outcome,
                  SliceStreamAllocator::Outcome::JoinedExisting);
     }
 
@@ -332,7 +342,7 @@ private slots:
         alloc.activateStream(0, 7262000.0, 192000);
         alloc.activateStream(1, 3870000.0, 192000);
 
-        const auto r = alloc.rejoinStream(1, 7268000.0, {0});
+        const auto r = alloc.rejoinStream(1, 7268000.0, kKey, {0});
 
         QVERIFY(r.has_value());
         QCOMPARE(r->outcome, SliceStreamAllocator::Outcome::JoinedExisting);
@@ -354,18 +364,18 @@ private slots:
         QCOMPARE(alloc.highestActiveStream(), 1);
 
         // The lower of two: no.
-        QVERIFY(!alloc.rejoinStream(0, 7268000.0, {1}).has_value());
+        QVERIFY(!alloc.rejoinStream(0, 7268000.0, kKey, {1}).has_value());
 
         // The middle of three, joining the lowest: no.
         alloc.activateStream(2, 14200000.0, 192000);
         QCOMPARE(alloc.highestActiveStream(), 2);
         alloc.activateStream(0, 7262000.0, 192000);
         alloc.activateStream(1, 3870000.0, 192000);
-        QVERIFY(!alloc.rejoinStream(1, 7268000.0, {0}).has_value());
+        QVERIFY(!alloc.rejoinStream(1, 7268000.0, kKey, {0}).has_value());
 
         // With the top one gone, the same ask is the highest's: yes.
         alloc.deactivateStream(2);
-        QVERIFY(alloc.rejoinStream(1, 7268000.0, {0}).has_value());
+        QVERIFY(alloc.rejoinStream(1, 7268000.0, kKey, {0}).has_value());
     }
 
     void a_frequency_outside_the_other_window_does_not_rejoin()
@@ -375,11 +385,11 @@ private slots:
         alloc.activateStream(0, 7262000.0, 192000);
         alloc.activateStream(1, 3870000.0, 192000);
 
-        QVERIFY(!alloc.rejoinStream(1, 7400000.0, {0}).has_value());
+        QVERIFY(!alloc.rejoinStream(1, 7400000.0, kKey, {0}).has_value());
         // Its own stream is never a candidate, and an idle one never is.
-        QVERIFY(!alloc.rejoinStream(1, 3871000.0, {1}).has_value());
+        QVERIFY(!alloc.rejoinStream(1, 3871000.0, kKey, {1}).has_value());
         alloc.deactivateStream(0);
-        QVERIFY(!alloc.rejoinStream(1, 7268000.0, {0}).has_value());
+        QVERIFY(!alloc.rejoinStream(1, 7268000.0, kKey, {0}).has_value());
     }
 
     // Anti-flap: a slice leaves a shared window at its edge, and rejoins only
@@ -395,12 +405,12 @@ private slots:
         QCOMPARE(SliceStreamAllocator::kRejoinHalfWindowFraction, 0.8);
 
         // Inside the window, outside the inner span: no rejoin, both sides.
-        QVERIFY(!alloc.rejoinStream(1, 7262000.0 + 80000.0, {0}).has_value());
-        QVERIFY(!alloc.rejoinStream(1, 7262000.0 - 80000.0, {0}).has_value());
+        QVERIFY(!alloc.rejoinStream(1, 7262000.0 + 80000.0, kKey, {0}).has_value());
+        QVERIFY(!alloc.rejoinStream(1, 7262000.0 - 80000.0, kKey, {0}).has_value());
         // A shared slice there would still stay (it has not left the window).
-        QCOMPARE(alloc.retuneSlice(0, false, false, 7262000.0 + 80000.0).streamIndex, 0);
+        QCOMPARE(alloc.retuneSlice(0, false, false, 7262000.0 + 80000.0, kKey).streamIndex, 0);
         // Inside the inner span: rejoin.
-        const auto r = alloc.rejoinStream(1, 7262000.0 + 76000.0, {0});
+        const auto r = alloc.rejoinStream(1, 7262000.0 + 76000.0, kKey, {0});
         QVERIFY(r.has_value());
         QCOMPARE(r->streamIndex, 0);
     }
@@ -414,10 +424,10 @@ private slots:
         alloc.activateStream(2, 3870000.0, 96000);
 
         // The first candidate at the slice's own rate wins.
-        const auto r = alloc.rejoinStream(2, 7268000.0, {0, 1});
+        const auto r = alloc.rejoinStream(2, 7268000.0, kKey, {0, 1});
         QVERIFY(r.has_value());
         QCOMPARE(r->streamIndex, 1);
-        QVERIFY(!alloc.rejoinStream(2, 7268000.0, {0}).has_value());
+        QVERIFY(!alloc.rejoinStream(2, 7268000.0, kKey, {0}).has_value());
     }
 
     // ── canFoldDown: the other way round ─────────────────────────────────
@@ -462,6 +472,98 @@ private slots:
         alloc.activateStream(2, 14200000.0, 192000);
         alloc.deactivateStream(0);
         QVERIFY(!alloc.canFoldDown(0, 14205000.0, 2, {14200000.0}));
+    }
+
+    // ── The input key: one receiver hears one receive jack ───────────────
+
+    void two_slices_on_different_inputs_get_two_streams()
+    {
+        SliceStreamAllocator alloc;
+        alloc.configure(5, 5);
+        const auto first = alloc.placeSlice(3700000.0, kAnt1Key);
+        QCOMPARE(first.outcome, SliceStreamAllocator::Outcome::NewStream);
+        alloc.setStreamInputKey(first.streamIndex, kAnt1Key);
+        alloc.activateStream(first.streamIndex, first.newStreamCentreHz, 192000);
+
+        const auto same = alloc.placeSlice(3700000.0, kAnt1Key);
+        QCOMPARE(same.outcome, SliceStreamAllocator::Outcome::JoinedExisting);
+        QCOMPARE(same.streamIndex, first.streamIndex);
+
+        const auto other = alloc.placeSlice(3700000.0, kRxOnlyKey);
+        QCOMPARE(other.outcome, SliceStreamAllocator::Outcome::NewStream);
+        QVERIFY(other.streamIndex != first.streamIndex);
+        QCOMPARE(other.newStreamCentreHz, 3700000.0);
+        QCOMPARE(alloc.streamInputKey(first.streamIndex), kAnt1Key);
+    }
+
+    void a_new_input_with_no_free_stream_is_rejected()
+    {
+        SliceStreamAllocator alloc;
+        alloc.configure(/*userDdcCount*/ 2, /*maxSlices*/ 5);
+        alloc.activateStream(0, 3700000.0, 192000);
+        alloc.setStreamInputKey(0, kAnt1Key);
+        alloc.activateStream(1, 7150000.0, 192000);
+        alloc.setStreamInputKey(1, kAnt1Key);
+
+        const auto placed = alloc.placeSlice(3700000.0, kRxOnlyKey);
+        QCOMPARE(placed.outcome, SliceStreamAllocator::Outcome::Rejected);
+        QCOMPARE(placed.streamIndex, -1);
+        QCOMPARE(placed.reason,
+                 QStringLiteral("All 2 of the radio's receivers are in use and none that covers "
+                                "3.7000\u00A0MHz is on this receive antenna. Choose the antenna "
+                                "one of them uses, or close another receiver."));
+        // A co-hosted slice that changes input at the same frequency.
+        const auto changed = alloc.retuneSlice(0, /*soleOccupant*/ false, /*ddcPinned*/ false,
+                                               3700000.0, kRxOnlyKey);
+        QCOMPARE(changed.outcome, SliceStreamAllocator::Outcome::Rejected);
+        QVERIFY(!changed.reason.isEmpty());
+        // And one asked onto a named receiver.
+        const auto joined = alloc.joinStream(0, 3700000.0, kRxOnlyKey);
+        QCOMPARE(joined.outcome, SliceStreamAllocator::Outcome::Rejected);
+        QVERIFY(!joined.reason.isEmpty());
+        QCOMPARE(alloc.joinStream(0, 3700000.0, kAnt1Key).outcome,
+                 SliceStreamAllocator::Outcome::JoinedExisting);
+    }
+
+    void a_slice_changing_input_leaves_a_shared_stream_and_keeps_its_own()
+    {
+        SliceStreamAllocator alloc;
+        alloc.configure(3, 5);
+        alloc.activateStream(0, 3700000.0, 192000);
+        alloc.setStreamInputKey(0, kAnt1Key);
+
+        const auto shared = alloc.retuneSlice(0, /*soleOccupant*/ false, false, 3710000.0,
+                                              kRxOnlyKey);
+        QCOMPARE(shared.outcome, SliceStreamAllocator::Outcome::NewStream);
+        QCOMPARE(shared.streamIndex, 1);
+
+        const auto alone = alloc.retuneSlice(0, /*soleOccupant*/ true, false, 3710000.0,
+                                             kRxOnlyKey);
+        QCOMPARE(alone.outcome, SliceStreamAllocator::Outcome::RetunedStream);
+        QCOMPARE(alone.streamIndex, 0);
+
+        const auto pinned = alloc.retuneSlice(0, /*soleOccupant*/ true, /*ddcPinned*/ true,
+                                              3710000.0, kRxOnlyKey);
+        QCOMPARE(pinned.outcome, SliceStreamAllocator::Outcome::JoinedExisting);
+        QCOMPARE(pinned.streamIndex, 0);
+        QCOMPARE(pinned.shiftOffsetHz, 10000.0);
+    }
+
+    void a_lone_slice_rejoins_only_a_stream_on_its_input()
+    {
+        SliceStreamAllocator alloc;
+        alloc.configure(2, 5);
+        alloc.activateStream(0, 7262000.0, 192000);
+        alloc.setStreamInputKey(0, kAnt1Key);
+        alloc.activateStream(1, 3870000.0, 192000);
+        alloc.setStreamInputKey(1, kRxOnlyKey);
+
+        QVERIFY(!alloc.rejoinStream(1, 7268000.0, kRxOnlyKey, {0}).has_value());
+        // The key it arrives with decides, not the one its stream had.
+        QVERIFY(alloc.rejoinStream(1, 7268000.0, kAnt1Key, {0}).has_value());
+        // A freed stream forgets its input.
+        alloc.deactivateStream(1);
+        QCOMPARE(alloc.streamInputKey(1), 0);
     }
 };
 

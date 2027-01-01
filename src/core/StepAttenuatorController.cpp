@@ -10,6 +10,12 @@
 //   2026-12-25 — ADC overload reports reach the main thread through an
 //                 EventBacklog, not one posted event each. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-23 - Transverters (VHF0-VHF13): no attenuator is saved for one
+//                that was never set. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): forgetBand, for a removed
+//                 one. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-10-25 — Key-down store-through: onMoxHardwareFlipped writes the
 //                 key's TX ATT (31 when forced) to the TX band's slot via
 //                 setAttOnTxValue, as Thetis console.cs:29619 [v2.10.3.15]
@@ -89,6 +95,10 @@
 //                writer thread; the teardown save and flushPendingSave()
 //                still write it before returning.
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): RX2's attenuator and preamp
+//                memory covers every band with state of its own, 2 m and the
+//                transverters included. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
 // =================================================================
 
 //=================================================================
@@ -818,6 +828,27 @@ void StepAttenuatorController::setTxAttenuationForBand(Band band, int dB)
     if (dB < 0)            { dB = 0; }
     if (dB > m_maxAttDb)   { dB = m_maxAttDb; }
     m_txAttByBand[static_cast<size_t>(idx)] = dB;
+}
+
+void StepAttenuatorController::forgetBand(const QString& mac, Band band)
+{
+    const int slot = perBandStateSlot(band);
+    if (slot < 0) { return; }
+    // After a disconnect no radio is loaded, but the TX values stay in memory
+    // and a load that finds none stored would keep them.
+    if (m_loadedMac.isEmpty() || m_loadedMac == mac) {
+        m_bandState.erase(static_cast<int>(band));
+        m_rx2BandAttDb.erase(static_cast<int>(band));
+        m_rx2BandPreamp.erase(static_cast<int>(band));
+        m_txAttByBand[static_cast<size_t>(slot)] = 0;
+    }
+    if (mac.isEmpty()) { return; }
+    AppSettings& settings = AppSettings::instance();
+    for (const char* store : {"stepAtt/rx1Band", "preamp/rx1Band", "stepAtt/rx2Band",
+                              "preamp/rx2Band", "stepAtt/txBand"}) {
+        settings.remove(QStringLiteral("hardware/%1/options/%2/%3")
+                            .arg(mac, QLatin1String(store), bandKeyName(band)));
+    }
 }
 
 int StepAttenuatorController::txAttenuationForBand(Band band) const
@@ -2565,14 +2596,14 @@ bool StepAttenuatorController::storeSettings(const QString& mac)
     s.setHardwareValue(mac, QStringLiteral("options/autoAtt/rx2UndoDelaySec"),
                        QString::number(m_rx2AutoUndoDelaySec));
     for (const auto& [b, dB] : m_rx2BandAttDb) {
-        if (b < 0 || b >= static_cast<int>(Band::SwlFirst)) {
+        if (!hasPerBandState(static_cast<Band>(b))) {
             continue;
         }
         s.setHardwareValue(mac,
             QStringLiteral("options/stepAtt/rx2Band/") + bandKeyName(static_cast<Band>(b)),
             QString::number(dB));
     }
-    if (static_cast<int>(m_rx2Band) < static_cast<int>(Band::SwlFirst)) {
+    if (hasPerBandState(m_rx2Band)) {
         s.setHardwareValue(mac,
             QStringLiteral("options/stepAtt/rx2Band/") + bandKeyName(m_rx2Band),
             QString::number(m_rx2AttDb));
@@ -2583,14 +2614,14 @@ bool StepAttenuatorController::storeSettings(const QString& mac)
     s.setHardwareValue(mac, QStringLiteral("options/preamp/rx2Mode"),
                        QString::number(static_cast<int>(rx2PreampMode)));
     for (const auto& [b, mode] : m_rx2BandPreamp) {
-        if (b < 0 || b >= static_cast<int>(Band::SwlFirst)) {
+        if (!hasPerBandState(static_cast<Band>(b))) {
             continue;
         }
         s.setHardwareValue(mac,
             QStringLiteral("options/preamp/rx2Band/") + bandKeyName(static_cast<Band>(b)),
             QString::number(static_cast<int>(mode)));
     }
-    if (static_cast<int>(m_rx2Band) < static_cast<int>(Band::SwlFirst)) {
+    if (hasPerBandState(m_rx2Band)) {
         s.setHardwareValue(mac,
             QStringLiteral("options/preamp/rx2Band/") + bandKeyName(m_rx2Band),
             QString::number(static_cast<int>(rx2PreampMode)));
@@ -2613,9 +2644,13 @@ bool StepAttenuatorController::storeSettings(const QString& mac)
     // ("rx1Band/") — camelCase sub-path is the established per-controller style.
     for (int b = 0; b < kPerBandStateCount; ++b) {
         Band band = bandFromPerBandStateSlot(b);
-        QString key = bandKeyName(band);
-        s.setHardwareValue(mac,
-            QStringLiteral("options/stepAtt/txBand/") + key,
+        const QString key = QStringLiteral("options/stepAtt/txBand/") + bandKeyName(band);
+        // A transverter nobody has set stays out of the file.
+        if (isTransverterBand(band) && m_txAttByBand[static_cast<size_t>(b)] == 0
+            && !s.hardwareValue(mac, key).isValid()) {
+            continue;
+        }
+        s.setHardwareValue(mac, key,
             QString::number(m_txAttByBand[static_cast<size_t>(b)]));
     }
 
@@ -2735,11 +2770,11 @@ void StepAttenuatorController::loadSettings(const QString& mac)
                                             5).toInt();
     m_rx2AutoAttHistory.clear();
     m_rx2AttDb = s.hardwareValue(mac, QStringLiteral("options/stepAtt/rx2Value"), 0).toInt();
-    for (int b = 0; b < static_cast<int>(Band::SwlFirst); ++b) {
+    for (const Band band : kPerBandStateBands) {
         const QVariant v = s.hardwareValue(mac,
-            QStringLiteral("options/stepAtt/rx2Band/") + bandKeyName(static_cast<Band>(b)));
+            QStringLiteral("options/stepAtt/rx2Band/") + bandKeyName(band));
         if (v.isValid()) {
-            m_rx2BandAttDb[b] = v.toInt();
+            m_rx2BandAttDb[static_cast<int>(band)] = v.toInt();
         }
     }
     if (const auto rx2It = m_rx2BandAttDb.find(static_cast<int>(m_rx2Band));
@@ -2762,11 +2797,11 @@ void StepAttenuatorController::loadSettings(const QString& mac)
                                       static_cast<int>(PreampMode::On)).toInt();
         m_rx2PreampMode = validMode(v) ? static_cast<PreampMode>(v) : PreampMode::On;
     }
-    for (int b = 0; b < static_cast<int>(Band::SwlFirst); ++b) {
+    for (const Band band : kPerBandStateBands) {
         const QVariant v = s.hardwareValue(mac,
-            QStringLiteral("options/preamp/rx2Band/") + bandKeyName(static_cast<Band>(b)));
+            QStringLiteral("options/preamp/rx2Band/") + bandKeyName(band));
         if (v.isValid() && validMode(v.toInt())) {
-            m_rx2BandPreamp[b] = static_cast<PreampMode>(v.toInt());
+            m_rx2BandPreamp[static_cast<int>(band)] = static_cast<PreampMode>(v.toInt());
         }
     }
     if (const auto rx2Pit = m_rx2BandPreamp.find(static_cast<int>(m_rx2Band));

@@ -31,11 +31,15 @@ namespace {
 
 using F = UnbuiltFeature;
 
-// Features a test has marked built. Empty in the app: nothing on the list
-// is built.
+// The isolated bench starts with transverters visible. Tests can still
+// exercise both sides of the gate with setBuiltForTest and resetForTest.
 QSet<int>& builtForTest()
 {
+#ifdef NEREUS_BENCH_TRANSVERTERS
+    static QSet<int> built{static_cast<int>(F::Transverters)};
+#else
     static QSet<int> built;
+#endif
     return built;
 }
 

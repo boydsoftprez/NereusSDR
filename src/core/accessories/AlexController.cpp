@@ -59,6 +59,18 @@
 //   2026-10-22 - setRxOnlyAnt keeps Thetis's checkbox sum 0..5 (XVTR
 //                with RX1 or RX2). J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
+//   2026-12-22 - rxAntennaEdited, for a slice's own receive jack, and
+//                rxPorts, a band's receive relays with that jack.
+//                NereusSDR-original. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): rxOnlyAntInUse, when the XVTR
+//                box of a row counts. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13) have antennas of their own.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): hl2IoBoardAerials takes the
+//                transverter's own input, Alt RX or the antenna. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 //
 // === Verbatim Thetis Console/HPSDR/Alex.cs header (lines 1-23) ===
@@ -148,7 +160,7 @@ namespace NereusSDR {
 // Source: HPSDR/Alex.cs:Alex() ctor — "for(int i=0;i<12;i++) { TxAnt[i]=1; RxAnt[i]=1; RxOnlyAnt[i]=0; }" [v2.10.3.13 @501e3f5]
 // NereusSDR: Tx/RxAnt default to 1 (the standard ant port); RxOnlyAnt defaults
 // to 0 per Thetis ("none selected") so the RX-only bypass relay stays off
-// until the user picks a port. Bands GEN/WWV/XVTR add 2 extra slots.
+// until the user picks a port. GEN/WWV/XVTR and VHF0..VHF13 are extra slots.
 AlexController::AlexController(QObject* parent) : QObject(parent)
 {
     m_txAnt.fill(1);
@@ -405,6 +417,7 @@ void AlexController::setRxAnt(Band band, int ant)
     const int newAnt = clampAnt(ant);
     if (m_rxAnt[b] == newAnt) { return; }
     m_rxAnt[b] = newAnt;
+    emit rxAntennaEdited(band);
     emit antennaChanged(band);
 }
 
@@ -421,8 +434,42 @@ void AlexController::setRxOnlyAnt(Band band, int ant)
     const int newAnt = clampRxOnlyAnt(ant);
     if (m_rxOnlyAnt[b] == newAnt) { return; }
     m_rxOnlyAnt[b] = newAnt;
+    emit rxAntennaEdited(band);
     emit antennaChanged(band);
     emit rxOnlyAntChanged(band);
+}
+
+int AlexController::rxOnlyAntInUse(int rxOnlyAnt, bool xvtr)
+{
+    // From Thetis Console/HPSDR/Alex.cs:350-360 [v2.10.3.15]
+    if (xvtr) {
+        return rxOnlyAnt >= 3 ? 3 : 0;
+    }
+    if (rxOnlyAnt >= 3) { rxOnlyAnt -= 3; } // do not use XVTR ant port if not using transverter
+    return rxOnlyAnt;
+}
+
+AlexController::RxPorts AlexController::rxPorts(Band band, RxJack jack) const
+{
+    const RxPorts row{rxOnlyAnt(band), rxAnt(band)};
+    if (jack == jackFromAlexBand(row.rxAnt, row.rxOnlyAnt)) {
+        return row;
+    }
+    switch (jack) {
+    case RxJack::Ant1:    return {0, 1};
+    case RxJack::Ant2:    return {0, 2};
+    case RxJack::Ant3:    return {0, 3};
+    case RxJack::RxOnly1: return {1, row.rxAnt};
+    case RxJack::RxOnly2: return {2, row.rxAnt};
+    case RxJack::XvtrIn:  return {3, row.rxAnt};
+    // The HL2 I/O board's receive input (hl2IoBoardAerials).
+    case RxJack::Hl2AltRx: return {1, row.rxAnt};
+    // Not reached through these relays.
+    case RxJack::Rx2:
+    case RxJack::SameAsIfBand:
+        break;
+    }
+    return row;
 }
 
 bool AlexController::blockTxAnt2() const { return m_blockTxAnt2; }
@@ -488,8 +535,10 @@ void AlexController::setAntennasTo1(bool force)
     for (int b = 0; b < kBandCount; ++b) {
         const bool txMoved = m_txAnt[b] != 1;
         m_txAnt[b] = 1;
+        const bool rxMoved = m_rxAnt[b] != 1;
         m_rxAnt[b] = 1;
         if (txMoved) { emit txAntennaEdited(bandFromPerBandStateSlot(b)); }
+        if (rxMoved) { emit rxAntennaEdited(bandFromPerBandStateSlot(b)); }
         emit antennaChanged(bandFromPerBandStateSlot(b));
     }
 }
@@ -656,8 +705,11 @@ AlexController::IoBoardAerials AlexController::ioBoardAerialPorts(int rxOnlyAnt,
 // RadioModel::applyAlexAntennaForBand already ports for the Alex wire, with
 // mi0bot's two HERMESLITE branches added. Receive aerials are read at
 // rxBand (NereusSDR's kept band, D61; with nothing kept it is `band`).
-AlexController::IoBoardAerials AlexController::hl2IoBoardAerials(Band band, Band rxBand, bool isTx) const
+AlexController::IoBoardAerials AlexController::hl2IoBoardAerials(
+    Band band, Band rxBand, bool isTx, std::optional<RxPorts> rxPorts,
+    std::optional<RxJack> transverterInput) const
 {
+    const RxPorts receive = rxPorts.value_or(RxPorts{rxOnlyAnt(rxBand), rxAnt(rxBand)});
     // tx_ant = TxAnt[idx];
     const int txAntNum = txAnt(band);
 
@@ -675,9 +727,17 @@ AlexController::IoBoardAerials AlexController::hl2IoBoardAerials(Band band, Band
         trx = txAntNum;
         xvtr = (band == Band::XVTR) || m_xvtrActive;
     } else {
-        rxOnly = rxOnlyAnt(rxBand);
-        xvtr = (rxBand == Band::XVTR) || m_xvtrActive;
-        if (xvtr) {
+        rxOnly = receive.rxOnlyAnt;
+        xvtr = (rxBand == Band::XVTR) || m_xvtrActive || transverterInput.has_value();
+        if (transverterInput) {
+            // From mi0bot HPSDR/Alex.cs:366-372 [v2.10.3.13-beta2]
+            // if (xvtrAnt == 4 ||		// MI0BOT: Alt RX has been requested or TX and Rx are not the same
+            //    TRxAnt == false)
+            // NereusSDR divergence: the transverter's input decides alone.
+            // mi0bot takes Alt RX with TRxAnt off too, its default, which
+            // would leave the antenna input unusable for a transverter.
+            rxOnly = (*transverterInput == RxJack::Hl2AltRx) ? 1 : 0;
+        } else if (xvtr) {
             // From mi0bot HPSDR/Alex.cs:362-372 [@c26a8a4]
             // if (xvtrAnt == 4 ||		// MI0BOT: Alt RX has been requested or TX and Rx are not the same
             //    TRxAnt == false)
@@ -694,7 +754,7 @@ AlexController::IoBoardAerials AlexController::hl2IoBoardAerials(Band band, Band
             rxOnly -= 3;
         }
         rxOut = (rxOnly != 0);
-        trx = m_useTxAntForRx ? txAnt(rxBand) : rxAnt(rxBand);
+        trx = m_useTxAntForRx ? txAnt(rxBand) : receive.rxAnt;
     }
 
     // rx_out_override: receiving, trx_ant = 4 (Alex.cs:398-405).

@@ -152,6 +152,12 @@
 //                 say which drive and band they trim. The calibration fault was
 //                 found by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF), AI-assisted
 //                 via Anthropic Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): PA Gain's transverter rows
+//                 follow the radio's table (showTransvertersInUse). J.J.
+//                 Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): PA Gain has a row for each
+//                 transverter in use (setTransverterRows) and no XVTR row.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 //=================================================================
@@ -203,6 +209,7 @@
 
 #include "core/HpsdrModel.h"
 #include "core/PaBandCorrection.h"
+#include "core/PaProfile.h"
 #include "models/Band.h"
 #include "gui/NereusGuiExport.h"
 
@@ -218,6 +225,7 @@
 class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
+class QGridLayout;
 class QGroupBox;
 class QHideEvent;
 class QLabel;
@@ -227,9 +235,9 @@ class QTableWidget;
 namespace NereusSDR {
 
 class PaCalibrationGroup;
-class PaProfile;
 class PaProfileManager;
 class MetricLabel;
+class TransverterTable;
 struct BoardCapabilities;
 
 // ---------------------------------------------------------------------------
@@ -249,7 +257,8 @@ struct BoardCapabilities;
 //               Band   Gain   10%   20%   ...  90%   MaxW   Use Max
 //               160m  [50.5] [0.0] [0.0]  ...  [0.0] [200]  [ ]
 //               80m   [50.5] [0.0]        ...
-//               ... (14 rows: 11 HF + 6m + GEN + WWV + XVTR)
+//               ... (13 rows: 160m to 6m + GEN + WWV, then one per
+//                    transverter in use)
 //
 //   Bottom:     PA Gain Calibration panel: band ticks, Start, Go / Skip /
 //                 Stop, progress, keep or revert, per-band results.
@@ -273,10 +282,17 @@ struct BoardCapabilities;
 class PaGainByBandPage : public SetupPage {
     Q_OBJECT
 public:
-    /// Number of PA-editable bands (160m..XVTR; SWL bands are not editable
-    /// here). Public so the unnamed-namespace helpers in the .cpp can size
-    /// their loop bounds without coupling to a fixed integer literal.
-    static constexpr int kPaBandCount = 14;
+    /// Number of PA profile rows (PaProfile::rowForBand). The XVTR row has
+    /// no controls here, and a transverter's row has them once it is shown.
+    static constexpr int kPaBandCount = PaProfile::kBandCount;
+
+    /// One transverter in use: its slot (0..13, band VHF0 + slot), the name
+    /// the operator gave it, and whether it only receives.
+    struct TransverterRow {
+        int     slot{-1};
+        QString name;               ///< empty shows "VHF<slot>"
+        bool    receiveOnly{false};
+    };
 
     /// The PA-editable bands whose row in `source` differs from `target`
     /// (PaProfile::bandRowEquals), in band order. Copy Bands ticks these.
@@ -291,6 +307,12 @@ public:
     static constexpr int kCalBandCount = 11;
 
     explicit PaGainByBandPage(RadioModel* model, QWidget* parent = nullptr);
+
+    /// Shows one row per entry after WWV, in slot order, and hides every
+    /// other transverter row. A receive-only one says so in place of its
+    /// values. The page starts with none. Nothing shows while transverters
+    /// are still on the unbuilt list.
+    void setTransverterRows(const QList<TransverterRow>& rows);
 
     // Phase 8 (#167) per-SKU visibility wiring. Called by SetupDialog on
     // construct + on RadioModel::currentRadioChanged.
@@ -341,6 +363,8 @@ public:
     /// Inject the answer to the next dummy-load confirmation instead of
     /// opening the QMessageBox.
     void setLoadConfirmedForTest(bool confirmed) { m_loadConfirmForTest = confirmed; }
+    QLabel*          bandLabelForTest(Band b) const;
+    QLabel*          receiveOnlyLabelForTest(Band b) const;
     QCheckBox*       bypassPaSettingsCheckForTest()   const { return m_bypassPaSettingsCheck; }
     QCheckBox*       newCalCheckForTest()             const { return m_newCalCheck; }
     QLabel*          warningIconForTest()        const { return m_warningIcon; }
@@ -492,6 +516,15 @@ private:
     void wireMaxPowerSpin(QDoubleSpinBox* spin, Band band);
     void wireUseMaxCheck(QCheckBox* check, Band band);
 
+    /// Build row `row`'s label and boxes at the table's row for it.
+    void buildBandRow(int row, const QString& name);
+    /// The band's name in row `row`'s tooltips.
+    void setBandRowToolTips(int row, const QString& name);
+    /// Whether row `row` shows its values: built, in use, not receive only.
+    bool rowShowsValues(int row) const;
+    // setTransverterRows for the transverters the radio's table has.
+    void showTransvertersInUse(const TransverterTable& table);
+
     /// Borrowed PaProfileManager from RadioModel (Phase 4A wiring).
     /// Lifetime is RadioModel's lifetime; not owned.
     PaProfileManager* m_paProfileManager{nullptr};
@@ -517,12 +550,22 @@ private:
     /// setup.cs:22884-22905 [v2.10.3.13]).
     QGroupBox*    m_gainByBandGroup{nullptr};
 
+    QGridLayout*  m_gainGrid{nullptr};
+    QWidget*      m_gainFrame{nullptr};          // scrolls the table sideways
+    /// The table's rows, indexed by PaProfile::rowForBand like the arrays
+    /// below. Null in the XVTR row, and in a transverter's row until it is
+    /// first shown.
+    std::array<QLabel*, kPaBandCount> m_bandLabels{};
+    std::array<QLabel*, kPaBandCount> m_receiveOnlyLabels{};
+    /// Transverter rows showing their values now, by slot.
+    std::array<bool, kTransverterCount> m_transverterShowsValues{};
+    /// The last capability pass's answer, for rows built after it.
+    bool m_editorEnabled{true};
+
     /// Per-band PA gain spinboxes (nud160M..nudVHF13 in Thetis terms).
-    /// Index by static_cast<int>(Band) for the 14 PA-relevant bands
-    /// (Band160m..XVTR). SWL bands are not editable here.
     std::array<QDoubleSpinBox*, kPaBandCount> m_gainSpins{};
 
-    /// 14x9 drive-step adjust matrix.  m_adjustSpins[band][step] addresses
+    /// Drive-step adjust matrix, 9 steps a row.  m_adjustSpins[band][step] addresses
     /// the spinbox for drive% = (step + 1) * 10  (i.e. step 0 = 10%, step 8 = 90%).
     std::array<std::array<QDoubleSpinBox*, 9>, kPaBandCount> m_adjustSpins{};
 

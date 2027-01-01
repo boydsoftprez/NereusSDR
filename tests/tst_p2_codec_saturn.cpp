@@ -1,4 +1,10 @@
 // no-port-check: test fixture cites Thetis source for expected values, not a port itself
+//
+// Modification history (NereusSDR):
+//   2026-12-22: Transverters, byte 1400 bit 0.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22: the codec is given each stream's ADC (SliceConfig::adc).
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 #include <QtTest/QtTest>
 #include "core/codec/P2CodecSaturn.h"
 #include "core/codec/P2CodecOrionMkII.h"
@@ -52,6 +58,22 @@ private slots:
             if (buf1444Saturn[i] != buf1444Default[i]) { differ = true; break; }
         }
         QVERIFY2(differ, "Saturn override should change Alex1 HPF bits");
+    }
+
+    // CmdHighPriority byte 1400: the transverter relay is bit 0, the speaker
+    // amplifier mute is bit 1. Source: network.c:1028 [v2.10.3.15]
+    void cmdHighPriority_byte1400_transverter_relay() {
+        P2CodecSaturn codec;
+        for (const bool relay : {false, true}) {
+            for (const bool ampOff : {false, true}) {
+                CodecContext ctx;
+                ctx.xvtrEnable = relay;
+                ctx.p2SpeakerAmpOff = ampOff;
+                quint8 buf[1444] = {};
+                codec.composeCmdHighPriority(ctx, buf);
+                QCOMPARE(int(buf[1400]), (relay ? 0x01 : 0) | (ampOff ? 0x02 : 0));
+            }
+        }
     }
 
     // Saturn output with no override must match OrionMkII output byte-for-byte.
@@ -114,15 +136,14 @@ private slots:
         P2CodecSaturn satCodec;
         P2CodecOrionMkII baseCodec;
 
-        // Antennas worth sweeping: ANT1 (main chain), EXT1 and EXT2 (the
-        // RX-only jacks that select chain 1), BYPS (deliberately chain 0).
-        const int antennas[] = {1, 4, 5, 6};
+        // Both ADCs a receive jack can be on.
+        const int adcs[] = {0, 1};
 
         for (int mox = 0; mox < 2; ++mox) {
         for (int ps = 0; ps < 2; ++ps) {
         for (int div = 0; div < 2; ++div) {
         for (int liveCount = 1; liveCount <= 5; ++liveCount) {
-        for (int ant : antennas) {
+        for (int adc : adcs) {
             CodecContext ctx{};
             ctx.mox           = (mox != 0);
             ctx.puresignalRun = (ps != 0);
@@ -136,7 +157,7 @@ private slots:
                 slices[i].live         = true;
                 slices[i].frequencyHz  = 7000000 + i * 3000000;
                 slices[i].sampleRateHz = 192000;
-                slices[i].antennaIndex = ant;
+                slices[i].adc          = adc;
             }
             slices[0].txBound = true;
 
@@ -164,7 +185,7 @@ private slots:
         std::array<SliceConfig, 5> slices{};
         slices[0].live = true;
         slices[0].sampleRateHz = 192000;
-        slices[0].antennaIndex = 4;   // EXT1
+        slices[0].adc = 1;   // EXT1
 
         const DdcAssignment a = codec.applyDdcAssignment(ctx, slices);
 

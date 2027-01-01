@@ -31,6 +31,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): byte 1400 bit 0 carries the
+//                transverter relay. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
+//   2026-12-22 - applyDdcAssignment takes each stream's ADC from the jack
+//                table (SliceConfig::adc). J.J. Boyd (KG4VCF), AI-assisted
+//                via Claude Code.
 //   2026-11-06 - applyDdcAssignment leaves out DDCs at or above the radio's
 //                reported count (ctx.ddcIndexLimit). J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
@@ -323,15 +329,17 @@ void P2CodecOrionMkII::composeCmdHighPriority(const CodecContext& ctx, quint8 bu
         buf[1397] = static_cast<quint8>(ctx.ocExtrasByte & kDxWireMask);
     }
 
-    // R-SPK-09: the speaker amplifier mute. Bit 1 only: bit 0 (transverter
-    // out) and bit 2 (ATU tune) stay zero, as they always have here.
+    // Bit 0, the transverter relay (ctx.xvtrEnable), and bit 1, the speaker
+    // amplifier mute (R-SPK-09). Bit 2 (ATU tune) stays zero, as it always
+    // has here.
     // From Thetis ChannelMaster/network.c:1026-1028 [v2.10.3.15]
     //   // Enable transverter T/R relay 8   Mute Audio Amp bit 1 from J16 pin 9 IO4---DLE
     //   //packetbuf[1400] = xvtr_enable | ((!(prn->user_dig_in & 0x01)) << 1 | atu_tune << 2);
     //   packetbuf[1400] = xvtr_enable | (!audioamp_enable) << 1 | atu_tune << 2; //MW0LGE_22b  // user_dig_in was gettin overwritten by 1025 packet read
     // From piHPSDR src/alex.h:129 [@4aa95c5] (the bit's name)
     //   ANAN7000_HIPRIO1400_SPKR_MUTE  0x00000002   //  Enable/mute audio (1 = mute)
-    buf[1400] = ctx.p2SpeakerAmpOff ? 0x02 : 0x00;
+    buf[1400] = static_cast<quint8>((ctx.xvtrEnable ? 0x01 : 0x00)
+                                    | (ctx.p2SpeakerAmpOff ? 0x02 : 0x00));
 
     // From Thetis network.c:1037-1038 [@501e3f5] — Mercury Attenuator
     buf[1403] = static_cast<quint8>(ctx.p2Rx2Preamp << 1 | ctx.rxPreamp[0]);
@@ -1345,14 +1353,9 @@ DdcAssignment P2CodecOrionMkII::applyDdcAssignment(
         // and console.cs:15117-15131 [v2.10.3.15] decodes it the same way
         // (`mask = 3 << (ddc * 2)`), with adcCtrl2 covering DDC4-7 as DDC(n-4).
         //
-        // Mapping: the RX-only inputs are the ones wired to the second
-        // chain's front end -- on an ANAN-G2 the block diagram shows ADC1 fed
-        // from the RX2 ant jack while the Ant/TR switch feeds ADC0 only. So
-        // EXT1/EXT2 land a slice on ADC1; ANT1/2/3 stay on ADC0.
-        //
-        // BYPS deliberately stays on ADC0: it is a bypass relay rather than a
-        // distinct feed, and putting it on the second chain is a guess this
-        // code should not make.
+        // Which jack is on which ADC is the jack table's to say (jackRoute,
+        // src/core/RxJack.cpp): RX2, EXT1 and EXT2 are on ADC1; ANT1 to
+        // ANT3, BYPS and XVTR IN are on ADC0.
         //
         // No adcCount gate is needed: this codec serves only the 2-ADC
         // boards (Saturn / OrionMkII / AnvelinaPro3 / RedPitaya), Saturn by
@@ -1364,8 +1367,7 @@ DdcAssignment P2CodecOrionMkII::applyDdcAssignment(
         // The field is CLEARED and then written, not OR-ed: the antenna is
         // authoritative for a DDC we assign, so a stale ADC1 bit left in the
         // incoming rx_adc_ctrl1 must not survive a move back to ANT1.
-        const int ant = slices[i].antennaIndex;
-        const int adc = (ant == 4 || ant == 5) ? 1 : 0;  // EXT1/EXT2 -> chain 1
+        const int adc = slices[i].adc;
         if (ddc < 4) {
             a.adcCtrl1 = (a.adcCtrl1 & ~(3 << (ddc * 2))) | (adc << (ddc * 2));
         } else {

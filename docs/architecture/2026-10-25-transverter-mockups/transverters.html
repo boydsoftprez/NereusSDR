@@ -1,0 +1,1370 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transverters Mockup</title>
+<style>
+/* Mockup chrome only. Everything inside .stage is a real capture or is drawn
+   to colors and sizes sampled from the captures. */
+:root {
+  --bg: #08080a; --panel: #0c0c0e; --text: #dcdce1; --text2: #a6a6ac; --text3: #909096;
+  --border: #2c2c31; --accent: #4a7ba8; --amber: #d8a55f; --mark: #ffd400;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { color-scheme: dark; } }
+:root[data-theme="light"] { color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text);
+  font: 13px/1.45 system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; }
+.chrome { position: sticky; top: 0; z-index: 50; background: #0c0c0e; border-bottom: 1px solid var(--border);
+  padding: 8px 16px; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.chrome h1 { font-size: 14px; margin: 0 8px 0 0; font-weight: 600; letter-spacing: .2px; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
+.seg button, .chip { background: #16161c; color: var(--text2); border: 0; padding: 4px 10px; font: inherit; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--border); }
+.seg button.on { background: #2f5f92; color: #fff; }
+.chip { border: 1px solid var(--border); border-radius: 4px; }
+.chip.on { border-color: #2f5f92; color: #fff; background: #1e3d5f; }
+.chrome label { color: var(--text2); display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+.chrome .grp { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.chrome .grp > span { color: var(--text3); }
+.wrap { padding: 16px; }
+.stagebox { position: relative; overflow: hidden; }
+.stagebox.actual { overflow: auto; }
+.stage { position: relative; transform-origin: 0 0; }
+.frame { position: absolute; overflow: hidden; background: #000; outline: 1px solid #2c2c31; }
+.toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); background: #1a1a1e; color: var(--text);
+  border: 1px solid #2c2c31; border-radius: 4px; padding: 6px 12px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 99; }
+.toast.show { opacity: 1; }
+
+/* ---------- in-stage building blocks ---------- */
+.sl { position: absolute; background-repeat: no-repeat; }
+.ab { position: absolute; }
+.hot { position: absolute; cursor: pointer; }
+.qt { font-family: system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; color: #dcdce1; white-space: nowrap; }
+body.mark .new { outline: 2px dashed var(--mark); outline-offset: 0; }
+body.mark .moved { outline: 1px dotted #7fb3e0; }
+/* Tooltip: sampled from the real VFO tooltip capture (bg #1a1a1e, border #2c2c31). */
+.qtip { position: absolute; z-index: 40; background: #1a1a1e; border: 1px solid #2c2c31; border-radius: 3px;
+  color: #dcdce1; font-size: 13px; padding: 6px 9px; white-space: nowrap; pointer-events: none; }
+/* Setup widgets, sampled from the Setup captures. */
+.s-text { font-size: 13px; color: #dcdce1; }
+.s-title { font-size: 13px; color: #c4c4ca; }
+.s-help { font-size: 11px; color: #909096; white-space: normal; line-height: 14px; }
+.s-ok { color: #6fa384; } .s-warn { color: #d8a55f; }
+.s-box { position: absolute; border: 1px solid #18181a; border-radius: 2px; }
+.s-btn { position: absolute; height: 22px; padding: 0 10px; border: 1px solid #29292b; box-shadow: 0 0 0 .5px #060607;
+  background: #0d0d0f; color: #dcdce1; font: 13px system-ui, -apple-system, sans-serif; border-radius: 2px; cursor: pointer; }
+.s-btn:hover { background: #16161a; }
+.s-btn[disabled] { color: #4e4e53; cursor: default; background: #0d0d0f; }
+.s-edit { position: absolute; height: 22px; border: 1px solid #2c2c31; background: #050507; color: #dcdce1;
+  font: 13px system-ui, -apple-system, sans-serif; padding: 0 6px; border-radius: 2px; outline: none; }
+.s-edit:focus { border-color: #3d78b0; }
+.s-spin { position: absolute; height: 24px; border: 1px solid #2c2c31; background: #08080a; border-radius: 3px; }
+.s-spin input { position: absolute; left: 0; top: 0; bottom: 0; right: 20px; width: calc(100% - 20px); border: 0; background: transparent;
+  color: #dcdce1; font: 13px system-ui, -apple-system, sans-serif; padding: 0 6px; outline: none; }
+.s-spin .up, .s-spin .dn { position: absolute; right: 4px; width: 12px; height: 9px; cursor: pointer; }
+.s-spin .up { top: 2px; } .s-spin .dn { bottom: 2px; }
+.s-spin .up::after, .s-spin .dn::after { content: ""; position: absolute; left: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; }
+.s-spin .up::after { top: 1px; border-bottom: 7px solid #dcdce1; }
+.s-spin .dn::after { bottom: 1px; border-top: 7px solid #dcdce1; }
+.s-spin.dis input { color: #4e4e53; } .s-spin.dis .up::after { border-bottom-color: #4e4e53; } .s-spin.dis .dn::after { border-top-color: #4e4e53; }
+.s-combo { position: absolute; height: 22px; border: 1px solid #2b2b30; border-radius: 3px; cursor: pointer;
+  background: linear-gradient(#38383e 0, #232327 2px, #161619 100%); color: #dcdce1; font: 11px system-ui, -apple-system, sans-serif;
+  padding: 0 24px 0 7px; line-height: 20px; overflow: hidden; }
+.s-combo::after { content: ""; position: absolute; right: 7px; top: 8px; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 6px solid #dcdce1; }
+.s-cb { position: absolute; width: 16px; height: 16px; border: 1px solid #58585e; border-radius: 3px; cursor: pointer;
+  background: linear-gradient(#060608, #19191d); }
+.s-cb.on { border-color: #3d78b0; background: linear-gradient(#2e5d90, #1f3f62); box-shadow: inset 0 1px 0 #4b88c1; }
+.s-cb.on::after { content: ""; position: absolute; left: 5px; top: 1.5px; width: 4px; height: 8px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.s-cb.dis { border-color: #39393c; cursor: default; }
+.s-rb { position: absolute; width: 16px; height: 16px; border: 1px solid #58585e; border-radius: 50%; background: #101013; cursor: pointer; }
+.s-rb.on { border-color: #3d78b0; background: #264d78; }
+.s-rb.on::after { content: ""; position: absolute; left: 4px; top: 4px; width: 6px; height: 6px; border-radius: 50%; background: #dcdce1; }
+.s-list { position: absolute; border: 1px solid #2c2c31; background: #050507; border-radius: 2px; overflow: hidden; }
+.s-row { position: absolute; left: 0; right: 0; height: 24px; cursor: pointer; }
+.s-row.sel { background: #2f5f92; }
+.s-row .c { position: absolute; top: 3px; font-size: 13px; color: #dcdce1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.s-row.dis .c { color: #4e4e53; }
+.s-hdr { position: absolute; font-size: 13px; color: #a6a6ac; white-space: nowrap; }
+.s-scroll { position: absolute; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: #2c2c31 #0c0c0e; }
+.s-scroll::-webkit-scrollbar { width: 10px; } .s-scroll::-webkit-scrollbar-track { background: #0c0c0e; }
+.s-scroll::-webkit-scrollbar-thumb { background: #2c2c31; border-radius: 5px; }
+/* QMenu, sampled: bg #0c0c0e, border #2c2c31, highlight #2f5f92, disabled #58585e. */
+.qmenu { position: absolute; z-index: 30; background: #0c0c0e; border: 1px solid #2c2c31; padding: 0; }
+.qmenu .it { position: relative; height: 24px; line-height: 24px; padding: 0 20px 0 20px; font-size: 13px; color: #dcdce1; cursor: pointer; white-space: nowrap; }
+.qmenu .it:hover, .qmenu .it.hl { background: #2f5f92; color: #fff; }
+.qmenu .it.dis { color: #58585e; cursor: default; background: none; }
+.qmenu .it .chk { position: absolute; left: 6px; }
+/* Band flyout buttons, sampled: bg #18181c, border #2c2c31, bold 13px. */
+.fbtn { position: absolute; width: 48px; height: 26px; border: 1px solid #2c2c31; border-radius: 3px; background: #18181c;
+  color: #dcdce1; font: bold 11px system-ui, -apple-system, sans-serif; text-align: center; line-height: 24px; cursor: pointer; }
+.fbtn:hover { background: rgba(0,112,192,.7); border-color: #0090e0; }
+.fbtn.dis { color: #58585e; cursor: default; }
+.fbtn.dis:hover { background: #18181c; border-color: #2c2c31; }
+/* Band stack, from BandStackRowList.cpp's sizes and colors. */
+.bssec { position: absolute; border-radius: 3px; cursor: pointer; color: #a6a6ac; }
+.bssec:hover { background: #17171b; } .bssec.cur { color: #dcdce1; } .bssec.dis { color: #58585e; cursor: default; background: none; }
+.bssec .ar { position: absolute; left: 4px; top: 0; width: 9px; font: 600 9px/22px system-ui; color: #58585e; text-align: center; }
+.bssec .nm { position: absolute; left: 17px; top: 0; font: 600 12px/22px system-ui; }
+.bssec .ct { position: absolute; right: 4px; top: 0; font: 11px/22px system-ui; color: #58585e; }
+.bssec .lk { display: inline-block; margin-right: 4px; vertical-align: -1px; line-height: 0; }
+.bsrow { position: absolute; border: 1px solid #1f1f23; border-radius: 4px; background: #111114; cursor: pointer; overflow: hidden; }
+.bsrow.plan { background: linear-gradient(90deg, rgba(180,95,20,.18), rgba(180,95,20,0) 75%), #111114; }
+.bsrow:hover { border-color: #3d3d41; background-color: #17171b; }
+.bsrow.on { border-color: #4d89c1; background: linear-gradient(#20344c, #182638); }
+.bsrow.dis { opacity: .45; cursor: default; }
+.bsrow div { position: absolute; left: 7px; white-space: nowrap; }
+.bsrow .f { top: 4px; font: bold 14px/17px Menlo, monospace; color: #dcdce1; } .bsrow.on .f { color: #fff; }
+.bsrow .d { top: 21px; font: 10.5px/13px system-ui; color: #a6a6ac; }
+.bsrow .n { top: 34px; font: italic 10.5px/13px system-ui; color: #7fb2e0; }
+.bsrow .ab { left: auto; }
+.bsadd { position: absolute; border: 1px dashed #3d3d41; border-radius: 4px; color: #a6a6ac; font: 10.5px/18px system-ui; text-align: center; cursor: pointer; }
+.bsadd.dis { color: #58585e; cursor: default; }
+.bspop { background: #0c0c0e; border: 1px solid #2c2c31; border-radius: 6px; }
+/* Disabled applet button, sampled from the real disabled SWR Prot button. */
+.txdis { position: absolute; background: #0c0c0e; border: 1px solid #232329; border-radius: 4px; color: #58585e;
+  font: bold 11px system-ui, -apple-system, sans-serif; text-align: center; }
+.txbtn { position: absolute; border: 1px solid #2c2c31; border-radius: 4px; background: linear-gradient(#38383e 0, #222226 2px, #151518 100%);
+  color: #dcdce1; font: bold 11px system-ui, -apple-system, sans-serif; text-align: center; }
+.txbtn.green { border-color: #48946b; background: linear-gradient(#2f6146, #1e3e2d); color: #bbe1c6; }
+</style>
+</head>
+<body class="">
+<div class="chrome">
+  <h1>Transverters for OZ1CT</h1>
+  <div class="seg" id="viewSeg">
+    <button data-v="main" class="on">Main window</button>
+    <button data-v="menubar">Menu bar: Band</button>
+    <button data-v="setup">Setup</button>
+    <button data-v="div">Diversity</button>
+  </div>
+  <div class="grp" id="scenarios"><span>Scenario</span>
+    <button class="chip" data-s="eme">EME: 144H and 144V</button>
+    <button class="chip" data-s="rxonlytx">Transmit slice on 144V</button>
+    <button class="chip" data-s="conflict">Not receiving</button>
+    <button class="chip" data-s="stack">Band stack</button>
+    <button class="chip" data-s="zoom">Band zoom</button>
+    <button class="chip" data-s="captured">As captured (no transverter)</button>
+  </div>
+  <div class="grp" id="keys"><span>Band keys</span>
+    <button class="chip" id="kPrev">Previous band</button><button class="chip" id="kNext">Next band</button>
+  </div>
+  <label><input type="checkbox" id="markNew"> Mark new parts</label>
+  <label><input type="checkbox" id="actual"> Actual size</label>
+</div>
+<div class="wrap">
+  <div class="stagebox" id="stagebox"><div class="stage" id="stage"></div></div>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+'use strict';
+// ------------------------------------------------------------------ images
+// Device-pixel sizes of the captures (all captured at 2x).
+const IM = {
+  'look-two-band': [3024, 1738], 'hw-radio-info': [1800, 1300], 'hw-antenna': [1800, 1300],
+  'hw-alex1': [1800, 1300], 'hw-alex2': [1800, 1300], 'hw-oc-hf': [1800, 1300], 'hw-oc-hf-scrolled': [1800, 1300],
+  'hw-oc-swl': [1800, 1300], 'hw-calibration': [1800, 1300], 'pa-gain': [1800, 1300], 'pa-gain-scrolled': [1800, 1300],
+  'look-menu-pan-flyout-band--popup': [404, 228], 'look-menubar-band--popup': [280, 200],
+  'look-menubar-band--sub-hf--popup': [152, 580], 'mb-topstrip': [3024, 64], 'mb-menus': [400, 600],
+  'tx-applet': [616, 758], 'band-stack': [3024, 1738], 'diversity': [920, 1238], 'noise-wf': [760, 434], 'noise-trace': [620, 72], 'flyout-toolbar-active': [144, 340], 'rx-ant-popup': [246, 356],
+  'tree-strip': [372, 3024], 'tree-sel': [372, 2478],
+};
+const $ = (s, r = document) => r.querySelector(s);
+function el(tag, cls, parent, css) {
+  const e = document.createElement(tag);
+  if (cls) { e.className = cls; }
+  if (css) { Object.assign(e.style, css); }
+  if (parent) { parent.appendChild(e); }
+  return e;
+}
+const px = v => v + 'px';
+// A slice of a capture: source rect in device px, destination in logical px.
+function sl(parent, name, sx, sy, sw, sh, dx, dy, cls) {
+  const [W, H] = IM[name] || [1398, 1300];   // pg/<page>: a Setup page area, cut at x 402
+  const d = el('div', 'sl' + (cls ? ' ' + cls : ''), parent, {
+    left: px(dx), top: px(dy), width: px(sw / 2), height: px(sh / 2),
+    backgroundImage: `url(img/${name}.webp)`,
+    backgroundSize: `${W / 2}px ${H / 2}px`,
+    backgroundPosition: `${-sx / 2}px ${-sy / 2}px`,
+  });
+  return d;
+}
+function fill(parent, x, y, w, h, color, cls) {
+  return el('div', 'ab' + (cls ? ' ' + cls : ''), parent, { left: px(x), top: px(y), width: px(w), height: px(h), background: color });
+}
+function text(parent, x, y, str, css, cls) {
+  const d = el('div', 'ab qt' + (cls ? ' ' + cls : ''), parent, Object.assign({ left: px(x), top: px(y) }, css || {}));
+  d.textContent = str;
+  return d;
+}
+let tipEl = null;
+function tip(target, str) {
+  target.addEventListener('mouseenter', () => {
+    const st = $('#stage');
+    const r = target.getBoundingClientRect(), s = st.getBoundingClientRect();
+    const k = scale;
+    tipEl = el('div', 'qtip', st);
+    tipEl.textContent = str;
+    tipEl.style.left = px((r.left - s.left) / k + 4);
+    tipEl.style.top = px((r.bottom - s.top) / k + 6);
+  });
+  target.addEventListener('mouseleave', () => { if (tipEl) { tipEl.remove(); tipEl = null; } });
+}
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 2600);
+}
+
+// ------------------------------------------------------------------ model
+const JACKS = [
+  ['SameAsIfBand', 'Same as the IF band'], ['Ant1', 'ANT1'], ['Ant2', 'ANT2'], ['Ant3', 'ANT3'],
+  ['RxOnly1', 'BYPS'], ['RxOnly2', 'EXT1'], ['XvtrIn', 'XVTR IN'], ['Rx2', 'RX2'],
+];
+const jackLabel = k => (JACKS.find(j => j[0] === k) || ['', k])[1];
+const TXT = { XvtrOutput: 'XVTR output, radio PA off', AntennaOutput: 'Antenna output, radio PA on', ReceiveOnly: 'Receive only' };
+const HF_ROWS = [['160m', 1.8, 2.0], ['80m', 3.5, 4.0], ['60m', 5.25, 5.45], ['40m', 7.0, 7.3], ['30m', 10.1, 10.15],
+  ['20m', 14.0, 14.35], ['17m', 18.068, 18.168], ['15m', 21.0, 21.45], ['12m', 24.89, 24.99], ['10m', 28.0, 29.7],
+  ['6m', 50.0, 54.0], ['2m', 144.0, 148.0]];
+function ifBandOf(mhz) { const r = HF_ROWS.find(b => mhz >= b[1] && mhz <= b[2]); return r ? r[0] : null; }
+
+function newSlot(i) {
+  return { slot: i, enabled: false, name: 'VHF' + i, begin: 0, end: 0, lo: 0, loErr: 0, gain: 0, input: 'SameAsIfBand',
+    tx: 'XvtrOutput', drive: 63.1, power: 50, adj: Array(9).fill(0), rx: Array(7).fill(false), txp: Array(7).fill(false) };
+}
+function freshModel() {
+  const t0 = Object.assign(newSlot(0), { enabled: true, name: '144H', begin: 144, end: 146, lo: 116, gain: 40, input: 'XvtrIn',
+    tx: 'XvtrOutput', drive: 59.0, rx: [true, false, false, false, false, false, false], txp: [true, true, false, false, false, false, false] });
+  const t1 = Object.assign(newSlot(1), { enabled: true, name: '144V', begin: 144, end: 146, lo: 116, gain: 40, input: 'Rx2',
+    tx: 'ReceiveOnly', rx: [false, true, false, false, false, false, false] });
+  const t2 = Object.assign(newSlot(2), { enabled: true, name: '1296', begin: 1296, end: 1298, lo: 1152, gain: 0, input: 'SameAsIfBand',
+    tx: 'XvtrOutput', rx: [false, false, true, false, false, false, false], txp: [false, false, true, true, false, false, false] });
+  return { slots: [t0, t1, t2], tunePower: false, actions: Array(7).fill(6) };
+}
+let M = freshModel();
+const slotOf = i => M.slots.find(s => s.slot === i);
+const ifOf = (t, sky) => sky - t.lo + t.loErr / 1000;
+function ifTunable(t) {
+  const a = ifOf(t, t.begin), b = ifOf(t, t.end);
+  return t.end > t.begin && ((a >= 0 && b <= 61.44) || (a >= 144 && b <= 148));
+}
+
+// Slices: band is an HF band name or a transverter slot number.
+const S = {
+  A: { band: '40m', hf: '40m', sky: 7.185, rxAnt: 'Ant1', place: {} },
+  B: { band: '20m', hf: '20m', sky: 14.225, rxAnt: 'Ant1', place: {} },
+  tx: 'A',
+};
+// Band stacks. 40m and 20m are the captured sample; a transverter starts empty (V2).
+function freshStacks() {
+  return {
+    '40m': [{ f: 7.185, m: 'LSB', w: '2.7K', plan: 1 }, { f: 7.2, m: 'LSB', w: '2.7K', name: 'Evening net', plan: 1 }, { f: 7.2555, m: 'LSB', w: '2.3K', lock: 1, plan: 1 }],
+    '20m': [{ f: 14.225, m: 'USB', w: '2.7K', plan: 1 }],
+    0: [{ f: 144.12, m: 'USB', w: '2.7K', name: 'EME' }, { f: 144.3, m: 'USB', w: '2.7K', lock: 1 }],
+    1: [{ f: 144.12, m: 'USB', w: '2.7K', name: 'EME' }],
+  };
+}
+let STACK = freshStacks();
+const stackOf = b => STACK[b] || (STACK[b] = []);
+const hfShown = sl => sl === 'A' ? '40m' : '20m';
+const bandName = b => typeof b === 'number' ? (slotOf(b) ? slotOf(b).name : '') : b;
+const inRange = (b, e) => { const t = typeof b === 'number' ? slotOf(b) : null; return !t || (e.f >= t.begin && e.f <= t.end); };
+function onXvtr(sl) { return typeof S[sl].band === 'number'; }
+function sliceJack(sl) {
+  if (!onXvtr(sl)) { return { adc: 0, jack: S[sl].rxAnt }; }   // spec 5.4: the slice's own pick
+  const t = slotOf(S[sl].band);
+  if (t.input === 'Rx2') { return { adc: 1, jack: 'Rx2' }; }
+  if (t.input === 'SameAsIfBand') { return { adc: 0, jack: 'Ant1', viaIf: true }; }
+  return { adc: 0, jack: t.input };
+}
+function conflictFor(sl) {
+  const other = sl === 'A' ? 'B' : 'A';
+  const me = sliceJack(sl), them = sliceJack(other);
+  if (me.adc !== 0 || them.adc !== 0 || me.jack === them.jack) { return null; }
+  // The transmit slice wins, otherwise the lowest slice index (spec 5.4).
+  const owner = (S.tx === sl || S.tx === other) ? S.tx : 'A';
+  if (owner === sl) { return null; }
+  const holder = owner === S.tx ? 'the transmit slice' : 'slice ' + owner;
+  return `Not receiving: the first receiver is listening on ${jackLabel(them.jack)} for ${holder}. This slice needs ${jackLabel(me.jack)}.`;
+}
+function moveSlice(sl, band, back) {
+  const s = S[sl];
+  if (typeof band === 'number') {
+    const t = slotOf(band);
+    if (!t || !t.enabled) { return; }
+    const st = stackOf(band);
+    if (!st.length) { st.push({ f: t.begin + (t.end - t.begin) / 2, m: 'USB', w: '2.7K' }); }   // V2: mid-range, USB
+    const ok = st.map((e, i) => i).filter(i => inRange(band, st[i]));
+    let i = s.place[band] || 0;
+    if (s.band === band) { i = ok[(ok.indexOf(i) + (back ? ok.length - 1 : 1)) % ok.length]; }   // same band: step its stack
+    if (i === undefined || !st[i] || !inRange(band, st[i])) { i = ok[0]; }
+    s.band = band; s.place[band] = i === undefined ? 0 : i;
+    s.sky = i === undefined ? t.begin + (t.end - t.begin) / 2 : st[i].f;
+  } else {
+    s.band = hfShown(sl); s.hf = band; s.sky = sl === 'A' ? 7.185 : 14.225;
+    if (band !== s.band) { toast(`Slice ${sl} is on ${band}. This mockup only has the ${s.band} picture for it, so it shows that.`); }
+  }
+  render();
+}
+// Next band and Previous band keys (V3): the band buttons in order, then the enabled transverters, then around.
+function walkBand(step) {
+  const list = ['160m', '80m', '60m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m', '2m', 'WWV',
+    ...M.slots.filter(t => t.enabled).map(t => t.slot).sort((a, b) => a - b)];
+  const at = list.indexOf(onXvtr('A') ? S.A.band : S.A.hf);
+  moveSlice('A', list[(at + step + list.length) % list.length]);
+}
+
+// Spec 6: a transverter switched off or removed under a slice sends the slice to the
+// IF frequency on the IF band. Only the captured 40m / 20m views exist, so the mockup
+// shows that view and says where the slice really goes.
+function leaveXvtr(t) {
+  for (const k of ['A', 'B']) {
+    if (S[k].band !== t.slot) { continue; }
+    const f = ifOf(t, S[k].sky);
+    const b = ifBandOf(f);
+    S[k].band = hfShown(k); S[k].hf = b || 'GEN';
+    S[k].sky = k === 'A' ? 7.185 : 14.225;
+    toast(`Slice ${k} leaves ${t.name} for ${f.toFixed(3)} MHz${b ? ' on ' + b : ''}. This mockup only has the captured ${S[k].band} view, so it shows that.`);
+  }
+}
+
+// ------------------------------------------------------------------ view state
+const V = { view: 'main', setupPage: 'hw', hwTab: 'xvtr', antSub: 'ctrl', ocSub: 'xvtr', paScroll: 'left',
+  sel: 0, stack: false, open: {}, zoom: { A: false, B: false }, div: { A: false }, popup: null, flyout: null, antPop: null, menu: null, menuSub: null, combo: null, treeTop: 0, collapsed: {} };
+let scale = 1;
+
+// ------------------------------------------------------------------ main window
+// The Band Stack panel narrows the pans, so there are two real captures of the window.
+const base = () => V.stack ? 'band-stack' : 'look-two-band';
+const GX = () => V.stack ? { ox: 158, pw: 985, line: 649.5 } : { ox: 0, pw: 1143, line: 570.5 };
+const PAN = { A: { top: 32, strip: 161, scale: 180, wf: 196 }, B: { top: 422, strip: 551, scale: 570, wf: 586 } };
+// Band zoom: the app's rule (BandPlanManager::bandView) on the transverter's range. The widest
+// rate shows 1536 kHz x 0.92, so a wider range shows that much and follows the tuning.
+function viewOf(sl) {
+  const f = S[sl].sky;
+  if (!V.zoom[sl] || !onXvtr(sl)) { return { c: f, span: 0.192 }; }
+  const t = slotOf(S[sl].band), usable = 1.536 * 0.92, w = t.end - t.begin;
+  if (w <= usable) { return { c: (t.begin + t.end) / 2, span: w, whole: true }; }
+  return { c: Math.max(t.begin + usable / 2, Math.min(t.end - usable / 2, f)), span: usable };
+}
+function lineX(sl) { const g = GX(), v = viewOf(sl); return v.span === 0.192 && !V.zoom[sl] ? g.line : g.ox + (S[sl].sky - v.c + v.span / 2) / v.span * g.pw; }
+// Where slice sl's flag is drawn, and where its pixels are in the capture.
+function FLAGOF(sl) {
+  const g = GX(), src = g.line + 0.5 - (sl === 'B' ? 252 : 0), y = PAN[sl].top;
+  let x = src, right = sl === 'A';
+  if (V.zoom[sl] && onXvtr(sl)) {
+    const l = Math.round(lineX(sl));
+    right = sl === 'A' ? l + 252 < g.ox + g.pw : l - 252 < g.ox + 80;
+    x = right ? l + 1 : l - 252;
+  }
+  return { x, y, right, sx: src * 2, sy: y * 2 };
+}
+function fmtFreq(mhz) {
+  const hz = Math.round(mhz * 1e6);
+  const mh = Math.floor(hz / 1e6), k = Math.floor((hz % 1e6) / 1e3), h = hz % 1e3;
+  return `${mh}.${String(k).padStart(3, '0')}.${String(h).padStart(3, '0')}`;
+}
+function measure(str, font) { const c = measure.c || (measure.c = document.createElement('canvas').getContext('2d')); c.font = font; return c.measureText(str).width; }
+
+function drawPanForXvtr(root, sl) {
+  const p = PAN[sl], g = GX(), v = viewOf(sl), zoomed = V.zoom[sl], off = sl === 'A' ? 0 : 390;
+  const col = sl === 'A' ? '#02bae0' : '#701f72', x0 = v.c - v.span / 2, X = f => g.ox + (f - x0) / v.span * g.pw;
+  const step = v.span > 0.5 ? 0.05 : v.span < 0.05 ? 0.005 : v.span < 0.1 ? 0.01 : 0.025;   // scaleFreqStepHz
+  const lx = lineX(sl);
+  if (zoomed) {
+    // Spectrum and waterfall at the zoomed width: grid drawn, noise tiled from a clear part of the capture.
+    fill(root, g.ox, p.top, g.pw, p.strip - p.top, '#08080a', 'new');
+    for (let i = Math.ceil(x0 / step * 5); i * step / 5 < x0 + v.span; i++) {
+      fill(root, X(i * step / 5), p.top, 1, p.strip - p.top, i % 5 ? '#1b1b1d' : '#3f3f41');
+    }
+    for (let i = 0; i < 5; i++) { fill(root, g.ox, 54.5 + off + 19 * i, g.pw, 1, '#2f2f30'); }
+    for (const [im, y, h] of [['noise-trace', p.strip - 36, 36], ['noise-wf', p.wf, 217]]) {
+      el('div', 'ab moved', root, { left: px(g.ox), top: px(y), width: px(g.pw), height: px(h), backgroundImage: `url(img/${im}.webp)`,
+        backgroundSize: `${IM[im][0] / 2}px ${IM[im][1] / 2}px`, backgroundRepeat: 'repeat-x' });
+    }
+    fill(root, lx, p.top, 2, p.strip - p.top, 'rgba(2,186,224,.45)');
+    fill(root, lx, p.wf, 2, 217, 'rgba(120,225,140,.75)');
+    fill(root, lx, p.top, 1, p.strip - p.top, col);
+    fill(root, g.ox, p.strip + 15, g.pw, 4, '#304050');
+  }
+  // Band-plan strip: no plan here has anything above 54 MHz, so the spectrum's fill shows
+  // (SpectrumWidget::drawBandPlan). RAC Canada has 2 m segments, which would show.
+  fill(root, g.ox, p.strip, g.pw, 15, 'linear-gradient(#054851, #054c55)', 'new');
+  // Frequency row (SpectrumWidget::drawFreqScale): label every step, five ticks to a label.
+  fill(root, g.ox, p.scale, g.pw, 16, '#101520', 'new');
+  for (let i = Math.ceil(x0 / step * 5); i * step / 5 < x0 + v.span; i++) { fill(root, X(i * step / 5), p.scale, 1, 2, '#76787f'); }
+  for (let i = Math.ceil(x0 / step); i * step < x0 + v.span; i++) {
+    const lab = (i * step).toFixed(2), w = measure(lab, '10.5px system-ui'), x = X(i * step);
+    if (x - w / 2 < g.ox + 2 || x + w / 2 > g.ox + g.pw - 4) { continue; }
+    text(root, x - w / 2, p.scale + 2.5, lab, { fontSize: '10.5px', color: '#dcdce1', lineHeight: '13px' }, 'new');
+  }
+  fill(root, lx, p.strip, 1, 35, col);
+  // Pan buttons back on top, one 68x22 button at a time, so nothing of the HF strip comes along.
+  for (let k = 0; k < 5; k++) { const y = 38 + 24 * k + off; sl_(root, base(), 2 * (g.ox + 6), 2 * y, 136, 44, g.ox + 6, y); }
+  // VAX and ATT sit over the old strip, which shows through them: the clean +TNF button relabelled.
+  plainToolButton(root, base(), 2 * (g.ox + 6), 2 * (86 + off), g.ox + 6, 158 + off, 'VAX');
+  plainToolButton(root, base(), 2 * (g.ox + 6), 2 * (86 + off), g.ox + 6, 182 + off, 'ATT');
+  if (zoomed) {
+    const by = sl === 'A' ? 368 : 757;
+    for (let k = 0; k < 4; k++) { if (k !== 1) { sl_(root, base(), 2 * (g.ox + 6 + 26 * k), 2 * by, 48, 40, g.ox + 6 + 26 * k, by); } }
+    const b = el('div', 'ab new', root, { left: px(g.ox + 32), top: px(by), width: '24px', height: '20px', borderRadius: '4px', background: 'linear-gradient(#2e5d90, #1f3f62)',
+      border: '1px solid #3d78b0', color: '#fff', font: 'bold 11px system-ui, -apple-system', textAlign: 'center', lineHeight: '18px' });
+    b.textContent = 'B';
+    // Pan chips (CH 0, TX, WIDE) back on the redrawn spectrum.
+    if (sl === 'A') { sl_(root, base(), 1926, 80, 344, 44, 963, 40); } else { sl_(root, base(), 2054, 860, 216, 44, 1027, 430); }
+  }
+}
+function plainToolButton(root, img, sx, sy, x, y, label) {
+  sl_(root, img, sx, sy, 136, 44, x, y, 'moved');
+  fill(root, x + 5, y + 4, 58, 14, 'linear-gradient(#1e1e24, #151519)');
+  const w = measure(label, 'bold 11px system-ui, -apple-system');
+  text(root, x + 34 - w / 2, y + 4, label, { font: 'bold 11px system-ui, -apple-system', color: '#dcdce1', lineHeight: '14px' }, 'moved');
+}
+const sl_ = sl;
+
+function drawFlag(root, slc) {
+  const F = FLAGOF(slc);
+  const s = S[slc];
+  const x = onXvtr(slc);
+  const conflict = conflictFor(slc);
+  const isTx = S.tx === slc;
+  const capturedTx = slc === 'A';
+  const hfAnt = !x && s.rxAnt !== 'Ant1';
+  if (!x && !hfAnt && !conflict && isTx === capturedTx) { return; }
+  const ifH = x ? 14 : 0;
+  const cH = conflict ? 44 : 0;
+  const txX = x ? 160 : 198;   // header spacing 2: [TX][tag][A], the SPLIT badge's place
+  if (V.zoom[slc] && x) {
+    // The flag's round side buttons go with it, on its other side.
+    const cs = slc === 'A' ? [84, 128, 172, 215] : [864, 909, 952, 996, 1039];
+    const cx = F.sx + (slc === 'A' ? -24.5 : 527);
+    cs.forEach(cy => { const c = sl(root, base(), cx - 18, cy - 18, 36, 36, F.right ? F.x - 21 : F.x + 254, cy / 2 - 9, 'moved'); c.style.borderRadius = '50%'; });
+  }
+  const box = el('div', 'ab', root, { left: px(F.x), top: px(F.y), width: '252px', height: px(119 + ifH + cH) });
+  // Header row (real), then the new IF line, then the rest of the flag (real, moved down).
+  sl(box, base(), F.sx, F.sy, 504, 42, 0, 0);
+  sl(box, base(), F.sx, F.sy + 42, 504, 196, 0, 21 + ifH, ifH ? 'moved' : '');
+  let jl = '';
+  if (x || hfAnt) {
+    const t = x ? slotOf(s.band) : null;
+    // Receive antenna button: on a transverter it shows the jack, disabled (kTextInactive);
+    // on HF it shows the slice's own pick in the button's blue.
+    fill(box, 4, 2, 120, 18, '#0c0c0e', x ? 'new' : 'moved');
+    jl = (x ? jackLabel(sliceJack(slc).viaIf ? 'Ant1' : t.input) : jackLabel(s.rxAnt)).toUpperCase();
+    const rxW = measure(jl, 'bold 11px system-ui, -apple-system');
+    const rx = text(box, 10.5, 5, jl, { font: 'bold 11px system-ui, -apple-system', color: x ? '#58585e' : '#4488ff', lineHeight: '12px',
+      cursor: x ? 'default' : 'pointer' }, x ? 'new' : 'moved');
+    if (x) { tip(rx, `Set by ${t.name} in Setup`); }
+    const d = rxW - 28;
+    sl(box, base(), F.sx + 98, F.sy + 8, 64, 36, 49.5 + d, 4, 'moved');   // TX antenna (real)
+    sl(box, base(), F.sx + 166, F.sy + 8, 64, 36, 83.5 + d, 4, 'moved');  // filter width (real)
+  }
+  if (x) {
+    const t = slotOf(s.band);
+    // Transverter tag: SPLIT badge geometry (36x18, radius 3, bold 10px), amber role.
+    const ro = t.tx === 'ReceiveOnly';
+    fill(box, 158, 2, 70, 18, '#0c0c0e', 'moved');
+    const tag = el('div', 'ab new', box, { left: '190px', top: '2px', width: '36px', height: '18px', borderRadius: '3px',
+      border: ro ? '1px dashed #6b5426' : '1px solid #6b5426', background: ro ? 'transparent' : '#372c1d',
+      color: '#d8a55f', font: 'bold 10px system-ui, -apple-system, sans-serif', textAlign: 'center', lineHeight: '16px' });
+    tag.textContent = t.name;
+    tip(tag, ro ? `${t.name}: receive only` : `${t.name}: ${TXT[t.tx]}`);
+    // IF line in the flag's access-line convention (10px, primary text).
+    const ifl = el('div', 'ab new qt', box, { left: '0', top: '21px', width: '252px', height: px(ifH), background: '#0c0c0e',
+      borderLeft: '.5px solid #2c2c2d', borderRight: '.5px solid #2c2c2d', fontSize: '10px', lineHeight: '13px', paddingLeft: '10px', color: '#c8d8e8' });
+    ifl.textContent = `IF ${ifOf(t, s.sky).toFixed(6)} MHz · Jack ${jl}`;
+    // Frequency (sky), same font as the flag: Menlo bold 24px, #00e5ff.
+    fill(box, 70, 21 + ifH + 4, 166, 23, '#0c0c0e', 'new');
+    const fs = fmtFreq(s.sky);
+    const fw = measure(fs, 'bold 24px Menlo');
+    text(box, 232.5 - fw, 21 + ifH + 1.5, fs, { font: 'bold 24px Menlo, monospace', color: '#00e5ff', lineHeight: '28px' }, 'new');
+    // Mode: the band seed is USB; the glyphs come from slice B's real "USB".
+    if (slc === 'A') { const fb = GX().line + 0.5 - 252; sl(box, base(), 2 * fb + 224, 1045, 52, 24, 113, 101 + ifH, 'moved'); }
+  }
+  // TX badge follows the transmit slice (real lit and unlit badges swapped).
+  if (isTx !== capturedTx || x) {
+    const l0 = GX().line + 0.5, lit = [2 * (l0 + 198), 68], unlit = [2 * (l0 - 54), 848];
+    const src = isTx ? lit : unlit;
+    sl(box, base(), src[0], src[1], 56, 36, txX, 2, 'moved');
+  }
+  if (conflict) {
+    // The flag grows by the line: its background and side borders extend and its
+    // bottom edge moves down.
+    const y = 119 + ifH;
+    fill(box, 0, y - 1, 252, cH + 1, '#0c0c0e');
+    el('div', 'ab', box, { left: '0', top: px(y - 1), width: '.5px', height: px(cH + 1), background: '#2c2c2d' });
+    el('div', 'ab', box, { right: '0', top: px(y - 1), width: '.5px', height: px(cH + 1), background: '#2c2c2d' });
+    el('div', 'ab', box, { left: '0', top: px(y + cH - 1), width: '252px', height: '.5px', background: '#2c2c2d' });
+    // The flag's own amber notice convention (m_outputNotice: kAmberText, 10 px, word wrap).
+    const ln = el('div', 'ab new qt', box, { left: '10px', top: px(y + 3), width: '232px', color: '#d8a55f',
+      font: '10px system-ui, -apple-system, sans-serif', whiteSpace: 'normal', lineHeight: '12.5px' });
+    ln.textContent = conflict;
+  }
+}
+
+// Everything both window views share: the capture, the pans and flags, the panel, the status bar.
+function drawWindow(frame) {
+  const g = GX();
+  sl(frame, base(), 0, 0, 3024, 1738, 0, 0);
+  if (onXvtr('A')) { drawPanForXvtr(frame, 'A'); }
+  if (onXvtr('B')) { drawPanForXvtr(frame, 'B'); }
+  // Pan status chips: the red TX chip follows the transmit slice.
+  if (S.tx === 'B') {
+    sl(frame, base(), 1798, 80, 128, 44, 899 + 64, 40, 'moved');     // spectrum where the chip was
+    sl(frame, base(), 2054, 860, 216, 44, 1027, 40, 'moved');       // pan B's chip set on pan A
+    sl(frame, base(), 1926, 80, 344, 44, 963, 430, 'moved');        // pan A's chip set (with TX) on pan B
+  }
+  drawFlag(frame, 'A');
+  drawFlag(frame, 'B');
+  if (onXvtr('A')) {
+    // Status bar and RX applet follow the active slice (A).
+    fill(frame, 613.5, 839, 22, 13, '#11161c', 'new');
+    text(frame, 614, 838.5, 'USB', { font: '600 10.5px system-ui, -apple-system', color: '#4a7ba8', lineHeight: '13px' }, 'new');
+    fill(frame, 1387, 273, 26, 12, '#1b1b1f', 'new');
+    text(frame, 1388.5, 272.5, 'USB', { font: '10.5px system-ui, -apple-system', color: '#dcdce1', lineHeight: '13px' }, 'new');
+    fill(frame, 64, 832, 76, 28, '#0a0a0c', 'new');
+    text(frame, 66, 838, bandName(S.A.band), { font: 'bold 13px system-ui, -apple-system', color: V.stack ? '#6fa384' : '#58585e', lineHeight: '16px' }, 'new');
+    if (V.stack) {
+      const w = measure(bandName(S.A.band), 'bold 13px system-ui');
+      text(frame, 70 + w, 839, `${(S.A.place[S.A.band] || 0) + 1}/${stackOf(S.A.band).length}`, { font: '600 11px system-ui', color: '#a6a6ac', lineHeight: '15px' }, 'new');
+    }
+  }
+  if (onXvtr('A') || onXvtr('B')) {
+    // Receive filter label (AlexController): it lists the bands the first receiver hears.
+    const order = HF_ROWS.map(r => r[0]);
+    const bands = [...new Set(['A', 'B'].filter(k => sliceJack(k).adc === 0 && !conflictFor(k))
+      .map(k => onXvtr(k) ? ifBandOf(ifOf(slotOf(S[k].band), S[k].sky)) : S[k].band))].filter(Boolean).sort((a, b) => order.indexOf(a) - order.indexOf(b));
+    fill(frame, 145, 848, 196, 17, '#0a0a0c', 'new');
+    if (bands.length > 1) { text(frame, 146, 849, `BYPASS (multi-band: ${bands.join(' + ')})`, { font: 'bold 11px system-ui', color: '#a8853f', lineHeight: '15px' }, 'new'); }
+  }
+  if (V.stack) { drawStackPanel(frame); }
+  const n = el('div', 'hot', frame, { left: '4px', top: '828px', width: '136px', height: '36px' });
+  n.addEventListener('click', () => { V.stack = !V.stack; render(); });
+  void g;
+}
+function drawMain(root) {
+  const frame = el('div', 'frame', root, { left: '0', top: '0', width: '1512px', height: '869px' });
+  const g = GX();
+  drawWindow(frame);
+  // Receive antenna buttons on HF open the real antenna menu (spec 5.4: each slice picks its own).
+  for (const slc of ['A', 'B']) {
+    if (onXvtr(slc)) { continue; }
+    const F = FLAGOF(slc);
+    const w = measure(jackLabel(S[slc].rxAnt).toUpperCase(), 'bold 11px system-ui, -apple-system') + 12;
+    const h = el('div', 'hot', frame, { left: px(F.x + 4), top: px(F.y + 2), width: px(w), height: '18px' });
+    h.addEventListener('click', e => { e.stopPropagation(); V.antPop = V.antPop === slc ? null : slc; render(); });
+  }
+  if (V.antPop) { drawAntPopup(frame, V.antPop); }
+  // BAND opens the real band flyout; B in the corner is band zoom.
+  for (const [slc, y, by] of [['A', 110, 368], ['B', 500, 757]]) {
+    const h = el('div', 'hot', frame, { left: px(g.ox + 8), top: px(y), width: '68px', height: '22px' });
+    h.addEventListener('click', e => { e.stopPropagation(); V.flyout = V.flyout === slc ? null : slc; V.popup = null; render(); });
+    const z = el('div', 'hot', frame, { left: px(g.ox + 32), top: px(by), width: '24px', height: '20px' });
+    z.addEventListener('click', () => {
+      if (!onXvtr(slc)) { toast('Band zoom on a regular band works as today. This mockup shows it on a transverter.'); return; }
+      V.zoom[slc] = !V.zoom[slc]; render();
+    });
+    tip(z, 'Band zoom');
+  }
+  // TX badges move the transmit slice, as the real badge does.
+  for (const slc of ['A', 'B']) {
+    const F = FLAGOF(slc);
+    const h = el('div', 'hot', frame, { left: px(F.x + (onXvtr(slc) ? 160 : 198)), top: px(F.y + 2), width: '28px', height: '18px' });
+    h.addEventListener('click', () => { S.tx = slc; render(); });
+    tip(h, 'Indicates this slice is the TX slice');
+  }
+  if (V.flyout) { drawFlyout(frame, V.flyout); }
+  if (V.popup) { drawStackPopup(frame); }
+  // TX applet (real capture from the TX Processing layout), shown beside the window.
+  drawTxApplet(root, 1528, 0);
+}
+
+// ------------------------------------------------------------------ band stack
+const LOCK = '<svg width="10" height="11" viewBox="0 0 10 11"><rect x="1" y="5" width="8" height="6" rx="1" fill="#c9a24a"/><path d="M3 5V3.2a2 2 0 0 1 4 0V5" fill="none" stroke="#c9a24a" stroke-width="1.3"/></svg>';
+function stackFreq(f) { const [a, b] = f.toFixed(6).split('.'); return a + '.' + b.slice(0, 3) + (b.slice(3) === '000' ? '' : '.' + b.slice(3)); }
+// One band's rows, to BandStackRowList's sizes and colors. Returns the y below them.
+function drawStackRows(box, sl, band, y, w) {
+  const isX = typeof band === 'number', cls = isX ? ' new' : '';
+  stackOf(band).forEach((e, i) => {
+    const active = S[sl].band === band && (S[sl].place[band] || 0) === i, h = e.name ? 53 : 40, ok = inRange(band, e);
+    const r = el('div', 'bsrow' + (active ? ' on' : '') + (ok ? '' : ' dis') + (e.plan ? ' plan' : '') + cls, box, { left: '3px', top: px(y + 2), width: px(w - 3), height: px(h) });
+    el('div', 'f', r).textContent = stackFreq(e.f);
+    el('div', 'd', r).textContent = `${e.m} · ${e.w}`;
+    if (e.name) { el('div', 'n', r).textContent = e.name; }
+    if (e.lock) { const k = el('div', 'ab', r, { right: '4px', top: '4px', lineHeight: '0' }); k.innerHTML = LOCK; }
+    if (ok) {
+      r.addEventListener('click', ev => { ev.stopPropagation(); S[sl].place[band] = i;
+        if (isX) { S[sl].band = band; S[sl].sky = e.f; render(); } else { moveSlice(sl, band); if (e.f !== S[sl].sky) { toast('Regular bands recall as today; only the captured picture is shown.'); } } });
+    } else { tip(r, `Outside ${bandName(band)}'s range`); }
+    y += h + 2;
+  });
+  const here = S[sl].band === band;
+  const a = el('div', 'bsadd' + cls + (here ? '' : ' dis'), box, { left: '3px', top: px(y + 2), width: px(w - 3), height: '20px' });
+  a.textContent = '+ Add current spot';
+  a.addEventListener('click', ev => { ev.stopPropagation(); if (!here) { return; }
+    if (stackOf(band).some(e => e.f === S[sl].sky)) { toast('This spot is already in the stack.'); return; }
+    stackOf(band).push({ f: S[sl].sky, m: isX ? 'USB' : 'LSB', w: '2.7K' }); render(); });
+  return y + 25;
+}
+function drawStackPanel(frame) {
+  // Header row is the real capture; the band line and the list are drawn so they can change.
+  fill(frame, 0, 59, 156, 23, '#0c0c0e');
+  sl(frame, 'band-stack', 0, 116, 60, 46, 0, 58);
+  const on = text(frame, 32, 61.5, 'on ' + bandName(S.A.band), { fontSize: '11px', color: '#a6a6ac', lineHeight: '16px' }, onXvtr('A') ? 'new' : '');
+  void on;
+  const vp = el('div', 's-scroll', frame, { left: '0', top: '85px', width: '155px', height: '738px', background: '#0c0c0e' });
+  vp.id = 'bsvp';
+  const box = el('div', 'ab', vp, { left: '3px', top: '0', width: '137px' });
+  const used = M.slots.slice().sort((a, b) => a.slot - b.slot).map(t => t.slot);
+  const list = ['160m', '80m', '60m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m', '2m', 'WWV', ...used,
+    'GEN', '120m', '90m', '61m', '49m', '41m', '31m', '25m', '22m', '19m', '16m', '14m', '13m', '11m'];
+  let y = 0;
+  for (const b of list) {
+    const isX = typeof b === 'number', cur = S.A.band === b, open = V.open[b] === undefined ? cur : V.open[b];
+    const off = isX && !slotOf(b).enabled;
+    const s = el('div', 'bssec' + (cur ? ' cur' : '') + (off ? ' dis' : '') + (isX ? ' new' : ''), box, { left: '0', top: px(y + 1), width: '137px', height: '22px' });
+    el('div', 'ar', s).textContent = open ? '\u25BE' : '\u25B8';
+    el('div', 'nm', s).textContent = bandName(b);
+    const locked = stackOf(b).filter(e => e.lock).length;
+    el('div', 'ct', s).innerHTML = (locked ? `<span class="lk">${LOCK}</span>${locked}&nbsp; ` : '') + stackOf(b).length;
+    if (off) { tip(s, 'Turned off in Setup'); }
+    s.addEventListener('click', () => { if (!off) { V.open[b] = !open; render(); } });
+    y += 23;
+    if (open && !off) { y = drawStackRows(box, 'A', b, y, 137); }
+  }
+  box.style.height = px(y);
+  vp.scrollTop = V.bsTop || 0;
+  vp.addEventListener('scroll', () => { V.bsTop = vp.scrollTop; });
+  const x = el('div', 'hot', frame, { left: '132px', top: '34px', width: '20px', height: '20px' });
+  x.addEventListener('click', () => { V.stack = false; render(); });
+}
+// The list a band button's right-click opens (BandStackPopup, 190 wide).
+function drawStackPopup(frame) {
+  const { sl: slc, band, x, y } = V.popup;
+  const n = stackOf(band);
+  const h = 28 + n.reduce((a, e) => a + (e.name ? 55 : 42), 0) + 25;
+  const p = el('div', 'ab bspop' + (typeof band === 'number' ? ' new' : ''), frame, { left: px(x), top: px(y), width: '190px', height: px(h), zIndex: 30 });
+  const c = el('div', 'ab', p, { left: '8px', top: '4px', width: '18px', height: '18px', borderRadius: '3px', background: slc === 'A' ? '#00d4ff' : '#ff40ff', color: '#fff',
+    font: 'bold 11px system-ui', textAlign: 'center', lineHeight: '18px' });
+  c.textContent = slc;
+  text(p, 31, 5, bandName(band), { font: '600 11px system-ui', letterSpacing: '1px', color: '#dcdce1', lineHeight: '16px' });
+  const k = text(p, 0, 5, String(n.length), { fontSize: '11px', color: '#58585e', lineHeight: '16px' }); k.style.left = ''; k.style.right = '9px';
+  const box = el('div', 'ab', p, { left: '4px', top: '25px', width: '182px' });
+  drawStackRows(box, slc, band, 0, 182);
+}
+
+// ------------------------------------------------------------------ diversity window
+function drawDiversity(root) {
+  const f = el('div', 'frame', root, { left: '0', top: '0', width: '460px', height: '619px' });
+  sl(f, 'diversity', 0, 0, 920, 1238, 0, 0);
+  const t = onXvtr('A') ? slotOf(S.A.band) : null, blocked = t && t.input === 'Rx2';
+  if (blocked) { V.div.A = false; }
+  const why = blocked ? `${t.name} already uses the RX2 jack` : '';
+  if (blocked) {
+    // Everything that needs the second signal greys out; Close and the reason stay lit.
+    const veil = el('div', 'ab new', f, { left: '10px', top: '12px', width: '440px', height: '548px', background: 'rgba(12,12,14,.62)' });
+    tip(veil, why);
+  } else {
+    const on = V.div.A;
+    checkbox(f, 14, 16, on, () => { V.div.A = !on; render(); });
+  }
+  fill(f, 12, 564, 330, 20, '#0c0c0e');
+  text(f, 14, 564, blocked ? `Status: ${why}.` : V.div.A ? 'Status: engaged (DDC0+DDC1 sync; BPF auto-bypass)' : 'Status: idle',
+    { fontSize: '13px', color: '#909096', lineHeight: '17px' }, blocked ? 'new' : '');
+  const seg = el('div', 'ab', root, { left: '484px', top: '10px', width: '380px' });
+  const bands = [['40m', '40m'], ...M.slots.filter(x => x.enabled).map(x => [x.slot, x.name])];
+  seg.innerHTML = '<div style="color:#909096;margin-bottom:8px">Put slice A on:</div>';
+  for (const [b, n] of bands) {
+    const c = el('button', 'chip' + (S.A.band === b ? ' on' : ''), seg, { marginRight: '6px' }); c.textContent = n;
+    c.addEventListener('click', () => { if (S.A.band !== b) { moveSlice('A', b); } });
+  }
+  const note = el('div', '', seg, { marginTop: '14px', color: '#a6a6ac', lineHeight: '1.5' });
+  note.textContent = blocked ? `${t.name} listens on the RX2 jack. Diversity adds the RX2 jack as its second signal, so there is nothing left to combine.`
+    : t ? `${t.name} listens on ${jackLabel(sliceJack('A').jack)}. Diversity adds the signal on the RX2 jack to it.` : 'As today: slice A and the RX2 jack.';
+}
+
+function drawAntPopup(frame, slc) {
+  const F = FLAGOF(slc);
+  const box = el('div', 'ab', frame, { left: px(F.x + 4), top: px(F.y + 21), width: '123px', height: '178px', zIndex: 20 });
+  sl(box, 'rx-ant-popup', 0, 0, 246, 356, 0, 0);
+  // Rows from the capture (24 px pitch; a separator between the RX/TX and RX-only jacks).
+  const rows = [['Ant1', 17], ['Ant2', 41], ['Ant3', 65], ['RxOnly1', 103], ['RxOnly2', 127], ['XvtrIn', 151]];
+  const cur = S[slc].rxAnt;
+  if (cur !== 'Ant1') {
+    fill(box, 2, 20, 12, 18, '#2f5f92', 'moved');   // the captured check mark moves to the slice's pick
+    const r = rows.find(([k]) => k === cur);
+    if (r) { text(box, 4, r[1] + 4, '✓', { font: 'bold 11px system-ui, -apple-system', color: '#dcdce1', lineHeight: '16px' }, 'moved'); }
+  }
+  for (const [k, y] of rows) {
+    const h = el('div', 'hot', box, { left: '0', top: px(y), width: '123px', height: '24px' });
+    h.addEventListener('click', e => { e.stopPropagation(); S[slc].rxAnt = k; V.antPop = null; render(); });
+  }
+}
+
+function drawFlyout(frame, slc) {
+  const oy = slc === 'A' ? 36 : 426, ox = GX().ox;
+  // Toolbar with BAND lit (real), button by button as in drawPanForXvtr.
+  for (let k = 0; k < 5; k++) { sl(frame, 'flyout-toolbar-active', 4, 4 + 48 * k, 136, 44, ox + 6, oy + 2 + 24 * k); }
+  plainToolButton(frame, 'flyout-toolbar-active', 4, 4 + 48 * 2, ox + 6, oy + 2 + 24 * 5, 'VAX');
+  plainToolButton(frame, 'flyout-toolbar-active', 4, 4 + 48 * 2, ox + 6, oy + 2 + 24 * 6, 'ATT');
+  // A press keeps the flyout open; a right-click opens that band's stack (both as in the app).
+  const rightClick = (n, band, c, r) => n.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation();
+    V.popup = { sl: slc, band, x: ox + 76 + 50 * c + 30, y: Math.min(oy + 28 * r + 20, 640) }; render(); });
+  const used = M.slots.slice().sort((a, b) => a.slot - b.slot);
+  const extraRows = Math.ceil(used.length / 4);
+  const box = el('div', 'ab', frame, { left: px(ox + 76), top: px(oy), width: '202px', height: px(114 + 28 * extraRows), zIndex: 20 });
+  sl(box, 'look-menu-pan-flyout-band--popup', 0, 0, 404, 226, 0, 0);
+  // New row(s): same 48x26 buttons on the same 50x28 pitch, then the popup's bottom edge.
+  fill(box, 0, 113, 202, 28 * extraRows, 'rgba(11, 11, 14, 0.863)', 'new');   // panelStyle(): alpha 220
+  el('div', 'ab', box, { left: '0', top: '113px', width: '.5px', height: px(28 * extraRows), background: '#2c2c31' });
+  el('div', 'ab', box, { right: '0', top: '113px', width: '.5px', height: px(28 * extraRows), background: '#2c2c31' });
+  sl(box, 'look-menu-pan-flyout-band--popup', 0, 224, 404, 4, 0, 112 + 28 * extraRows);
+  used.forEach((t, i) => {
+    const b = el('div', 'fbtn new' + (t.enabled ? '' : ' dis'), box, { left: px(2 + 50 * (i % 4)), top: px(114 + 28 * Math.floor(i / 4)) });
+    b.textContent = t.name;
+    if (!t.enabled) { tip(b, 'Turned off in Setup'); }
+    b.addEventListener('click', e => { e.stopPropagation(); if (!t.enabled) { return; } moveSlice(slc, t.slot); });
+    if (t.enabled) { rightClick(b, t.slot, i % 4, 4 + Math.floor(i / 4)); }
+  });
+  // Real HF buttons stay clickable.
+  const grid = ['160m', '80m', '60m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m', '2m', 'WWV'];
+  grid.forEach((b, i) => {
+    const h = el('div', 'hot', box, { left: px(2 + 50 * (i % 4)), top: px(2 + 28 * Math.floor(i / 4)), width: '48px', height: '26px' });
+    h.addEventListener('click', e => { e.stopPropagation(); moveSlice(slc, b); });
+    rightClick(h, b, i % 4, Math.floor(i / 4));
+  });
+}
+
+function drawTxApplet(root, x, y) {
+  const box = el('div', 'frame', root, { left: px(x), top: px(y), width: '308px', height: '379px' });
+  sl(box, 'tx-applet', 0, 0, 616, 758, 0, 0);
+  const t = onXvtr(S.tx) ? slotOf(S[S.tx].band) : null;
+  const ro = t && t.tx === 'ReceiveOnly';
+  // A / B transmit-slice buttons follow the transmit slice.
+  if (S.tx === 'B') {
+    const a = el('div', 'txbtn moved', box, { left: '6px', top: '158px', width: '141px', height: '20px', lineHeight: '18px' }); a.textContent = 'A';
+    const b = el('div', 'txbtn green moved', box, { left: '149px', top: '158px', width: '141px', height: '20px', lineHeight: '18px' }); b.textContent = 'B';
+    a.addEventListener('click', () => { S.tx = 'A'; render(); });
+  } else {
+    const h = el('div', 'hot', box, { left: '149px', top: '158px', width: '141px', height: '20px' });
+    h.addEventListener('click', () => { S.tx = 'B'; render(); });
+  }
+  if (ro) {
+    const why = `${t.name} is receive only`;
+    for (const [lx, ly, w, h, s] of [[6, 135, 93, 22, 'TUNE'], [101, 135, 94, 22, 'MOX'], [197, 135, 93, 22, 'VOICE'], [6, 333, 93, 22, '2-Tone'], [6, 180, 48, 22, 'VOX']]) {
+      const d = el('div', 'txdis new', box, { left: px(lx), top: px(ly), width: px(w), height: px(h), lineHeight: px(h - 2) });
+      d.textContent = s;
+      tip(d, why);
+    }
+  }
+}
+
+// ------------------------------------------------------------------ menu bar view
+function drawMenubar(root) {
+  const frame = el('div', 'frame', root, { left: '0', top: '0', width: '1512px', height: '869px' });
+  drawWindow(frame);
+  sl(frame, 'mb-topstrip', 0, 0, 3024, 64, 0, 0);
+  // Band menu: real rows, one new row; the popup widens to fit "Transverters".
+  const W = 140, mx = 201, my = 25;
+  const pop = el('div', 'ab', frame, { left: px(mx), top: px(my), width: px(W), height: px(124), background: '#0c0c0e', border: '1px solid #2c2c31', zIndex: 20 });
+  pop.classList.add('moved');
+  sl(pop, 'look-menubar-band--popup', 2, 2, 234, 48, 0, 0);              // HF (real, normal)
+  sl(pop, 'look-menubar-band--popup', 252, 2, 26, 48, W - 15, 0);        // its arrow
+  const tr = el('div', 'ab new qt', pop, { left: '0', top: '24px', width: px(W - 2), height: '24px', background: V.menuSub === 'xvtr' ? '#2f5f92' : 'transparent',
+    fontSize: '13px', lineHeight: '24px', paddingLeft: '21px', color: V.menuSub === 'xvtr' ? '#ffffff' : '#dcdce1' });
+  tr.innerHTML = '<u>T</u>ransverters';
+  const arr = el('div', 'ab', tr, { right: '9px', top: '8px', width: '0', height: '0', borderTop: '4px solid transparent', borderBottom: '4px solid transparent', borderLeft: '5px solid #a6a6ac' });
+  void arr;
+  sl(pop, 'mb-menus', 22, 50, 116, 48, 0, 48);                            // GEN, not highlighted (October capture, same pixels)
+  sl(pop, 'look-menubar-band--popup', 2, 98, 276, 100, 0, 72);            // WWV and Band Stacking... (real)
+  const bs = el('div', 'hot', pop, { left: '0', top: '98px', width: px(W), height: '24px' });
+  bs.addEventListener('click', () => { V.stack = !V.stack; V.view = 'main'; render(); });
+  const hfHot = el('div', 'hot', pop, { left: '0', top: '0', width: px(W), height: '24px' });
+  hfHot.addEventListener('mouseenter', () => { if (V.menuSub !== 'hf') { V.menuSub = 'hf'; render(); } });
+  tr.style.cursor = 'pointer';
+  tr.addEventListener('mouseenter', () => { if (V.menuSub !== 'xvtr') { V.menuSub = 'xvtr'; render(); } });
+  if (V.menuSub === 'hf') {
+    sl(frame, 'look-menubar-band--sub-hf--popup', 0, 0, 152, 580, mx + W - 2, my + 1).style.zIndex = 21;
+    // The real HF entries (MainWindow's hfBands order), one 24 px row each, act on the active slice.
+    ['160m', '80m', '60m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m', '2m'].forEach((b, i) => {
+      const h = el('div', 'hot', frame, { left: px(mx + W - 2), top: px(my + 2 + 24 * i), width: '76px', height: '24px', zIndex: 22 });
+      h.addEventListener('click', () => moveSlice('A', b));
+    });
+  }
+  // GEN and WWV (real rows) act on the active slice too.
+  ['GEN', 'WWV'].forEach((b, i) => {
+    const h = el('div', 'hot', pop, { left: '0', top: px(48 + 24 * i), width: px(W), height: '24px' });
+    h.addEventListener('mouseenter', () => { if (V.menuSub) { V.menuSub = null; render(); } });
+    h.addEventListener('click', () => moveSlice('A', b));
+  });
+  if (V.menuSub === 'xvtr') {
+    const sub = el('div', 'qmenu new', frame, { left: px(mx + W - 2), top: px(my + 25), width: '76px' });
+    M.slots.slice().sort((a, b) => a.slot - b.slot).forEach(t => {
+      const it = el('div', 'it' + (t.enabled ? '' : ' dis'), sub, { paddingLeft: '21px' });
+      it.textContent = t.name;
+      if (!t.enabled) { tip(it, 'Turned off in Setup'); }
+      it.addEventListener('click', () => { if (t.enabled) { moveSlice('A', t.slot); toast(`Slice A (the active slice) moved to ${t.name}.`); } });
+    });
+  }
+}
+
+// ------------------------------------------------------------------ setup
+const HW_TABS = [ // device x ranges in the captures
+  { k: 'ri', x0: 426, x1: 594, sel: 'hw-radio-info', unsel: 'hw-antenna' },
+  { k: 'ant', x0: 594, x1: 828, sel: 'hw-antenna', unsel: 'hw-radio-info' },
+  { k: 'oc', x0: 828, x1: 1018, sel: 'hw-oc-hf', unsel: 'hw-radio-info' },
+  { k: 'cal', x0: 1018, x1: 1196, sel: 'hw-calibration', unsel: 'hw-radio-info' },
+];
+const XV_TAB_W = 106; // logical; text plus the padding the real tabs have
+
+function drawTabStrip(page, sel) {
+  // Real tabs from captures where each is in the right state; the new tab is drawn in their style.
+  fill(page, 213, 34, 673, 34, '#08080a');
+  for (const t of HW_TABS.slice(0, 3)) {
+    sl(page, t.k === sel ? t.sel : t.unsel, t.x0, 70, t.x1 - t.x0, 66, t.x0 / 2, 35);
+  }
+  const nx = 509, cx = 509 + XV_TAB_W;
+  const cal = HW_TABS[3];
+  sl(page, cal.k === sel ? cal.sel : cal.unsel, cal.x0, 70, cal.x1 - cal.x0, 66, cx, 35, 'moved');
+  sl(page, 'hw-radio-info', 1196, 70, 1772 - 1196 - (XV_TAB_W * 2), 66, cx + (cal.x1 - cal.x0) / 2, 35);
+  const on = sel === 'xvtr';
+  const tab = el('div', 'ab new qt', page, on
+    ? { left: px(nx), top: '38px', width: px(XV_TAB_W), height: '28px', background: '#0c0c0e', border: '1px solid #29292a', borderBottom: '0',
+        boxShadow: '0 0 0 .5px #060607', borderRadius: '2px 2px 0 0', fontSize: '13px', textAlign: 'center', lineHeight: '25px', zIndex: 2 }
+    : { left: px(nx), top: '40px', width: px(XV_TAB_W), height: '24px', background: 'linear-gradient(#0b0b0d 80%, #0a0a0c)', border: '1px solid #282829', borderBottom: '0',
+        boxShadow: '0 0 0 .5px #060608', borderRadius: '2px 2px 0 0', fontSize: '13px', textAlign: 'center', lineHeight: '22px', cursor: 'pointer' });
+  tab.textContent = 'Transverters';
+  if (!on) {
+    // Pane top line under an unselected tab.
+    el('div', 'ab', page, { left: px(nx), top: '64.5px', width: px(XV_TAB_W), height: '1px', background: '#29292a' });
+  }
+  tab.addEventListener('click', () => { V.hwTab = 'xvtr'; render(); });
+  const hots = [['ri', 213, 84], ['ant', 297, 117], ['oc', 414, 95], ['cal', cx, 89]];
+  for (const [k, x, w] of hots) {
+    const h = el('div', 'hot', page, { left: px(x), top: '38px', width: px(w), height: '28px' });
+    h.addEventListener('click', () => { V.hwTab = k; render(); });
+  }
+}
+
+// ----- Setup tree. Stitched from the 59 Setup page captures: 72 rows of 42 device px, the
+// tree scrolling by whole rows as the real one does. tree-strip holds every row unselected;
+// tree-sel holds each leaf's own selected row, in tree order.
+const TREE_ROWS = 72, TREE_VIS = 30, TREE_TRACK = 646;
+const TREE_CATS = [0, 5, 10, 12, 16, 22, 33, 42, 46, 49, 59, 64, 66];
+const TREE_LEAVES = [['startup-preferences', 1], ['general-options', 2], ['filters', 3], ['new-slice', 4], ['your-cores', 6], ['audio-with-the-core', 7], ['digital-spectrum-recorder', 8], ['recordings', 9], ['hw', 11], ['pa', 13], ['watt-meter', 14], ['pa-values', 15], ['outputs', 17], ['microphone', 18], ['digital-modes', 19], ['tx-profile', 20], ['advanced', 21], ['agc-alc', 23], ['nr-anf', 24], ['nb-snb', 25], ['cw', 26], ['am-sam', 27], ['fm', 28], ['cfc', 29], ['tnf', 30], ['filter-presets', 31], ['dsp-options', 32], ['spectrum', 34], ['levels', 35], ['waterfall', 36], ['view', 37], ['peaks-markers', 38], ['fft-engine', 39], ['transmit-display', 40], ['multimeter', 41], ['power', 43], ['speech-processor', 44], ['dexp-vox', 45], ['colors-theme', 47], ['meter-styles', 48], ['serial-ports', 50], ['tci-server', 51], ['4o3a', 52], ['remote-access', 53], ['rf-kit', 54], ['rotor', 55], ['tcp-ip-cat', 56], ['cat-options', 57], ['cat-ptt', 58], ['keyboard', 60], ['midi', 61], ['knobs', 62], ['deck-plugins', 63], ['two-tone-imd', 65], ['radio-status', 67], ['connection-quality', 68], ['settings-validation', 69], ['export-import', 70], ['logs', 71]];
+function treeVisible() {
+  const out = [];
+  let hidden = false;
+  for (let r = 0; r < TREE_ROWS; r++) {
+    if (TREE_CATS.includes(r)) { out.push(r); hidden = !!V.collapsed[r]; } else if (!hidden) { out.push(r); }
+  }
+  return out;
+}
+function treeScrollTo(row) {
+  const vis = treeVisible(), i = vis.indexOf(row);
+  if (i < 0) { return; }
+  if (i < V.treeTop || i >= V.treeTop + TREE_VIS) { V.treeTop = Math.max(0, i - 15); }
+}
+function drawTree(page) {
+  fill(page, 0, 0, 200, 650, '#0c0c0e');
+  fill(page, 200, 0, 1, 650, '#2c2c31');
+  const vis = treeVisible();
+  const maxTop = Math.max(0, vis.length - TREE_VIS);
+  V.treeTop = Math.min(Math.max(0, V.treeTop), maxTop);
+  const selIdx = TREE_LEAVES.findIndex(l => l[0] === V.setupPage);
+  const selRow = selIdx >= 0 ? TREE_LEAVES[selIdx][1] : -1;
+  for (let i = 0; i <= TREE_VIS; i++) {
+    const r = vis[V.treeTop + i];
+    if (r === undefined) { break; }
+    const y = 21 * i;
+    if (r === selRow) { sl(page, 'tree-sel', 0, 42 * selIdx, 372, 42, 0, y); } else { sl(page, 'tree-strip', 0, 42 * r, 372, 42, 0, y); }
+    const cat = TREE_CATS.includes(r);
+    if (cat && V.collapsed[r]) {
+      // Collapsed: the captured branch arrow, turned to point right.
+      const a = sl(page, 'tree-strip', 2, 42 * r + 7, 28, 28, 1, y + 3.5);
+      a.style.transform = 'rotate(-90deg)';
+    }
+    const h = el('div', 'hot', page, { left: '0', top: px(y), width: '186px', height: '21px' });
+    h.addEventListener('click', () => {
+      if (cat) { V.collapsed[r] = !V.collapsed[r]; } else { V.setupPage = TREE_LEAVES.find(l => l[1] === r)[0]; }
+      render();
+    });
+  }
+  // Wheel and scroll bar, whole rows at a time.
+  page.addEventListener('wheel', e => {
+    if ((e.clientX - page.getBoundingClientRect().left) / scale > 200) { return; }
+    e.preventDefault();
+    V.treeAcc = (V.treeAcc || 0) + e.deltaY;
+    const step = Math.trunc(V.treeAcc / 21);
+    if (step) { V.treeAcc -= step * 21; V.treeTop += step; render(); }
+  }, { passive: false });
+  if (maxTop > 0) {
+    const th = Math.min(TREE_TRACK, Math.round(19150 / vis.length));   // 266 at 72 rows, as captured
+    const tt = 2 + (TREE_TRACK - th) * V.treeTop / maxTop;
+    const track = el('div', 'hot', page, { left: '188px', top: '2px', width: '10px', height: px(TREE_TRACK) });
+    track.addEventListener('mousedown', e => {
+      if (e.target !== track) { return; }
+      const ry = (e.clientY - track.getBoundingClientRect().top) / scale;
+      V.treeTop += ry < tt - 2 ? -TREE_VIS : TREE_VIS; render();
+    });
+    const thumb = el('div', 'ab', page, { left: '188px', top: px(tt), width: '10px', height: px(th), background: '#2c2c31', borderRadius: '5px', cursor: 'default' });
+    thumb.addEventListener('mousedown', e => {
+      e.preventDefault();
+      const y0 = e.clientY, top0 = V.treeTop;
+      const move = ev => {
+        const nt = Math.round(top0 + (ev.clientY - y0) / scale / (TREE_TRACK - th) * maxTop);
+        if (nt !== V.treeTop) { V.treeTop = nt; render(); }
+      };
+      const up = () => { removeEventListener('mousemove', move); removeEventListener('mouseup', up); };
+      addEventListener('mousemove', move); addEventListener('mouseup', up);
+    });
+  }
+}
+
+function drawSetup(root) {
+  const page = el('div', 'frame', root, { left: '0', top: '0', width: '900px', height: '650px', background: '#08080a' });
+  if (V.setupPage === 'pa') { drawPaGain(page); drawTree(page); return; }
+  if (V.setupPage !== 'hw') {
+    // Any other page: its own capture, unchanged by this design.
+    sl(page, 'pg/' + V.setupPage, 0, 0, 1398, 1300, 201, 0);
+    const h = el('div', 'hot', page, { left: '201px', top: '0', width: '699px', height: '650px', cursor: 'default' });
+    h.addEventListener('click', () => toast('This page is a capture of the current build. Transverters do not change it.'));
+    drawTree(page);
+    return;
+  }
+  const base = { ri: 'hw-radio-info', ant: V.antSub === 'a1' ? 'hw-alex1' : V.antSub === 'a2' ? 'hw-alex2' : 'hw-antenna',
+    oc: V.ocSub === 'swl' ? 'hw-oc-swl' : 'hw-oc-hf', cal: 'hw-calibration', xvtr: 'hw-radio-info' }[V.hwTab];
+  sl(page, base, 402, 0, 1398, 1300, 201, 0);
+  drawTree(page);
+  if (V.hwTab === 'xvtr') { drawXvtrPage(page); }
+  if (V.hwTab === 'ant') { drawAntenna(page); }
+  if (V.hwTab === 'oc') { drawOc(page); }
+  drawTabStrip(page, V.hwTab);
+}
+
+// ----- Antenna / ALEX > Antenna Control
+function drawAntenna(page) {
+  const subs = [['ctrl', 216, 120], ['a1', 337, 101], ['a2', 437, 102]];
+  for (const [k, x, w] of subs) {
+    const h = el('div', 'hot', page, { left: px(x), top: '67px', width: px(w), height: '26px' });
+    h.addEventListener('click', () => { V.antSub = k; render(); });
+  }
+  if (V.antSub !== 'ctrl') { return; }
+  const S0 = 'hw-antenna';
+  // Remove both XVTR rows: everything below them moves up one row (18 logical).
+  fill(page, 220, 449, 225, 90, '#08080a', 'moved');     // TX: XVTR is the last row
+  fill(page, 445, 467, 438, 72, '#08080a', 'moved');     // RX: one row lower
+  sl(page, S0, 440, 934, 450, 70, 220, 449, 'moved');      // TX box after its XVTR row
+  sl(page, S0, 890, 970, 872, 34, 445, 467, 'moved');      // RX box foot
+  sl(page, S0, 440, 1000, 1000, 56, 220, 482, 'moved');    // Ext 1/2 on Tx, Gnd BPF2 on Tx, Use TX antenna for RX
+  // RX grid: same columns on a tighter pitch, then a new column for transverters.
+  fill(page, 522, 178, 352, 289, '#08080a', 'moved');
+  const cols = [[1076, 1066], [1194, 1150], [1312, 1234], [1442, 1330], [1560, 1414], [1678, 1498]];
+  for (const [src, dst] of cols) { sl(page, S0, src - 40, 398, 80, 536, (dst - 40) / 2, 199, 'moved'); }
+  sl(page, S0, 1160, 362, 70, 30, 1116 / 2, 181, 'moved');   // "RX1"
+  sl(page, S0, 1505, 362, 112, 30, 1358 / 2, 181, 'moved');  // "RX-only"
+  text(page, 777, 181, 'Transverters', { fontSize: '13px', lineHeight: '17px' }, 'new');
+  const byRow = {};
+  M.slots.filter(t => t.input === 'SameAsIfBand' || t.input === 'XvtrIn').forEach(t => {
+    const b = ifBandOf(ifOf(t, t.begin));
+    if (b) { (byRow[b] = byRow[b] || []).push(t.name); }
+  });
+  const rows = ['160m', '80m', '60m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m', '2m', 'GEN', 'WWV'];
+  rows.forEach((r, i) => {
+    if (byRow[r]) { text(page, 777, 215 + 18 * i, byRow[r].join(', '), { fontSize: '13px', lineHeight: '17px' }, 'new'); }
+  });
+}
+
+// ----- OC Outputs
+function drawOc(page) {
+  const subHot = [['hf', 216, 41], ['swl', 257, 51], ['xvtr', 307, 104]];
+  if (V.ocSub !== 'xvtr') {
+    // Real HF or SWL page, with the new subtab added to the right of SWL.
+    if (V.ocSub === 'hf') {
+      const sc = el('div', 's-scroll', page, { left: '216px', top: '143px', width: '669px', height: '497px' });
+      const inner = el('div', 'ab', sc, { left: '0', top: '0', width: '669px', height: px(497 + 92) });
+      sl(inner, 'hw-oc-hf', 432, 286, 1338, 994, 0, 0);
+      sl(inner, 'hw-oc-hf-scrolled', 432, 1096, 1338, 184, 0, 497);
+    }
+    drawOcSubtabs(page, V.ocSub);
+  } else {
+    drawOcSubtabs(page, 'xvtr');
+    drawOcXvtr(page);
+  }
+  for (const [k, x, w] of subHot) {
+    const h = el('div', 'hot', page, { left: px(x), top: '117px', width: px(w), height: '26px' });
+    h.addEventListener('click', () => { V.ocSub = k; render(); });
+  }
+}
+function drawOcSubtabs(page, sel) {
+  fill(page, 216, 115, 668, 30, '#08080a');
+  sl(page, sel === 'hf' ? 'hw-oc-hf' : 'hw-oc-swl', 430, 228, 82, 62, 215, 114);
+  sl(page, sel === 'swl' ? 'hw-oc-swl' : 'hw-oc-hf', 512, 228, 102, 62, 256, 114);
+  sl(page, 'hw-oc-swl', 830, 228, 940, 62, 411, 114);
+  const on = sel === 'xvtr';
+  const tab = el('div', 'ab new qt', page, on
+    ? { left: '307px', top: '115px', width: '104px', height: '28px', background: '#0c0c0e', border: '1px solid #29292a', borderBottom: '0',
+        boxShadow: '0 0 0 .5px #060607', borderRadius: '2px 2px 0 0', fontSize: '13px', textAlign: 'center', lineHeight: '26px', zIndex: 2 }
+    : { left: '307px', top: '117px', width: '104px', height: '24px', background: 'linear-gradient(#0b0b0d 80%, #0a0a0c)', border: '1px solid #282829', borderBottom: '0',
+        boxShadow: '0 0 0 .5px #060608', borderRadius: '2px 2px 0 0', fontSize: '13px', textAlign: 'center', lineHeight: '23px' });
+  tab.textContent = 'Transverters';
+  if (!on) { el('div', 'ab', page, { left: '307px', top: '141.5px', width: '104px', height: '1px', background: '#29292a' }); }
+}
+function drawOcXvtr(page) {
+  const S0 = 'hw-oc-swl';
+  fill(page, 216, 144, 669, 497, '#08080a');
+  // Pane edges from the SWL page.
+  sl(page, S0, 1760, 286, 20, 994, 880, 143);
+  const used = M.slots.slice().sort((a, b) => a.slot - b.slot);
+  const n = used.length;
+  const top = 143;
+  // Titles in the SWL page's wording pattern.
+  text(page, 227, 152, 'Transverters: RX OC matrix', { fontSize: '13px', lineHeight: '17px', color: '#dcdce1' }, 'new');
+  text(page, 558, 152, 'Transverters: TX OC matrix', { fontSize: '13px', lineHeight: '17px', color: '#dcdce1' }, 'new');
+  for (const [bx, bw] of [[450, 644], [1112, 640]]) {
+    sl(page, S0, bx, 336, bw, 52, bx / 2, 168);                          // box top + header row
+    for (let i = 0; i < n; i++) { sl(page, S0, bx, 388 + 34 * (i % 13), bw, 34, bx / 2, 194 + 17 * i, 'moved'); }
+    sl(page, S0, bx, 828, bw, 16, bx / 2, 194 + 17 * n);                 // box foot (below the last row's boxes)
+  }
+  used.forEach((t, i) => {
+    for (const lx of [229, 560]) {
+      fill(page, lx, 196 + 17 * i, 52, 14, '#08080a', 'new');
+      text(page, lx + 3, 194.5 + 17 * i, t.name, { fontSize: '13px', lineHeight: '17px', color: t.enabled ? '#dcdce1' : '#4e4e53' }, 'new');
+    }
+    for (let p = 0; p < 7; p++) {
+      addOcBox(page, 290 + 28 * p, 194 + 17 * i, t.rx, p);
+      addOcBox(page, 621 + 28 * p, 194 + 17 * i, t.txp, p);
+    }
+  });
+  const yb = 194 + 17 * n + 12;
+  // Right edge where the SWL page's "Reset SWL OC pins" ends.
+  const rbt = 'Reset transverter OC pins';
+  const rbw = Math.ceil(measure(rbt, '13px system-ui')) + 22;
+  const rb = el('button', 's-btn new', page, { left: px(674 - rbw), top: px(yb + 7), width: px(rbw), whiteSpace: 'nowrap' });
+  rb.textContent = rbt;
+  rb.addEventListener('click', () => { M.slots.forEach(t => { t.rx.fill(false); t.txp.fill(false); }); M.actions.fill(6); render(); });
+  // Transverter group's own TX pin actions (Penny.cs group 1), real box from the HF page.
+  const ay = yb + 40;
+  sl(page, 'hw-oc-hf-scrolled', 440, 806, 960, 460, 220, ay, 'moved');   // the action box only; the live pin state stays on HF
+  fill(page, 220, ay, 482, 28, '#08080a', 'new');
+  text(page, 227, ay + 11, 'Transverters: TX pin actions', { fontSize: '13px', lineHeight: '17px' }, 'new');
+  const colX = [286, 346, 406, 466, 526, 586, 646];
+  for (let pin = 0; pin < 7; pin++) {
+    for (let a = 0; a < 7; a++) {
+      const yy = ay + (966 - 806) / 2 + 18 * pin;
+      const hot = el('div', 'hot', page, { left: px(colX[a]), top: px(yy), width: '16px', height: '16px' });
+      if (M.actions[pin] !== 6 && a === 6) { sl(page, 'hw-oc-hf-scrolled', 1172, 966 + 36 * pin, 32, 32, colX[a], yy, 'new'); }
+      if (M.actions[pin] === a && a !== 6) { sl(page, 'hw-oc-hf-scrolled', 1292, 966 + 36 * pin, 32, 32, colX[a], yy, 'new'); }
+      hot.addEventListener('click', () => { M.actions[pin] = a; render(); });
+    }
+  }
+}
+function addOcBox(page, x, y, arr, p) {
+  if (arr[p]) { sl(page, 'hw-oc-hf', 1292, 1172, 32, 32, x, y, 'new'); }
+  const h = el('div', 'hot', page, { left: px(x), top: px(y), width: '16px', height: '16px' });
+  h.addEventListener('click', () => { arr[p] = !arr[p]; render(); });
+}
+
+// ----- PA Gain
+function drawPaGain(page) {
+  const src = V.paScroll === 'left' ? 'pa-gain' : 'pa-gain-scrolled';
+  sl(page, src, 402, 0, 1398, 1300, 201, 0);
+  // Rows scroll: real 160m to WWV, then one row per used transverter, with no header.
+  const vp = el('div', 's-scroll', page, { left: '214px', top: '128px', width: '674px', height: '402px', background: '#08080a' });
+  const used = M.slots.slice().sort((a, b) => a.slot - b.slot);
+  // The vertical scrollbar takes 10 px of the viewport, as a Qt scroll area does, so the
+  // rows are cut 10 px narrower (the table already scrolls sideways).
+  const inner = el('div', 'ab', vp, { left: '0', top: '0', width: '654px', height: px(373 + 27 * used.length + 4) });
+  sl(inner, src, 428, 256, 1308, 746, 0, 0);
+  const sy = 373;
+  used.forEach((t, i) => {
+    const y = sy + 27 * i;
+    sl(inner, src, 428, 947, 1308, 54, 0, y, 'moved');
+    if (V.paScroll === 'left') {
+      fill(inner, 2, y + 4, 60, 18, '#08080a', 'new');
+      text(inner, 9, y + 3.5, t.name, { fontSize: '13px', lineHeight: '17px' }, 'new');
+      if (t.tx === 'ReceiveOnly') {
+        fill(inner, 64, y, 600, 27, '#08080a', 'new');
+        text(inner, 72, y + 4, 'receive only', { fontSize: '13px', lineHeight: '17px', color: '#909096' }, 'new');
+      } else {
+        fill(inner, 77, y + 6, 36, 15, '#08080a', 'new');
+        text(inner, 77, y + 4, t.drive.toFixed(1), { fontSize: '13px', lineHeight: '17px' }, 'new');
+        t.adj.forEach((v, k) => {
+          if (v) { fill(inner, 145 + 60 * k, y + 6, 30, 15, '#08080a', 'new'); text(inner, 145 + 60 * k, y + 4, v.toFixed(1), { fontSize: '13px', lineHeight: '17px' }, 'new'); }
+        });
+      }
+    } else if (t.tx === 'ReceiveOnly') {
+      fill(inner, 0, y, 664, 27, '#08080a', 'new');
+    }
+  });
+  // Horizontal scrollbar: click switches between the two real scroll positions.
+  const hs = el('div', 'hot', page, { left: '214px', top: '536px', width: '672px', height: '12px' });
+  hs.addEventListener('click', () => { V.paScroll = V.paScroll === 'left' ? 'right' : 'left'; render(); });
+  tip(hs, 'Scroll the table sideways');
+}
+
+// ----- Hardware Config > Transverters (new page, Setup conventions)
+function spin(parent, x, y, w, val, dec, step, onChange, dis) {
+  const b = el('div', 's-spin' + (dis ? ' dis' : ''), parent, { left: px(x), top: px(y), width: px(w) });
+  const i = el('input', '', b); i.value = Number(val).toFixed(dec); i.disabled = !!dis;
+  const commit = v => { if (!isNaN(v)) { onChange(+(+v).toFixed(dec)); } };
+  i.addEventListener('change', () => commit(parseFloat(i.value)));
+  i.addEventListener('keydown', e => { if (e.key === 'Enter') { i.blur(); } });
+  if (!dis) {
+    el('div', 'up', b).addEventListener('click', () => commit(parseFloat(i.value) + step));
+    el('div', 'dn', b).addEventListener('click', () => commit(parseFloat(i.value) - step));
+  }
+  return b;
+}
+function checkbox(parent, x, y, on, onClick, dis) {
+  const c = el('div', 's-cb' + (on ? ' on' : '') + (dis ? ' dis' : ''), parent, { left: px(x), top: px(y) });
+  if (!dis) { c.addEventListener('click', e => { e.stopPropagation(); onClick(); }); }
+  return c;
+}
+function combo(parent, x, y, w, label, items, onPick) {
+  const c = el('div', 's-combo', parent, { left: px(x), top: px(y), width: px(w) });
+  c.textContent = label;
+  c.addEventListener('click', e => {
+    e.stopPropagation();
+    const st = $('#stage'), r = c.getBoundingClientRect(), s = st.getBoundingClientRect();
+    const m = el('div', 'qmenu', st, { left: px((r.left - s.left) / scale), top: px((r.bottom - s.top) / scale), minWidth: px(w) });
+    for (const [k, lab, dis] of items) {
+      const it = el('div', 'it' + (dis ? ' dis' : ''), m);
+      it.textContent = lab;
+      if (!dis) { it.addEventListener('click', ev => { ev.stopPropagation(); m.remove(); onPick(k); }); }
+    }
+    const close = () => { m.remove(); document.removeEventListener('click', close); };
+    setTimeout(() => document.addEventListener('click', close), 0);
+  });
+  return c;
+}
+function groupBox(parent, x, y, w, h, title) {
+  text(parent, x + 1, y, title, { fontSize: '13px', lineHeight: '17px', color: '#c4c4ca' });
+  return el('div', 's-box', parent, { left: px(x), top: px(y + 22), width: px(w), height: px(h) });
+}
+function drawXvtrPage(page) {
+  fill(page, 214, 66, 671, 573, '#08080a');
+  el('div', 'ab', page, { left: '885.5px', top: '64.5px', width: '1px', height: '575px', background: '#29292a' });
+  const sc = el('div', 's-scroll new', page, { left: '214px', top: '66px', width: '671px', height: '573px' });
+  const P = el('div', 'ab', sc, { left: '0', top: '0', width: '660px', height: '900px' });
+  const used = M.slots.slice().sort((a, b) => a.slot - b.slot);
+  if (!used.find(t => t.slot === V.sel) && used.length) { V.sel = used[0].slot; }
+  // --- list
+  const L = groupBox(P, 11, 10, 640, 150, 'Transverters');
+  const cols = [[30, 'Name'], [74, 'Covers (MHz)'], [218, 'LO (MHz)'], [304, 'Input'], [432, 'Transmit through']];
+  for (const [x, h] of cols) { text(L, x + 8, 8, h, { fontSize: '13px', color: '#a6a6ac' }); }
+  const list = el('div', 's-list', L, { left: '8px', top: '28px', width: '622px', height: '78px' });
+  used.forEach((t, i) => {
+    const r = el('div', 's-row' + (t.slot === V.sel ? ' sel' : '') + (t.enabled ? '' : ' dis'), list, { top: px(1 + 25 * i) });
+    checkbox(r, 8, 4, t.enabled, () => {
+      if (!t.enabled && !ifTunable(t)) { toast(`${t.name}: set a range and LO the radio can tune first.`); return; }
+      t.enabled = !t.enabled;
+      if (!t.enabled) { leaveXvtr(t); }
+      render();
+    });
+    const c = (x, s, w) => { const d = el('div', 'c', r, { left: px(x), width: px(w) }); d.textContent = s; };
+    c(30, t.name, 44);
+    c(74, `${t.begin.toFixed(3)} to ${t.end.toFixed(3)}`, 144);
+    c(218, t.lo.toFixed(6), 80);
+    c(304, jackLabel(t.input), 126);
+    c(432, TXT[t.tx], 186);
+    r.addEventListener('click', () => { V.sel = t.slot; render(); });
+  });
+  const add = el('button', 's-btn', L, { left: '8px', top: '114px' }); add.textContent = 'Add transverter';
+  add.disabled = M.slots.length >= 14;
+  add.addEventListener('click', () => {
+    let i = 0; while (slotOf(i)) { i++; }
+    M.slots.push(newSlot(i)); V.sel = i; render();
+  });
+  const rem = el('button', 's-btn', L, { left: '128px', top: '114px' }); rem.textContent = 'Remove';
+  rem.disabled = !used.length;
+  rem.addEventListener('click', () => {
+    const gone = slotOf(V.sel);
+    if (gone) { leaveXvtr(gone); }
+    M.slots = M.slots.filter(t => t.slot !== V.sel); delete STACK[V.sel];
+    render();
+  });
+  text(L, 200, 116, `${used.length} of 14`, { fontSize: '13px', color: '#909096' });
+  checkbox(P, 12, 190, M.tunePower, () => { M.tunePower = !M.tunePower; render(); });
+  text(P, 36, 189, "TUNE uses each transverter's remembered power", { fontSize: '13px' });
+
+  const t = slotOf(V.sel);
+  if (!t) { return; }
+  const upd = () => render();
+  // --- Frequencies
+  const F = groupBox(P, 11, 220, 316, 220, 'Frequencies');
+  const row = (box, y, lab) => text(box, 10, y + 3, lab, { fontSize: '13px' });
+  row(F, 10, 'Name:');
+  const nm = el('input', 's-edit', F, { left: '96px', top: '10px', width: '70px' });
+  nm.value = t.name; nm.maxLength = 5;
+  nm.addEventListener('change', () => { t.name = (nm.value || 'VHF' + t.slot).toUpperCase().slice(0, 5); upd(); });
+  row(F, 40, 'Covers:');
+  spin(F, 96, 39, 92, t.begin, 3, 1, v => { t.begin = v; if (!ifTunable(t)) { t.enabled = false; } upd(); });
+  text(F, 195, 43, 'to', { fontSize: '13px' });
+  spin(F, 214, 39, 92, t.end, 3, 1, v => { t.end = v; if (!ifTunable(t)) { t.enabled = false; } upd(); });
+  row(F, 70, 'LO:');
+  spin(F, 96, 69, 112, t.lo, 6, 1, v => { t.lo = v; if (!ifTunable(t)) { t.enabled = false; } upd(); });
+  text(F, 214, 73, 'MHz', { fontSize: '13px' });
+  row(F, 100, 'LO error:');
+  spin(F, 96, 99, 92, t.loErr, 3, 1, v => { t.loErr = Math.max(-1000, Math.min(1000, v)); upd(); });
+  text(F, 195, 103, 'kHz', { fontSize: '13px' });
+  const a = ifOf(t, t.begin), b = ifOf(t, t.end), ib = ifBandOf(a);
+  const ok = ifTunable(t);
+  const ifl = text(F, 10, 134, '', {}, '');
+  ifl.className = 'ab s-help ' + (ok ? 's-ok' : 's-warn');
+  ifl.style.width = '296px';
+  ifl.textContent = t.end > t.begin
+    ? `IF ${a.toFixed(3)} to ${b.toFixed(3)} MHz` + (ib ? `, on the ${ib} row. ` : '. ') + (ok ? 'The radio can tune it.' : 'The radio cannot tune this IF, so it stays off.')
+    : 'Set the range and LO. A new transverter stays off until the radio can tune its IF.';
+  // Spec 6: overlapping enabled ranges are allowed; typing picks the lowest slot.
+  const over = M.slots.filter(o => o !== t && o.enabled && t.enabled && o.begin < t.end && t.begin < o.end)
+    .sort((x, y) => x.slot - y.slot);
+  if (over.length) {
+    const first = [t, ...over].sort((x, y) => x.slot - y.slot)[0];
+    const other = over[0];
+    const on = first === t ? other : t;
+    const ov = text(F, 10, 166, '', {}); ov.className = 'ab s-help new'; ov.style.width = '296px';
+    ov.textContent = `Overlaps ${other.name}; typed frequencies pick ${first.name} unless a slice is already on ${on.name}.`;
+  }
+  // --- Receive
+  const R = groupBox(P, 335, 220, 316, 220, 'Receive');
+  row(R, 10, 'Input:');
+  combo(R, 96, 10, 200, jackLabel(t.input), JACKS.map(([k, l]) => [k, l]), k => { t.input = k; upd(); });
+  const j = t.input === 'Rx2' ? 'the second receiver (RX2 jack)' : 'the first receiver';
+  const via = t.input === 'SameAsIfBand' ? `Uses the ${ib || 'IF band'} row in Antenna Control. ` : '';
+  const h1 = text(R, 10, 40, '', {}); h1.className = 'ab s-help'; h1.style.width = '296px';
+  h1.textContent = `${via}Lands on ${j}.`;
+  row(R, 82, 'RX gain:');
+  spin(R, 96, 81, 92, t.gain, 1, 0.1, v => { t.gain = v; upd(); });
+  text(R, 195, 85, 'dB', { fontSize: '13px' });
+  const h2 = text(R, 10, 114, '', {}); h2.className = 'ab s-help'; h2.style.width = '296px';
+  h2.textContent = t.gain
+    ? `Meters, the panadapter scale, squelch and CAT read ${t.gain.toFixed(1)} dB lower, as at the transverter's antenna.`
+    : 'Meters read what the radio hears at the IF.';
+  // --- Transmit
+  const T = groupBox(P, 11, 460, 316, 250, 'Transmit');
+  ['XvtrOutput', 'AntennaOutput', 'ReceiveOnly'].forEach((k, i) => {
+    const rb = el('div', 's-rb' + (t.tx === k ? ' on' : ''), T, { left: '12px', top: px(12 + 24 * i) });
+    rb.addEventListener('click', () => { t.tx = k; upd(); });
+    const l = text(T, 36, 11 + 24 * i, TXT[k], { fontSize: '13px', cursor: 'pointer' });
+    l.addEventListener('click', () => { t.tx = k; upd(); });
+  });
+  const ro = t.tx === 'ReceiveOnly';
+  row(T, 88, 'Drive gain:');
+  spin(T, 110, 87, 80, t.drive, 1, 0.1, v => { t.drive = v; upd(); }, ro);
+  text(T, 197, 91, 'dB', { fontSize: '13px', color: ro ? '#4e4e53' : '#dcdce1' });
+  row(T, 118, 'Power:');
+  text(T, 197, 121, '%', { fontSize: '13px', color: ro ? '#4e4e53' : '#dcdce1' });
+  tip(spin(T, 110, 117, 80, t.power, 0, 1, v => { t.power = Math.max(0, Math.min(100, v)); upd(); }, ro), 'The RF Power slider remembers this on this transverter');
+
+  text(T, 10, 150, 'Drive adjust (dB):', { fontSize: '13px', color: ro ? '#4e4e53' : '#dcdce1' });
+  t.adj.forEach((v, k) => {
+    const x = 10 + 60 * (k % 5), y = 172 + 34 * Math.floor(k / 5);
+    text(T, x, y - 1, `${(k + 1) * 10}%`, { fontSize: '11px', color: '#909096' });
+    spin(T, x, y + 12, 56, v, 1, 0.1, nv => { t.adj[k] = nv; upd(); }, ro);
+  });
+  // --- Band output pins
+  const O = groupBox(P, 335, 460, 316, 250, 'Band output pins');
+  for (let p = 0; p < 7; p++) { text(O, 58 + 32 * p, 10, `P${p + 1}`, { fontSize: '13px' }); }
+  text(O, 10, 36, 'RX', { fontSize: '13px' });
+  text(O, 10, 66, 'TX', { fontSize: '13px' });
+  for (let p = 0; p < 7; p++) {
+    checkbox(O, 60 + 32 * p, 37, t.rx[p], () => { t.rx[p] = !t.rx[p]; upd(); });
+    checkbox(O, 60 + 32 * p, 67, t.txp[p], () => { t.txp[p] = !t.txp[p]; upd(); }, ro);
+  }
+  const hpn = text(O, 10, 100, '', {}); hpn.className = 'ab s-help'; hpn.style.width = '296px';
+  hpn.textContent = 'The same pins as OC Outputs > Transverters. TX pin actions for all transverters are set there.';
+  const go = el('button', 's-btn', O, { left: '10px', top: '150px' }); go.textContent = 'Open OC Outputs';
+  go.addEventListener('click', () => { V.hwTab = 'oc'; V.ocSub = 'xvtr'; render(); });
+  P.style.height = '740px';
+}
+
+
+// ------------------------------------------------------------------ render
+let ZOOM = null;   // review aid: #z=x,y,k keeps the stage zoomed across re-renders
+function fit() {
+  const sb = $('#stagebox'), st = $('#stage');
+  if (ZOOM) {
+    const [x, y, k] = ZOOM;
+    scale = k;
+    st.style.transform = `scale(${k}) translate(${-x}px, ${-y}px)`;
+    sb.style.height = '100vh';
+    return;
+  }
+  const w = V.view === 'main' ? 1836 : V.view === 'menubar' ? 1512 : 900;
+  const h = V.view === 'setup' ? 650 : V.view === 'div' ? 620 : 869;
+  const avail = sb.clientWidth || window.innerWidth - 32;
+  scale = $('#actual').checked ? 1 : Math.min(1, avail / w);
+  st.style.width = px(w); st.style.height = px(h);
+  st.style.transform = `scale(${scale})`;
+  sb.style.height = px(h * scale + (scale === 1 && w > avail ? 14 : 0));
+  sb.classList.toggle('actual', $('#actual').checked);
+}
+function render() {
+  const st = $('#stage');
+  st.innerHTML = ''; tipEl = null;
+  if (V.view === 'main') { drawMain(st); }
+  if (V.view === 'menubar') { drawMenubar(st); }
+  if (V.view === 'setup') { drawSetup(st); }
+  if (V.view === 'div') { drawDiversity(st); }
+  $('#scenarios').style.display = V.view === 'main' ? '' : 'none';
+  $('#keys').style.display = V.view === 'main' ? '' : 'none';
+  document.querySelectorAll('#viewSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === V.view));
+  fit();
+}
+function scenario(k) {
+  S.A.rxAnt = 'Ant1'; S.B.rxAnt = 'Ant1'; V.antPop = null; V.flyout = null; V.popup = null; V.div.A = false;
+  S.A.place = {}; S.B.place = {}; S.A.hf = '40m'; S.B.hf = '20m'; STACK = freshStacks(); V.open = {}; V.bsTop = 0;
+  V.stack = k === 'stack'; V.zoom = { A: k === 'zoom', B: false };
+  if (['eme', 'rxonlytx', 'stack', 'zoom'].includes(k)) {
+    S.A.band = 0; S.A.sky = 144.120; S.B.band = 1; S.B.sky = 144.120;
+    S.tx = k === 'rxonlytx' ? 'B' : 'A';
+  } else if (k === 'conflict') {
+    S.A.band = 0; S.A.sky = 144.120; S.B.band = '20m'; S.B.sky = 14.225; S.tx = 'A';
+  } else {
+    S.A.band = '40m'; S.A.sky = 7.185; S.B.band = '20m'; S.B.sky = 14.225; S.tx = 'A';
+  }
+  document.querySelectorAll('#scenarios .chip').forEach(c => c.classList.toggle('on', c.dataset.s === k));
+  render();
+}
+document.querySelectorAll('#viewSeg button').forEach(b => b.addEventListener('click', () => {
+  V.view = b.dataset.v; V.flyout = null; V.menuSub = b.dataset.v === 'menubar' ? 'xvtr' : null; render();
+}));
+document.querySelectorAll('#scenarios .chip').forEach(c => c.addEventListener('click', () => scenario(c.dataset.s)));
+$('#kPrev').addEventListener('click', () => walkBand(-1));
+$('#kNext').addEventListener('click', () => walkBand(1));
+$('#markNew').addEventListener('change', e => document.body.classList.toggle('mark', e.target.checked));
+$('#actual').addEventListener('change', fit);
+document.addEventListener('click', e => { if (!e.target.isConnected || e.target.closest('.chrome')) { return; }
+  if ((V.flyout || V.antPop || V.popup) && !e.target.closest('.hot,.fbtn,.bspop')) { V.flyout = null; V.antPop = null; V.popup = null; render(); } });
+window.addEventListener('resize', fit);
+scenario('eme');
+// Review aid: #v=setup&hw=oc&oc=xvtr&s=conflict&z=x,y,k opens a state and zooms the stage.
+function applyHash() {
+  const q = new URLSearchParams(location.hash.slice(1));
+  if (!q.toString()) { return; }
+  if (q.get('s')) { scenario(q.get('s')); }
+  if (q.get('v')) { V.view = q.get('v'); }
+  if (q.get('page')) { V.setupPage = q.get('page'); const l = TREE_LEAVES.find(x => x[0] === V.setupPage); if (l) { treeScrollTo(l[1]); } }
+  if (q.get('hw')) { V.hwTab = q.get('hw'); }
+  if (q.get('oc')) { V.ocSub = q.get('oc'); }
+  if (q.get('ant')) { V.antSub = q.get('ant'); }
+  if (q.get('fly')) { V.flyout = q.get('fly'); }
+  if (q.get('sub')) { V.menuSub = q.get('sub'); }
+  if (q.get('pas')) { V.paScroll = q.get('pas'); }
+  if (q.get('pop') !== null) { V.popup = { sl: 'A', band: +q.get('pop'), x: 180, y: 160 }; }
+  if (q.get('a')) { const b = q.get('a'); moveSlice('A', /^\d$/.test(b) ? +b : b); }
+  const z = q.get('z');
+  ZOOM = z ? z.split(',').map(Number) : null;
+  render();
+  if (z) {
+    document.querySelector('.chrome').style.display = 'none';
+    document.querySelector('.wrap').style.padding = '0';
+  }
+}
+window.addEventListener('hashchange', applyHash);
+applyHash();
+</script>
+</body>
+</html>

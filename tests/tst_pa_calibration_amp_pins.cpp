@@ -128,11 +128,11 @@ struct Rig {
             p->setPortBasesForTest(p2Radio.outboundPortBase(), p2Radio.inputRolePortBase());
             // The stand-in sends one receive packet and then only listens.
             p->setSilenceTimeoutsForTest(10000, 600000);
-            p->setOcMatrix(&oc);
+
             conn = std::move(p);
         } else {
             auto p = std::make_unique<P1RadioConnection>();
-            p->setOcMatrix(&oc);
+
             conn = std::move(p);
         }
         conn->init();

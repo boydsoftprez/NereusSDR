@@ -28,6 +28,9 @@
 // (main() below); ctest runs the six as entries side by side.
 //
 // Modification history (NereusSDR):
+//   2026-12-24 - The Block TX frame is kept on setup-antenna-control too, as
+//                 on the tab's other scenes. J.J. Boyd (KG4VCF), AI-assisted
+//                 via Claude Code.
 //   2026-10-09 - Written for the colour round on Settings pages and
 //                 dialogs. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
@@ -226,6 +229,10 @@ const Listed kKeptByDecision[] = {
     { "look-dialog-setup-hardware-config--antenna-alex*", "QLabel", "#1f161a",
       "kept (settled 2026-10-10): the Block TX safety note over that tint "
       "(AntennaAlexAntennaControlTab.cpp:322)" },
+    { "look-dialog-setup-antenna-control", "QFrame", "#140f12",
+      "kept (settled 2026-10-10): the same Block TX safety frame, on this tab's own scene" },
+    { "look-dialog-setup-antenna-control", "QLabel", "#1f161a",
+      "kept (settled 2026-10-10): the same Block TX safety note, on this tab's own scene" },
     { "look-dialog-lit-psa-on", "QLabel", "#ffaa70",
       "kept (settled 2026-10-10): the TX filter overlay label is the user's colour setting "
       "(StyleConstants:388)" },

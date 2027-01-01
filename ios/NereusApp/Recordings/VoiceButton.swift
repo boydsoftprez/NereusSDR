@@ -8,6 +8,8 @@
 // 2026-11-17: Screen walk for PR 808, the Voice keyer panel scrolls when it
 //   is taller than the screen (a phone sideways). J.J. Boyd (KG4VCF), AI-
 //   assisted via Claude Code.
+// 2026-12-23: Transverters (VHF0-VHF13): VOICE and its messages dim on a
+//   receive-only transverter. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import NereusLink
 import NereusModels
@@ -34,7 +36,8 @@ struct VoiceButtonGate<Content: View>: View {
 /// red with the message's number and a red ring filling round it; between
 /// repeats it shows the seconds left. A tap then stops it, as PTT does.
 /// While another station holds transmit it dims, and the panel offers
-/// Take transmit. With no Core, or one too old, it dims and the panel says why.
+/// Take transmit. On a receive-only transverter it dims and a tap says so,
+/// as PTT does. With no Core, or one too old, it dims and the panel says why.
 struct VoiceButton: View {
     let model: VoiceKeyerModel
     let open: () -> Void
@@ -108,7 +111,8 @@ struct VoiceButton: View {
         .opacity(dim ? 0.45 : 1)
         .accessibilityLabel(progress == nil ? "Voice keyer" : "Stop voice keyer")
         .accessibilityValue(progress.map { model.airText($0).title } ?? (model.sendReason ?? ""))
-        .accessibilityHint(progress == nil ? "Opens your eight messages" : "Stops the message")
+        .accessibilityHint(progress != nil ? "Stops the message"
+                           : model.receiveOnlyReason == nil ? "Opens your eight messages" : "")
         .accessibilityIdentifier("voiceKeyer.voice")
     }
 }
@@ -182,7 +186,7 @@ struct VoiceKeyerPanel: View {
                 }
             }
             .opacity(enabled ? 1 : WorkspacePalette.disabledOpacity)
-            if enabled, let held = model.held {
+            if enabled, let held = model.blocked {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(held.reason)
                         .font(.system(size: 13))
@@ -244,7 +248,7 @@ struct VoiceKeyerPanel: View {
     private func tile(_ n: Int, progress: VoiceKeyerModel.Progress?, enabled: Bool) -> some View {
         let slot = model.slot(n)
         let sending = progress?.n == n
-        let dim = enabled && !slot.empty && model.held != nil && !sending
+        let dim = enabled && !slot.empty && model.blocked != nil && !sending
         let time: String = {
             if sending, let progress {
                 return progress.waiting ? "again \(progress.waitSeconds) s"
@@ -304,7 +308,7 @@ struct VoiceKeyerPanel: View {
         .disabled(!enabled)
         .accessibilityLabel(slot.empty ? "M\(n), empty" : "M\(n), " + model.label(n))
         .accessibilityHint(sending ? "Stops it" : slot.empty ? "Opens the voice keyer page to record it"
-                           : model.held?.reason ?? "Sends it on the air")
+                           : model.blocked?.reason ?? "Sends it on the air")
         .accessibilityIdentifier("voiceKeyer.tile\(n)")
     }
 }

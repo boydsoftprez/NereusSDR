@@ -13,6 +13,8 @@
 //   (R-CW-50). J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-10-28: CW v2 lease, heartbeat and retirement integration.
 //   J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+// 2026-12-23: Transverters (VHF0-VHF13): the app declares transverters 1.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-11-16: the app declares recordings 1 (recording plan Task 15).
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-12-25: the app declares anfTuning 1, apfShape 1,
@@ -326,6 +328,13 @@
 /// The Core then sends `stationHamdvVersion` 1 and `spotSources`' five
 /// `hamdv` properties, and takes the `hamdv.*` verbs from this app; a Core
 /// that sends none leaves the page grayed with the update note.
+/// `transverters` 1: the app knows the Core's transverters, whose bands are
+/// 28 to 41 (`VHF0` to `VHF13`): its band picker lists them by name, a
+/// slice's flag says which it is on and why it does not hear its jack, and
+/// the per-band lists it reads have 29 entries. The Core then sends
+/// `transvertersVersion`, the `transverters` object and each slice's
+/// `transverterSlot` and `receiveConflictJson`; one whose build has no
+/// transverters sends none of it and the app is as it was.
 ///
 /// The PA readings need no declaration: the Core sends its telemetry to
 /// every peer at `stationTelemetryVersion` 4 or later.
@@ -349,5 +358,5 @@ public enum LinkFeatures {
                                             "bandStack": 1, "recordings": 1,
                                             "anfTuning": 1, "apfShape": 1, "wattMeterCorrection": 1,
                                             "powerLimits": 1, "pulsedTune": 1, "outputPins": 1, "paGainCalibration": 1, "rxPlugins": 1, "logbook": 2,
-                                            "hamdv": 1]
+                                            "hamdv": 1, "transverters": 1]
 }

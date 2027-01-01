@@ -9,6 +9,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): setCenterOnBand, for a pan that
+//                 shows a transverter. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): resetBandToDefaults, for a
+//                 removed one. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-10-12 - Pure unset-band baseline for the Setup band preview.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
@@ -83,6 +89,7 @@
 #include <QObject>
 
 #include <limits>
+#include <optional>
 
 namespace NereusSDR {
 
@@ -135,6 +142,9 @@ public:
     // (e.g. XVTR mode, or band button click that shouldn't auto-switch
     // on every subsequent VFO tweak).
     void setCenterFrequency(double freq);
+    // The same for a pan showing a transverter, whose band the frequency
+    // alone does not say. Without one the band is the frequency's.
+    void setCenterOnBand(double freq, std::optional<Band> transverterBand);
 
     double bandwidth() const { return m_bandwidth; }
     void setBandwidth(double bw);
@@ -198,6 +208,11 @@ public:
     // touching only the grid range for a band must never write this key.
     int  dss3DFloorDepthForBand(Band b) const;
     void setDss3DFloorDepthForBand(Band b, int depth);
+
+    // Forgets what is stored for band `b` (its range, noise floor and 3D
+    // floor), in the settings and in every pan. Nothing for a band that
+    // shows another's range (2 m).
+    static void resetBandToDefaults(Band b);
 
     // Grid step (single global value, matches Thetis). Persisted under
     // the "DisplayGridStep" key.

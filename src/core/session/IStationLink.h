@@ -62,6 +62,8 @@
 //   2026-11-17: requestTxProfileImport. Brian Sutton (W4KZO), AI-assisted
 //               via xAI Grok.
 //   2026-11-05: Band stack plan Task 6: sliceControlledHere.
+//   2026-12-22: Transverters (VHF0-VHF13): transvertersAvailable and
+//               sendTransverterCommand. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-11-05: Band stack plan Task 4: bandStackAvailable and sendBandStackCommand.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-30: Bound retained-history validation and correlate its one-shot answers.
@@ -294,6 +296,7 @@
 
 #include <QString>
 #include <QJsonArray>
+#include <QJsonObject>
 #include <QVariantMap>
 #include <QtGlobal>
 
@@ -367,6 +370,15 @@ public:
     virtual CommandOutcome sendBandStackCommand(const QString& /*verb*/,
                                                 const QJsonObject& /*arguments*/)
     { return { false, QStringLiteral("This Core does not have band stacks. Updating the Core may help.") }; }
+    /// Transverters (transvertersVersion 1): the Core shares its transverters
+    /// with this window. `verb` is one of the transverter.* verbs and
+    /// `arguments` holds its arguments by name; an object goes as the JSON
+    /// text the verb takes. The defaults refuse, for links that did not
+    /// negotiate it.
+    virtual bool transvertersAvailable() const { return false; }
+    virtual CommandOutcome sendTransverterCommand(const QString& /*verb*/,
+                                                  const QJsonObject& /*arguments*/)
+    { return { false, QStringLiteral("This Core cannot share its transverters with this app. Updating the Core may help.") }; }
     /// Band stack plan Task 6: this window controls the slice. A link that does
     /// not share slices has no other device to leave it to.
     virtual bool sliceControlledHere(int /*sliceId*/) const { return true; }

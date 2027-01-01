@@ -1,4 +1,11 @@
 // no-port-check: test fixture asserting BandPlanGuard predicates against Thetis source rules
+//
+// Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): transmit inside a transverter's
+//                range only. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - 2 m itself, and all else above 61.44 MHz, is refused with
+//                extended transmit too. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
 #include <QtTest>
 #include <limits>
 #include "core/safety/BandPlanGuard.h"
@@ -63,6 +70,9 @@ private slots:
     void countryRanges_data();
     void countryRanges();
     void unsupportedRegion_failsClosed();
+    void transverterRangeIsTheLimit_data();
+    void transverterRangeIsTheLimit();
+    void aTransverterKeepsTheOtherChecks();
     void twoMetersIsNeverTransmittedOn();
 };
 
@@ -310,12 +320,90 @@ void TestBandPlanGuard::unsupportedRegion_failsClosed()
                                  DSPMode::USB, false));
 }
 
+namespace {
+const QString k144H = QStringLiteral("144H");
+const std::pair<double, double> k144HRange{144.0, 146.0};
+const QString kOutside144H = QStringLiteral("Outside 144H's range");
+}
+
+// Thetis allows any frequency on a transverter (console.cs:6780-6781, 6818
+// [v2.10.3.15]); NereusSDR holds the slice to the transverter's range.
+void TestBandPlanGuard::transverterRangeIsTheLimit_data()
+{
+    QTest::addColumn<qint64>("hz");
+    QTest::addColumn<int>("mode");
+    QTest::addColumn<int>("low");
+    QTest::addColumn<int>("high");
+    QTest::addColumn<bool>("tune");
+    QTest::addColumn<bool>("allowed");
+    const int cw = int(DSPMode::CWU);
+    const int usb = int(DSPMode::USB);
+    const int lsb = int(DSPMode::LSB);
+    QTest::newRow("145.999") << qint64(145'999'000) << cw << 100 << 2900 << false << true;
+    QTest::newRow("146.001") << qint64(146'001'000) << cw << 100 << 2900 << false << false;
+    QTest::newRow("both ends are inside: top") << qint64(146'000'000) << cw << 0 << 0 << false << true;
+    QTest::newRow("both ends are inside: bottom") << qint64(144'000'000) << cw << 0 << 0 << false << true;
+    QTest::newRow("1 Hz above") << qint64(146'000'001) << cw << 0 << 0 << false << false;
+    QTest::newRow("1 Hz below") << qint64(143'999'999) << cw << 0 << 0 << false << false;
+    QTest::newRow("145.999 LSB") << qint64(145'999'000) << lsb << -2900 << -100 << false << true;
+    QTest::newRow("146.001 LSB, carrier outside") << qint64(146'001'000) << lsb << -900 << -100 << false << false;
+    QTest::newRow("145.999 USB, filter past the top") << qint64(145'999'000) << usb << 100 << 2900 << false << false;
+    QTest::newRow("145.999 USB, tune") << qint64(145'999'000) << usb << 100 << 2900 << true << true;
+    QTest::newRow("146.001 tune") << qint64(146'001'000) << usb << 100 << 2900 << true << false;
+    QTest::newRow("the IF is not the range") << qint64(28'500'000) << usb << 100 << 2900 << false << false;
+}
+
+void TestBandPlanGuard::transverterRangeIsTheLimit()
+{
+    QFETCH(qint64, hz);
+    QFETCH(int, mode);
+    QFETCH(int, low);
+    QFETCH(int, high);
+    QFETCH(bool, tune);
+    QFETCH(bool, allowed);
+    BandPlanGuard guard;
+    // Extended transmit and the region change neither answer.
+    for (const bool extended : {false, true}) {
+        for (const Region region : {Region::UnitedStates, Region::Europe, Region::Japan}) {
+            const auto r = guard.checkMoxAllowed(region, hz, DSPMode(mode), Band::VHF0, Band::VHF0,
+                                                 false, extended, low, high, tune, k144HRange, k144H);
+            QCOMPARE(r.ok, allowed);
+            QCOMPARE(r.reason, allowed ? QString() : kOutside144H);
+        }
+    }
+}
+
+void TestBandPlanGuard::aTransverterKeepsTheOtherChecks()
+{
+    BandPlanGuard guard;
+    const auto check = [&](DSPMode mode, Band rxBand, bool preventDifferentBand) {
+        return guard.checkMoxAllowed(Region::UnitedStates, 144'200'000, mode, rxBand, Band::VHF0,
+                                     preventDifferentBand, true, 100, 2900, false, k144HRange, k144H);
+    };
+    QVERIFY(check(DSPMode::CWL, Band::VHF0, true).ok);
+    QVERIFY(check(DSPMode::USB, Band::VHF0, true).ok);
+    QCOMPARE(check(DSPMode::FM, Band::VHF0, false).reason,
+             QStringLiteral("FM transmit is not available on this Core"));
+    QVERIFY(!check(DSPMode::SPEC, Band::VHF0, false).ok);
+    QVERIFY(check(DSPMode::USB, Band::Band20m, false).ok);
+    QVERIFY(check(DSPMode::USB, Band::Band20m, true)
+                .reason.startsWith(QStringLiteral("Transmit would be on 144H while another slice you "
+                                                  "have open is on 20 m,")));
+    QVERIFY(check(DSPMode::USB, Band::VHF2, true)
+                .reason.contains(QStringLiteral("is on another transverter,")));
+    // From an ordinary band, with the listening slice on a transverter.
+    QVERIFY(guard.checkMoxAllowed(Region::UnitedStates, 14'200'000, DSPMode::USB, Band::VHF0,
+                                  Band::Band20m, true, false, 100, 2900)
+                .reason.contains(QStringLiteral("on 20 m while another slice you have open is on a "
+                                                "transverter,")));
+}
+
 // Extended transmit opens everything outside the bands up to 61.44 MHz. XIT
 // carries a slice on 2 m past either end of it.
 void TestBandPlanGuard::twoMetersIsNeverTransmittedOn()
 {
     BandPlanGuard guard;
-    const QString words = QStringLiteral("This radio does not transmit above 61.44 MHz.");
+    const QString words = QStringLiteral("Above 61.44 MHz this radio transmits only through a transverter.");
     for (const bool extended : {false, true}) {
         for (const bool tune : {false, true}) {
             for (const DSPMode mode : {DSPMode::USB, DSPMode::CWU}) {

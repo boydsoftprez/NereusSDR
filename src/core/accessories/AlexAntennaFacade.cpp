@@ -34,6 +34,9 @@
 //   2026-10-22 - RX-only values 0..5, Thetis's checkbox sum (XVTR with
 //                RX1 or RX2). J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): the lists hold their bands
+//                after 2 m, and a shorter list still reads. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 #include "core/accessories/AlexAntennaFacade.h"
@@ -188,11 +191,13 @@ QString AlexAntennaFacade::encode(const BandList& list)
 
 bool AlexAntennaFacade::decode(const QString& text, int lo, int hi, BandList* out, bool* clamped)
 {
-    // 15 entries, one per per-band state slot (160m .. XVTR, then 2 m), or
-    // the 14 without 2 m from a peer built before it (BandLinkFit.h): 2 m
-    // then keeps the value `out` holds.
+    // One entry per per-band state slot (160m .. XVTR, 2 m, VHF0 .. VHF13).
+    // A peer built before the transverters sends the 15 up to 2 m, one built
+    // before 2 m the first 14 (BandLinkFit.h): the bands it leaves out keep
+    // the values `out` holds.
     const QStringList parts = text.split(QLatin1Char(','));
-    if (parts.size() != kBandCount && parts.size() != kBandCount - 1) {
+    if (parts.size() != kBandCount && parts.size() != kFirstTransverterStateSlot
+        && parts.size() != kFirstTransverterStateSlot - 1) {
         return false;
     }
     BandList parsed = *out;

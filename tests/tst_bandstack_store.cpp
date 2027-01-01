@@ -11,6 +11,8 @@
 // Modification history (NereusSDR):
 //   2026-11-05 - New test for NereusSDR by J.J. Boyd (KG4VCF), with
 //                 AI-assisted implementation via Anthropic Claude Code.
+//   2026-12-23 - Transverters (VHF0-VHF13): their lists.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -1029,6 +1031,26 @@ private slots:
                                      .toObject();
         QCOMPARE(band.value(QStringLiteral("returnMode")).toString(), QStringLiteral("current"));
         QCOMPARE(band.value(QStringLiteral("specificId")).toString(), QString());
+    }
+
+    void transverter_seedsLeaveItsListAlone_andForgetBandEmptiesIt()
+    {
+        BandStackStore store;
+        store.loadSeeds({seed(QStringLiteral("x"), Band::VHF0, 144200000),
+                         seed(QStringLiteral("y"), Band::VHF1, 432100000)});
+        QVERIFY(store.edit(QStringLiteral("x"), std::nullopt, true));
+        store.setPlace(kA, Band::VHF0, QStringLiteral("x"));
+        QVERIFY(store.setReturn(Band::VHF0, BandStackReturnMode::Specific, QStringLiteral("x")));
+
+        store.replaceWithSeeds({seed(QStringLiteral("s"), Band::Band40m, 7100000)});
+        QCOMPARE(idsOn(store, Band::VHF0), QStringList{QStringLiteral("x")});
+
+        store.forgetBand(Band::VHF0);
+        QVERIFY(idsOn(store, Band::VHF0).isEmpty());
+        QCOMPARE(store.place(kA, Band::VHF0), QString());
+        QVERIFY(!QJsonDocument(store.toJson()).toJson().contains("\"specific\""));
+        QCOMPARE(idsOn(store, Band::VHF1), QStringList{QStringLiteral("y")});
+        QCOMPARE(idsOn(store, Band::Band40m), QStringList{QStringLiteral("s")});
     }
 };
 

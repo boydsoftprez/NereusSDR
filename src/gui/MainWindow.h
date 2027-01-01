@@ -21,6 +21,15 @@
 //   2026-12-25 - The DSP > NR menu lists the four NNR models. Idea by Joe
 //                Torrey (WD5Y). J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
+//   2026-12-23 - Transverters (VHF0-VHF13): band stack, band
+//                zoom and meters on a transverter. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): the transverters in the Band menu,
+//                the pans' band flyouts and the flags. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): a pan showing a transverter keeps
+//                its display settings on that transverter's band. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-17 - Reflect the RADE noise bypass in the DSP menu.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-13 - Follow the detailed TX trace once per spectrum frame.
@@ -1457,6 +1466,12 @@ private slots:
     void openAntennaSetup();
     // Setup > Hardware Config > OC Outputs (a right-click on AMP).
     void openOcOutputsSetup();
+    // Radio > Transverters: Setup > Hardware Config on its Transverters tab.
+    void openTransverterSetup();
+    void openHardwareConfigOn(const std::function<void(class HardwarePage&)>& showTab);
+    // The transverters as they are set up now, in the Band menu's submenu and
+    // every pan's band flyout, and the names the Display pills show.
+    void refreshTransverterSurfaces();
     // R-R3-21: the Diversity dialog, shared by Tools > Diversity, DSP >
     // Diversity and the VFO flag's right-click Diversity entry.
     void openDiversityDialog();
@@ -1758,6 +1773,17 @@ private:
     /// take the Core's geometry); the pan then takes every stream it is
     /// subscribed to, as it always did.
     int streamShownOnPan(const QString& panId) const;
+    /// The slice whose receiver the pan shows: its active slice, whoever
+    /// controls it, else the pan's own.
+    const SliceModel* sliceShownOnPan(const QString& panId) const;
+    /// The band of the transverter that slice is on, or none.
+    std::optional<Band> transverterBandOnPan(const QString& panId) const;
+    /// Every pan's band again, where a transverter is or was shown.
+    void refreshPanTransverterBands();
+    /// The range of the transverter a pan shows, for band zoom. Returns
+    /// whether it changed.
+    bool refreshPanTransverterRange(const QString& panId);
+    void noteTransverterOnPan(const QString& panId, const SliceModel* slice);
     bool panShowsStream(const QString& panId, int streamIndex) const;
     /// The id of the pan a spectrum widget belongs to (empty for none).
     QString panIdOfSpectrum(const SpectrumWidget* sw) const;
@@ -2291,6 +2317,7 @@ private:
     DisplayPillFftState displayPillFftState(const QString& panId) const;
     void refreshDisplayPillStationGates();
     void refreshDisplayPillBandGrid(const QString& panId);
+    QMenu* m_transverterMenu{nullptr};
     std::unique_ptr<class LocalTxDisplaySource> m_localTxDisplaySource;
     std::unique_ptr<class RemoteTxDisplaySource> m_remoteTxDisplaySource;
 
@@ -2932,6 +2959,9 @@ private:
     QHash<QString, QPointer<class SpectrumOverlayPanel>> m_overlayPanels;
     // Each B preset lends its tuning limit to one controlled slice at a time.
     QHash<QString, QPointer<SliceModel>> m_bandViewTargets;
+    // The transverter each pan's slice was last tuned on, which its frequency
+    // cannot say: leaving one for 2 m is a change of band at one frequency.
+    QHash<QString, Band> m_panLastTransverter;
 
 
 

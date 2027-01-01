@@ -1,5 +1,8 @@
 // NereusSDR for iOS: what the closed Setup panels read: the notch list, the settings check's answer, the antenna rows, a PA reading
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-12-23: Transverters (VHF0-VHF13): a notch on a transverter's
+//   frequency, and the 29-entry antenna lists. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import CoreFoundation
 import Foundation
@@ -134,8 +137,10 @@ public enum SetupSpecializedWire {
     }
 
     /// The whole list and its revision at once; one bad row refuses all of it.
-    static func notches(json: MirrorValue?, revision: MirrorValue?, table: SetupDescription.Table)
-        -> Result<SetupNotchList, NotchFailure> {
+    /// `centre` is the range a notch's frequency may have, when it is not its
+    /// column's.
+    static func notches(json: MirrorValue?, revision: MirrorValue?, table: SetupDescription.Table,
+                        centre: SetupDescription.Range? = nil) -> Result<SetupNotchList, NotchFailure> {
         guard case .text(let text)? = json, case .int(let revisionNumber)? = revision,
               revisionNumber >= 0, revisionNumber <= Int64(UInt32.max),
               let data = text.data(using: .utf8),
@@ -145,7 +150,7 @@ public enum SetupSpecializedWire {
         guard array.count <= table.maxRows else {
             return .failure(.tooLong)
         }
-        let centre = table.columns.first { $0.field == "centreHz" }?.range
+        let centre = centre ?? table.columns.first { $0.field == "centreHz" }?.range
         let width = table.columns.first { $0.field == "widthHz" }?.range
         guard let centre, let width else {
             return .failure(.unreadable)
@@ -259,8 +264,9 @@ public enum SetupSpecializedWire {
         return (one ? 1 : 0) + (two ? 2 : 0) + (xvtr ? 3 : 0)
     }
 
-    /// One of the Core's per-band antenna lists (14 entries, 15 with 2 m):
-    /// exactly `bands` whole numbers, comma-separated, each in `range`.
+    /// One of the Core's per-band antenna lists (14 entries, 15 with 2 m, 29
+    /// with the transverters, which come last): exactly `bands` whole
+    /// numbers, comma-separated, each in `range`.
     static func antennaList(_ value: MirrorValue?, bands: Int, range: ClosedRange<Int>) -> [Int]? {
         guard case .text(let text)? = value else {
             return nil

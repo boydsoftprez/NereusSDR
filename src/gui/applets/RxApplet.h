@@ -11,6 +11,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): showReceiveInput and
+//                applyReceiveInputHold. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): the antenna buttons show the
+//                slice's own antennas (comment only). J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-11-05 - Corrections for review findings. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
@@ -389,9 +395,14 @@ private:
     void updateFilterButtons();
     void applyFilterPreset(int low, int high);
 
-    // Phase 3P-F Task 4: read AlexController per-band assignments and push
-    // them into SliceModel so the antenna buttons reflect the active band.
-    void populateAntennaButtons(NereusSDR::Band band);
+    // Phase 3P-F Task 4: show the slice's own antennas on the buttons.
+    // RadioModel puts a band's Antenna Control row into the slice; this
+    // writes nothing back.
+    void populateAntennaButtons();
+    // The RX button and its copies: the slice's receive input, and on a
+    // transverter, whose input Setup chooses, off with that reason.
+    void showReceiveInput();
+    void applyReceiveInputHold(QPushButton* button);
     // R-R3-46: preamp items and S-ATT range for the Core's board (remote).
     void rebuildPreampAndAttRangeForBoard(NereusSDR::HPSDRHW board, bool alexFilters,
                                           int minDb);
@@ -493,6 +504,9 @@ private:
     // state and tooltip; while held for listening they are kept for the
     // restore instead.
     void setAttControlState(QWidget* control, bool enabled, const QString& tip);
+    // As setAttControlState, with an accessible description.
+    void setRowControlState(QWidget* control, bool enabled, const QString& tip,
+                            const QString& description);
     void showSliceMenu(int sliceId, QWidget* anchor, const QPoint& pos);
 
     VfoWidget::SliceAccess             m_sliceAccess;

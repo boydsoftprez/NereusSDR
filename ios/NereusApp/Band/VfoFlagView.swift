@@ -15,6 +15,8 @@
 // 2026-11-17: PR 808 part 2, PAST and its time in the top line while the
 // pan shows the past (DsrFlagPastChip), the flag's height unchanged.
 // J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23: Transverters (VHF0-VHF13): the transverter's tag beside RXL's, and the
+//   amber "Not receiving" line at the foot. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import NereusBand
 import NereusMirror
@@ -25,8 +27,8 @@ import SwiftUI
 /// (the board's redrawn flag, `#flagbtn-review`, approved 2026-09-30):
 /// the desktop flag's rows at one geometry for every text size. Top to
 /// bottom: the 44-point header (antennas, the passband's width, TX and the
-/// slice's letter), the 18-point RXL line while RXL is on in a mode it
-/// levels, the 44-point owner row on a slice this phone only
+/// slice's letter), the 18-point line that holds the transverter's tag and
+/// RXL's while the slice has either (`rxl`), the 44-point owner row on a slice this phone only
 /// listens to, the 40-point frequency across the flag, a 4-point gap, the
 /// 24-point level row, the RADE row in RADE (16 points and a 2-point gap)
 /// and the four 44-point tabs across the flag's whole width. Only the
@@ -165,6 +167,8 @@ struct VfoFlagView: View {
     var level: (@MainActor (BandSlicesModel.Entry, BandSlicesModel.Reading) -> Double?)?
     /// Which reading `level` is, for the bar's tag.
     var meterSource: FlagMeterChoice = .peak
+    /// The band's height, for a flag that would not fit it; nil for any.
+    var room: CGFloat?
     var openPad: (() -> Void)?
     /// The radio's own PTT is on the air on this slice (spec section 5.9
     /// item 3): the flag says ON AIR in its TX button and its frequency
@@ -260,13 +264,27 @@ struct VfoFlagView: View {
     /// only listens to. One geometry at
     /// every text size, so large type does not change it.
     static func expectedHeight(for entry: BandSlicesModel.Entry, large: Bool = false,
-                               roundtable: Bool = false) -> CGFloat {
+                               roundtable: Bool = false, room: CGFloat? = nil) -> CGFloat {
+        let replaces = notReceivingReplacesMeter(entry, large: large, roundtable: roundtable, room: room)
         let height = FlagMetrics(large: large).height(rade: entry.rade != nil, listening: entry.listening,
-                                                      rxl: entry.rxlOn)
+                                                      rxl: entry.hasHeaderLine)
             + (roundtable ? RoundtableFlagLine.height : 0)
+            + (entry.notReceiving.map { FlagNotReceivingLine.expectedHeight($0, large: large, compact: replaces) } ?? 0)
+            - (replaces ? FlagMetrics.levelTop + FlagMetrics.levelHeight : 0)
         // An older Core's RADE reason, or the Core's reason for no RADE
         // decoder, takes a second line, measured once drawn.
         return entry.rade?.wraps == true ? height + olderRadeExtra : height
+    }
+
+    /// The "Not receiving" line stands where the level bar does when the
+    /// band is too short for both (`room`, a phone on its side), so that it
+    /// is never below the band's foot.
+    static func notReceivingReplacesMeter(_ entry: BandSlicesModel.Entry, large: Bool, roundtable: Bool,
+                                          room: CGFloat?) -> Bool {
+        guard entry.notReceiving != nil, let room else {
+            return false
+        }
+        return expectedHeight(for: entry, large: large, roundtable: roundtable) > room
     }
 
     /// Where PAST sits in the top line: centred over the filter width and
@@ -287,16 +305,23 @@ struct VfoFlagView: View {
 
     var body: some View {
         let metrics = metrics
-        let height = Self.expectedHeight(for: entry, large: metrics.large, roundtable: roundtable != nil)
+        let height = Self.expectedHeight(for: entry, large: metrics.large, roundtable: roundtable != nil, room: room)
+        let noMeter = Self.notReceivingReplacesMeter(entry, large: metrics.large, roundtable: roundtable != nil, room: room)
         VStack(alignment: .leading, spacing: 0) {
             header(metrics)
-            if entry.rxlOn {
+            if entry.hasHeaderLine {
                 // The RXL line (JJ, 2026-11-15): the desktop's tag at the
                 // end of its "You control" line, on a line of its own. Only
                 // the tag watches the live reading.
                 HStack(spacing: 0) {
+                    if let transverter = entry.transverter {
+                        FlagTransverterTag(transverter: transverter, letter: letter, points: 10 * metrics.scale,
+                                           saysReceiveOnly: !entry.rxlOn)
+                    }
                     Spacer(minLength: 0)
-                    if let rxlReadings {
+                    if !entry.rxlOn {
+                        EmptyView()
+                    } else if let rxlReadings {
                         RxlLiftLine(sliceId: entry.id, readings: rxlReadings, points: 10 * metrics.scale)
                     } else {
                         RxlLiftTag(liftDb: 0, points: 10 * metrics.scale)
@@ -308,10 +333,15 @@ struct VfoFlagView: View {
                 ownerRow(metrics)
             }
             frequencyRow(metrics)
-            FlagReadingBar(readings: readings, entry: entry, level: level, meter: meter, readout: readout,
-                           source: level == nil ? .peak : meterSource)
-                .frame(height: FlagMetrics.levelHeight)
-                .padding(.top, FlagMetrics.levelTop)
+            if noMeter {
+                FlagNotReceivingLine(text: entry.notReceiving ?? "", letter: letter, points: 10 * metrics.scale,
+                                     compact: true)
+            } else {
+                FlagReadingBar(readings: readings, entry: entry, level: level, meter: meter, readout: readout,
+                               source: level == nil ? .peak : meterSource)
+                    .frame(height: FlagMetrics.levelHeight)
+                    .padding(.top, FlagMetrics.levelTop)
+            }
             if let rade = entry.rade {
                 if rade.wraps {
                     // The older Core's reason, or the Core's reason for no
@@ -326,6 +356,9 @@ struct VfoFlagView: View {
                 }
             }
             tabs(metrics)
+            if let notReceiving = entry.notReceiving, !noMeter {
+                FlagNotReceivingLine(text: notReceiving, letter: letter, points: 10 * metrics.scale)
+            }
             if let roundtable {
                 RoundtableFlagLineView(line: roundtable, letter: letter, open: openRoundtable,
                                        hint: roundtableInColumn ? RoundtableFlagLineView.columnHint
@@ -336,7 +369,7 @@ struct VfoFlagView: View {
         .padding(.top, FlagMetrics.top)
         .padding(.bottom, FlagMetrics.bottom)
         .padding(.horizontal, FlagMetrics.inset)
-        .modifier(FlagFrame(grows: entry.rade?.wraps == true, height: height))
+        .modifier(FlagFrame(grows: entry.rade?.wraps == true || entry.notReceiving != nil, height: height))
         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }, action: { heightChanged?($0) })
         .background(BandColours.flagBackground, in: RoundedRectangle(cornerRadius: 4)) // kept-radius: flag
         .overlay {
@@ -449,7 +482,7 @@ struct VfoFlagView: View {
         } label: {
             HStack(spacing: 5) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(entry.rxAntenna).foregroundStyle(BandColours.rxAntenna)
+                    Text(rxAntenna).foregroundStyle(BandColours.rxAntenna)
                         .frame(height: 17)
                     Text(entry.txAntenna).foregroundStyle(BandColours.txAntenna)
                         .frame(height: 17)
@@ -486,8 +519,11 @@ struct VfoFlagView: View {
         .accessibilityIdentifier("flagAntennas\(letter)")
     }
 
+    /// The receive antenna: on a transverter with a jack of its own, that jack.
+    private var rxAntenna: String { entry.transverter?.jack ?? entry.rxAntenna }
+
     private var antennaWords: String {
-        let words = "RX \(entry.rxAntenna), TX \(entry.txAntenna)"
+        let words = "RX \(rxAntenna), TX \(entry.txAntenna)"
         return bypassOn ? words + ", BYPS on" : words
     }
 
@@ -740,6 +776,72 @@ struct VfoFlagView: View {
 
     private func divider(_ height: CGFloat) -> some View {
         Rectangle().fill(Self.dividerColour).frame(width: 1, height: height).allowsHitTesting(false)
+    }
+}
+
+/// The name of the transverter the slice is on, in the desktop flag's amber
+/// tag: filled, or outlined with a dashed line where it is receive only,
+/// which the words after it say where there is room.
+struct FlagTransverterTag: View {
+    let transverter: BandSlicesModel.Entry.Transverter
+    let letter: String
+    var points: CGFloat = 10
+    var saysReceiveOnly = true
+
+    static let receiveOnlyText = "Receive only"
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Text(transverter.name)
+                .font(.system(size: points, weight: .bold))
+                .foregroundStyle(WorkspacePalette.amberText)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1)
+                .frame(minWidth: 36)
+                .background(transverter.receiveOnly ? Color.clear : WorkspacePalette.badgeWarnBg,
+                            in: RoundedRectangle(cornerRadius: 3)) // kept-radius: flag
+                .overlay(RoundedRectangle(cornerRadius: 3) // kept-radius: flag
+                    .strokeBorder(WorkspacePalette.amberBorder,
+                                  style: StrokeStyle(lineWidth: 1, dash: transverter.receiveOnly ? [3, 2] : [])))
+            if transverter.receiveOnly, saysReceiveOnly {
+                Text(Self.receiveOnlyText)
+                    .font(.system(size: points))
+                    .foregroundStyle(ChromeColours.textDim)
+            }
+        }
+        .lineLimit(1)
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Transverter \(transverter.name)" + (transverter.receiveOnly ? ", receive only" : ""))
+        .accessibilityIdentifier("flagTransverter\(letter)")
+    }
+}
+
+/// The amber line, at the flag's foot or in the level bar's place, while the slice does not hear its jack.
+struct FlagNotReceivingLine: View {
+    let text: String
+    let letter: String
+    var points: CGFloat = 10
+
+    /// In the level bar's place, with no room to spare.
+    var compact = false
+
+    static func padding(compact: Bool) -> CGFloat { compact ? 1 : 4 }
+
+    /// Its height before it is drawn and measured: about 34 letters a line at 10 points.
+    static func expectedHeight(_ text: String, large: Bool, compact: Bool = false) -> CGFloat {
+        let lines = (Double(text.count) / (large ? 27 : 34)).rounded(.up)
+        return 2 * padding(compact: compact) + CGFloat(lines) * (large ? 15 : 12)
+    }
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: points))
+            .foregroundStyle(WorkspacePalette.amberText)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, Self.padding(compact: compact))
+            .accessibilityIdentifier("flagNotReceiving\(letter)")
     }
 }
 

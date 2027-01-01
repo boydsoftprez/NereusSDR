@@ -40,6 +40,9 @@
 //                                    as it was, and the Core's change still
 //                                    reaches the window.
 //                                    AI-assisted via Anthropic Claude Code.
+//   2026-12-22  J.J. Boyd / KG4VCF  Transverters (VHF0-VHF13): the per-band
+//                                    maps have 29 bands. AI-assisted via
+//                                    Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -564,16 +567,18 @@ void TstRemoteTransmitSetupPages::version5SettingsReachTheCore()
     QVERIFY(!r.accepted);
     QCOMPARE(r.reason, QStringLiteral("The Core sets this itself; it cannot be changed from here."));
     QCOMPARE(coreTx.tunePowerByBandJson(), coreTuneMap);
-    // A write with all 15 bands is refused the same way.
+    // A write with 2 m, from a window built before the transverters, is
+    // refused the same way.
     QString with2m = bandMap(50, {{QStringLiteral("40m"), 33}, {QStringLiteral("XVTR"), 7}});
     with2m.insert(with2m.size() - 1, QStringLiteral(",\"2m\":44"));
     r = s.writeTransmit("powerByBandJson", MirrorWireKind::Utf8, with2m);
     QVERIFY(!r.accepted);
     QCOMPARE(coreTx.powerByBandJson(), corePowerMap);
     QCOMPARE(coreTx.powerForBand(Band::Band17m), core17);
-    // The Core's whole map has all 15 bands (R-IOS-26).
+    // The Core's whole map has every band with its own power (R-IOS-26).
     const QJsonObject map = QJsonDocument::fromJson(coreTx.powerByBandJson().toUtf8()).object();
-    QCOMPARE(map.size(), 15);
+    QCOMPARE(map.size(), 29);
+    QCOMPARE(map.value(QStringLiteral("VHF3")).toInt(), coreTx.powerForBand(Band::VHF3));
     QCOMPARE(map.value(QStringLiteral("2m")).toInt(), coreTx.powerForBand(Band::Band2m));
     // A Core-side band change reaches the window.
     coreTx.setPowerForBand(Band::Band30m, 27);

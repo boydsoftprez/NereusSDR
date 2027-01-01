@@ -366,7 +366,8 @@ built and change shape here.
   - `state` is `transmitting` while the device is on the air, `away` in its grace period, and
     `listening` otherwise; `holdsTransmit` is true for the holder, keyed or not.
   - `listeningOn` lists the device's slices, each `{letter, frequencyHz, mode, band}`;
-    `transmittingOn` is its transmit slice, in the same shape, while it transmits.
+    `transmittingOn` is its transmit slice, in the same shape, while it transmits. A slice
+    on a transverter also has `bandName`, the transverter's name.
   - `lastActivitySeconds` keeps Task 41's meaning (the plan, lines 3745-3747): it counts from
     the device's last command, property write or settings write, and heartbeats do not count
     (the link has no other keepalive; its heartbeat is WebSocket ping and pong, line 81). A
@@ -741,7 +742,8 @@ the other device's short name in place of "the iPad"). It stays, too, when a tra
 ends. The new band's transmit antenna still applies at key-down, since every MOX change
 re-routes the Alex antennas (`RadioModel.cpp:16293-16298`). Once the other device's slices
 leave that ADC, the next band crossing switches as today; the Core does not switch on its
-own when they leave.
+own when they leave, except for a transmit slice that is waiting for another antenna (JJ,
+2026-12-22: the transmit slice wins except over another device that is listening).
 
 ### 5.8 Pans on the Core
 
@@ -1946,7 +1948,8 @@ restart, not durations a screen counts.
       counts on between sends. `lastActivitySeconds` is re-measured at most once a minute
       per device, so a device that keeps tuning does not resend the list to every other;
       `session.held` carries it exact.
-    - `listeningOn`: `[{sliceId, letter, band, mode}]`, every slice the device owns, an away
+    - `listeningOn`: `[{sliceId, letter, band, mode}]`, plus `bandName` (the transverter's
+      name) for a slice on a transverter, every slice the device owns, an away
       device's included. A slice's live frequency is on its `marker:<id>`, so tuning does not
       change the list; `session.held`, sent once, carries `frequencyHz` too.
       `transmittingOn` is its transmit slice in the same shape while it transmits, else

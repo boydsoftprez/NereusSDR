@@ -203,11 +203,15 @@
 //                                    Claude Code.
 // =================================================================
 
+// 2026-12-22: Transverters (VHF0-VHF13): the two Transverters tabs, in
+// place of XVTR and OC VHF.
+// J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 #include <QtTest/QtTest>
 
 #include "TestFunctionGroups.h"
 
 #include "OperatorWording.h"
+#include "gui/setup/hardware/OcOutputsTab.h"
 #include "gui/RemoteAudioStatus.h"
 
 #include <QAction>
@@ -3233,7 +3237,7 @@ private slots:
     // R3 unfinished controls fix wave (R-R3-49, R-R3-21): the groups and
     // rows hidden inside Setup pages the Core owns (DSP > CW, AM/SAM and
     // FM; Hardware Config's OC Outputs extras, antenna conflict policy,
-    // XVTR and VHF tabs, HL2 bus 0 and Bandwidth Monitor) are hidden in a
+    // Transverters tabs, HL2 bus 0 and Bandwidth Monitor) are hidden in a
     // connected remote window, where those pages are built for real rather
     // than as placeholders. Marking every feature built shows each of them,
     // so the check cannot pass on a page that lacks them.
@@ -3307,12 +3311,15 @@ private slots:
             {"FM", "FM transmit group", named("fmTxGroup")},
             {"Hardware Config", "antenna conflict policy", named("antennaConflictPolicyGroup")},
             {"Hardware Config", "OC hot switching", named("ocAllowHotSwitching")},
-            {"Hardware Config", "OC VHF tab", tab("VHF")},
+            {"Hardware Config", "OC external PA", named("ocExternalPaGroup")},
+            {"Hardware Config", "Transverters tab", tab("Transverters")},
+            {"Hardware Config", "OC Transverters tab",
+             [tab](QWidget* page) {
+                 auto* const oc = page->findChild<OcOutputsTab*>();
+                 return oc != nullptr && tab("Transverters")(oc);
+             }},
         };
-        if (!hl2) {
-            // The XVTR tab is not offered for the Hermes Lite 2 at all.
-            checks << Check{"Hardware Config", "XVTR tab", tab("XVTR")};
-        } else {
+        if (hl2) {
             checks << Check{"Hardware Config", "HL2 I2C bus 0", named("hl2I2cBus0")}
                    << Check{"Hardware Config", "Bandwidth Monitor tab", tab("Bandwidth Monitor")};
         }

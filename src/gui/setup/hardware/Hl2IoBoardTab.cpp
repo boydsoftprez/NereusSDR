@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-28 - Transverters (VHF0-VHF13): the band outputs name the
+//                transverter. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//                Code.
 //   2026-04-17 — Phase 3I placeholder (GPIO combos only).
 //   2026-04-20 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                (KG4VCF), with AI-assisted transformation via Anthropic
@@ -233,6 +236,7 @@ mw0lge@grange-lane.co.uk
 #include "core/accessories/N2adrPreset.h"
 #include "models/Band.h"
 #include "models/RadioModel.h"
+#include "models/TransverterTable.h"
 
 #include <QCheckBox>
 #include <QDateTime>
@@ -424,6 +428,9 @@ Hl2IoBoardTab::Hl2IoBoardTab(RadioModel* model, QWidget* parent)
     connect(m_model, &RadioModel::bandOutputsChanged,
             this, &Hl2IoBoardTab::refreshOcIndicator);
     connect(m_model, &RadioModel::connectionStateChanged,
+            this, &Hl2IoBoardTab::refreshOcIndicator);
+    // The band is named as the operator named the transverter.
+    connect(&m_model->transverterTable(), &TransverterTable::slotChanged,
             this, &Hl2IoBoardTab::refreshOcIndicator);
     refreshOcIndicator();
     connect(m_bwMonitor, &HermesLiteBandwidthMonitor::throttledChanged,
@@ -887,7 +894,7 @@ void Hl2IoBoardTab::updateOcIndicator(quint8 ocByte, int bandIdx, bool mox)
     // bandIdx is a Band number (2 m is 27, R-IOS-26).
     if (m_ocBandLabel) {
         const QString name = (bandIdx >= 0 && bandIdx < int(Band::Count))
-                             ? bandLabel(static_cast<Band>(bandIdx))
+                             ? m_model->transverterTable().bandName(static_cast<Band>(bandIdx))
                              : QString::number(bandIdx);
         m_ocBandLabel->setText(QStringLiteral("band=%1").arg(name));
     }

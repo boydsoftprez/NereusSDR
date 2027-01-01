@@ -24,6 +24,8 @@
 //   2026-09-25 - iPhone app plan Task 37 (R-IOS-13): the keepalive for the
 //                Core's transmit watchdog. J.J. Boyd (KG4VCF), AI-assisted
 //                via Anthropic Claude Code.
+//   2026-12-22: coreStopped says why the Core ended this window's key.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-09-26: Transmit group fix wave: M7 coreStopped. J.J. Boyd
 //               (KG4VCF), with AI-assisted implementation via Anthropic
 //               Claude Code.
@@ -1025,6 +1027,7 @@ void RemoteTransmitClient::setCoreTransmitting(bool on)
         } else if (key->sawTransmitting) {
             // The Core ended the key on its own (a safety stop, a take):
             // the next press is a new command.
+            m_coreEndedEpoch = key->epoch;
             *key = Key{};
             ended = true;
         }
@@ -1036,7 +1039,8 @@ void RemoteTransmitClient::setCoreTransmitting(bool on)
     refreshKeepalive();
 }
 
-void RemoteTransmitClient::coreStopped(quint32 stopSerial, bool coreKeyed, quint32 stopEpoch)
+void RemoteTransmitClient::coreStopped(quint32 stopSerial, bool coreKeyed, quint32 stopEpoch,
+                                       const QString& reason)
 {
     if (stopSerial == m_coreStopSerial) {
         return;
@@ -1071,6 +1075,11 @@ void RemoteTransmitClient::coreStopped(quint32 stopSerial, bool coreKeyed, quint
         qCInfo(lcRemoteTransmit) << "The Core stopped this window's key";
         publish();
         refreshKeepalive();
+    }
+    // The same key may have been ended just before by `transmitting`.
+    const bool wasThisKey = stopEpoch != 0 && stopEpoch == std::exchange(m_coreEndedEpoch, 0);
+    if (!reason.isEmpty() && (ended || wasThisKey)) {
+        emit refused(reason, QString(), QString());
     }
 }
 

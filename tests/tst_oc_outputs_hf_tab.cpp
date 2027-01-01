@@ -1,4 +1,6 @@
 // no-port-check: smoke test for OC Outputs HF sub-sub-tab UI construction + matrix wiring
+// 2026-12-22: Transverters (VHF0-VHF13): no XVTR row.
+// J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 #include <QtTest/QtTest>
 #include <QApplication>
 #include <QCheckBox>
@@ -36,6 +38,23 @@ private slots:
         OcMatrix matrix;
         OcOutputsHfTab tab(&model, &matrix);
         QVERIFY(!tab.isVisible());
+    }
+
+    // The transverters replace XVTR; none of them has a row here.
+    void no_xvtr_row()
+    {
+        RadioModel model;
+        OcMatrix matrix;
+        OcOutputsHfTab tab(&model, &matrix);
+        QStringList rows;
+        for (const QLabel* label : tab.findChildren<QLabel*>()) { rows << label->text(); }
+        QCOMPARE(rows.count(QStringLiteral("WWV")), 2);  // the RX and the TX grid
+        QVERIFY(!rows.contains(QStringLiteral("XVTR")));
+        QVERIFY(!rows.contains(QStringLiteral("VHF0")));
+        // Its pins still load and clear without a row to show them in.
+        matrix.setPin(Band::XVTR, 1, false, true);
+        matrix.setPin(Band::VHF3, 1, false, true);
+        QVERIFY(!tab.rxPinCheckedForTest(13, 1));
     }
 
     // Matrix state driven in from OcMatrix::setPin() is reflected by the
@@ -104,7 +123,7 @@ private slots:
 
         // Matrix default: all pins → MoxTuneTwoTone
         for (int pin = 0; pin < 7; ++pin) {
-            QCOMPARE(static_cast<int>(matrix.pinAction(pin)),
+            QCOMPARE(static_cast<int>(matrix.pinAction(OcGroup::Hf, pin)),
                      static_cast<int>(OcMatrix::TXPinAction::MoxTuneTwoTone));
         }
     }
@@ -123,9 +142,9 @@ private slots:
         OcOutputsHfTab tab(&model, &matrix);
         changed = false;  // reset after initial load
 
-        matrix.setPinAction(0, OcMatrix::TXPinAction::Mox);
+        matrix.setPinAction(OcGroup::Hf, 0, OcMatrix::TXPinAction::Mox);
         QVERIFY(changed);
-        QCOMPARE(static_cast<int>(matrix.pinAction(0)),
+        QCOMPARE(static_cast<int>(matrix.pinAction(OcGroup::Hf, 0)),
                  static_cast<int>(OcMatrix::TXPinAction::Mox));
     }
 

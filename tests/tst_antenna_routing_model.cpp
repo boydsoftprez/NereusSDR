@@ -11,6 +11,14 @@
 //   2026-12-27: the transmit antenna a new slice, a receive message, a loaded
 //               table and an Antenna Control edit give. J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code.
+//   2026-12-22: a keyed transmit slice tuned onto the band the station is
+//               already on moves to that band's transmit antenna. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22: the return to receive routes the transmit slice's receive
+//               antenna, not the last slice to change band. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22: a receive antenna pick changes only its own slice. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 #include <QtTest/QtTest>
 #include <QSignalSpy>
 #include "models/RadioModel.h"
@@ -345,9 +353,9 @@ private slots:
     // ── Issue #257 regression coverage ────────────────────────────────────────
 
     // Issue #257 (Bug 2a): picking ANT* after an EXT* / BYPS / XVTR pick must
-    // also clear rxOnlyAnt so the RX-bypass mux releases and the main TX/RX
-    // input is restored. Without the fix, m_rxOnlyAnt stays non-zero and the
-    // wire keeps engaging the bypass mux even though the UI shows "ANT1".
+    // release the RX-bypass mux on the wire and restore the main TX/RX input.
+    // 2026-12-22: the pick is the slice's own, so the band's Antenna Control
+    // row stays as it was through both.
     //
     // Mirrors the user-reported flow on w3ub's ANAN-7000DLE Mk II.
     void issue257_picking_ANT_releases_rxOnly_mux() {
@@ -362,15 +370,21 @@ private slots:
         model.injectConnectionForTest(mock);
         model.wireSliceSignalsForTest();
 
-        // Stage 1: user picks "EXT1" → rxOnlyAnt should land at 2.
+        // Stage 1: user picks "EXT1" → the relay takes input 2.
         // (BYPS=1, EXT1=2, XVTR=3 in the SkuUiProfile for ANAN-7000D.)
         slice->setRxAntenna(QStringLiteral("EXT1"));
-        QCOMPARE(model.alexController().rxOnlyAnt(model.lastBand()), 2);
+        QCOMPARE(slice->rxJack(), RxJack::RxOnly2);
+        QVERIFY(!mock->calls.isEmpty());
+        QCOMPARE(mock->calls.last().rxOnlyAnt, 2);
+        QCOMPARE(mock->calls.last().rxOut, true);
+        QCOMPARE(model.alexController().rxOnlyAnt(model.lastBand()), 0);
 
-        // Stage 2: user picks "ANT1" → handler must clear rxOnlyAnt to 0.
-        // This is the regression check: pre-fix, setRxOnlyAnt(0) was never
-        // called and the mux stayed engaged.
+        // Stage 2: user picks "ANT1" → the mux releases.
         slice->setRxAntenna(QStringLiteral("ANT1"));
+        QCOMPARE(slice->rxJack(), RxJack::Ant1);
+        QCOMPARE(mock->calls.last().rxOnlyAnt, 0);
+        QCOMPARE(mock->calls.last().trxAnt, 1);
+        QCOMPARE(mock->calls.last().rxOut, false);
         QCOMPARE(model.alexController().rxOnlyAnt(model.lastBand()), 0);
         QCOMPARE(model.alexController().rxAnt(model.lastBand()),     1);
 
@@ -568,10 +582,51 @@ private slots:
         delete mock;
     }
 
+    // The same when another slice has already taken the station to that band,
+    // so the transmit slice's tune is no crossing of the station's band.
+    void keyedTuneOfTheTxSliceOntoTheStationsBandMovesTheTxRouting() {
+        RadioModel model;
+        model.setCapsForTest(/*hasAlex=*/true);
+        model.addSlice(QStringLiteral("pan-0"));
+        model.addSlice(QStringLiteral("pan-1"));
+        SliceModel* const tx = model.sliceById(0);
+        SliceModel* const other = model.sliceById(1);
+        QVERIFY(tx && other);
+        QCOMPARE(model.txBoundSlice(), tx);
+        auto mock = std::make_unique<MockConnection>();
+        model.injectConnectionForTest(mock.get());
+        const auto unplug = qScopeGuard([&model] { model.injectConnectionForTest(nullptr); });
+        AlexController& alex = model.alexControllerMutable();
+        alex.setTxAnt(Band::Band20m, 1);
+        alex.setTxAnt(Band::Band40m, 2);
+        model.enableBandTrackingForTest();
+        tx->setFrequency(14074000.0);
+        other->setFrequency(7074000.0);
+        QCOMPARE(model.lastBand(), Band::Band40m);
+
+        model.onMoxHardwareFlipped(true);
+        QCOMPARE(mock->calls.last().txAnt, 1);
+        mock->calls.clear();
+
+        tx->setFrequency(7100000.0);
+        QVERIFY(!mock->calls.isEmpty());
+        for (const AntennaRouting& r : std::as_const(mock->calls)) {
+            QVERIFY2(r.tx, "a receive routing went out while keyed");
+        }
+        QCOMPARE(mock->calls.last().txAnt, 2);
+        QCOMPARE(mock->calls.last().trxAnt, 2);
+        QCOMPARE(alex.txAnt(Band::Band40m), 2);
+
+        // An edit of that band's row while keyed now reaches the radio.
+        alex.setTxAnt(Band::Band40m, 3);
+        QVERIFY(mock->calls.last().tx);
+        QCOMPARE(mock->calls.last().txAnt, 3);
+    }
+
     // A receive slice crossing a band edge while another slice transmits
-    // sends no receive routing mid-transmission; its routing goes out when
-    // the radio returns to receive (the NereusSDR slice rule the antenna
-    // change handler already follows while keyed).
+    // sends no receive routing mid-transmission, and does not take the
+    // receive antenna from the transmit slice when the radio returns to
+    // receive.
     void keyedBandCrossingOfAReceiveSliceSendsNoReceiveRouting() {
         RadioModel model;
         model.setCapsForTest(/*hasAlex=*/true);
@@ -596,15 +651,15 @@ private slots:
             QVERIFY2(r.tx, "a receive routing went out while keyed");
         }
 
-        // Unkey: the receive band's routing, the band the receive slice
-        // crossed to (40 m, ANT3), not the transmit slice's 20 m. Thetis
-        // HdwMOXChanged routes the transmit band at key-down and rx1_band
-        // on return to receive (console.cs:29161-29169 [v2.10.3.15]).
+        // Unkey: the transmit slice's receive antenna (20 m, ANT1). The
+        // receive slice waits for ANT3 (40 m), and says so.
         mock->calls.clear();
         model.onMoxHardwareFlipped(false);
         QVERIFY(!mock->calls.isEmpty());
         QVERIFY(!mock->calls.last().tx);
-        QCOMPARE(mock->calls.last().trxAnt, 3);
+        QCOMPARE(mock->calls.last().trxAnt, 1);
+        QVERIFY(rx->receiveConflict().blocked);
+        QCOMPARE(rx->receiveConflict().wanted, RxJack::Ant3);
 
         model.injectConnectionForTest(nullptr);
         delete mock;
@@ -829,47 +884,6 @@ private slots:
 
         model.injectConnectionForTest(nullptr);
         delete mock;
-    }
-
-    // The same when another slice has already taken the station to that band,
-    // so the transmit slice's tune is no crossing of the station's band.
-    void keyedTuneOfTheTxSliceOntoTheStationsBandMovesTheTxRouting() {
-        RadioModel model;
-        model.setCapsForTest(/*hasAlex=*/true);
-        model.addSlice(QStringLiteral("pan-0"));
-        model.addSlice(QStringLiteral("pan-1"));
-        SliceModel* const tx = model.sliceById(0);
-        SliceModel* const other = model.sliceById(1);
-        QVERIFY(tx && other);
-        QCOMPARE(model.txBoundSlice(), tx);
-        MockConnection mock;
-        model.injectConnectionForTest(&mock);
-        const auto unplug = qScopeGuard([&model] { model.injectConnectionForTest(nullptr); });
-        AlexController& alex = model.alexControllerMutable();
-        alex.setTxAnt(Band::Band20m, 1);
-        alex.setTxAnt(Band::Band40m, 2);
-        model.enableBandTrackingForTest();
-        tx->setFrequency(14074000.0);
-        other->setFrequency(7074000.0);
-        QCOMPARE(model.lastBand(), Band::Band40m);
-
-        model.onMoxHardwareFlipped(true);
-        QCOMPARE(mock.calls.last().txAnt, 1);
-        mock.calls.clear();
-
-        tx->setFrequency(7100000.0);
-        QVERIFY(!mock.calls.isEmpty());
-        for (const AntennaRouting& r : std::as_const(mock.calls)) {
-            QVERIFY2(r.tx, "a receive routing went out while keyed");
-        }
-        QCOMPARE(mock.calls.last().txAnt, 2);
-        QCOMPARE(mock.calls.last().trxAnt, 2);
-        QCOMPARE(alex.txAnt(Band::Band40m), 2);
-
-        // An edit of that band's row while keyed now reaches the radio.
-        alex.setTxAnt(Band::Band40m, 3);
-        QVERIFY(mock.calls.last().tx);
-        QCOMPARE(mock.calls.last().txAnt, 3);
     }
 
     // One receiver for two slices: a tune to a band it cannot reach is put
@@ -1124,8 +1138,8 @@ private slots:
         left->setFrequency(14160000.0);
         QVERIFY(model.txSliceArbiter()->requestHandoff(transmits ? 1 : 0));
         closed->setFrequency(7200000.0);
-        QCOMPARE(connection.calls.last().trxAnt, 2);
-        QCOMPARE(connection.calls.last().rxOnlyAnt, rxOnly);
+        QCOMPARE(connection.calls.last().trxAnt, transmits ? 2 : 1);
+        QCOMPARE(connection.calls.last().rxOnlyAnt, transmits ? rxOnly : rxOnlyLeft);
         const QString shown = left->rxAntenna();
 
         model.removeSlice(1);
@@ -1158,7 +1172,7 @@ private slots:
         s.alex().setRxAnt(Band::Band80m, 3);
         s.alex().setRxAnt(Band::Band40m, 2);
         s.slice(2)->setFrequency(7100000.0);
-        QCOMPARE(s.last().trxAnt, 2);
+        QCOMPARE(s.last().trxAnt, 3);
         const int txAnt = s.last().txAnt;
         s.model.removeSlice(2);
         QCOMPARE(s.last().trxAnt, 3);
@@ -1166,15 +1180,16 @@ private slots:
         QCOMPARE(s.slice(0)->rxAntenna(), QStringLiteral("ANT3"));
     }
 
-    // Two slices on one band have one antenna. The flag that stays says which.
+    // A listening slice's pick leaves the first receiver alone.
     void theSliceLeftOnTheSameBandShowsTheAntennaInUse()
     {
         ThreeSlices s;
         s.model.setActiveSlice(1);
         s.slice(1)->setRxAntenna(QStringLiteral("ANT2"));
+        QCOMPARE(s.slice(1)->rxAntenna(), QStringLiteral("ANT2"));
         s.model.removeSlice(1);
-        QCOMPARE(s.last().trxAnt, 2);
-        QCOMPARE(s.slice(0)->rxAntenna(), QStringLiteral("ANT2"));
+        QCOMPARE(s.last().trxAnt, 1);
+        QCOMPARE(s.slice(0)->rxAntenna(), QStringLiteral("ANT1"));
     }
 
     // Another slice is on the air: the receive routing waits for the unkey.
@@ -1238,7 +1253,7 @@ private:
     };
 
 private slots:
-    void aCloseLeavesTheAntennaAnotherSliceIsOn_data()
+    void aCloseKeepsTheTransmitSlicesReceiveInput_data()
     {
         QTest::addColumn<QByteArray>("listener"); // Whose slice 1 is.
         QTest::addColumn<int>("rxOnly");
@@ -1249,7 +1264,7 @@ private slots:
         QTest::newRow("while keyed") << QByteArray("device-a") << 0 << true;
         QTest::newRow("another device's slice, while keyed") << QByteArray("device-b") << 0 << true;
     }
-    void aCloseLeavesTheAntennaAnotherSliceIsOn()
+    void aCloseKeepsTheTransmitSlicesReceiveInput()
     {
         QFETCH(QByteArray, listener);
         QFETCH(int, rxOnly);
@@ -1266,13 +1281,13 @@ private slots:
         s.connection.calls.clear();
 
         s.model.removeSlice(2);
-        QVERIFY(s.receivedOnlyOn(2, rxOnly));
+        QVERIFY(s.receivedOnlyOn(1));
         for (const AntennaRouting& r : std::as_const(s.connection.calls)) { QCOMPARE(r.tx, keyed); }
         QCOMPARE(s.slice(1)->rxAntenna(), shown);
         QCOMPARE(s.slice(0)->rxAntenna(), QStringLiteral("ANT1"));
         QCOMPARE(s.model.lastBand(), Band::Band20m);
 
-        // The transmit antenna is slice 0's, and the unkey goes back to 20 m's.
+        // The transmit antenna is slice 0's, and the unkey goes back to 40 m's.
         if (!keyed) {
             s.model.onMoxHardwareFlipped(true);
             QVERIFY(s.last().tx);
@@ -1282,8 +1297,8 @@ private slots:
         }
         s.model.onMoxHardwareFlipped(false);
         QVERIFY(!s.last().tx);
-        QCOMPARE(s.last().trxAnt, 2);
-        QCOMPARE(s.last().rxOnlyAnt, rxOnly);
+        QCOMPARE(s.last().trxAnt, 1);
+        QCOMPARE(s.last().rxOnlyAnt, 0);
         QCOMPARE(s.last().txAnt, 3);
 
         // The last slice on 20 m closes: the first receiver's antenna.
@@ -1295,24 +1310,26 @@ private slots:
         QCOMPARE(s.alex().rxAnt(Band::Band20m), 2);
     }
 
-    // The closed slice chose the antenna; the one left on the band names it.
-    void theSliceLeftOnTheBandNamesTheAntennaTheClosedOneChose()
+    // Closing a non-owner takes its own jack choice with it.
+    void theSliceLeftOnTheBandKeepsItsOwnJack()
     {
         TwoOnTwenty s;
         s.slice(2)->setRxAntenna(QStringLiteral("ANT3"));
-        QCOMPARE(s.last().trxAnt, 3);
+        QCOMPARE(s.last().trxAnt, 1);
+        QCOMPARE(s.slice(2)->rxAntenna(), QStringLiteral("ANT3"));
         s.connection.calls.clear();
         s.model.removeSlice(2);
-        QVERIFY(s.receivedOnlyOn(3));
-        QCOMPARE(s.slice(1)->rxAntenna(), QStringLiteral("ANT3"));
+        QVERIFY(s.receivedOnlyOn(1));
+        QCOMPARE(s.slice(1)->rxAntenna(), QStringLiteral("ANT2"));
         QCOMPARE(s.slice(0)->rxAntenna(), QStringLiteral("ANT1"));
     }
 
     // Slice 2 tuned to 15 m and 20 m's antenna was kept for another device's
-    // slice 1. Slice 2 closes: 20 m's antenna is in use, no longer kept.
+    // slice 1. Slice 2 closes: the other device still listens on 20 m.
     void theSliceThatTunedAwayFromAKeptAntennaCloses()
     {
         TwoOnTwenty s;
+        QVERIFY(s.model.txSliceArbiter()->requestHandoff(2));
         s.own(1, "device-b");
         s.slice(2)->setFrequency(21200000.0);
         QCOMPARE(s.model.keptReceiveAntennaBandForTest(), std::optional<Band>(Band::Band20m));
@@ -1321,7 +1338,7 @@ private slots:
         QVERIFY(s.receivedOnlyOn(2));
         QCOMPARE(s.slice(1)->rxAntenna(), QStringLiteral("ANT2"));
         QCOMPARE(s.model.lastBand(), Band::Band20m);
-        QVERIFY(!s.model.keptReceiveAntennaBandForTest().has_value());
+        QVERIFY(s.model.keptReceiveAntennaBandForTest().has_value());
         s.model.onMoxHardwareFlipped(true);
         QCOMPARE(s.last().txAnt, 3);
         s.model.onMoxHardwareFlipped(false);
@@ -1350,24 +1367,29 @@ private slots:
         QVERIFY(!s.model.keptReceiveAntennaBandForTest().has_value());
     }
 
-    // The slice the antenna was kept for closes, and none is left on its
-    // band: the first receiver's antenna.
+    // Closing the last listener does not itself switch the held antenna.
     void theSliceAnAntennaWasKeptForCloses()
     {
         TwoOnTwenty s;
+        s.slice(0)->setFrequency(14150000.0);
         s.own(1, "device-b");
+        s.slice(0)->setFrequency(7100000.0);
         s.slice(2)->setFrequency(21200000.0);
         QVERIFY(s.model.keptReceiveAntennaBandForTest().has_value());
         s.model.removeSlice(1);
-        QCOMPARE(s.last().trxAnt, 1);
+        QCOMPARE(s.last().trxAnt, 2);
         QCOMPARE(s.last().txAnt, 3);
-        QCOMPARE(s.model.lastBand(), Band::Band40m);
+        QCOMPARE(s.model.lastBand(), Band::Band15m);
+        QVERIFY(s.model.keptReceiveAntennaBandForTest().has_value());
+        s.slice(0)->setFrequency(14150000.0);
+        s.slice(0)->setFrequency(7100000.0);
+        QCOMPARE(s.last().trxAnt, 1);
         QVERIFY(!s.model.keptReceiveAntennaBandForTest().has_value());
     }
 
     // Slice 1 on 20 m and slice 2 on 15 m, both ANT2, 15 m tuned last. Slice 2
-    // closes: slice 1 still listens on ANT2.
-    void aCloseLeavesTheAntennaASliceOnAnotherBandIsOn_data()
+    // closes: slice 1 still requests ANT2 while slice 0 owns the input.
+    void aCloseOnAnotherBandKeepsTheFirstReceiver_data()
     {
         QTest::addColumn<QByteArray>("listener"); // Whose slice 1 is.
         QTest::addColumn<bool>("keyed");
@@ -1375,7 +1397,7 @@ private slots:
         QTest::newRow("another device's slice") << QByteArray("device-b") << false;
         QTest::newRow("while keyed") << QByteArray("device-a") << true;
     }
-    void aCloseLeavesTheAntennaASliceOnAnotherBandIsOn()
+    void aCloseOnAnotherBandKeepsTheFirstReceiver()
     {
         QFETCH(QByteArray, listener);
         QFETCH(bool, keyed);
@@ -1384,14 +1406,14 @@ private slots:
         s.slice(2)->setFrequency(21200000.0);
         s.own(1, listener.constData());
         QCOMPARE(s.model.lastBand(), Band::Band15m);
-        QCOMPARE(s.last().trxAnt, 2);
+        QCOMPARE(s.last().trxAnt, 1);
         if (keyed) { s.model.onMoxHardwareFlipped(true); }
         s.connection.calls.clear();
 
         s.model.removeSlice(2);
-        QVERIFY(s.receivedOnlyOn(2));
+        QVERIFY(s.receivedOnlyOn(1));
         for (const AntennaRouting& r : std::as_const(s.connection.calls)) { QCOMPARE(r.tx, keyed); }
-        QCOMPARE(s.model.lastBand(), Band::Band20m);
+        QCOMPARE(s.model.lastBand(), Band::Band40m);
         QCOMPARE(s.slice(0)->rxAntenna(), QStringLiteral("ANT1"));
         QCOMPARE(s.slice(1)->rxAntenna(), QStringLiteral("ANT2"));
 
@@ -1403,16 +1425,17 @@ private slots:
         }
         s.model.onMoxHardwareFlipped(false);
         QVERIFY(!s.last().tx);
-        QCOMPARE(s.last().trxAnt, 2);
+        QCOMPARE(s.last().trxAnt, 1);
         QCOMPARE(s.last().txAnt, 3);
-        // Antenna Control's 20 m row is the one in use now.
+        // Only the first receiver's row moves the relay.
         s.alex().setRxAnt(Band::Band20m, 3);
+        QCOMPARE(s.last().trxAnt, 1);
+        s.alex().setRxAnt(Band::Band40m, 3);
         QCOMPARE(s.last().trxAnt, 3);
     }
 
-    // The same ANT2 with another receive-only input is another antenna: slice
-    // 1 does not hold the relay, slice 3 on a higher receiver does. With
-    // slice 3 closed first, none does.
+    // The same ANT2 with another receive-only input is another antenna: even
+    // two listening slices requesting it cannot displace the owner.
     void anotherReceiveOnlyInputIsAnotherAntenna_data()
     {
         QTest::addColumn<bool>("sameInputLeft");
@@ -1434,19 +1457,19 @@ private slots:
             QVERIFY(s.slice(3)->streamIndex() > s.slice(1)->streamIndex());
         }
         s.slice(2)->setFrequency(21200000.0);
-        QCOMPARE(s.last().rxOnlyAnt, 1);
+        QCOMPARE(s.last().rxOnlyAnt, 0);
         const QString shown = s.slice(2)->rxAntenna();
         s.connection.calls.clear();
         s.model.removeSlice(2);
-        QCOMPARE(s.model.lastBand(), sameInputLeft ? Band::Band17m : Band::Band40m);
+        QCOMPARE(s.model.lastBand(), Band::Band40m);
         if (sameInputLeft) {
-            QVERIFY(s.receivedOnlyOn(2, 1));
+            QVERIFY(s.receivedOnlyOn(1));
             QCOMPARE(s.slice(3)->rxAntenna(), shown);
         }
         s.model.onMoxHardwareFlipped(true);
         s.model.onMoxHardwareFlipped(false);
-        QCOMPARE(s.last().trxAnt, sameInputLeft ? 2 : 1);
-        QCOMPARE(s.last().rxOnlyAnt, sameInputLeft ? 1 : 0);
+        QCOMPARE(s.last().trxAnt, 1);
+        QCOMPARE(s.last().rxOnlyAnt, 0);
         QCOMPARE(s.last().txAnt, 3);
         QCOMPARE(s.slice(0)->rxAntenna(), QStringLiteral("ANT1"));
         QCOMPARE(s.slice(1)->rxAntenna(), QStringLiteral("ANT2"));

@@ -38,6 +38,8 @@
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-12-27: Driving Mode plan Task 6, the Driving page's state, made and kept only with its switch on.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23: Transverters (VHF0-VHF13): the voice keyer hears about a
+//   receive-only transverter. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Combine
 import Foundation
@@ -1414,7 +1416,8 @@ final class AppModel: ObservableObject {
     }
 
     /// The voice keyer as the app wires it: its messages dim while this
-    /// phone may not transmit, with the Core's words and fix, and PTT
+    /// phone may not transmit, with the Core's words and fix, or on a
+    /// receive-only transverter, and PTT
     /// stops this phone's message instead of keying.
     static func wireVoiceKeyer(_ model: VoiceKeyerModel, transmit: TransmitModel) {
         model.heldFeed = transmit.$permitted.combineLatest(transmit.$permission)
@@ -1422,6 +1425,9 @@ final class AppModel: ObservableObject {
                 model?.held = permitted ? nil
                     : (permission ?? TxRefusalInfo(reason: TransmitModel.noRemoteTransmitText))
             }
+        model.receiveOnlyFeed = transmit.$receiveOnlyReason
+            .sink { [weak model] in model?.receiveOnlyReason = $0 }
+        model.showReceiveOnly = { [weak transmit] in transmit?.showReceiveOnly() }
         transmit.voiceMessageStop = { [weak model] in model?.pttTapped() ?? false }
     }
 

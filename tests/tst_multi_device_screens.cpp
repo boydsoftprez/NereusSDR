@@ -20,6 +20,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-28: Transverters (VHF0-VHF13): a transverter's slice goes by its
+//               name. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-09-26: original implementation for NereusSDR by J.J. Boyd
 //               (KG4VCF), iPhone app plan Task 78 (R-IOS-02, R-IOS-07,
 //               R-IOS-30), with AI-assisted implementation via Anthropic
@@ -77,6 +79,7 @@
 #include "core/StepAttenuatorController.h"
 #include "core/StepAttenuatorFacade.h"
 #include "core/TxChannel.h"
+#include "core/UnbuiltFeatureList.h"
 #include "core/WdspEngine.h"
 #include "core/security/ClientDeviceIdentity.h"
 #include "core/session/RemoteDevicesState.h"
@@ -106,6 +109,7 @@
 #include "gui/widgets/SpectrumStatusOverlay.h"
 #include "gui/widgets/StatusBadge.h"
 #include "gui/widgets/VfoWidget.h"
+#include "models/TransverterTable.h"
 
 namespace {
 
@@ -324,6 +328,54 @@ private slots:
         }
         QCOMPARE(self, 1);
         QVERIFY(OperatorWording::isPlain(list.emptyLabel()->text()));
+    }
+
+    // A slice on a transverter goes by the name given to it, in the list and
+    // in the question a full Core asks, and follows a new name.
+    void aTransvertersSliceGoesByItsName()
+    {
+        UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+        const auto reset = qScopeGuard([] { UnbuiltFeatures::resetForTest(); });
+        Core core;
+        core.model->loadTransverterTable(QStringLiteral("AA:BB:CC:DD:EE:01"));
+        TransverterTable& table = core.model->transverterTable();
+        Transverter transverter;
+        transverter.used = true;
+        transverter.enabled = true;
+        transverter.name = QStringLiteral("144L");
+        transverter.beginMhz = 144.0;
+        transverter.endMhz = 146.0;
+        transverter.loMhz = 116.0;
+        QVERIFY(table.setSlot(0, transverter));
+        Window w;
+        QVERIFY(core.server->deviceStore()->add(w.record()));
+        QVERIFY(w.connectTo(core));
+        const QList<int> owned = core.model->sliceOwnership()->ownedBy(w.key->fingerprint());
+        QCOMPARE(owned.size(), 1);
+        SliceModel* const slice = core.model->sliceById(owned.first());
+        QVERIFY(slice);
+        const QString letter = QString(QChar(u'A' + owned.first()));
+
+        RemoteDevicesState* const devices = w.client.remoteDevices();
+        ConnectedDevicesList list;
+        list.setDevices(devices);
+        const auto slicesShown = [&list]() {
+            const QTreeWidgetItem* const row = list.tree()->topLevelItem(0);
+            return row ? row->text(4) : QString();
+        };
+        slice->setFrequency(14100000.0);
+        QTRY_COMPARE(slicesShown(), letter + QStringLiteral(" 20m"));
+        slice->setFrequency(144120000.0);
+        QCOMPARE(slice->transverterSlot(), 0);
+        QTRY_COMPARE(slicesShown(), letter + QStringLiteral(" 144L"));
+
+        RemoteHeldEntry held;
+        held.device = devices->connectedDevices().first();
+        QVERIFY(ReplaceDeviceDialog::entryText(held).contains(letter + QStringLiteral(" 144L")));
+
+        transverter.name = QStringLiteral("2ML");
+        QVERIFY(table.setSlot(0, transverter));
+        QTRY_COMPARE(slicesShown(), letter + QStringLiteral(" 2ML"));
     }
 
     // An older window (no sessionHolder) sees today's wire: no list, no

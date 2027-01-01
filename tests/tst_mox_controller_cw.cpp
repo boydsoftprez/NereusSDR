@@ -23,6 +23,9 @@
 //   2026-10-26: CW transmit early fix wave M3: a paddle touch outside CW
 //               raises nothing. J.J. Boyd (KG4VCF), AI-assisted via Claude
 //               Code.
+//   2026-12-23: Transverters (VHF0-VHF13): the steps of a CW key where the
+//               output pins switch. J.J. Boyd (KG4VCF), AI-assisted via
+//               Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -88,6 +91,36 @@ struct PhaseLog {
     {
         order.clear();
         states.clear();
+    }
+};
+
+using Step = MoxController::CwKeyerStep;
+
+// A transverter whose pins switch for a CW key, with the connection's answers
+// given by hand.
+struct PinRig {
+    MoxController ctrl;
+    bool applies{true};
+    QList<quint64> pins;
+    QList<quint64> keyer;
+
+    PinRig()
+    {
+        ctrl.setCwPinSequence({[this]() { return applies; }, []() { return 0; },
+                               []() { return 20; }});
+        QObject::connect(&ctrl, &MoxController::cwPinsReportWanted,
+                         [this](quint64 token) { pins << token; });
+        QObject::connect(&ctrl, &MoxController::cwKeyerReportWanted,
+                         [this](quint64 token) { keyer << token; });
+        putInCw(ctrl, CwBreakInMode::Off);
+    }
+    bool toOn()
+    {
+        ctrl.onMoxButton(true);
+        ctrl.onCwKeyerStepSent(pins.last());
+        if (!QTest::qWaitFor([this]() { return !keyer.isEmpty(); }, 1000)) { return false; }
+        ctrl.onCwKeyerStepSent(keyer.last());
+        return ctrl.cwKeyerStep() == Step::On;
     }
 };
 
@@ -433,6 +466,96 @@ private slots:
         ctrl.onMoxButton(false);
         QCOMPARE(ctrl.state(), MoxState::TxToRxFlush);
         QTRY_COMPARE_WITH_TIMEOUT(ctrl.state(), MoxState::Rx, 1000);
+    }
+
+    // ── Transverters: the pins, 30 ms, the keyer; and back ───────────────────
+    void pinSteps_waitForThePinsThen30Ms()
+    {
+        PinRig r;
+        r.ctrl.onMoxButton(true);
+        QVERIFY(r.ctrl.isMox());
+        QCOMPARE(r.ctrl.cwKeyerStep(), Step::Pins);
+        QCOMPARE(r.ctrl.state(), MoxState::RxToTxRfDelay);
+        QCOMPARE(r.pins.size(), 1);
+        // The 30 ms do not start before the radio has been sent the pins, and
+        // an answer to some older step does not start them.
+        r.ctrl.onCwKeyerStepSent(r.pins.last() - 1);
+        QTest::qWait(60);
+        QCOMPARE(r.ctrl.cwKeyerStep(), Step::Pins);
+        QVERIFY(!r.ctrl.cwKeyerMayRun());
+
+        QElapsedTimer settling;
+        settling.start();
+        r.ctrl.onCwKeyerStepSent(r.pins.last());
+        QCOMPARE(r.ctrl.cwKeyerStep(), Step::Settling);
+        QVERIFY(!r.ctrl.cwKeyerMayRun());
+        QTRY_COMPARE_WITH_TIMEOUT(r.ctrl.cwKeyerStep(), Step::Enabling, 1000);
+        QVERIFY2(settling.nsecsElapsed() >= 29'000'000,
+                 qPrintable(QString::number(settling.nsecsElapsed())));
+        QCOMPARE(r.ctrl.state(), MoxState::RxToTxRfDelay);
+        r.ctrl.onCwKeyerStepSent(r.keyer.last());
+        QCOMPARE(r.ctrl.cwKeyerStep(), Step::On);
+        QCOMPARE(r.ctrl.state(), MoxState::Tx);
+    }
+
+    void pinSteps_moxStaysUntilTheTailHasRun()
+    {
+        PinRig r;
+        QVERIFY(r.toOn());
+        PhaseLog log(r.ctrl);
+        r.ctrl.onMoxButton(false);
+        QCOMPARE(r.ctrl.cwKeyerStep(), Step::Stopping);
+        QVERIFY(!r.ctrl.cwKeyerMayRun());
+        QVERIFY(!log.order.contains(QStringLiteral("hardwareFlipped(false)")));
+        r.ctrl.onCwKeyerStepSent(r.keyer.last());
+        QCOMPARE(r.ctrl.cwKeyerStep(), Step::Tail);
+        QVERIFY(!log.order.contains(QStringLiteral("hardwareFlipped(false)")));
+        QTRY_VERIFY_WITH_TIMEOUT(log.order.contains(QStringLiteral("hardwareFlipped(false)")),
+                                 1000);
+        QCOMPARE(r.ctrl.cwKeyerStep(), Step::Off);
+        QTRY_COMPARE_WITH_TIMEOUT(r.ctrl.state(), MoxState::Rx, 1000);
+    }
+
+    // Let go before the pins had settled: the keyer never goes on, and what
+    // the walk asked for before the release does not turn it on later.
+    void pinSteps_releasedBeforeTheKeyer()
+    {
+        PinRig r;
+        r.ctrl.onMoxButton(true);
+        r.ctrl.onCwKeyerStepSent(r.pins.last());
+        r.ctrl.onMoxButton(false);
+        QCOMPARE(r.ctrl.cwKeyerStep(), Step::Off);
+        r.ctrl.onCwKeyerStepSent(r.pins.last());
+        QTest::qWait(80);
+        QCOMPARE(r.ctrl.cwKeyerStep(), Step::Off);
+        QVERIFY(r.keyer.isEmpty());
+        QCOMPARE(r.ctrl.state(), MoxState::Rx);
+    }
+
+    // A connection that does not answer the keyer's off holds MOX for no more
+    // than the limit.
+    void pinSteps_noAnswerToTheKeyersOff()
+    {
+        PinRig r;
+        QVERIFY(r.toOn());
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("no answer came")));
+        r.ctrl.onMoxButton(false);
+        QTRY_COMPARE_WITH_TIMEOUT(r.ctrl.state(), MoxState::Rx, 2000);
+        QCOMPARE(r.ctrl.cwKeyerStep(), Step::Off);
+    }
+
+    // Every other band: no step, and the walk as it was.
+    void pinSteps_notWhereThePinsStay()
+    {
+        PinRig r;
+        r.applies = false;
+        r.ctrl.onMoxButton(true);
+        QCOMPARE(r.ctrl.state(), MoxState::Tx);
+        QCOMPARE(r.ctrl.cwKeyerStep(), Step::Off);
+        r.ctrl.onMoxButton(false);
+        QCOMPARE(r.ctrl.state(), MoxState::TxToRxFlush);
+        QVERIFY(r.pins.isEmpty() && r.keyer.isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(r.ctrl.state(), MoxState::Rx, 1000);
     }
 
     // ── Outside CW nothing changes ───────────────────────────────────────────

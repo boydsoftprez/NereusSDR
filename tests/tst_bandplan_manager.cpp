@@ -39,6 +39,7 @@ private slots:
     void setActivePlan_segmentsReflectActivePlan();
     void tuningUsesTheRegionalOuterEdges();
     void bandViewChoosesRateAndFitsOrFollows();
+    void bandViewShowsATransvertersRange();
 
     // Default selection
     void loadPlans_defaultsToArrlUs();
@@ -152,6 +153,33 @@ void TestBandPlanManager::bandViewChoosesRateAndFitsOrFollows()
     QVERIFY(low && high && !low->wholeBand && !high->wholeBand);
     QCOMPARE(low->centerHz - low->spanHz / 2.0, 21'000'000.0);
     QCOMPARE(high->centerHz + high->spanHz / 2.0, 21'450'000.0);
+}
+
+// A transverter's range stands in for the band plan's edges.
+void TestBandPlanManager::bandViewShowsATransvertersRange()
+{
+    BandPlanManager mgr;
+    mgr.loadPlans();
+    const QVector<int> rates{48000, 96000, 192000, 384000, 768000, 1536000};
+    const BandPlanManager::BandRange h144 = std::pair{144.0e6, 146.0e6};
+    QCOMPARE(mgr.bandViewRateHz(145.0e6, rates, h144), 1536000);
+    const auto middle = mgr.bandView(145.0e6, 1536000, h144);
+    QVERIFY(middle && !middle->wholeBand);
+    QCOMPARE(middle->spanHz, 1413120.0);
+    QCOMPARE(middle->centerHz, 145.0e6);
+    const auto low = mgr.bandView(144.05e6, 1536000, h144);
+    const auto high = mgr.bandView(146.0e6, 1536000, h144);
+    QVERIFY(low && high);
+    QCOMPARE(low->centerHz - low->spanHz / 2.0, 144.0e6);
+    QCOMPARE(high->centerHz + high->spanHz / 2.0, 146.0e6);
+    // 1 MHz, off every band plan.
+    const BandPlanManager::BandRange narrow = std::pair{1240.0e6, 1241.0e6};
+    QCOMPARE(mgr.bandViewRateHz(1240.2e6, rates, narrow), 1536000);
+    const auto whole = mgr.bandView(1240.2e6, 1536000, narrow);
+    QVERIFY(whole && whole->wholeBand);
+    QCOMPARE(whole->spanHz, 1.0e6);
+    QCOMPARE(whole->centerHz, 1240.5e6);
+    QVERIFY(!mgr.bandView(147.0e6, 1536000, h144));
 }
 
 void TestBandPlanManager::tuningUsesTheRegionalOuterEdges()

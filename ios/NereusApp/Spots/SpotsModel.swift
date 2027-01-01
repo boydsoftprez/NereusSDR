@@ -1,5 +1,7 @@
 // NereusSDR for iOS: the Core's spots and spot sources as the band and Spot Hub show them, and the verbs that run them
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-12-23: Transverters (VHF0-VHF13): the Spot List on a transverter. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Combine
 import Foundation
@@ -601,17 +603,23 @@ final class SpotsModel: ObservableObject {
             return (band, "This band")
         }
         // The catalogue names an amateur band by its metres alone ("40").
-        return (band, found.label.allSatisfy(\.isNumber) ? found.label + "m" : found.label)
+        return (band, found.name)
     }
 
     /// The Spot List's rows: the Core's spots, newest first, from the
     /// sources whose pills are on, on this band unless All bands is chosen.
     var listed: [Spot] {
         let band = listThisBandOnly ? activeBand?.id : nil
+        // The Core files a spot under the band plan's band, so a
+        // transverter's are those in its range.
+        let transverter = band.flatMap { slices.transverters?.transverter(band: $0) }
         return spots.filter { spot in
             let source = Source.labelled(spot.source)
             guard source.map(listSources.contains) ?? true else {
                 return false
+            }
+            if let transverter {
+                return transverter.covers(hz: spot.frequencyHz)
             }
             if let band {
                 return spot.band == band

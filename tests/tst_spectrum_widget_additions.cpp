@@ -659,7 +659,7 @@ private slots:
         QCOMPARE(w.scaleFreqStepHzForTest(), autoScale);
     }
 
-    // ── Crowded labels are thinned, Auto's never are ────────────────────
+    // ── Crowded labels are thinned ──────────────────────────────────────
     void fixedSpacing_thinsCrowdedLabels()
     {
         SpectrumWidget w;
@@ -685,6 +685,57 @@ private slots:
         renderScale(w);
         const int wide = w.freqScaleLabelsDrawnForTest();
         QVERIFY2(wide == 3 || wide == 4, qPrintable(QString::number(wide)));
+    }
+
+    // 2026-12-24: Auto thins only where its labels do not fit. A 144 MHz
+    // label is wider than a 14 MHz one, so at band zoom the first ran
+    // together. The labelled lines stay the same ones while the pan moves.
+    void autoSpacing_thinsOnlyLabelsThatDoNotFit()
+    {
+        constexpr double kStep = 50'000.0;
+        SpectrumWidget w;
+        w.resize(960, 400);
+        const int stripW = w.freqScaleRectForTest().width();
+        const auto linesIn = [](double centre, double span) {
+            int lines = 0;
+            for (double f = std::ceil((centre - span / 2) / kStep) * kStep; f < centre + span / 2; f += kStep) {
+                ++lines;
+            }
+            return lines;
+        };
+        // Ink within 3 px of where `hz` stands, below the ticks.
+        const auto labelledAt = [stripW](const QImage& img, double centre, double span, double hz) {
+            const int x = int((hz - centre + span / 2) / span * stripW);
+            for (int at = x - 3; at <= x + 3; ++at) {
+                for (int y = kPad + kTickH; y < img.height() - kPad; ++y) {
+                    if (img.pixel(at, y) != kScaleBackground) { return true; }
+                }
+            }
+            return false;
+        };
+
+        // 32 px to a step, as on a 910 px scale showing 1.41 MHz.
+        const double span = stripW * kStep / 32.3;
+        for (const double centre : {145.0e6, 145.05e6, 145.017e6}) {
+            w.setFrequencyRange(centre, span);
+            QCOMPARE(w.scaleFreqStepHzForTest(), kStep);
+            const QImage img = renderScale(w);
+            const int drawn = w.freqScaleLabelsDrawnForTest();
+            QVERIFY2(drawn >= linesIn(centre, span) / 2 && drawn <= linesIn(centre, span) / 2 + 1,
+                     qPrintable(QString::number(drawn)));
+            QVERIFY(labelledAt(img, centre, span, 144.8e6));
+            QVERIFY(!labelledAt(img, centre, span, 144.85e6));
+            QVERIFY(labelledAt(img, centre, span, 144.9e6));
+        }
+
+        // Room for every label: 14 MHz and 144 MHz draw one on every line.
+        for (const double centre : {14.2e6, 145.0e6}) {
+            for (const double roomy : {600'000.0, 900'000.0}) {
+                w.setFrequencyRange(centre, roomy);
+                renderScale(w);
+                QCOMPARE(w.freqScaleLabelsDrawnForTest(), linesIn(centre, roomy));
+            }
+        }
     }
 
     // 2026-10-16: below 520 px the narrow layout drops a label that would

@@ -7,6 +7,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 - Transverters (VHF0-VHF13): setCenterOnBand, for a pan that
+//                 shows a transverter. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): resetBandToDefaults, for a
+//                 removed one. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -29,6 +35,9 @@
 //                 compares the changed slot with the slot the pan shows,
 //                 so a pan on 2 m takes a change to XVTR's keys. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-22 - Transverters (VHF0-VHF13): a grid slot for each
+//                 transverter band. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Claude Code.
 // =================================================================
 
 //=================================================================
@@ -111,7 +120,13 @@ constexpr int kDefaultGridStep    = 10;  // NereusSDR divergence (§10).
 //       Display.SpectrumGridMin = (int)DisplayGridMinXVTR;
 // and console.cs:9474-9476 for DisplayGridMaxXVTR. The rest of the slot
 // (Clarity floor, noise floor estimate, 3D depth) follows the grid.
+// NereusSDR differs for VHF0 to VHF13: Thetis's default case sends them to
+// the XVTR values too, but here each transverter band keeps its own.
 Band gridSlot(Band b) { return b == Band::Band2m ? Band::XVTR : b; }
+
+// The bands with a display grid slot of their own: every band with per-band
+// state but 2 m, which shows XVTR's.
+bool ownsGridSlot(Band b) { return hasPerBandState(b) && gridSlot(b) == b; }
 
 QString gridMaxKey(Band b)      { return QStringLiteral("DisplayGridMax_") + bandKeyName(b); }
 QString gridMinKey(Band b)      { return QStringLiteral("DisplayGridMin_") + bandKeyName(b); }
@@ -152,11 +167,11 @@ PanadapterModel::PanadapterModel(QObject* parent)
     // persisted overrides. This matches Q4 resolution (plan §5.3): existing
     // users will see the grid shift from NereusSDR's -20/-160 to Thetis's
     // -40/-140 on first launch after upgrade.
-    // Per-band display grid: HF amateur + GEN/WWV/XVTR only.  SWL bands
-    // (Phase 3L Band enum extension, indices >= Band::SwlFirst) have no
+    // Per-band display grid: HF amateur + GEN/WWV/XVTR and the
+    // transverters' bands.  SWL bands (Phase 3L Band enum extension) have no
     // panadapter buttons and inherit the GEN grid slot when tuned.
-    for (int i = 0; i < static_cast<int>(Band::SwlFirst); ++i) {
-        const Band b = static_cast<Band>(i);
+    for (const Band b : kPerBandStateBands) {
+        if (!ownsGridSlot(b)) { continue; }
         m_perBandGrid.insert(b, BandGridSettings{ kThetisDefaultDbMax, kThetisDefaultDbMin });
     }
     loadPerBandGridFromSettings();
@@ -185,6 +200,18 @@ void PanadapterModel::setCenterFrequency(double freq)
         if (derived != m_band) {
             setBand(derived);
         }
+    }
+}
+
+void PanadapterModel::setCenterOnBand(double freq, std::optional<Band> transverterBand)
+{
+    if (!qFuzzyCompare(m_centerFrequency, freq)) {
+        m_centerFrequency = freq;
+        emit centerFrequencyChanged(freq);
+    }
+    const Band band = transverterBand.value_or(bandFromFrequency(m_centerFrequency));
+    if (band != m_band) {
+        setBand(band);
     }
 }
 
@@ -304,7 +331,7 @@ void PanadapterModel::storePerBandDb(Band slotBand, int dbMax, int dbMin)
 
 void PanadapterModel::takePerBandDb(Band slotBand, int dbMax, int dbMin)
 {
-    BandGridSettings& slot = m_perBandGrid[slotBand];  // constructor seeded all 14
+    BandGridSettings& slot = m_perBandGrid[slotBand];  // constructor seeded every slot
     slot.dbMax = dbMax;
     slot.dbMin = dbMin;
     if (slotBand != gridSlot(m_band)) {
@@ -391,6 +418,31 @@ void PanadapterModel::setDss3DFloorDepthForBand(Band b, int depth)
     });
 }
 
+void PanadapterModel::resetBandToDefaults(Band b)
+{
+    if (!ownsGridSlot(b)) {
+        return;
+    }
+    AppSettings& s = AppSettings::instance();
+    for (const QString& key : {gridMaxKey(b), gridMinKey(b), clarityFloorKey(b),
+                               bandNFKey(b), dss3DFloorDepthKey(b)}) {
+        s.remove(key);
+    }
+    const std::vector<PanadapterModel*> models = allPanModels();
+    for (PanadapterModel* pan : models) {
+        const BandGridSettings unset = pan->unsetBandGridDefault();
+        BandGridSettings& slot = pan->m_perBandGrid[b];
+        const bool depthChanged = slot.dss3DFloorDepth != unset.dss3DFloorDepth;
+        slot.clarityFloor = unset.clarityFloor;
+        slot.bandNFEstimate = unset.bandNFEstimate;
+        slot.dss3DFloorDepth = unset.dss3DFloorDepth;
+        pan->takePerBandDb(b, unset.dbMax, unset.dbMin);
+        if (depthChanged) {
+            emit pan->dss3DFloorDepthStored(b, unset.dss3DFloorDepth);
+        }
+    }
+}
+
 void PanadapterModel::setGridStep(int step)
 {
     if (step <= 0 || m_gridStep == step) {
@@ -413,11 +465,11 @@ void PanadapterModel::applyBandGrid(Band b)
 void PanadapterModel::loadPerBandGridFromSettings()
 {
     auto& s = AppSettings::instance();
-    // Per-band display grid: HF amateur + GEN/WWV/XVTR only.  SWL bands
-    // (Phase 3L Band enum extension, indices >= Band::SwlFirst) have no
+    // Per-band display grid: HF amateur + GEN/WWV/XVTR and the
+    // transverters' bands.  SWL bands (Phase 3L Band enum extension) have no
     // panadapter buttons and inherit the GEN grid slot when tuned.
-    for (int i = 0; i < static_cast<int>(Band::SwlFirst); ++i) {
-        const Band b = static_cast<Band>(i);
+    for (const Band b : kPerBandStateBands) {
+        if (!ownsGridSlot(b)) { continue; }
         const QVariant maxV  = s.value(gridMaxKey(b));
         const QVariant minV  = s.value(gridMinKey(b));
         const QVariant cfV   = s.value(clarityFloorKey(b));
@@ -461,8 +513,8 @@ void PanadapterModel::applyStationGridSetting(const QString& key)
             applyBandGrid(b);
         }
     };
-    for (int i = 0; i < static_cast<int>(Band::SwlFirst); ++i) {
-        const Band b = static_cast<Band>(i);
+    for (const Band b : kPerBandStateBands) {
+        if (!ownsGridSlot(b)) { continue; }
         if (key.isEmpty() || key == gridMaxKey(b) || key == gridMinKey(b)) {
             reload(b);
         }
@@ -477,8 +529,8 @@ void PanadapterModel::setUnsetBandGridDefault(int dbMax, int dbMin)
     m_unsetDbMax = dbMax;
     m_unsetDbMin = dbMin;
     auto& s = AppSettings::instance();
-    for (int i = 0; i < static_cast<int>(Band::SwlFirst); ++i) {
-        const Band b = static_cast<Band>(i);
+    for (const Band b : kPerBandStateBands) {
+        if (!ownsGridSlot(b)) { continue; }
         BandGridSettings& slot = m_perBandGrid[b];
         if (!s.contains(gridMaxKey(b))) { slot.dbMax = dbMax; }
         if (!s.contains(gridMinKey(b))) { slot.dbMin = dbMin; }

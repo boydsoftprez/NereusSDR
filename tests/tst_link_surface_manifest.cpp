@@ -27,6 +27,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22  J.J. Boyd / KG4VCF  Transverters (VHF0-VHF13): the
+//                                    transverter.* verbs.
+//                                    AI-assisted via Claude Code.
 //   2026-10-22  J.J. Boyd / KG4VCF  NSDC v2: the window's start sends
 //                                    displayCodecVersion, so the start
 //                                    producer check is exact again.
@@ -1125,7 +1128,13 @@ void TstLinkSurfaceManifest::verbTableMatchesTheRouting()
         return out;
     };
     QCOMPARE(prefixes, (QSet<QString>{QStringLiteral("ps3."), QStringLiteral("dspAssets."),
-                                      QStringLiteral("notch.")}));
+                                      QStringLiteral("notch."), QStringLiteral("transverter.")}));
+
+    const QSet<QString> transverter =
+        matches(routing, QStringLiteral(R"re(\bverb\s*[=!]=\s*"(transverter\.[A-Za-z]+)")re"));
+    QVERIFY2(transverter == listedUnder(QStringLiteral("transverter.")),
+             qPrintable(joined(transverter) + QStringLiteral(" vs ")
+                        + joined(listedUnder(QStringLiteral("transverter.")))));
 
     const QSet<QString> notch =
         matches(routing, QStringLiteral(R"re(\bverb\s*==\s*"(notch\.[A-Za-z]+)")re"));

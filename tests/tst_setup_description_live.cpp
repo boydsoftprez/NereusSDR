@@ -31,6 +31,9 @@
 // J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-10-12: the negotiated cap is 29; Hardware remains frozen at 23.
 // J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+// 2026-12-23: Transverters (VHF0-VHF13): their PA rows are refused on the air;
+// a phone without them is sent the bands to 2 m. J.J. Boyd (KG4VCF),
+// AI-assisted via Claude Code.
 #include <QtTest>
 
 #include <algorithm>
@@ -1572,6 +1575,14 @@ private slots:
         write(holder, paKey(active), otherBand.dataToString());
         QTRY_COMPARE(rejects(holder, paKey(active)).second, locked);
         QCOMPARE(core.settings->value(paKey(active)).toString(), kept);
+        // A transverter's row too, which has a key of its own.
+        const QString rowsKey = QString(paKey(active)).replace(QStringLiteral("/pa/profile/"),
+                                                               QStringLiteral("/pa/transverterProfile/"));
+        PaProfile otherRow = *bank->activeProfile();
+        otherRow.setGainForBand(Band::VHF0, 51.0f);
+        write(holder, rowsKey, otherRow.transverterRowsToString());
+        QTRY_COMPARE(rejects(holder, rowsKey).second, locked);
+        QVERIFY(!core.settings->contains(rowsKey));
         const QString activeKept = core.settings->value(paKey(QStringLiteral("active"))).toString();
         write(holder, paKey(QStringLiteral("active")), QStringLiteral("Raw spare"));
         QTRY_COMPARE(rejects(holder, paKey(QStringLiteral("active"))).second, locked);
@@ -2603,19 +2614,23 @@ private slots:
                     .value("accepted").toBool());
         QCOMPARE(core.model->alexController().txAnt(Band::Band40m), 3);
         QCOMPARE(core.model->alexController().txAnt(Band::Band20m), 1);
+        // Without the transverters' feature the phone is sent the bands to 2 m.
+        const auto rows = [](const QString& all) {
+            return all.section(QLatin1Char(','), 0, 14);
+        };
         auto* second = core.signIn(b, features);
         QVERIFY(admitted(second));
         QCOMPARE(capability(second->received(), QStringLiteral("radioAntennaRowsVersion")),
                  std::optional<qint64>(1));
         QTRY_COMPARE(latest(second->received(), QStringLiteral("alexAntennas"),
                             QStringLiteral("rxAntennas")).toString(),
-                     core.model->alexAntennaFacade()->rxAntennas());
+                     rows(core.model->alexAntennaFacade()->rxAntennas()));
         QTRY_COMPARE(latest(second->received(), QStringLiteral("alexAntennas"),
                             QStringLiteral("rxOnlyAntennas")).toString(),
-                     core.model->alexAntennaFacade()->rxOnlyAntennas());
+                     rows(core.model->alexAntennaFacade()->rxOnlyAntennas()));
         QTRY_COMPARE(latest(second->received(), QStringLiteral("alexAntennas"),
                             QStringLiteral("txAntennas")).toString(),
-                     core.model->alexAntennaFacade()->txAntennas());
+                     rows(core.model->alexAntennaFacade()->txAntennas()));
         // A gesture derived from the published row and column while both
         // paired devices are present follows the real shared-confirmation
         // route, then reaches the already-connected second device's mirror.
@@ -2646,7 +2661,7 @@ private slots:
         QCOMPARE(core.model->alexController().rxAnt(Band::Band40m), 2);
         QTRY_COMPARE(latest(second->received(), QStringLiteral("alexAntennas"),
                             QStringLiteral("rxAntennas")).toString(),
-                     core.model->alexAntennaFacade()->rxAntennas());
+                     rows(core.model->alexAntennaFacade()->rxAntennas()));
         core.model->alexControllerMutable().setBlockTxAnt3(true);
         QVERIFY(!core.invoke(first, "setAlexTxAntennaForRadio", txArgs(txColumn))
                      .value("accepted").toBool(true));

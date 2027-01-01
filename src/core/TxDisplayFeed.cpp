@@ -4,6 +4,8 @@
 // no-port-check: NereusSDR-original. See TxDisplayFeed.h.
 //
 // Modification history (NereusSDR):
+//   2026-12-22 : Transverters (VHF0-VHF13): the carrier is the frequency on the
+//                air. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-09-26 : Created for remote-window parity Task 28 (R-R3-49, A11,
 //                 R-IOS-13) by J.J. Boyd (KG4VCF). AI-assisted
 //                 implementation via Anthropic Claude Code.
@@ -191,7 +193,8 @@ double TxDisplayFeed::carrierHz() const
     // The analyzer sees the generator's baseband before radio upconversion.
     // Its zero therefore belongs at the actual NCO, including Tune's signed
     // tone compensation, so its peak is labeled at the transmitted RF.
-    return static_cast<double>(m_model->txNcoFrequencyForSlice(slice));
+    return m_model->skyHzForSlice(*slice,
+                                  static_cast<double>(m_model->txNcoFrequencyForSlice(slice)));
 }
 
 void TxDisplayFeed::onMoxStateChanged(bool keyed)

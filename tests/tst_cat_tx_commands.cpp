@@ -5,6 +5,10 @@
 // 2026-11-06 The SM read pair is compared with the receive lane held, so a
 //            refresh cannot land between them. J.J. Boyd (KG4VCF), AI-assisted
 //            via Anthropic Claude Code.
+// 2026-12-23 Transverters: their names, meter, antennas and refused keys.
+//            J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23: Transverters (VHF0-VHF13): the ends of ZZTU's range. J.J. Boyd
+// (KG4VCF), AI-assisted via Claude Code.
 #include <QtTest>
 #include "CatFixtureHarness.h"
 #include <QSemaphore>
@@ -16,7 +20,43 @@
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
+#include "models/TransverterTable.h"
+#include "core/UnbuiltFeatureList.h"
 using namespace NereusSDR;
+// The transverters of the plan's example: 144H and 144V share a range, 144V
+// receives only, and 1296 can be switched off. The feature is built only here.
+struct TransverterFeature {
+    TransverterFeature() { UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true); }
+    ~TransverterFeature() { UnbuiltFeatures::resetForTest(); }
+    static bool setUp(RadioModel& model, bool with1296 = true)
+    {
+        const QString mac = QStringLiteral("02:00:00:00:00:21");
+        model.loadTransverterTable(mac);
+        BoardCapabilities caps = model.boardCapabilities();
+        caps.receives2m = true;
+        TransverterTable& table = model.transverterTable();
+        table.setBoardCapabilities(caps);
+        const auto one = [](const QString& name, double beginMhz, double loMhz, double gainDb) {
+            Transverter t;
+            t.used = true;
+            t.enabled = true;
+            t.name = name;
+            t.beginMhz = beginMhz;
+            t.endMhz = beginMhz + 2.0;
+            t.loMhz = loMhz;
+            t.rxGainDb = gainDb;
+            t.txThrough = TransmitThrough::XvtrOutput;
+            return t;
+        };
+        Transverter v = one(QStringLiteral("144V"), 144, 116, 0);
+        v.txThrough = TransmitThrough::ReceiveOnly;
+        Transverter high = one(QStringLiteral("1296"), 1296, 1152, 0);
+        high.enabled = with1296;
+        return table.setSlot(0, one(QStringLiteral("144H"), 144, 116, 40))
+            && table.setSlot(1, v) && table.setSlot(2, high);
+    }
+};
+
 class TstCatTxCommands : public QObject {
  Q_OBJECT
  std::unique_ptr<RadioModel> m_txHost;
@@ -66,6 +106,70 @@ private slots:
   const DSPMode mode=model.sliceById(0)->dspMode();
   for(const QByteArray& command:QList<QByteArray>{"KYtest;","ZZMX;","ZZVA1;","ZZJP1;"}) { QCOMPARE(service.processFrame(id,command),QByteArray("?;")); QCOMPARE(model.sliceById(0)->dspMode(),mode); QVERIFY(!model.transmitModel().isMox()); }
  }
+ // Fourteen names of five characters, blank for one that is off or unused.
+ void transverterNames() {
+  const TransverterFeature feature; RadioModel model; const quint64 id=start(model); QVERIFY(id); CatService& service=*model.catService();
+  QCOMPARE(service.processFrame(id,"ZZUA;"),QByteArray("?;"));
+  QVERIFY(TransverterFeature::setUp(model));
+  QCOMPARE(service.processFrame(id,"ZZUA;"),QByteArray("ZZUA 144H 144V 1296")+QByteArray(55,' ')+";");
+  QVERIFY(TransverterFeature::setUp(model,/*with1296=*/false));
+  QCOMPARE(service.processFrame(id,"ZZUA;"),QByteArray("ZZUA 144H 144V")+QByteArray(60,' ')+";");
+  // A name cannot end the answer early.
+  Transverter named=model.transverterTable().slot(0); named.name=QStringLiteral("2;m"); QVERIFY(model.transverterTable().setSlot(0,named));
+  QCOMPARE(service.processFrame(id,"ZZUA;"),QByteArray("ZZUA  2_M 144V")+QByteArray(60,' ')+";");
+ }
+ // The antenna is the one of the band the radio tunes, 10 m here.
+ void antennasAreTheRadiosBand() {
+  const TransverterFeature feature; DspCatMockConnection connection; RadioModel model; model.setHpsdrModelForTest(HPSDRModel::ANAN_G2); model.injectConnectionForTest(&connection);
+  model.configureStreamPool(2,3,192000); const quint64 id=start(model); QVERIFY(id); CatService& service=*model.catService(); QVERIFY(TransverterFeature::setUp(model));
+  model.sliceById(0)->setFrequency(144120000.0); QCOMPARE(model.sliceById(0)->band(),Band::VHF0);
+  model.alexControllerMutable().setTxAnt(Band::Band10m,2);
+  QCOMPARE(service.processFrame(id,"ZZOC;"),QByteArray("ZZOC2;"));
+  QCOMPARE(service.processFrame(id,"ZZOC3;"),QByteArray()); QCOMPARE(model.alexController().txAnt(Band::Band10m),3); QCOMPARE(service.processFrame(id,"ZZOC;"),QByteArray("ZZOC3;"));
+  // The transverter's own input is Setup's to choose; the ANT behind it is the 10 m one.
+  QCOMPARE(service.processFrame(id,"ZZOA2;"),QByteArray("?;"));
+  model.alexControllerMutable().setRxAnt(Band::Band10m,3); QCOMPARE(service.processFrame(id,"ZZOA;"),QByteArray("ZZOA3;"));
+  model.injectConnectionForTest(nullptr);
+ }
+ // CAT keys go through the app's own transmit check.
+ void keysAreRefusedAsTheAppsOwn_data() {
+  QTest::addColumn<QByteArray>("tune"); QTest::addColumn<bool>("allowed"); QTest::addColumn<bool>("told");  // receive only is refused quietly, as every key but the app's own buttons
+  QTest::newRow("20m") << QByteArray("ZZFA00014200000;") << true << false;
+  QTest::newRow("receive-only") << QByteArray("ZZBSV01;") << false << false;
+  QTest::newRow("past-the-range") << QByteArray("ZZFA00145999000;") << false << true;
+ }
+ // ZZTU with the carrier past the end of 144H: refused as MOX is there.
+ void tunePastTheEndOfATransverterIsRefused() {
+  const TransverterFeature feature; DspCatMockConnection connection; RadioModel model; model.setHpsdrModelForTest(HPSDRModel::ANAN_G2); model.injectConnectionForTest(&connection);
+  model.configureStreamPool(2,3,192000); const quint64 id=start(model); QVERIFY(id); CatService& service=*model.catService(); QVERIFY(TransverterFeature::setUp(model));
+  service.session(id)->context().transmitAllowed=true; model.transmitModel().setMicSource(MicSource::Radio);
+  MoxController* const mox=model.moxController(); mox->setTimerIntervals(0,0,0,0,0,0); model.installBandPlanMoxCheckForTest();
+  SliceModel* const slice=model.sliceById(0); slice->setDspMode(DSPMode::USB);
+  model.onBandButtonClicked(slice,Band::VHF0); slice->setFrequency(145999000.0); slice->setXitHz(2000); slice->setXitEnabled(true);
+  QCOMPARE(slice->transverterSlot(),0);
+  QSignalSpy rejected(mox,&MoxController::moxRejected);
+  service.processFrame(id,"ZZTU1;"); QTRY_VERIFY(!rejected.isEmpty());
+  QCOMPARE(rejected.last().at(0).toString(),QStringLiteral("Outside 144H's range"));
+  QTRY_VERIFY(!model.isTune()); QVERIFY(!mox->isMox()); QCOMPARE(service.processFrame(id,"ZZTU;"),QByteArray("ZZTU0;"));
+  model.injectConnectionForTest(nullptr);
+ }
+ void keysAreRefusedAsTheAppsOwn() {
+  QFETCH(QByteArray,tune); QFETCH(bool,allowed); QFETCH(bool,told);
+  const TransverterFeature feature; DspCatMockConnection connection; RadioModel model; model.setHpsdrModelForTest(HPSDRModel::ANAN_G2); model.injectConnectionForTest(&connection);
+  model.configureStreamPool(2,3,192000); const quint64 id=start(model); QVERIFY(id); CatService& service=*model.catService(); QVERIFY(TransverterFeature::setUp(model));
+  service.session(id)->context().transmitAllowed=true; model.transmitModel().setMicSource(MicSource::Radio);
+  MoxController* const mox=model.moxController(); mox->setTimerIntervals(0,0,0,0,0,0); model.installBandPlanMoxCheckForTest();
+  model.sliceById(0)->setDspMode(DSPMode::USB); model.sliceById(0)->setFilter(100,3000);
+  QCOMPARE(service.processFrame(id,tune),QByteArray()); QCOMPARE(model.transmitRefusalReason().has_value(),!allowed && !told);
+  if (allowed) {
+   QCOMPARE(service.processFrame(id,"ZZTX1;"),QByteArray()); QTRY_VERIFY(mox->isMox()); QCOMPARE(service.processFrame(id,"ZZTX0;"),QByteArray()); QTRY_VERIFY(!mox->isMox());
+  } else {
+   QSignalSpy rejected(mox,&MoxController::moxRejected);
+   for (const QByteArray& frame:QList<QByteArray>{"TX;","ZZTX1;"}) { rejected.clear(); QCOMPARE(service.processFrame(id,frame),QByteArray("?;")); QVERIFY(!mox->isMox()); if (told) { QVERIFY(!rejected.isEmpty()); } }
+   if (!told) { QCOMPARE(service.processFrame(id,"ZZTU1;"),QByteArray("?;")); QVERIFY(!mox->isMox()); QVERIFY(!model.isTune()); }
+  }
+  model.injectConnectionForTest(nullptr);
+ }
  void liveRxMeterCacheReadinessFormattingAndCalibration() {
 #ifdef HAVE_WDSP
   P2CodecOrionMkII codec; StepAttenuatorController controller; DspCatMockConnection connection; RadioModel model; model.injectConnectionForTest(&connection);
@@ -111,6 +215,15 @@ private slots:
   QCOMPARE(service.processFrame(id,"ZZRM1;"),QByteArray("ZZRM1")+QByteArray::number(float(-110.75+offset),'f',1)+" dBm;");
   QCOMPARE(service.processFrame(id,"ZZRM2;"),QByteArray("ZZRM2-9.3 dBFS;")); QCOMPARE(service.processFrame(id,"ZZRM3;"),QByteArray("ZZRM3-30.8 dBFS;"));
   QVERIFY(service.adapter().readRxMeter(binding,CatVfo::Secondary,RxMeterType::SignalPeak,value)); QCOMPARE(value,-100.25+model.rxMeterOffsetDbForSlice(2));
+  {
+   // From Thetis CAT/CATCommands.cs:6290-6327 [v2.10.3.15]: the meter counts the transverter's 40 dB.
+   const TransverterFeature feature; const double ordinaryHz=model.sliceById(0)->frequency(); QVERIFY(TransverterFeature::setUp(model));
+   first->m_meterCache[0].store(-50.0);
+   model.sliceById(0)->setFrequency(144120000.0); QCOMPARE(model.transverterGainOffsetDb(0),-40.0); QCOMPARE(model.rxMeterOffsetDbForSlice(0),offset-40.0);
+   const int code=(int(-50.0+offset-40.0)+140)*2; QCOMPARE(service.processFrame(id,"ZZSM0;"),"ZZSM0"+QByteArray::number(code).rightJustified(3,'0')+";");
+   QCOMPARE(service.processFrame(id,"ZZRM0;"),QByteArray("ZZRM0")+QByteArray::number(float(-90.0+offset),'f',1)+" dBm;");
+   model.sliceById(0)->setFrequency(ordinaryHz); first->m_meterCache[0].store(-100.25);
+  }
   model.sliceById(0)->setDspMode(DSPMode::RADE_U); QCOMPARE(service.processFrame(id,"ZZRM0;"),QByteArray("ZZRM0")+QByteArray::number(float(-100.25+offset),'f',1)+" dBm;");
   formatsRelease.release(); QVERIFY(engine->receiveLane()->waitIdleForTest(30000));
   first->setActive(false); first->setActive(true); QVERIFY(engine->receiveLane()->waitIdleForTest(30000));

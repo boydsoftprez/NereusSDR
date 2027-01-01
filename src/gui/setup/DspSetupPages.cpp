@@ -24,6 +24,15 @@
 //               Code.
 //   2026-12-23 - CW page: APF type, bandwidth and gain are live. Simo
 //                 (IU3QEZ), AI-assisted via Anthropic Claude Code.
+//   2026-12-24 - The CW page's serial port list resets its model before its
+//                 rows change (resetItemsBeforeRowChange). J.J. Boyd
+//                 (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-23 - Transverters: the key in the radio's jack needs MOX first
+//                 where the output pins switch. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): a notch on a transverter keeps its
+//               frequency in the list. J.J. Boyd (KG4VCF), AI-assisted via
+//               Claude Code.
 //   2026-11-14: RX Leveler section (Brian Sutton, W4KZO, AI-assisted via
 //               xAI Grok): maximum cut in
 //               place of pause hold, new ranges, and the live gain read
@@ -2933,6 +2942,10 @@ void CwSetupPage::buildTransmitGroups(RadioModel* model)
                            static_cast<int>(CwBreakInMode::Qsk));
     addLabeledCombo(breakInLay, "Mode", m_breakInMode);
 
+    m_keyJackNote = cwNote(QString());
+    m_keyJackNote->setObjectName(QStringLiteral("cwKeyJackNote"));
+    breakInLay->addWidget(m_keyJackNote);
+
     m_breakInDelay = new QSlider(Qt::Horizontal);
     m_breakInDelay->setObjectName(QStringLiteral("cwBreakInDelaySlider"));
     m_breakInDelay->setProperty("nereusSetupId", "dsp.cw.breakIn.delay");
@@ -3164,6 +3177,7 @@ void CwSetupPage::refreshSerialPorts()
         ports.prepend(current);
     }
     QSignalBlocker block(m_serialPort);
+    resetItemsBeforeRowChange(m_serialPort);
     m_serialPort->clear();
     m_serialPort->addItem(QStringLiteral("None"), QString());
     for (const QString& port : std::as_const(ports)) {
@@ -3285,6 +3299,11 @@ void CwSetupPage::refreshStates()
         m_breakInMode->setToolTip(why);
         m_breakInMode->setAccessibleDescription(why);
     }
+
+    // Transverters: the key in the radio's jack needs MOX first.
+    const QString jackReason = keyer ? keyer->jackUnavailableReason() : QString();
+    m_keyJackNote->setText(jackReason);
+    m_keyJackNote->setVisible(!jackReason.isEmpty());
 
     // R-CW-40: the radio's own sidetone, where the radio has one.
     set(m_radioSidetone, m_hasSidetoneGenerator, QLatin1String(kCwSetupNoRadioSidetoneReason));
@@ -4049,7 +4068,7 @@ void MnfSetupPage::rebuildTable()
         freqSpin->setProperty("nereusSetupId", "dsp.tnf.list.centreHz");
         freqSpin->setDecimals(0);
         freqSpin->setRange(NotchModel::kMinNotchCentreHz,
-                           NotchModel::kMaxNotchCentreHz);
+                           std::max(rm->notchModel()->maxCentreHz(), n.centerHz));
         freqSpin->setSingleStep(1.0);
         freqSpin->setValue(n.centerHz);
         freqSpin->setStyleSheet(kMnfEditorStyle);

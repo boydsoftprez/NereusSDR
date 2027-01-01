@@ -24,6 +24,8 @@
 //                 free functions; no UI / no persistence / no controller
 //                 wiring (those land in Phase 2/3 of the same plan via
 //                 PaProfile + PaProfileManager + TransmitModel).
+//   2026-12-22 - Transverters (VHF0-VHF13): comment only, the table answers
+//                 for them. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 // --- From clsHardwareSpecific.cs (Thetis v2.10.3.13) ---
@@ -139,6 +141,9 @@ namespace NereusSDR {
 /// `Band120m`..`Band11m`) have NO Thetis equivalent in the gain table.
 /// They return the 100.0f sentinel; the same downstream short-circuit
 /// handles them.
+///
+/// The transverters' bands `VHF0`..`VHF13` return the model's own VHF gain,
+/// one value for all 14 (56.2, 63.1, or 38.8 on the HL2).
 ///
 /// Implementation must list every `HPSDRModel` enumerator explicitly so
 /// `-Wswitch` flags any new SKU added to `HpsdrModel.h` that isn't routed

@@ -4,6 +4,10 @@
 // no-port-check: NereusSDR-original. See DaemonMediaController.h.
 //
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters (VHF0-VHF13): no wideband view on one. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): a display follows its slice's band.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-12: #864: discard held spectrum frames and extras across a
 //               diversity switch. J.J. Boyd (KG4VCF), with OpenAI Codex.
 //   2026-12-05: Issue #813: an endpoint's source context carries its
@@ -4002,7 +4006,7 @@ bool DaemonMediaController::handleSubscribe(const QJsonObject& control)
     request.framesPerLine = framesPerLine;
     request.minDbm = static_cast<float>(minDbm);
     request.maxDbm = static_cast<float>(maxDbm);
-    const auto adcRate = m_radioModel->widebandAdcRateHz(m_radioModel->sliceAdcIndex(sliceId));
+    const auto adcRate = m_radioModel->widebandAdcRateForSlice(sliceId);
     const bool extendedAllowed = request.extendedView && adcRate.has_value();
     if ((!requestOverlapsSource(request, sourceCentreHz, sourceSampleRateHz) && !extendedAllowed)
         || (extendedAllowed && request.spanHz > std::max(sourceSampleRateHz, *adcRate / 2.0))) {
@@ -6909,7 +6913,7 @@ DisplayExtrasInputs DaemonMediaController::displayExtrasInputs(const EndpointEnt
             inputs.sliceHz = slice->frequency();
             inputs.filterLowHz = slice->filterLow();
             inputs.filterHighHz = slice->filterHigh();
-            inputs.band = static_cast<int>(bandFromFrequency(slice->frequency()));
+            inputs.band = static_cast<int>(slice->band());
         }
         inputs.mox = displayKeyed();
         if (const SliceModel* slice = m_radioModel->sliceById(entry.sliceId)) {
@@ -7670,8 +7674,7 @@ bool DaemonMediaController::trySendTransmitFrame(quint32 endpointId, MediaPeer* 
 bool DaemonMediaController::reconcileWidebandDemand(EndpointEntry& entry)
 {
     if (!m_radioModel) { return false; }
-    const int adc = m_radioModel->sliceAdcIndex(entry.sliceId);
-    const auto rate = m_radioModel->widebandAdcRateHz(adc);
+    const auto rate = m_radioModel->widebandAdcRateForSlice(entry.sliceId);
     const double centre = m_radioModel->streamCentreHz(entry.request.source.streamIndex);
     const double ddcRate = m_radioModel->streamSampleRateHz(entry.request.source.streamIndex);
     // Only the device controlling a receiver may bypass its filter (JJ: "No,
@@ -7706,7 +7709,7 @@ DaemonMediaController::widebandContext(const EndpointEntry& entry) const
     if (!entry.widebandNegotiated || !m_radioModel) { return context; }
     const int adc = m_radioModel->sliceAdcIndex(entry.sliceId);
     const int chain = m_radioModel->sliceChainIndex(entry.sliceId);
-    const auto rate = m_radioModel->widebandAdcRateHz(adc);
+    const auto rate = m_radioModel->widebandAdcRateForSlice(entry.sliceId);
     if (!rate || chain < 0 || chain >= m_radioModel->boardCapabilities().rxFilterChainCount) {
         return context;
     }
@@ -8098,7 +8101,7 @@ void DaemonMediaController::onStreamGeometryChanged(int streamIndex, double, int
             if (it == m_endpoints.end()) { continue; }
             const EndpointEntry& entry = it->second;
             const auto adcRate = m_radioModel
-                ? m_radioModel->widebandAdcRateHz(m_radioModel->sliceAdcIndex(entry.sliceId))
+                ? m_radioModel->widebandAdcRateForSlice(entry.sliceId)
                 : std::nullopt;
             if (entry.request.source == key
                 && !requestOverlapsSource(entry.request, centreHz, sampleRateHz)

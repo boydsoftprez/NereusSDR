@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Transverters: the key in the radio's jack needs MOX first
+//                 where the output pins switch. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code.
 //   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-11-06 - A copy measures itself as the host will leave it: themed for
 //                 text, with every layout level's height fresh, so
@@ -1211,6 +1214,10 @@ void PhoneCwApplet::refreshCwKeyerState()
         off = true;
         const QString words = keyer->refusal().text;
         line = keyer->radioKeyDown() ? words : QStringLiteral("Keyer off. ") + words;
+    } else if (keyer && !keyer->jackUnavailableReason().isEmpty()) {
+        // Transverters: CW is allowed, but not from the radio's jack in
+        // receive.
+        line = QStringLiteral("Keyer ready. ") + keyer->jackUnavailableReason();
     } else {
         if (mode == static_cast<int>(CwBreakInMode::Off)) {
             line = QStringLiteral("Keyer ready. Break-in is off: MOX keys the radio.");

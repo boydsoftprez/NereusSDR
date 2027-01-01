@@ -8,6 +8,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Transverters (VHF0-VHF13): a slice's transverter and IF.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22: Transverters (VHF0-VHF13): forgetSliceBand, for a removed
+//               one. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-22: forgetSliceSetting, one setting out of every saved slice.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-09-25: original implementation for NereusSDR by J.J. Boyd
 //               (KG4VCF), iPhone app plan Task 73 (R-IOS-02), with
 //               AI-assisted implementation via Anthropic Claude Code.
@@ -16,6 +22,7 @@
 #include "core/DeviceLayoutStore.h"
 
 #include "core/AppSettings.h"
+#include "core/ReceiveLayoutStore.h"
 #include "core/WdspEngine.h"
 #include "core/session/MirrorEnumDomain.h"
 #include "models/SliceModel.h"
@@ -35,6 +42,8 @@ constexpr int kSchemaVersion = 1;
 constexpr qsizetype kMaximumRawJsonBytes = 256 * 1024;
 const QString kGlobalPrefix = QStringLiteral("Slice/");
 const QString kRadioPrefix = QStringLiteral("radio/");
+const QString kTransverterSlotKey = QStringLiteral("transverterSlot");
+const QString kIfFrequencyKey = QStringLiteral("ifFrequencyHz");
 
 QString sliceKeyPrefix(int sliceId)
 {
@@ -49,9 +58,8 @@ QString radioSliceKeyPrefix(const QString& mac, int sliceId)
 bool validSlice(const SavedSlice& slice)
 {
     return slice.id >= 0 && slice.id < WdspEngine::kMaxSliceChannels
-        && std::isfinite(slice.frequencyHz)
-        && slice.frequencyHz >= SliceModel::kMinReceiveFrequencyHz
-        && slice.frequencyHz <= SliceModel::kMaxReceiveFrequencyHz
+        && ReceiveLayoutStore::validTuning(slice.frequencyHz, slice.transverterSlot,
+                                           slice.ifFrequencyHz)
         && MirrorEnumDomain::contains(QMetaType::fromType<DSPMode>(),
                                       static_cast<int>(slice.dspMode));
 }
@@ -62,13 +70,18 @@ QJsonObject toJson(const SavedSlice& slice)
     for (auto it = slice.settings.cbegin(); it != slice.settings.cend(); ++it) {
         settings.insert(it.key(), it.value());
     }
-    return QJsonObject{
+    QJsonObject object{
         {QStringLiteral("id"), slice.id},
         {QStringLiteral("panKey"), slice.panKey.isEmpty() ? QStringLiteral("pan-0") : slice.panKey},
         {QStringLiteral("frequencyHz"), slice.frequencyHz},
         {QStringLiteral("dspMode"), static_cast<int>(slice.dspMode)},
         {QStringLiteral("settings"), settings},
     };
+    if (slice.transverterSlot >= 0) {
+        object.insert(kTransverterSlotKey, slice.transverterSlot);
+        object.insert(kIfFrequencyKey, slice.ifFrequencyHz);
+    }
+    return object;
 }
 
 bool fromJson(const QJsonValue& value, SavedSlice* out)
@@ -93,6 +106,11 @@ bool fromJson(const QJsonValue& value, SavedSlice* out)
     slice.panKey = o.value(QStringLiteral("panKey")).toString();
     slice.frequencyHz = hz.toDouble();
     slice.dspMode = static_cast<DSPMode>(mode.toInt());
+    if (o.contains(kTransverterSlotKey)) {
+        // Not whole or not a number reads as -2, which validSlice refuses.
+        slice.transverterSlot = o.value(kTransverterSlotKey).toInt(-2);
+        slice.ifFrequencyHz = o.value(kIfFrequencyKey).toDouble();
+    }
     const QJsonObject settings = o.value(QStringLiteral("settings")).toObject();
     for (auto it = settings.constBegin(); it != settings.constEnd(); ++it) {
         if (!it.value().isString()
@@ -211,6 +229,67 @@ void DeviceLayoutStore::forgetDevice(AppSettings& settings, const QByteArray& de
             settings.remove(key);
         }
     }
+}
+
+QString DeviceLayoutStore::relativeKey(const QString& sliceKey)
+{
+    return kGlobalPrefix + sliceKey.section(QLatin1Char('/'), 1);
+}
+
+namespace {
+
+// Runs `forget` on every device's saved slices for this radio and saves the
+// layouts it changed.
+template <typename Forget>
+void forgetInLayouts(AppSettings& settings, const QString& mac, Forget forget)
+{
+    const QString normalized = AppSettings::normalizedRadioMac(mac);
+    if (normalized.isEmpty()) {
+        return;
+    }
+    const QString prefix = QStringLiteral("hardware/%1/deviceLayouts/").arg(normalized);
+    const QStringList keys = settings.allKeys();
+    for (const QString& key : keys) {
+        if (!key.startsWith(prefix)) {
+            continue;
+        }
+        const QByteArray deviceId = QByteArray::fromBase64(
+            key.mid(prefix.size()).toLatin1(),
+            QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
+        QList<SavedSlice> slices = DeviceLayoutStore::load(settings, normalized, deviceId);
+        bool changed = false;
+        for (SavedSlice& slice : slices) {
+            changed = forget(slice.settings) || changed;
+        }
+        if (changed) {
+            DeviceLayoutStore::replace(settings, normalized, deviceId, slices, static_cast<int>(slices.size()));
+        }
+    }
+}
+
+} // namespace
+
+void DeviceLayoutStore::forgetSliceSetting(AppSettings& settings, const QString& mac,
+                                           const QString& relativeKey)
+{
+    forgetInLayouts(settings, mac, [&relativeKey](QMap<QString, QString>& saved) {
+        return saved.remove(relativeKey) > 0;
+    });
+}
+
+void DeviceLayoutStore::forgetSliceBand(AppSettings& settings, const QString& mac, Band band)
+{
+    forgetInLayouts(settings, mac, [band](QMap<QString, QString>& saved) {
+        return forgetBandIn(saved, band);
+    });
+}
+
+bool DeviceLayoutStore::forgetBandIn(QMap<QString, QString>& settings, Band band)
+{
+    const QString prefix = kGlobalPrefix + QStringLiteral("Band%1/").arg(bandKeyName(band));
+    return settings.removeIf([&prefix](const auto& entry) {
+        return entry.key().startsWith(prefix);
+    }) > 0;
 }
 
 QMap<QString, QString> DeviceLayoutStore::captureSliceSettings(const AppSettings& settings,
