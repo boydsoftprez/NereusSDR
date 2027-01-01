@@ -166,6 +166,21 @@ class TestTransverterFrequency : public QObject {
     Q_OBJECT
 
 private slots:
+    void instrumentShowsFullTransverterFrequency()
+    {
+        FrequencyInstrument instrument;
+        instrument.setFrequency(99999999);
+        QCOMPARE(instrument.groupedText(), QStringLiteral("99.999.999"));
+        instrument.setFrequency(100000000);
+        QCOMPARE(instrument.groupedText(), QStringLiteral("100.000.000"));
+        instrument.setFrequency(144100500);
+        QCOMPARE(instrument.groupedText(), QStringLiteral("144.100.500"));
+        instrument.setFrequency(1296200000);
+        QCOMPARE(instrument.groupedText(), QStringLiteral("1296.200.000"));
+        instrument.setFrequency(3892000);
+        QCOMPARE(instrument.groupedText(), QStringLiteral("3.892.000"));
+    }
+
     void init()
     {
         AppSettings::instance().clear();

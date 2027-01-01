@@ -224,7 +224,7 @@ private:
     /// wird -- dieselbe Rechnung wie buildDigits(), nur ohne Schilder
     /// zu bauen. Fuer resizeEvent() (welche Stufe passt?) und
     /// minimumSizeHint() (was braucht die kleinste Stufe wirklich?).
-    static int digitRowWidthAt(int px);
+    int digitRowWidthAt(int px) const;
     /// Die groesste Stufe zwischen kMinDigitFontPx und kMaxDigitFontPx,
     /// die noch in availableWidth passt.
     // NereusSDR: Frequency (Custom). The ceiling is kMaxDigitFontPx, or the

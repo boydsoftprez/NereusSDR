@@ -147,9 +147,15 @@ namespace {
 // From Longpath src/gui/instruments/FrequencyInstrument.cpp:33 [@551576e3]
 /// Wie im Entwurf: 7.139.700 — acht Ziffern, Punkt nach der ersten
 /// und nach der vierten. Die Dekade je Ziffer ergibt sich daraus.
-constexpr double kDecades[8] = {
-    1e7, 1e6, 1e5, 1e4, 1e3, 1e2, 1e1, 1e0
-};
+// Keep the HF row intact. Extra MHz cells need their own wheel targets.
+int extraMhzDigits(double hz)
+{
+    int extra = 0;
+    for (qint64 high = std::llround(hz) / 100000000; high > 0; high /= 10) {
+        ++extra;
+    }
+    return extra;
+}
 
 // From Longpath src/gui/instruments/FrequencyInstrument.cpp:39 [@551576e3]
 /// Die beiden Hertz-Stellen stehen matt — sie laufen beim Abstimmen
@@ -443,7 +449,10 @@ void FrequencyInstrument::buildDigits()
         m_digitLayout->addStretch(1);
     }
 
-    for (int i = 0; i < kDigitCount; ++i) {
+    const int extra = extraMhzDigits(m_hz);
+    const int count = kDigitCount + extra;
+    double decade = std::pow(10.0, count - 1);
+    for (int i = 0; i < count; ++i) {
         auto* d = new QLabel(QStringLiteral("0"), m_digitRow);
         d->setAlignment(Qt::AlignCenter);
         d->setFont(digitFont);
@@ -462,11 +471,12 @@ void FrequencyInstrument::buildDigits()
         // verschieden — eine Spalte, die beim Abstimmen atmet.
         d->setFixedWidth(cell + digitPad);
         m_digits.append(d);
-        m_decades.append(kDecades[i]);
+        m_decades.append(decade);
+        decade /= 10.0;
         m_digitLayout->addWidget(d);
 
         for (int sep : kSepAfter) {
-            if (i == sep) {
+            if (i == sep + extra) {
                 auto* dot = new QLabel(QStringLiteral("."), m_digitRow);
                 dot->setFont(digitFont);
                 // Auf die schmale Breite geklemmt. Ohne das brachte der
@@ -497,7 +507,7 @@ void FrequencyInstrument::buildDigits()
 }
 
 // From Longpath src/gui/instruments/FrequencyInstrument.cpp:354 [@551576e3]
-int FrequencyInstrument::digitRowWidthAt(int px)
+int FrequencyInstrument::digitRowWidthAt(int px) const
 {
     // Dieselbe Rechnung wie buildDigits(), aber ohne ein einziges
     // Schild zu bauen -- fuer resizeEvent() (welche Stufe passt?) und
@@ -513,7 +523,7 @@ int FrequencyInstrument::digitRowWidthAt(int px)
     const int sepWidth = qMax(2, qRound(cell * kSeparatorOfCell));
     const int groupGap = qMax(2, qRound(cell * kGroupGapOfCell));
 
-    int w = kDigitCount * (cell + digitPad);
+    int w = (kDigitCount + extraMhzDigits(m_hz)) * (cell + digitPad);
     w += 2 * (sepWidth + groupGap);   // zwei Trenner, nach Stelle 1 und 4
 
     const QFont unitFont = Style::capsFont(QFont(), Style::kFontSmall);
@@ -571,7 +581,7 @@ void FrequencyInstrument::refreshDigits()
         m_digits[i]->setText(none ? QStringLiteral("\u2013")
                              : blank ? QString()
                                      : QString::number(digit));
-        const bool dim = none || (i >= kDimFromIndex);
+        const bool dim = none || (i >= m_digits.size() - (kDigitCount - kDimFromIndex));
         m_digits[i]->setStyleSheet(Style::themed(
             QStringLiteral("QLabel { color: %1; padding: 2px 1px;"
                            " border-radius: 6px; }"
@@ -799,6 +809,13 @@ void FrequencyInstrument::setFrequency(double hz)
 {
     if (qFuzzyCompare(1.0 + m_hz, 1.0 + hz)) { return; }
     m_hz = hz;
+    if (m_digits.size() != kDigitCount + extraMhzDigits(hz)) {
+        if (!m_fontLocked) {
+            m_digitFontPx = fittingDigitFontPx(qMax(0, width() - 28));
+        }
+        buildDigits();
+        updateGeometry();
+    }
     refreshDigits();
     refreshVfoRow();
     update();
