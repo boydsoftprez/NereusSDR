@@ -17,6 +17,10 @@
 // 2026-09-30 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code: the
 // keyed phase's idle reference also ticks on its own thread while the keys
 // run, so a neighbour's load that starts after the idle phase is in both.
+// 2026-12-31 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code: the
+// operator's TX EQ survives a rebuild, so the rebuild case shows with AMSQ,
+// which the rebuild does not carry, that no queued setter reaches the new
+// transmitter.
 //
 // REALTIME: the timer-gap bound is wall-clock time while a real TX channel
 // and a real RX channel run 200 ms blocks and feeder threads drive them.
@@ -959,6 +963,9 @@ private slots:
     // The rebuild's generation check: a setter still queued for the old
     // wrapper when the rebuild starts never runs, nor does one posted
     // through the old pointer afterwards; the new wrapper's setters do.
+    // What the operator last asked for reaches the new wrapper another way:
+    // rebuildTxChannel copies captureState's values (the EQ's run among them)
+    // with the new wrapper's own setters.
     // Settings apply with no microphone audio arriving (no feeder here).
     void settersQueuedBeforeARebuildAreSkipped()
     {
@@ -987,7 +994,11 @@ private slots:
         QVERIFY(readOnLane(tx, TxChannel::Stage::Eqp));
         QVERIFY2(tx->stageRunning(TxChannel::Stage::Eqp), "the stage cache missed the lane's value");
         tx->setStageRunning(TxChannel::Stage::Eqp, false);
-        QVERIFY(lane.waitIdleForTest(kLaneIdleTimeoutMs));
+        // So does AMSQ, which captureState does not carry.
+        tx->setStageRunning(TxChannel::Stage::AmSq, true);
+        QVERIFY(readOnLane(tx, TxChannel::Stage::AmSq));
+        tx->setStageRunning(TxChannel::Stage::AmSq, false);
+        QVERIFY(!readOnLane(tx, TxChannel::Stage::AmSq));
 
         TimedLog log;
         g_log = &log;
@@ -1037,6 +1048,7 @@ private slots:
         released = false;
         holdLane();
         tx->setStageRunning(TxChannel::Stage::Eqp, true);
+        tx->setStageRunning(TxChannel::Stage::AmSq, true);
         tx->setTxPostGenTTFreq1(1234.0);
         ChannelConfig cfg;
         cfg.bufferSize = kTxInSize;
@@ -1055,6 +1067,7 @@ private slots:
         QCOMPARE(oldVox.count(), 0);
         QCOMPARE(rebuiltVox.count(), 0);
         tx->setTxPostGenRun(true);   // through the stale pointer
+        tx->setStageRunning(TxChannel::Stage::Eqp, false);
         rebuilt->setStageRunning(TxChannel::Stage::Compressor, true);
         armedAt = Clock::now();
         g_recordTxLocks.store(true);
@@ -1070,7 +1083,11 @@ private slots:
         QVERIFY(!calls.isEmpty());
         QCOMPARE(calls.first(), QStringLiteral("SetChannelState"));
 
-        QVERIFY(!readOnLane(rebuilt, TxChannel::Stage::Eqp));
+        // The queued AMSQ setter and the two posted through the stale pointer
+        // did not reach the new transmitter. Its EQ runs: that was the
+        // operator's setting when the rebuild began.
+        QVERIFY(!readOnLane(rebuilt, TxChannel::Stage::AmSq));
+        QVERIFY(readOnLane(rebuilt, TxChannel::Stage::Eqp));
         QVERIFY(!readOnLane(rebuilt, TxChannel::Stage::Gen1));
         QVERIFY(readOnLane(rebuilt, TxChannel::Stage::Compressor));
         QVERIFY(rebuilt->isWdspReady());
