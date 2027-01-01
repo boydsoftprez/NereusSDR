@@ -37,6 +37,8 @@
 // J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-12-31: Digital voice: the card names its talker's mode, and the card data
 // carries each station's. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2027-01-01: An unknown turn the Core's radio decoded says its callsign and mode, and
+// the card where they come from. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 import NereusModels
 import SwiftUI
@@ -66,6 +68,8 @@ struct RoundtableTag: Equatable {
     var mergedHz: [Int64] = []
     /// How wide it draws, to its own text; 0 takes the layout's width.
     var width: Double = 0
+    /// Who the Core's radio decoded here, on an unknown tag.
+    var decoded: RoundtableModel.Decoded? = nil
 }
 
 /// RF attribution is separate from the directory of people at this frequency.
@@ -103,6 +107,11 @@ struct RoundtableTagCard: Equatable {
     var format: RoundtableSignalFormat = .dbm
     /// A dropped link (overlay design D7): nothing here claims to be live.
     var frozen = false
+    /// Who the Core's radio decoded, when the turn itself is unknown.
+    var decoded: RoundtableModel.Decoded? = nil
+
+    /// Whose signal it is, in words.
+    var title: String? { state == .unknown ? decoded?.callsign ?? state.title : state.title }
 
     /// Historical observations must not look like a new unknown or double, and
     /// a live talker is never captioned as past (overlay design D6).
@@ -112,6 +121,7 @@ struct RoundtableTagCard: Equatable {
         guard ended else { return state.caption }
         switch state {
         case .known: return "Last talker"
+        case .unknown where decoded != nil: return "Last talker"
         case .unknown, .unattributed: return "Last heard"
         case .doubled: return "Last double"
         case .waiting: return nil
@@ -119,11 +129,12 @@ struct RoundtableTagCard: Equatable {
     }
 
     var accessibilityText: String {
-        let attribution = [caption, state.title, participants.isEmpty ? nil : participants.joined(separator: ", "), ended ? "Turn ended" : nil].compactMap { $0 }.joined(separator: ", ")
+        // Live, the tag's own words say how it was decoded.
+        let attribution = [caption, ended ? decoded?.spoken ?? title : title, participants.isEmpty ? nil : participants.joined(separator: ", "), ended ? "Turn ended" : nil].compactMap { $0 }.joined(separator: ", ")
         let readings = reports.map { report in
             let signal = RoundtableText.signalLines(report.reading, format: format).joined(separator: ", ")
                 + (format == .dbm ? " dBm" : "")
-            let subject = state == .doubled ? "combined RF" : (state.title ?? "this signal")
+            let subject = state == .doubled ? "combined RF" : (title ?? "this signal")
             return "\(report.reporter) heard \(subject), \(signal), \(report.age) ago\(report.stale ? ", stale" : "")"
         }
         return ([attribution] + readings + ["Signal display: " + format.title, "Read reports for details"])
@@ -156,6 +167,8 @@ struct RoundtableCardPlan: Equatable {
     var showsMoreKeyed: Bool
     /// The one talker's digital voice mode, on its own line under the callsign.
     var hasVoice = false
+    /// Where a decoded name comes from, under it.
+    var hasDecodedNote = false
     /// The card's note line ("Reconnecting", "Double ended 3s ago").
     var hasNote: Bool
     /// A last double's names.
@@ -206,6 +219,7 @@ struct RoundtableCardPlan: Equatable {
             add(block)
         }
         if hasVoice { add(Self.voiceLine) }
+        if hasDecodedNote { add(Self.noteLine) }
         if hasPastNames { add(Self.noteLine) }
         if hasNote { add(Self.noteLine) }
         if hasCaption { add(Self.captionHeight) }
@@ -231,6 +245,8 @@ struct RoundtablePlacedCard: Equatable {
 /// What a compact tag says (D20).
 struct RoundtableTagFace: Equatable {
     var head: String
+    /// Who the Core's radio decoded: the head is its callsign, the mode beside it.
+    var decoded: RoundtableModel.Decoded? = nil
     /// "+N" the rest beside the head; a double with names has none.
     var count: String?
     /// A double's names, under the head.
@@ -305,6 +321,8 @@ struct RoundtableCardData: Equatable {
     var onFrequency: [Person] = []
     /// The mode of the one talker the head names, as ``Person/voice``.
     var voice: String? = nil
+    /// Who the Core's radio decoded, when the turn itself is unknown: live, or the last talker.
+    var decoded: RoundtableModel.Decoded? = nil
 
     /// A digital voice frequency: stations are shown with their mode.
     var digital: Bool { VoiceModeNames.isDigital(family: family) }
@@ -312,6 +330,7 @@ struct RoundtableCardData: Equatable {
     /// The mode the head shows beside its one talker; nil with nobody or several
     /// named, and outside digital voice.
     var voiceText: String? {
+        if let decoded { return decoded.mode.isEmpty ? nil : decoded.mode }
         let named = kind == .you || ((kind == .talking || kind == .lastTalker) && !keyed.isEmpty)
         return digital && named ? VoiceModeNames.display(wireName: voice) : nil
     }
@@ -745,7 +764,8 @@ enum RoundtableTagLayout {
                                      mentionsMe: (mentionCounts[summary.id] ?? 0) > 0,
                                      keyed: summary.keyedNames.isEmpty ? summary.talkers : summary.keyedNames,
                                      stationed: !summary.stations.isEmpty,
-                                     source: summary.stations.first?.sourceRoom))
+                                     source: summary.stations.first?.sourceRoom,
+                                     decoded: glyph == .unknown ? summary.decoded : nil))
         }
         return out
     }
@@ -927,6 +947,7 @@ enum RoundtableTagLayout {
                 .map { RoundtableText.withNth($0.callsign, $0.nth) }
         } else if turn.kind == "unknown" {
             card.state = .unknown
+            card.decoded = turn.decoded
         } else if turn.talkers.count == 1 {
             card.state = .known(RoundtableText.withNth(turn.talkers[0].callsign, turn.talkers[0].nth))
         } else {
@@ -1004,6 +1025,7 @@ enum RoundtableTagLayout {
                     card.voice = truth.voice
                 case "unknown":
                     card.kind = .unknown
+                    card.decoded = summary.decoded
                 default:
                     break
                 }
@@ -1027,6 +1049,7 @@ enum RoundtableTagLayout {
         if chosen.historical {
             card.kind = doubled ? .lastDouble : .lastTalker
             card.endedAgo = max(0, now - (turn.end ?? now))
+            card.decoded = turn.decoded
         } else {
             if doubled {
                 card.kind = .double
@@ -1035,6 +1058,7 @@ enum RoundtableTagLayout {
             } else if turn.kind == "unknown" || card.keyed.isEmpty {
                 card.kind = .unknown
                 card.keyed = []
+                card.decoded = turn.decoded
             } else {
                 card.kind = .talking
             }
@@ -1106,14 +1130,14 @@ enum RoundtableTagLayout {
         case .double:
             return card.keyed.count > 2 ? "Double \u{00B7} \(card.keyed.count)" : "Double"
         case .unknown:
-            return "Unknown"
+            return card.decoded?.callsign ?? "Unknown"
         case .you:
             // In digital voice your mode stands there; the cyan dot says you are on the air.
             return narrow || card.digital ? "You" : "You \u{00B7} on the air"
         case .lastDouble:
             return "Last double"
         case .talking, .lastTalker, .quiet:
-            return card.keyed.first ?? "Unknown"
+            return card.decoded?.callsign ?? card.keyed.first ?? "Unknown"
         }
     }
 
@@ -1211,6 +1235,7 @@ enum RoundtableTagLayout {
         var hasNote: Bool
         var frozen: Bool
         var hasVoice: Bool
+        var hasDecodedNote: Bool
     }
 
     @MainActor
@@ -1262,7 +1287,8 @@ enum RoundtableTagLayout {
         return RoundtableCardPlan(width: width, narrow: narrow, tight: width < cardTightBelow, rows: rows,
                                   moreRows: card.rows.count - rows, showsMoreRows: true, names: names,
                                   namesInRow: inRow, namesGap: namesGap, moreKeyed: 0, showsMoreKeyed: true,
-                                  hasVoice: card.voiceText != nil, hasNote: card.note != nil,
+                                  hasVoice: card.voiceText != nil, hasDecodedNote: card.decoded != nil,
+                                  hasNote: card.note != nil,
                                   hasPastNames: card.kind == .lastDouble && !card.keyed.isEmpty,
                                   hasCaption: true, hasEmptyLine: card.rows.isEmpty)
     }
@@ -1304,7 +1330,7 @@ enum RoundtableTagLayout {
                          format: RoundtableSignalFormat = .dbm) -> RoundtableCardPlan? {
         let key = PlanKey(width: width, room: room, rowCount: card.rows.count, format: format, kind: card.kind,
                           keyed: card.keyed, keyedYou: card.keyedYou, hasNote: card.note != nil, frozen: card.frozen,
-                          hasVoice: card.voiceText != nil)
+                          hasVoice: card.voiceText != nil, hasDecodedNote: card.decoded != nil)
         if let known = planCache[key] { return known }
         if planCache.count >= planCacheMax { planCache.removeAll() }
         planComputations += 1
@@ -1325,6 +1351,7 @@ enum RoundtableTagLayout {
             { $0.hasEmptyLine = false },
             { if frozen { $0.showsMoreRows = false } else { $0.hasCaption = false } },
             { if frozen { $0.hasCaption = false } else { $0.showsMoreRows = false } },
+            { $0.hasDecodedNote = false },
             { $0.hasNote = false },
             { $0.hasPastNames = false },
             { $0.hasVoice = false },
@@ -1507,7 +1534,7 @@ enum RoundtableTagLayout {
         case .you:
             return RoundtableTagFace(head: "You", count: count, names: [])
         case .unknown:
-            return RoundtableTagFace(head: "Unknown", count: count, names: [])
+            return RoundtableTagFace(head: tag.decoded?.callsign ?? "Unknown", decoded: tag.decoded, count: count, names: [])
         case .talking:
             return RoundtableTagFace(head: tag.keyed.first ?? first, count: count, names: [])
         case .quiet, .waiting, .offline:
@@ -1628,12 +1655,12 @@ enum RoundtableTagLayout {
         return String(format: "%.\(decimals)f", Double(hz) / 1.0e6)
     }
 
-    /// Who a fold's row names: "Unknown talker" for an unknown, else the label.
+    /// Who a fold's row names: "Unknown talker" for an unknown nobody decoded, else the label.
     static func foldWho(_ tag: RoundtableTag) -> String {
         if tag.glyph == .doubled {
             return tag.label.split(separator: "\n").joined(separator: " \u{00B7} ")
         }
-        return tag.glyph == .unknown ? "Unknown talker" : tag.label
+        return tag.glyph == .unknown ? tag.decoded?.line ?? "Unknown talker" : tag.label
     }
 
     /// The +N list's heading.
@@ -1658,7 +1685,10 @@ enum RoundtableTagLayout {
             width = max(width, 2 + padLeft + tagNameIndent + textWidth(name, size: labelFontSize, weight: .bold)
                 + padRight + 2)
         }
-        return min(Double(width.rounded(.up)), maxWidth)
+        // A decoded name's mode takes its room on top of the bound, and gives it to
+        // the callsign when that needs it.
+        let mode = face.decoded.map { $0.mode.isEmpty ? 0 : 5 + textWidth($0.mode, size: labelFontSize, weight: .semibold) } ?? 0
+        return min(Double((width + mode).rounded(.up)), maxWidth + Double(mode.rounded(.up)))
     }
 
     /// A fold: its stacked glyphs and a two digit +N.
@@ -1897,8 +1927,7 @@ struct RoundtableTagLayer: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel((tag.map { accessibilityLabel(RoundtableTagPlacement(left: 0, width: 0, roomIds: [$0.roomId]), tags: [$0]) } ?? "Roundtable")
-            + (card.voiceText.map { ". Mode: " + $0 } ?? ""))
+        .accessibilityLabel(cardLabel(card, tag: tag))
         .accessibilityHint(canView ? "Opens this frequency in Roundtable and tunes nothing"
             : tag?.card != nil && readReports != nil ? "Offers Read reports, signal display and Tune slice \(sliceLetter) here"
             : "Tunes slice \(sliceLetter) there")
@@ -2025,11 +2054,20 @@ struct RoundtableTagLayer: View {
             HStack(spacing: RoundtableTagLayout.innerGap) {
                 glyph(tag.glyph, stale: stale, dimmed: dimmed)
                 HStack(spacing: 0) {
-                    Text(face.head)
-                        .font(.system(size: RoundtableTagLayout.labelFontSize, weight: .bold))
-                        .foregroundStyle(headColour)
-                        .lineLimit(1)
-                        .layoutPriority(0)
+                    if let decoded = face.decoded {
+                        RoundtableDecodedName(decoded: decoded,
+                                              font: .system(size: RoundtableTagLayout.labelFontSize, weight: .bold),
+                                              modeFont: .system(size: RoundtableTagLayout.labelFontSize, weight: .semibold),
+                                              colour: headColour,
+                                              modeColour: stale ? RoundtableColours.dim : dimmed
+                                                  ? RoundtableColours.voice.opacity(RoundtableColours.dimmedOpacity) : RoundtableColours.voice)
+                    } else {
+                        Text(face.head)
+                            .font(.system(size: RoundtableTagLayout.labelFontSize, weight: .bold))
+                            .foregroundStyle(headColour)
+                            .lineLimit(1)
+                            .layoutPriority(0)
+                    }
                     if let count = face.count {
                         Text(" ").font(.system(size: RoundtableTagLayout.labelFontSize, weight: .bold))
                         Text(count)
@@ -2066,8 +2104,21 @@ struct RoundtableTagLayer: View {
         guard let tag = tags.first else {
             return "Roundtable"
         }
-        return "Roundtable \(RoundtableTagLayout.frequencyText(tag.hz)), \(tag.label), \(tag.members) stations. "
+        // The card's turn can be decoded before the band list says so.
+        let decoded = tag.decoded ?? (tag.card?.ended == false ? tag.card?.decoded : nil)
+        let who = decoded.map { $0.spoken + (tag.stationed ? ", " + tag.label : "") } ?? tag.label
+        return "Roundtable \(RoundtableTagLayout.frequencyText(tag.hz)), \(who), \(tag.members) stations. "
             + (tag.card?.accessibilityText ?? "")
+    }
+
+    /// The card's label: its tag's words and the talker's mode, which a decoded name already says.
+    private func cardLabel(_ card: RoundtableCardData, tag: RoundtableTag?) -> String {
+        guard let tag else {
+            return "Roundtable" + (card.decoded.map { ". " + $0.spoken } ?? card.voiceText.map { ". Mode: " + $0 } ?? "")
+        }
+        let words = accessibilityLabel(RoundtableTagPlacement(left: 0, width: 0, roomIds: [tag.roomId]), tags: [tag])
+        guard card.decoded == nil, let voice = card.voiceText else { return words }
+        return words + ". Mode: " + voice
     }
 
     private func tapped(_ placement: RoundtableTagPlacement, byId: [String: RoundtableTag]) {
@@ -2132,15 +2183,23 @@ struct RoundtableTagLayer: View {
                         Text(RoundtableTagLayout.frequencyText(tag.hz))
                             .font(.system(size: 12, weight: .bold, design: .monospaced))
                             .foregroundStyle(Self.labelColour)
-                        Text(RoundtableTagLayout.foldWho(tag))
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Self.rowText)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
+                            .fixedSize()
+                        if let decoded = tag.decoded {
+                            RoundtableDecodedName(decoded: decoded, font: .system(size: 12, weight: .semibold),
+                                                  modeFont: .system(size: 11, weight: .semibold), colour: Self.rowText)
+                                .layoutPriority(1)
+                        } else {
+                            Text(RoundtableTagLayout.foldWho(tag))
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Self.rowText)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
                         Spacer(minLength: 0)
                         Text("\(tag.members)")
                             .font(.system(size: 11, design: .monospaced))
                             .foregroundStyle(RoundtableColours.dim)
+                            .fixedSize()
                     }
                     .padding(.horizontal, 10)
                     .frame(height: RoundtableTagLayout.foldRowHeight - (index > 0 ? 1 : 0))
@@ -2148,7 +2207,7 @@ struct RoundtableTagLayer: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(RoundtableTagLayout.frequencyText(tag.hz)), "
-                                    + "\(RoundtableTagLayout.foldWho(tag)), \(tag.members) stations")
+                                    + "\(tag.decoded?.spoken ?? RoundtableTagLayout.foldWho(tag)), \(tag.members) stations")
                 .accessibilityIdentifier("roundtableFoldRow.\(tag.roomId)")
             }
         }
@@ -2239,7 +2298,7 @@ struct RoundtableCardView: View {
         switch card.kind {
         case .double: return Self.doubleText
         case .you: return RoundtableColours.you
-        case .unknown: return RoundtableColours.unknown
+        case .unknown: return card.decoded == nil ? RoundtableColours.unknown : RoundtableTagLayer.labelColour
         case .lastTalker, .lastDouble, .quiet: return Self.lastText
         case .talking: return RoundtableTagLayer.labelColour
         }
@@ -2252,6 +2311,7 @@ struct RoundtableCardView: View {
                 head
                 if plan.names > 0 || (plan.moreKeyed > 0 && plan.showsMoreKeyed) { names }
                 if plan.hasVoice, let voice = card.voiceText { voiceLine(voice) }
+                if plan.hasDecodedNote { noteText(RoundtableModel.Decoded.note).minimumScaleFactor(0.8) }
                 if plan.hasPastNames {
                     noteText(card.keyed.map { RoundtableTagLayout.cardName($0, in: card) }.joined(separator: " + "))
                 }

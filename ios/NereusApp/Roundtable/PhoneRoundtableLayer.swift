@@ -3,6 +3,8 @@
 // no-port-check: NereusSDR-original.
 // Modification history (NereusSDR):
 // 2026-12-19: J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+// 2027-01-01: VoiceOver says a pin's callsign was decoded by your radio.
+// J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 import NereusBand
 import SwiftUI
@@ -162,6 +164,11 @@ struct PhoneRoundtableLayer: View {
         return RoundtableTagLayout.frequencyText(tag.hz) + " · " + who
     }
 
+    private func spokenLabel(_ tag: RoundtableTag) -> String {
+        guard tag.decoded != nil else { return label(tag) }
+        return label(tag) + ", " + RoundtableModel.Decoded.spokenNote
+    }
+
     private var rulerTags: [RoundtableTag] {
         let mine = Set(entries.compactMap { model.sliceRooms[Int64($0.id)] })
         return RoundtableTagLayout.tags(rooms: model.frequencyRows, mine: mine,
@@ -201,7 +208,7 @@ struct PhoneRoundtableLayer: View {
                 .buttonStyle(.plain)
                 .opacity(dimmed ? RoundtableColours.dimmedOpacity : 1)
                 .accessibilityIdentifier("roundtableTag." + members[0].roomId)
-                .accessibilityLabel(members.map(label).joined(separator: ", "))
+                .accessibilityLabel(members.map(spokenLabel).joined(separator: ", "))
                 .accessibilityHint("Inspect without tuning")
                 .offset(x: frame.minX, y: frame.minY)
             }

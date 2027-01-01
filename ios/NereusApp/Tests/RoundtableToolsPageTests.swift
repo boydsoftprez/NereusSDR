@@ -5,6 +5,8 @@
 // 2026-10-25: Roundtable plan Task 18, the phone's tag layout run through
 // the desktop's cases, and the Tools page that reads and never tunes.
 // J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2027-01-01: Rows naming who the Core's radio decoded.
+// J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-10-25: JJ's answer: hidden, the tags show every room dimmed.
 // J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-10-25: the room page found by its read bar, not by an identifier on
@@ -1359,6 +1361,30 @@ struct RoundtableToolsPageTests {
         #expect(await settle { SetupTypedEntryTests.element("roundtableViewHead", in: window) == nil })
         #expect(await settle { SetupTypedEntryTests.element("roundtableSheet", in: window) == nil })
         await model.disconnect()
+    }
+
+    @Test("the rows name who the Core's radio decoded on an unknown signal, and only there")
+    func decodedRows() throws {
+        func row(_ state: String, _ decoded: RoundtableModel.Decoded?, stations: [RoundtableModel.Station] = []) throws -> RoundtableToolsList.Row {
+            var room = Self.summary("lsb-7212000", 7_212_000, state, talkers: state == "talking" ? ["K4ABC"] : [], members: 4)
+            room.decoded = decoded
+            room.stations = stations
+            return try #require(RoundtableToolsList.rows([room], chip: "all", sliceRooms: [:], letters: [:], mentionCounts: [:], now: 0).first)
+        }
+        let name = RoundtableModel.Decoded(callsign: "VA3WTB", mode: "PACE V1")
+        let here = RoundtableModel.Station(ref: "n", sourceRoom: "s", slice: 0, hz: 7_212_000, family: "lsb", callsign: "N4XYZ",
+                                           nth: 1, grid: nil, keyed: false, away: false, joining: false)
+        for stations in [[], [here]] {
+            let named = try row("unknown", name, stations: stations)
+            #expect(named.who == "VA3WTB" && named.voice == "PACE V1" && named.decoded == name)
+            #expect(named.glyph == .unknown && named.sub == "4 stations")
+            let wide = RoundtableToolsList.wideRow(named, keyedNames: [])
+            #expect(wide.who == "VA3WTB" && wide.voice == "PACE V1" && wide.sub == "4 stations")
+        }
+        let plain = try row("unknown", nil)
+        #expect(plain.who == "Unknown talker" && plain.voice == nil && plain.decoded == nil)
+        let known = try row("talking", name)
+        #expect(known.who == "K4ABC" && known.decoded == nil)
     }
 
     @Test("Widen's rows say Double with its names, and a row reads and never tunes")

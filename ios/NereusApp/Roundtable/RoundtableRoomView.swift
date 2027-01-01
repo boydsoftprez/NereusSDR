@@ -24,6 +24,8 @@
 // height. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-12-31: Digital voice: the family by that name, and each station's mode.
 // J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2027-01-01: An unknown turn the Core's radio decoded says its callsign and mode.
+// J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 import NereusModels
 import SwiftUI
@@ -128,6 +130,9 @@ enum RoundtableText {
         }
         if RoundtableFlagLine.turnIsYours(room, turn, open: false) {
             return "Last turn was yours, \(ago) ago"
+        }
+        if let decoded = turn.decoded {
+            return "Last turn by \(decoded.line), \(ago) ago"
         }
         if let first = turn.talkers.first, turn.kind != "unknown" {
             return "Last turn by \(withNth(first.callsign, first.nth)), \(ago) ago"
@@ -300,7 +305,7 @@ enum RoundtableReadings {
         let last = chosen.turn
         if last.kind == "doubled" { return (chosen.historical ? "Last double" : "Double") + " · combined RF" }
         let lead = chosen.historical ? "Last talker: " : "Talking: "
-        if last.kind == "unknown" { return lead + "Unknown signal" }
+        if last.kind == "unknown" { return lead + (last.decoded?.line ?? "Unknown signal") }
         let who = last.talkers.map { RoundtableText.withNth($0.callsign, $0.nth) }.joined(separator: " + ")
         guard last.talkers.count == 1,
               let voice = RoundtableText.voice(RoundtableTagLayout.talkerVoice(of: last, in: room), family: room.family) else {
@@ -828,13 +833,20 @@ struct RoundtableRoomView: View {
                 } else if turn.kind == "unknown" {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         RoundtableGlyphView(glyph: .unknown, size: 10)
-                        Text("Unknown talker").font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(RoundtableColours.unknown)
+                        if let decoded = turn.decoded {
+                            RoundtableDecodedName(decoded: decoded, font: .system(size: 15, weight: .bold).monospaced(),
+                                                  modeFont: .system(size: 12, weight: .semibold))
+                                .layoutPriority(1)
+                        } else {
+                            Text("Unknown talker").font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(RoundtableColours.unknown)
+                        }
                         Spacer(minLength: 4)
                         Text("keyed \(clock)").font(.system(size: 12, weight: .semibold).monospacedDigit())
                             .foregroundStyle(RoundtableColours.text)
+                            .fixedSize()
                     }
-                    small("not on NereusSDR \u{00B7} on air \(clock)")
+                    small(turn.decoded == nil ? "not on NereusSDR \u{00B7} on air \(clock)" : RoundtableModel.Decoded.note)
                     if !turn.names.isEmpty {
                         small("Named " + turn.names.map { "\($0.name) by \($0.count)" }.joined(separator: ", "))
                     }
@@ -918,6 +930,7 @@ struct RoundtableRoomView: View {
                     .foregroundStyle(RoundtableColours.text)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
+                    .accessibilityLabel(spokenTalkerTitle)
                     .accessibilityIdentifier("roundtableLastTalker")
                 Spacer(minLength: 0)
                 if compact, !unreadMentions.isEmpty {
@@ -985,6 +998,11 @@ struct RoundtableRoomView: View {
     }
 
     private var lastTalkerTitle: String { RoundtableReadings.talkerTitle(room: room, keyed: keyed) }
+
+    private var spokenTalkerTitle: String {
+        guard !keyed, shownTurn?.decoded != nil else { return lastTalkerTitle }
+        return lastTalkerTitle + ", " + RoundtableModel.Decoded.spokenNote
+    }
 
     /// Hidden: your own reading of the talker, shown to you only.
     private var ownUnsent: RoundtableModel.Member? {
@@ -1199,11 +1217,16 @@ struct RoundtableRoomView: View {
     private func earlierLine(_ turn: RoundtableModel.Turn, glyph: RoundtableFlagLine.Glyph, who: String, yours: Bool,
                              unknown: Bool, length: String, named: String?) -> some View {
             RoundtableGlyphView(glyph: glyph, size: 8)
-            Text(who)
-                .font(.system(size: 12, weight: .semibold).monospaced())
-                .foregroundStyle(yours ? RoundtableColours.you : unknown ? RoundtableColours.unknown
-                                 : RoundtableColours.text)
-                .lineLimit(1)
+            if let decoded = turn.decoded, !yours {
+                RoundtableDecodedName(decoded: decoded, font: .system(size: 12, weight: .semibold).monospaced(),
+                                      modeFont: .system(size: 10.5, weight: .semibold), colour: RoundtableColours.text)
+            } else {
+                Text(who)
+                    .font(.system(size: 12, weight: .semibold).monospaced())
+                    .foregroundStyle(yours ? RoundtableColours.you : unknown ? RoundtableColours.unknown
+                                     : RoundtableColours.text)
+                    .lineLimit(1)
+            }
             if turn.kind != "doubled", !unknown || yours,
                let voice = RoundtableText.voice(RoundtableTagLayout.talkerVoice(of: turn, in: room), family: room.family) {
                 Text(voice).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(RoundtableColours.voice)

@@ -19,6 +19,8 @@
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-12-31: The talker's digital voice mode, and the switch to it.
 // J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2027-01-01: Widen's row names who the Core's radio decoded on an unknown turn.
+// J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 import SwiftUI
 
@@ -519,11 +521,16 @@ struct RoundtableWideRow: View {
                     .foregroundStyle(row.base.quiet ? RoundtableColours.dim : RoundtableColours.bright)
                     .fixedSize()
                 VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 5) {
-                        Text(row.who).font(.system(size: 12, weight: .semibold)).foregroundStyle(whoColour)
-                        if let voice = row.voice {
-                            Text(voice).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(RoundtableColours.voice)
-                                .layoutPriority(row.base.quiet ? 0 : 1)
+                    if let decoded = row.base.decoded {
+                        RoundtableDecodedName(decoded: decoded, font: .system(size: 12, weight: .semibold),
+                                              modeFont: .system(size: 10.5, weight: .semibold), colour: RoundtableColours.text)
+                    } else {
+                        HStack(spacing: 5) {
+                            Text(row.who).font(.system(size: 12, weight: .semibold)).foregroundStyle(whoColour)
+                            if let voice = row.voice {
+                                Text(voice).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(RoundtableColours.voice)
+                                    .layoutPriority(row.base.quiet ? 0 : 1)
+                            }
                         }
                     }
                     Text(row.sub).font(.system(size: 10, weight: .medium)).foregroundStyle(RoundtableColours.dim)

@@ -3,6 +3,8 @@
 // no-port-check: NereusSDR-original.
 // Modification history (NereusSDR):
 // 2026-12-31: New. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2027-01-01: The callsign the Core's radio decoded.
+// J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 import Foundation
 import NereusBand
@@ -125,6 +127,35 @@ struct RoundtableVoiceShotTests {
         return scene
     }
 
+    /// Someone not on Roundtable on the air, and the callsign the Core's radio decoded, or nil.
+    private static func unknownScene(_ callsign: String?, mode: String = "PACE V1", ended: Bool = false, own: Bool = false,
+                                     more: Bool = false) -> FakeStation.RoundtableScene {
+        let decoded: LinkJSON? = callsign.map { .object(["callsign": .string($0), "mode": .string(mode)]) }
+        var scene = scene(keyed: ["W1TLK"], you: own ? "PACEV1" : nil, more: more, own: own)
+        scene.rooms[0]["state"] = .string(ended ? "quiet" : "unknown")
+        scene.rooms[0]["talkers"] = .array([])
+        scene.rooms[0]["decoded"] = ended ? nil : decoded
+        if case .array(let stations)? = scene.rooms[0]["stations"] {
+            scene.rooms[0]["stations"] = .array(stations.map { station in
+                guard case .object(var fields) = station else { return station }
+                fields["keyed"] = .bool(false)
+                return .object(fields)
+            })
+        }
+        scene.roomRecords[context] = scene.roomRecords[context]?.map { original in
+            var record = original
+            if record.fields["record"] == .string("member") { record.fields["keyed"] = .bool(false) }
+            if record.id == "turn:40" {
+                record.fields["kind"] = .string("unknown")
+                record.fields["talkers"] = .array([])
+                record.fields["decoded"] = decoded
+                if ended { record.fields["end"] = .number(Double(Int64(Date().timeIntervalSince1970 * 1000) - 4_000)) }
+            }
+            return record
+        }
+        return scene
+    }
+
     private func connected() async throws -> (AppModel, FakeStation) {
         let defaults = try #require(UserDefaults(suiteName: "RoundtableVoiceShotTests-\(UUID().uuidString)"))
         let model = AppModel(phoneSettings: PhoneSettings(defaults: defaults),
@@ -220,11 +251,14 @@ struct RoundtableVoiceShotTests {
     }
 
     /// The radio screen with the frequency in view, by a tap on its tag.
-    private func openView(_ model: AppModel, _ shape: Shape, column: Bool, own: Bool = false) async throws -> UIWindow {
+    /// `before` runs with the band drawn and nothing opened yet.
+    private func openView(_ model: AppModel, _ shape: Shape, column: Bool, own: Bool = false,
+                          before: ((UIWindow) async throws -> Void)? = nil) async throws -> UIWindow {
         let window = try makeWindow(VoiceShotRoot(model: model, columnShown: column), shape)
         let draw = try await ShotWait.requireBandLaidOut(model.main.band, in: window)
         BandFlagShotTests.feed(model.main.band, width: draw.requestedPixels, lines: Int(shape.size.height * 3))
         try await ShotWait.requireBandShown(model.main.band, in: window, after: draw)
+        try await before?(window)
         if !(own && column) {
             #expect(try await element("roundtableTag.\(Self.context)", window).accessibilityActivate())
         }
@@ -403,6 +437,122 @@ struct RoundtableVoiceShotTests {
         #expect(!sent.contains { if case .propertyWrite = $0 { true } else { false } }, "wrote a property")
         let keys = sent.compactMap { AccessoryPagesTests.invoke($0)?.verb }.filter { $0.hasPrefix("tx.") }
         #expect(keys.isEmpty, "sent \(keys)")
+        await model.disconnect()
+    }
+
+    @Test("an unknown turn the Core's radio decoded: VoiceOver's words on the band and in the view, and Unknown again without it")
+    func decodedOnScreen() async throws {
+        let accessibility = SetupTypedEntryTests.applicationAccessibility()
+        SetupTypedEntryTests.setApplicationAccessibility(true)
+        defer { SetupTypedEntryTests.setApplicationAccessibility(accessibility) }
+        let (model, station) = try await connected()
+        try await station.deliverRoundtable(Self.unknownScene("VA3WTB", own: true))
+        try await slice(model, station, mode: 17, hz: Self.hz)
+        #expect(await ShotWait.until { model.roundtable.activeContext?.id == Self.context })
+        let shape: Shape = UIDevice.current.userInterfaceIdiom == .pad ? .sideways : .phone
+        let spoken = "VA3WTB, PACE V1, decoded by your radio"
+        let window = try await openView(model, shape, column: false, own: true) { opened in
+            let line = try await self.element("roundtableLineA", opened)
+            #expect(line.accessibilityLabel?.hasSuffix(spoken) == true, "\(line.accessibilityLabel ?? "")")
+            let tag = try await self.element("roundtableTag.\(Self.context)", opened)
+            #expect(tag.accessibilityLabel?.contains("VA3WTB") == true && tag.accessibilityLabel?.contains("decoded by your radio") == true,
+                    "\(tag.accessibilityLabel ?? "")")
+        }
+        defer { close(window) }
+        func label(_ id: String) -> String { SetupTypedEntryTests.element(id, in: window)?.accessibilityLabel ?? "" }
+        #expect(await ShotWait.until { label("roundtableViewHead").contains(spoken) }, "\(label("roundtableViewHead"))")
+        #expect(label("roundtableDecodedNote") == "Decoded by your radio \u{00B7} not on Roundtable")
+        // The next record without the name.
+        try await station.deliverRoundtable(Self.unknownScene(nil, own: true))
+        #expect(await ShotWait.until { label("roundtableViewHead").contains("Unknown signal") }, "\(label("roundtableViewHead"))")
+        #expect(SetupTypedEntryTests.element("roundtableDecodedNote", in: window) == nil)
+        #expect(label("roundtableLineA").contains("Unknown") && !label("roundtableLineA").contains("decoded"))
+        // A known talker has no such line.
+        try await station.deliverRoundtable(Self.scene(keyed: ["VE3WOW"], you: "PACEV1", own: true))
+        #expect(await ShotWait.until { label("roundtableViewHead").contains("VE3WOW") })
+        #expect(SetupTypedEntryTests.element("roundtableDecodedNote", in: window) == nil)
+        await model.disconnect()
+    }
+
+    /// Set NEREUS_ROUNDTABLE_VOICE_SHOTS to a folder to run this and write its pictures there.
+    @Test("shots: the callsign the Core's radio decoded, on the band, in the view, the room and the lists",
+          .enabled(if: !(ProcessInfo.processInfo.environment["NEREUS_ROUNDTABLE_VOICE_SHOTS"] ?? "").isEmpty),
+          .timeLimit(.minutes(10)))
+    func decodedShots() async throws {
+        let accessibility = SetupTypedEntryTests.applicationAccessibility()
+        SetupTypedEntryTests.setApplicationAccessibility(true)
+        defer { SetupTypedEntryTests.setApplicationAccessibility(accessibility) }
+        let (model, station) = try await connected()
+        let pad = UIDevice.current.userInterfaceIdiom == .pad
+        let shapes: [Shape] = pad ? [.upright, .sideways] : [.phone, .zoomed, .zoomed.at(.accessibility5, "largest-text")]
+
+        /// The band alone, the view over it, and on a phone the sheet at full height.
+        func shoot(_ name: String, _ shape: Shape, column: Bool = false, own: Bool) async throws {
+            let window = try await openView(model, shape, column: column, own: own) { opened in
+                try await Task.sleep(for: .milliseconds(500))
+                try self.write(opened, "decoded-\(shape.name)-\(name)-band")
+            }
+            try write(window, "decoded-\(shape.name)-\(name)-view")
+            if !pad {
+                _ = try await element("roundtableHandle", window).accessibilityActivate()
+                try await Task.sleep(for: .milliseconds(600))
+                try write(window, "decoded-\(shape.name)-\(name)-full")
+            }
+            close(window)
+            if model.roundtable.readingRoomId != nil {
+                await model.roundtable.backToSlice()
+                #expect(await ShotWait.until { model.roundtable.readingRoomId == nil })
+            }
+        }
+
+        // Another frequency than the slice's.
+        for (name, call, mode) in [("other", "VA3WTB", "PACE V1"), ("other-long", "VE3WIDE/PORTABLE", "MONDRIAN")] {
+            try await station.deliverRoundtable(Self.unknownScene(call, mode: mode))
+            #expect(await ShotWait.until { model.roundtable.frequencyRows.first { $0.id == Self.context }?.decoded?.callsign == call })
+            for shape in shapes { try await shoot(name, shape, own: false) }
+        }
+        // The lists, and the room from Tools.
+        try await station.deliverRoundtable(Self.unknownScene("VA3WTB", more: true))
+        #expect(await ShotWait.until { model.roundtable.frequencyRows.count >= 4 })
+        for shape in shapes {
+            let list = try makeWindow(ScrollView {
+                RoundtableToolsPage(roundtable: model.roundtable, slices: model.main.slices, open: { _ in }).padding(12)
+            }.background(ChromeColours.page), shape)
+            await ShotWait.laidOut(list)
+            try write(list, "decoded-\(shape.name)-tools")
+            close(list)
+            for ended in [false, true] {
+                try await station.deliverRoundtable(Self.unknownScene("VA3WTB", ended: ended, more: true))
+                let room = try makeWindow(RoundtableToolsRoomPage(roundtable: model.roundtable, slices: model.main.slices,
+                                                                  transmit: model.main.transmit, roomId: Self.context,
+                                                                  stationCallsign: "KG4VCF"), shape)
+                #expect(await ShotWait.until { (model.roundtable.room?.members.count ?? 0) >= 7 })
+                try await Task.sleep(for: .milliseconds(700))
+                try write(room, "decoded-\(shape.name)-room\(ended ? "-ended" : "")")
+                close(room)
+                #expect(await ShotWait.until { model.roundtable.readingRoomId == nil })
+            }
+            try await station.deliverRoundtable(Self.unknownScene("VA3WTB", more: true))
+            if pad {
+                let wide = try makeWindow(RoundtableWideApplet(roundtable: model.roundtable, transmit: model.main.transmit,
+                                                               slices: model.main.slices, stationCallsign: "KG4VCF", toggleWide: {},
+                                                               firstRunNoteSeen: .constant(true), askFirstRun: {}), shape)
+                await ShotWait.laidOut(wide)
+                try write(wide, "decoded-\(shape.name)-widen")
+                close(wide)
+            }
+        }
+        // The slice's own frequency: the flag's line, and on an iPad the card.
+        for (name, call, mode, ended) in [("own", "VA3WTB", "PACE V1", false), ("own-long", "VE3WIDE/PORTABLE", "MONDRIAN", false),
+                                          ("own-ended", "VA3WTB", "PACE V1", true)] {
+            try await station.deliverRoundtable(Self.unknownScene(call, mode: mode, ended: ended, own: true))
+            try await slice(model, station, mode: 17, hz: Self.hz)
+            #expect(await ShotWait.until { model.roundtable.activeContext?.id == Self.context })
+            for shape in shapes {
+                try await shoot(name, shape, own: true)
+                if pad, shape.size.width > shape.size.height { try await shoot(name + "-applet", shape, column: true, own: true) }
+            }
+        }
         await model.disconnect()
     }
 

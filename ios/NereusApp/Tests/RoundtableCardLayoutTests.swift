@@ -4,6 +4,8 @@
 // Modification history (NereusSDR):
 // 2026-11-03: Overlay redesign D10, D11, D13 to D15, D17 to D20.
 // J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2027-01-01: The callsign the Core's radio decoded, on the tag and the card.
+// J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 import SwiftUI
 import Testing
@@ -28,6 +30,78 @@ struct RoundtableCardLayoutTests {
 
     private func double(_ count: Int = 5, names: [String] = ["K4ABC", "N4XYZ"]) -> RoundtableCardData {
         RoundtableCardData(kind: .double, hz: 7_236_400, keyed: names, clock: 83_000, rows: rows(count))
+    }
+
+    // MARK: Who the Core's radio decoded
+
+    private let decoded = RoundtableModel.Decoded(callsign: "VA3WTB", mode: "PACE V1")
+
+    private func unknownRoom(_ decoded: RoundtableModel.Decoded?, end: Int64? = nil) -> RoundtableModel.Room {
+        let turn = RoundtableModel.Turn(id: 7, kind: "unknown", talkers: [], start: 0, end: end, ending: false, names: [],
+                                        heard: 2, mine: nil, hz: 7_236_400, sourceRoom: "fdvu-7236400", decoded: decoded)
+        return RoundtableModel.Room(id: "fdvu-7236400", band: "40m", family: "fdvu", hz: 7_236_400, members: [],
+                                    now: end == nil ? [turn] : [], earlier: end == nil ? [] : [turn], messages: [],
+                                    frequencyView: true)
+    }
+
+    private func unknownSummary(_ decoded: RoundtableModel.Decoded?, state: String = "unknown") -> RoundtableModel.RoomSummary {
+        .init(id: "fdvu-7236400", band: "40m", family: "fdvu", hz: 7_236_400, state: state, talkers: [], members: 2,
+              messages: 0, last: 0, folded: false, start: nil, heard: 0, readings: [], lastMessage: nil, ended: nil,
+              decoded: decoded)
+    }
+
+    @Test("a decoded unknown turn's card says the callsign, the mode and where they come from, live and ended")
+    func decodedCard() throws {
+        func card(_ decoded: RoundtableModel.Decoded?, end: Int64? = nil) -> RoundtableCardData {
+            RoundtableTagLayout.cardData(summary: unknownSummary(decoded), view: unknownRoom(decoded, end: end), now: 42_000,
+                                         link: .live, linkSince: 0)
+        }
+        let live = card(decoded)
+        #expect(live.kind == .unknown && RoundtableTagLayout.cardHead(live, narrow: false) == "VA3WTB" && live.voiceText == "PACE V1")
+        let plan = try #require(RoundtableTagLayout.cardPlan(live, width: 176, room: 300))
+        #expect(plan.hasVoice && plan.hasDecodedNote)
+        let ended = card(decoded, end: 40_000)
+        #expect(ended.kind == .lastTalker && RoundtableTagLayout.cardHead(ended, narrow: false) == "VA3WTB" && ended.voiceText == "PACE V1")
+        #expect(RoundtableTagLayout.cardCaption(ended, narrow: false) == "Last heard 2s ago")
+        // Nobody decoded: as before, and one line shorter than the mode and the note make it.
+        let plain = card(nil)
+        #expect(plain.kind == .unknown && RoundtableTagLayout.cardHead(plain, narrow: false) == "Unknown" && plain.voiceText == nil)
+        let plainPlan = try #require(RoundtableTagLayout.cardPlan(plain, width: 176, room: 300))
+        #expect(!plainPlan.hasVoice && !plainPlan.hasDecodedNote && plan.height > plainPlan.height)
+        // Before the stream arrives the band list names it.
+        let early = RoundtableTagLayout.cardData(summary: unknownSummary(decoded), view: nil, now: 1, link: .live, linkSince: 0)
+        #expect(early.kind == .unknown && early.decoded == decoded)
+        // No room for it all: the callsign stays, then the mode.
+        let head = try #require(RoundtableTagLayout.cardPlan(live, width: 176, room: plan.height - 40))
+        #expect(!head.hasDecodedNote && head.hasVoice)
+
+        let report = try #require(RoundtableTagLayout.card(for: unknownSummary(decoded), view: unknownRoom(decoded), now: 42_000))
+        #expect(report.state == .unknown && report.title == "VA3WTB" && report.accessibilityText.hasPrefix("VA3WTB."))
+        let past = try #require(RoundtableTagLayout.card(for: unknownSummary(decoded, state: "quiet"),
+                                                         view: unknownRoom(decoded, end: 40_000), now: 42_000))
+        #expect(past.accessibilityText.hasPrefix("Last talker, VA3WTB, PACE V1, decoded by your radio, Turn ended."))
+    }
+
+    @Test("a decoded tag keeps its unknown mark and is wide enough for both words, a long callsign first")
+    func decodedTag() throws {
+        func tag(_ decoded: RoundtableModel.Decoded?) throws -> RoundtableTag {
+            try #require(RoundtableTagLayout.tags(rooms: [unknownSummary(decoded)], mine: [], mentionCounts: [:], room: { _ in nil }).first)
+        }
+        let named = try tag(decoded)
+        #expect(named.glyph == .unknown && RoundtableTagLayout.face(named).head == "VA3WTB")
+        #expect(RoundtableTagLayout.face(named).decoded == decoded)
+        #expect(RoundtableTagLayout.foldWho(named) == "VA3WTB \u{00B7} PACE V1")
+        let plain = try tag(nil)
+        #expect(plain.glyph == .unknown && RoundtableTagLayout.face(plain).head == "Unknown" && RoundtableTagLayout.face(plain).decoded == nil)
+        var bare = named
+        bare.decoded?.mode = ""
+        #expect(RoundtableTagLayout.itemWidth(named) > RoundtableTagLayout.itemWidth(bare) + 30)
+        // At most the bound every tag has, and the mode's own room.
+        let long = try tag(.init(callsign: "VE3WIDE/PORTABLE/QRP", mode: "MONDRIAN"))
+        #expect(RoundtableTagLayout.itemWidth(long) < RoundtableTagLayout.maxWidth + 80)
+        // A band list that says a talker is known takes no name.
+        #expect(RoundtableTagLayout.tags(rooms: [unknownSummary(decoded, state: "talking")], mine: [], mentionCounts: [:],
+                                         room: { _ in nil }).first?.decoded == nil)
     }
 
     // MARK: The meter

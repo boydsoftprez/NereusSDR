@@ -15,6 +15,8 @@
 // smallest height shows down to it. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-12-31: Digital voice: each station's mode, and a switch to the talker's mode in
 // Tune's place. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2027-01-01: An unknown turn the Core's radio decoded says its callsign, its mode and
+// where they come from. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 import NereusModels
 import SwiftUI
@@ -53,7 +55,7 @@ enum RoundtableFrequencyText {
     static func head(_ card: RoundtableCardData) -> String {
         switch card.kind {
         case .quiet, .lastTalker: "Nobody talking"
-        case .unknown: "Unknown signal"
+        case .unknown: card.decoded?.callsign ?? "Unknown signal"
         case .talking, .you, .double, .lastDouble: RoundtableTagLayout.cardHead(card, narrow: false)
         }
     }
@@ -177,6 +179,14 @@ struct RoundtableFrequencyView: View {
             }
             VStack(alignment: .leading, spacing: 5) {
                 head
+                if heard != nil {
+                    Text(RoundtableModel.Decoded.note)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(RoundtableColours.dim)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .accessibilityIdentifier("roundtableDecodedNote")
+                }
                 if viewing {
                     Text(RoundtableFrequencyText.sub(hz: data.hz, family: data.family, sliceHz: sliceHz,
                                                      sliceLetter: sliceLetter))
@@ -209,16 +219,27 @@ struct RoundtableFrequencyView: View {
         .accessibilityIdentifier("roundtableFrequencyView")
     }
 
+    /// Who the head names as decoded: on the air only, as an ended turn's head says nobody is talking.
+    private var heard: RoundtableModel.Decoded? { data.kind == .unknown ? data.decoded : nil }
+
     private var head: some View {
         HStack(spacing: 5) {
             RoundtableGlyphView(glyph: glyph, size: RoundtableTagLayout.glyphSize)
                 .saturation(data.frozen || data.kind == .lastDouble ? 0.15 : 1)
-            Text(RoundtableFrequencyText.head(data))
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(whoColour)
-                .lineLimit(1)
-                .truncationMode(.tail)
-            if let voice = data.voiceText, data.kind != .lastTalker {
+            if let heard {
+                RoundtableDecodedName(decoded: heard, font: .system(size: 12, weight: .bold),
+                                      modeFont: .system(size: 11, weight: .semibold),
+                                      colour: data.frozen ? RoundtableCardView.lastText : RoundtableTagLayer.labelColour,
+                                      modeColour: RoundtableColours.voice(data))
+                    .layoutPriority(1)
+            } else {
+                Text(RoundtableFrequencyText.head(data))
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(whoColour)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            if heard == nil, let voice = data.voiceText, data.kind != .lastTalker {
                 // The callsign gives way, never the mode.
                 Text(voice)
                     .font(.system(size: 11, weight: .semibold))

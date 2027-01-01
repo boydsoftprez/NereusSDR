@@ -11,6 +11,8 @@
 
 // 2026-10-30: Exact-frequency contexts, scoped reports, paths and native renders.
 // J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+// 2027-01-01: The callsign the Core's radio decoded.
+// J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 // 2026-10-31: Canonical producer records restore people rows, reads and reconnect support.
 // J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
@@ -170,6 +172,74 @@ struct RoundtableModelTests {
         // The session ends: every room goes.
         await model.disconnect()
         #expect(await settle { rt.rooms.isEmpty && rt.room == nil && !rt.available })
+    }
+
+    @Test("who the Core's radio decoded comes on an unknown turn and summary, and goes with the next record without it")
+    func decodedCallsign() async throws {
+        let (_, station, rt, _) = try await connected()
+        let name = RoundtableModel.Decoded(callsign: "VA3WTB", mode: "PACE V1")
+        #expect(name.line == "VA3WTB \u{00B7} PACE V1" && name.spoken == "VA3WTB, PACE V1, decoded by your radio")
+        func turn(_ kind: String, _ decoded: LinkJSON?, end: Int64? = nil) -> LinkMessage.RecordBatch.Record {
+            var record = FakeStation.roundtableTurn(id: 11, start: 1_000, end: end, talkers: kind == "unknown" ? [] : ["W1AW"])
+            record.fields["kind"] = .string(kind)
+            record.fields["heard"] = .number(3)
+            record.fields["decoded"] = decoded
+            return record
+        }
+        func summary(_ state: String, _ decoded: LinkJSON?) -> [String: LinkJSON] {
+            var fields = FakeStation.roundtableSummary(id: Self.usb, members: 2, state: state,
+                                                       talkers: state == "unknown" ? [] : ["W1AW"])
+            fields["decoded"] = decoded
+            return fields
+        }
+        func shown() -> RoundtableModel.Turn? { rt.room?.now.first { $0.id == 11 } }
+        let wire: LinkJSON = .object(["callsign": .string("VA3WTB"), "mode": .string("PACE V1")])
+        try await station.deliverRoundtable()
+        #expect(await settle { shown()?.kind == "talking" })
+
+        await station.deliverRoundtableRoom(Self.usb, upserts: [turn("unknown", wire)])
+        await station.deliverRoundtableRooms(upserts: [summary("unknown", wire)])
+        #expect(await settle { shown()?.decoded == name && rt.rooms.last?.decoded == name })
+        #expect(shown()?.kind == "unknown" && shown()?.heard == 3 && rt.rooms.last?.state == "unknown")
+        // No callsign, no name.
+        for empty: LinkJSON in [.object(["callsign": .string(""), "mode": .string("PACE V1")]),
+                                .object(["mode": .string("PACE V1")]), .null] {
+            await station.deliverRoundtableRoom(Self.usb, upserts: [turn("unknown", empty)])
+            #expect(await settle { shown()?.kind == "unknown" && shown()?.decoded == nil })
+            await station.deliverRoundtableRoom(Self.usb, upserts: [turn("unknown", wire)])
+            #expect(await settle { shown()?.decoded == name })
+        }
+        // The next record without it: Unknown is back.
+        await station.deliverRoundtableRoom(Self.usb, upserts: [turn("unknown", nil)])
+        await station.deliverRoundtableRooms(upserts: [summary("unknown", nil)])
+        #expect(await settle { shown()?.decoded == nil && rt.rooms.last?.decoded == nil })
+        #expect(shown()?.kind == "unknown")
+        // A known talker's turn and room take no name from a stray one.
+        await station.deliverRoundtableRoom(Self.usb, upserts: [turn("talking", wire)])
+        await station.deliverRoundtableRooms(upserts: [summary("talking", wire)])
+        #expect(await settle { shown()?.kind == "talking" && rt.rooms.last?.state == "talking" })
+        #expect(shown()?.decoded == nil && rt.rooms.last?.decoded == nil)
+        // It ends with its name.
+        await station.deliverRoundtableRoom(Self.usb, upserts: [turn("unknown", wire, end: 2_000)])
+        #expect(await settle { rt.room?.earlier.first { $0.id == 11 }?.decoded == name })
+    }
+
+    @Test("a frequency's row carries the name its source room was decoded with")
+    func decodedFrequencyRow() {
+        let hz: Int64 = 7_200_000
+        let name = RoundtableModel.Decoded(callsign: "VA3WTB", mode: "PACE V1")
+        func row(keyed: Bool, decoded: RoundtableModel.Decoded?) -> RoundtableModel.RoomSummary? {
+            let station = RoundtableModel.Station(ref: "a", sourceRoom: "fdvu-7200000", slice: 0, hz: hz, family: "fdvu",
+                                                  callsign: "K4ABC", nth: 1, grid: nil, keyed: keyed, away: false, joining: false)
+            return RoundtableModel.frequencyRows(of: [
+                .init(id: "fdvu-7200000", band: "40m", family: "fdvu", hz: hz, state: "unknown", talkers: [], members: 1,
+                      messages: 0, last: 0, folded: false, start: nil, heard: 0, readings: [], lastMessage: nil, ended: nil,
+                      stations: [station], decoded: decoded)]).first
+        }
+        #expect(row(keyed: false, decoded: name)?.state == "unknown" && row(keyed: false, decoded: name)?.decoded == name)
+        #expect(row(keyed: false, decoded: nil)?.state == "unknown" && row(keyed: false, decoded: nil)?.decoded == nil)
+        // Someone known keyed on the frequency itself speaks for it.
+        #expect(row(keyed: true, decoded: name)?.state == "talking" && row(keyed: true, decoded: name)?.decoded == nil)
     }
 
     @Test("members keep their joining order and a room keeps its last fifty messages")

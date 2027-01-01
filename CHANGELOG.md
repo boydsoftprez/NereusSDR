@@ -48,7 +48,8 @@
 - When a station that is not on Roundtable talks and your own radio decodes its
   callsign, the desktop shows that callsign and mode instead of **Unknown**, and
   the details say **Decoded by your radio · not on Roundtable**. The name stays
-  on your station's screens and is not sent to Roundtable.
+  on your station's screens and is not sent to Roundtable. The iPhone and iPad
+  show it too, with the app's next build.
 - When the talker is in a mode your slice does not hear, **Tune slice A here**
   becomes **Switch slice A to NORA V2** (or whichever mode it is).
 - The iPhone and iPad show the modes and have the same button, on your own
