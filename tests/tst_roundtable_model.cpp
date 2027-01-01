@@ -321,6 +321,7 @@ struct Placements {
 struct Decoding {
     Placements p;
     qint64 now = 1'000'000;
+    QJsonArray members;
     QJsonArray live;
     QJsonArray ended;
 
@@ -348,8 +349,23 @@ struct Decoding {
     }
     void send(qint64 hz)
     {
-        emit p.client.roomReceived(QJsonObject{{"id", room(hz)}, {"members", QJsonArray{}}, {"now", live},
+        emit p.client.roomReceived(QJsonObject{{"id", room(hz)}, {"members", members}, {"now", live},
                                                {"earlier", ended}, {"messages", QJsonArray{}}});
+    }
+    // The room lists the talker `w` of key(), our own station or another.
+    void talkerIsYou(bool you)
+    {
+        members = {QJsonObject{{"ref", "w"}, {"sourceRoom", room(7160000)}, {"you", you}, {"hz", 7160000},
+                               {"keyed", false}}};
+        send(7160000);
+    }
+    // The talking turn's 3 s wait after its talker unkeys begins, or he keys again.
+    void ending(bool on, qint64 hz = 7160000)
+    {
+        QJsonObject turn = live.first().toObject();
+        turn.insert("ending", on);
+        live = {turn};
+        emit p.client.roomDeltaReceived(QJsonObject{{"room", room(hz)}, {"turns", live}});
     }
     // Turn `id` opens or ends in the room centered on `hz`.
     void open(qint64 id, qint64 hz = 7160000)
@@ -409,7 +425,7 @@ struct Decoding {
     {
         return {{"id", id}, {"kind", "talking"}, {"hz", hz}, {"sourceRoom", room(hz)}, {"start", id * 100},
                 {"end", QJsonValue::Null}, {"names", QJsonArray{}}, {"heard", 3},
-                {"talkers", QJsonArray{QJsonObject{{"ref", "w"}, {"callsign", callsign}}}}};
+                {"talkers", QJsonArray{QJsonObject{{"ref", "w"}, {"callsign", callsign}, {"sourceRoom", room(hz)}}}}};
     }
     // Signed-in `callsign` keys: an open unknown turn ends at that moment.
     void key(qint64 id, const char* callsign, qint64 hz = 7160000)
@@ -1061,6 +1077,7 @@ private slots:
             d.open(1);
             d.now += 1000;
             d.p.local.noteDecoderSignal(0, false);
+            d.now += 2000;
             d.end();
             d.now += late;
             d.decode("W5ABC", "RADE V1");
@@ -1099,6 +1116,19 @@ private slots:
         unnamed.now += 500;
         unnamed.decode("K2XYZ");
         QCOMPARE(unnamed.name(1), QStringLiteral("none"));
+
+        // Nor one that began in the 3 s the server waits after the last reading.
+        for (const auto& [before, named] : {std::pair{1000, false}, std::pair{2999, false}, std::pair{3000, true}}) {
+            Decoding late;
+            late.open(1);
+            late.now += 5000;
+            late.signal(true);
+            late.now += before;
+            late.end();
+            late.now += 500;
+            late.decode("K2XYZ");
+            QCOMPARE(late.name(1), named ? QStringLiteral("K2XYZ/PACE V1") : QStringLiteral("none"));
+        }
     }
 
     void aSignedInTalkerNeverNamesTheUnknownTurnItEnded()
@@ -1179,6 +1209,115 @@ private slots:
         QCOMPARE(d.name(2, 7160800), QStringLiteral("none"));
     }
 
+    // The server holds a talking turn open 3 s after its talker unkeys.
+    void aReplyRightAfterASignedInTalkerIsNamed()
+    {
+        for (const bool ours : {true, false}) {
+            Decoding d;
+            d.talkerIsYou(ours);
+            d.key(1, ours ? "KG4VCF" : "W1AW");
+            d.now += 5000;
+            d.ending(true);
+            d.now += 1000;
+            d.signal(true);
+            d.now += 500;
+            d.decode("K2XYZ");
+            d.now += 1500;
+            d.end();
+            d.open(2);
+            QCOMPARE(d.name(2), QStringLiteral("K2XYZ/PACE V1"));
+        }
+
+        // W1AW's own callsign, read 1 s after he unkeys, from the over that
+        // began while he was keyed or from one found again after.
+        for (const bool foundAgain : {false, true}) {
+            Decoding d;
+            d.talkerIsYou(false);
+            d.signal(true);
+            d.key(1, "W1AW");
+            d.now += 5000;
+            d.ending(true);
+            d.now += 500;
+            if (foundAgain) {
+                d.signal(false);
+                d.signal(true);
+            }
+            d.now += 500;
+            d.decode("W1AW");
+            d.now += 2000;
+            d.end();
+            d.open(2);
+            QCOMPARE(d.name(2), QStringLiteral("none"));
+            d.decode("W1AW");
+            QCOMPARE(d.name(2), QStringLiteral("none"));
+        }
+    }
+
+    void ourOwnTurnNeverTakesAnOver()
+    {
+        // We answer before the decoder lets go of K2XYZ. The band list says
+        // somebody talks before the room says it is us.
+        Decoding d;
+        d.talkerIsYou(true);
+        d.signal(true);
+        d.open(1);
+        d.decode("K2XYZ");
+        d.now += 5000;
+        emit d.p.client.roomsReceived(QJsonObject{{"rooms", QJsonArray{QJsonObject{
+            {"id", Decoding::room(7160000)}, {"family", "fdvu"}, {"hz", 7160000}, {"state", "talking"},
+            {"start", 200}, {"members", 2}, {"talkers", QJsonArray{"KG4VCF"}}}}}});
+        QCOMPARE(d.name(1), QStringLiteral("K2XYZ/PACE V1"));
+        d.key(2, "KG4VCF");
+        QCOMPARE(d.name(1), QStringLiteral("K2XYZ/PACE V1"));
+        d.end();
+        d.open(3);
+        QCOMPARE(d.name(3), QStringLiteral("K2XYZ/PACE V1"));
+
+        // Us and one other do not count; us and two others do, and so does a
+        // double whose talkers are not told.
+        const QJsonObject us{{"ref", "w"}, {"callsign", "KG4VCF"}, {"sourceRoom", Decoding::room(7160000)}};
+        const QJsonObject one{{"ref", "x"}, {"callsign", "W1AW"}, {"sourceRoom", Decoding::room(7160000)}};
+        const QJsonObject two{{"ref", "y"}, {"callsign", "N1MM"}, {"sourceRoom", Decoding::room(7160000)}};
+        for (const auto& [talkers, named] : {std::pair{QJsonArray({us, one}), true},
+                                             std::pair{QJsonArray({us, one, two}), false},
+                                             std::pair{QJsonArray(), false}}) {
+            Decoding doubled;
+            doubled.talkerIsYou(true);
+            doubled.key(1, "KG4VCF");
+            QJsonObject turn = doubled.live.first().toObject();
+            turn.insert("kind", "doubled");
+            turn.insert("talkers", talkers);
+            doubled.live = {turn};
+            doubled.send(7160000);
+            doubled.signal(true);
+            doubled.decode("K2XYZ");
+            doubled.end();
+            doubled.open(2);
+            QCOMPARE(doubled.name(2), named ? QStringLiteral("K2XYZ/PACE V1") : QStringLiteral("none"));
+        }
+    }
+
+    void aTalkerWhoKeysAgainTakesTheOver()
+    {
+        // W1AW in the slice's own room, the unknown turn in a neighbor.
+        Decoding d;
+        d.talkerIsYou(false);
+        d.key(1, "W1AW");
+        const QJsonArray w1aw = d.live;
+        d.ending(true);
+        d.live = {};
+        d.open(2, 7160800);
+        d.signal(true);
+        d.decode("K2XYZ");
+        QCOMPARE(d.name(2, 7160800), QStringLiteral("K2XYZ/PACE V1"));
+        d.live = w1aw;
+        d.ending(false);
+        QCOMPARE(d.name(2, 7160800), QStringLiteral("none"));
+        d.ending(true);
+        d.decode("K2XYZ");
+        QCOMPARE(d.name(2, 7160800), QStringLiteral("none"));
+    }
+
     void aLiveTurnLosesItsNameOnceTheSignalHasGone()
     {
         // The real 4.5 s timer: one turn still live, one that ended first.
@@ -1249,7 +1388,7 @@ private slots:
             RoundtableModel::setSteadyClockForTest([&steady] { return steady; });
             d.signal(true);
             d.open(1);
-            steady += 1000;
+            steady += 3000;
             d.signal(false);
             d.end();
             steady += late;

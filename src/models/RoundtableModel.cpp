@@ -1300,44 +1300,79 @@ QHash<QString, RoundtableModel::RoomTurn> RoundtableModel::currentUnknownTurns()
     return current;
 }
 
+// False for our own station's turn, which our receiver does not decode, and
+// for a double of ours with one other station. Ours as roundtableTurnIsYours
+// (src/gui/roundtable/RoundtableTagLayout.cpp) decides it: the talker is the
+// view's `you` member, or an older server named no talker and we are keyed.
+bool RoundtableModel::countsAsKnown(const RoomView& view, bool frequency, const QJsonObject& turn)
+{
+    const QJsonArray talkers = turn.value(QStringLiteral("talkers")).toArray();
+    qsizetype ours = 0;
+    bool keyed = false;
+    for (const QJsonObject& member : view.members) {
+        const QString ref = member.value(QStringLiteral("ref")).toString();
+        const QString source = member.value(QStringLiteral("sourceRoom")).toString();
+        if (!member.value(QStringLiteral("you")).toBool() || ref.isEmpty() || (frequency && source.isEmpty())) {
+            continue;
+        }
+        keyed = keyed || member.value(QStringLiteral("keyed")).toBool();
+        ours += std::count_if(talkers.cbegin(), talkers.cend(), [&ref, &source](const QJsonValue& value) {
+            const QJsonObject talker = value.toObject();
+            return talker.value(QStringLiteral("ref")).toString() == ref
+                && talker.value(QStringLiteral("sourceRoom")).toString() == source;
+        });
+    }
+    if (turn.value(QStringLiteral("kind")).toString() == QLatin1String("doubled")) {
+        return ours == 0 || talkers.size() - ours > 1;
+    }
+    return ours == 0 && !(talkers.isEmpty() && keyed && !frequency);
+}
+
 QList<RoundtableModel::RoomTurn> RoundtableModel::currentKnownTurns() const
 {
     QList<RoomTurn> known;
-    const auto add = [&known](const QString& key, const QStringList& talkers) {
+    const auto add = [&known](const QString& key, bool keyed, const QStringList& talkers) {
         RoomTurn turn = turnInRoom(key);
         turn.live = true;
+        turn.keyed = keyed;
         for (const QString& callsign : talkers) {
             turn.talkers.append(RoundtableWire::baseCallsign(callsign.trimmed().toUpper()));
         }
         known.append(turn);
     };
-    QSet<QString> ended;
+    QSet<QString> viewed;
     for (auto view = m_views.cbegin(); view != m_views.cend(); ++view) {
+        const bool frequency = isFrequencyContext(view.key());
+        if (!frequency) {
+            viewed.insert(view.key());
+        }
+        for (const QJsonObject& member : view->members) {
+            viewed.insert(member.value(QStringLiteral("sourceRoom")).toString());
+        }
         for (const QJsonObject& object : view->turns) {
-            if (!isKnownTalk(object.value(QStringLiteral("kind")).toString())) {
-                continue;
-            }
-            if (!isOpen(object)) {
-                ended.insert(turnKey(view.key(), object));
+            const QString key = turnKey(view.key(), object);
+            viewed.insert(turnInRoom(key).room);
+            if (!isKnownTalk(object.value(QStringLiteral("kind")).toString()) || !isOpen(object)
+                || !countsAsKnown(view.value(), frequency, object)) {
                 continue;
             }
             QStringList talkers;
             for (const QJsonValue& talker : object.value(QStringLiteral("talkers")).toArray()) {
                 talkers.append(talker.toObject().value(QStringLiteral("callsign")).toString());
             }
-            add(turnKey(view.key(), object), talkers);
+            add(key, !object.value(QStringLiteral("ending")).toBool(), talkers);
         }
     }
-    // A summary's talkers are callsigns. It may come after the view that says
-    // the turn ended.
+    // A summary's talkers are callsigns. It does not say which are ours, or
+    // that a turn is ending, so it counts only for a room no view shows.
     for (const QJsonObject& summary : m_summaries) {
-        const QString key = turnKey(summary.value(QStringLiteral("id")).toString(), summary);
-        if (isKnownTalk(summary.value(QStringLiteral("state")).toString()) && !ended.contains(key)) {
+        const QString id = summary.value(QStringLiteral("id")).toString();
+        if (isKnownTalk(summary.value(QStringLiteral("state")).toString()) && !viewed.contains(id)) {
             QStringList talkers;
             for (const QJsonValue& talker : summary.value(QStringLiteral("talkers")).toArray()) {
                 talkers.append(talker.toString());
             }
-            add(key, talkers);
+            add(turnKey(id, summary), true, talkers);
         }
     }
     return known;
@@ -1352,8 +1387,17 @@ bool RoundtableModel::overMatches(int sliceId, const DecodedOver& over, const Ro
 bool RoundtableModel::knownTalkerAt(int sliceId, const DecodedOver& over) const
 {
     return std::any_of(m_knownTurns.cbegin(), m_knownTurns.cend(), [this, sliceId, &over](const RoomTurn& turn) {
-        return overMatches(sliceId, over, turn);
+        return turn.keyed && overMatches(sliceId, over, turn);
     });
+}
+
+bool RoundtableModel::decodedKnownTalker(int sliceId, const DecodedOver& over) const
+{
+    const QString callsign = RoundtableWire::baseCallsign(over.callsign.toUpper());
+    return !callsign.isEmpty()
+        && std::any_of(m_knownTurns.cbegin(), m_knownTurns.cend(), [&](const RoomTurn& turn) {
+               return turn.talkers.contains(callsign) && overMatches(sliceId, over, turn);
+           });
 }
 
 void RoundtableModel::beginOver(DecodedOver& over)
@@ -1444,7 +1488,8 @@ QStringList RoundtableModel::dropNamesOfLostSignals(int sliceId)
     return dropped;
 }
 
-// An over heard while a signed-in station talks there is taken as that
+// An over heard while a signed-in station is keyed there, or that decoded a
+// talker whose turn is still open (its 3 s ending wait too), is taken as that
 // station's: it names nothing, and the live turns it named lose the name. So
 // does a turn that just ended with the talker's own callsign on it, as the
 // server ends an unknown turn when a signed-in station keys.
@@ -1452,7 +1497,8 @@ QStringList RoundtableModel::yieldToKnownTalkers()
 {
     QSet<quint64> used;
     for (auto it = m_overs.begin(); it != m_overs.end(); ++it) {
-        it->used = it->used || (it->signal && knownTalkerAt(it.key(), it.value()));
+        it->used = it->used || (it->signal && knownTalkerAt(it.key(), it.value()))
+            || decodedKnownTalker(it.key(), it.value());
         if (it->used) {
             used.insert(it->serial);
         }
@@ -1647,6 +1693,9 @@ void RoundtableModel::noteDecodedCallsign(int sliceId, const QString& callsign, 
     }
     over.callsign = call;
     over.mode = mode;
+    const QHash<QString, DecodedName> before = m_decodedNames;
+    offerTurns(yieldToKnownTalkers());
+    announceNames(before, false, {});
     if (over.used || knownTalkerAt(sliceId, over)) {
         return;
     }
@@ -1680,7 +1729,7 @@ void RoundtableModel::noteDecodedCallsign(int sliceId, const QString& callsign, 
     const bool hasName = held != m_decodedNames.cend();
     if (live.isEmpty()) {
         // Only the over that was on the air in it, and never a second name.
-        if (hasName || over.beganMs >= m_unknownTurns.value(key).endedMs) {
+        if (hasName || m_unknownTurns.value(key).endedMs - over.beganMs < kDecodedTurnQuietMs) {
             return;
         }
     } else if ((hasName && held->over != over.serial) || over.refused.contains(key)

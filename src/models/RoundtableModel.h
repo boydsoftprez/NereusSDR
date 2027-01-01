@@ -173,6 +173,11 @@ public:
     static constexpr qint64 kDecodedNearHz = 1000;
     /// A name read this long after its turn ended still goes to it.
     static constexpr qint64 kDecodedAfterTurnMs = 3000;
+    /// An over names an ended turn only if it began this long before the Core
+    /// saw the turn end. The server ends an unknown turn 3 s after its last
+    /// reading (roundtable/server/nereus_roundtable/turns.py, QUIET_MS), so a
+    /// later over cannot be that turn's.
+    static constexpr qint64 kDecodedTurnQuietMs = 3000;
     /// A turn that opens this long after the signal went is still that over's.
     static constexpr qint64 kDecodedAfterSignalMs = 2000;
     /// How long a live turn keeps its name once the signal has gone. The
@@ -328,6 +333,7 @@ private:
         qint64 hz = 0;
         bool live = false;
         qint64 endedMs = 0;      // when the Core saw it end; 0 when it did not
+        bool keyed = false;      // talking or doubled, and not in its ending wait
         QStringList talkers;     // a talking or doubled turn's base callsigns
     };
     struct DecodedName {
@@ -341,9 +347,11 @@ private:
     static QString unknownSummaryKey(const QJsonObject& summary);
     static RoomTurn turnInRoom(const QString& key);
     QHash<QString, RoomTurn> currentUnknownTurns() const;
+    static bool countsAsKnown(const RoomView& view, bool frequency, const QJsonObject& turn);
     QList<RoomTurn> currentKnownTurns() const;
     bool overMatches(int sliceId, const DecodedOver& over, const RoomTurn& turn) const;
     bool knownTalkerAt(int sliceId, const DecodedOver& over) const;
+    bool decodedKnownTalker(int sliceId, const DecodedOver& over) const;
     void beginOver(DecodedOver& over);
     void startOver(int sliceId, DecodedOver& over);
     void followUnknownTurns();
@@ -366,7 +374,7 @@ private:
     QSet<int> m_decoderSignals;  // the slices whose decoder holds a signal now
     quint64 m_lastOverSerial = 0;
     QHash<QString, RoomTurn> m_unknownTurns;
-    QList<RoomTurn> m_knownTurns;  // the open talking and doubled ones
+    QList<RoomTurn> m_knownTurns;  // the open talking and doubled ones, ours left out
     QHash<QString, DecodedName> m_decodedNames;
 
     QPointer<RoundtableClient> m_client;
