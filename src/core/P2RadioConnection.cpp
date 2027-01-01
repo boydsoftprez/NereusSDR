@@ -265,6 +265,8 @@
 //                an unkey never waits behind received packets.
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                Claude Code.
+//   2027-01-01 - Seed the primary DDC rate before the first CmdRx.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // =================================================================
 
 //
@@ -1006,6 +1008,14 @@ void P2RadioConnection::connectToRadio(const RadioInfo& info)
     m_ddcMaskOwnedByCodec = false;
 
     m_rx[primaryDdc].enable = 1;
+    // RadioModel queues setSampleRate before the board is known and before
+    // any DDC is enabled. SendStart must already carry the primary rate.
+    // From Thetis console.cs:8249 [v2.10.3.14] and network.c:1135-1136 [v2.10.3.14].
+    //   if (p1) Rate[0] = rx1_rate; // [2.10.3.13]MW0LGE p1 !
+    if (m_pendingRxRateKhz > 0) {
+        m_rx[primaryDdc].samplingRate = m_pendingRxRateKhz;
+        m_pendingRxRateKhz = 0;
+    }
     // Phase 3P-I-a bench-bug fix (KG4VCF 2026-04-22):
     // RadioModel::connectToRadio queues setReceiverFrequency BEFORE
     // this method in the worker-thread FIFO — so by the time we run,
@@ -1044,10 +1054,6 @@ void P2RadioConnection::connectToRadio(const RadioInfo& info)
             freqMhz, m_caps ? m_caps->board : HPSDRHW::Unknown, m_alexHpfEdges);
         applyReceiveAlexLpf();
     }
-    // The primary DDC's samplingRate is set by setSampleRate() which
-    // RadioModel queues before connectToRadio in the FIFO (see
-    // RadioModel::connectToRadio).  Do NOT hardcode a rate here — it
-    // would stomp the user-selected value.
 
     // From pcap: Thetis enables dither and random on all ADCs
     m_adc[0].dither = 1;
@@ -1557,6 +1563,9 @@ void P2RadioConnection::setSampleRate(int sampleRate)
     // RX4..6 may be what's blocking PureSignal calcc convergence by
     // perturbing the firmware's PS-engaged DDC validation.
     int rateKhz = sampleRate / 1000;
+    if (!m_running) {
+        m_pendingRxRateKhz = rateKhz;
+    }
 
     // 2026-05-23 review fix (PR #280 review): the prior bound at 4 only
     // covered the Hermes-class nddc=4 boards.  Saturn / OrionMKII / Angelia

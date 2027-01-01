@@ -169,6 +169,8 @@
 //   2026-12-26 - kMaxDatagramsPerRead, the limit on one onReadyRead call.
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                Claude Code.
+//   2027-01-01 - Hold the pre-connect RX rate until board selection.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // =================================================================
 
 /*
@@ -1124,6 +1126,7 @@ private:
         quint32 rxInSeqErr{0};       // prn->rx[i].rx_in_seq_err
     };
     std::array<RxState, kMaxRxStreams> m_rx;
+    int m_pendingRxRateKhz{0};  // No pending request until setSampleRate runs.
 
     // --- TX state (from Thetis _radionet._tx, network.h:215-236) ---
     struct TxState {
