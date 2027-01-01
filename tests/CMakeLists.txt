@@ -4277,6 +4277,8 @@ nereus_add_test(tst_tx_monitor_tap)
 # synthetic voice nets (tests/RxLevelerSynth.h); the measurement the Auto
 # values came from prints with NEREUS_RXL_MATRIX=1.
 nereus_add_test(tst_rx_leveler)
+# Receive-only noise-floor gate + display shaper (src/core/dsp/RxNoiseFloor).
+nereus_add_test(tst_rx_noise_floor)
 # Leveler lane (2026-10-01): remote microphone audio (the phone's Opus, a
 # desktop remote window's Opus or L16, the local microphone) through the real
 # WDSP TX channel with the Leveler and PROC, offline; the measurement matrix

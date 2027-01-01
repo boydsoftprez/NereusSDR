@@ -202,6 +202,9 @@ private:
     QSpinBox*   m_rxLevelerRelease{nullptr};
     QSpinBox*   m_rxLevelerMaxCut{nullptr};
     QLabel*     m_rxLevelerBoostLbl{nullptr};
+    QCheckBox*  m_rxNoiseFloorChk{nullptr};
+    QSpinBox*   m_rxNoiseFloorDepth{nullptr};
+    QSpinBox*   m_rxNoiseFloorThreshold{nullptr};
 
     // ── Phase 3M-3a-i Batch 2 Task 2 (D): TX Leveler + TX ALC controls ──
     // Wired bidirectionally to RadioModel::transmitModel() — see

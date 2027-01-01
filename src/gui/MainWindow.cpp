@@ -1844,6 +1844,7 @@ warren@wpratt.com
 #include "meters/presets/BarPresetItem.h"
 #include "meters/AboveS9Frequency.h"
 #include <QJsonArray>
+#include <QtNumeric>
 #include "containers/ContainerWidget.h"
 #include "containers/ContainerButtonDispatcher.h"
 #include "core/HeldLoopWatch.h"
@@ -10646,6 +10647,47 @@ void MainWindow::wireSpectrumSliceControls(SpectrumWidget* sw,
     }
     refreshStep();
 
+    // Receive noise-floor mode display follows this pan's slice. The audio
+    // gate itself runs in AudioEngine from RadioModel; this only passes the
+    // chosen depth/threshold to the panadapter trace shaping.
+    const auto refreshNoiseFloor = [this, sw, panId]() {
+        if (m_shuttingDown) { return; }
+        const SliceModel* slice = sliceForPan(panId);
+        sw->setRxNoiseFloorDisplay(
+            slice && slice->rxNoiseFloorEnabled(),
+            slice ? slice->rxNoiseFloorDepthDb() : 0,
+            slice ? slice->rxNoiseFloorThresholdDb() : 6);
+    };
+    const auto watchNoiseFloor = [this, sw, refreshNoiseFloor](int sliceId) {
+        if (m_shuttingDown || !m_radioModel) { return; }
+        if (SliceModel* slice = m_radioModel->sliceById(sliceId)) {
+            connect(slice, &SliceModel::rxNoiseFloorEnabledChanged, sw,
+                    [refreshNoiseFloor](bool) { refreshNoiseFloor(); });
+            connect(slice, &SliceModel::rxNoiseFloorDepthDbChanged, sw,
+                    [refreshNoiseFloor](int) { refreshNoiseFloor(); });
+            connect(slice, &SliceModel::rxNoiseFloorThresholdDbChanged, sw,
+                    [refreshNoiseFloor](int) { refreshNoiseFloor(); });
+        }
+        refreshNoiseFloor();
+    };
+    for (SliceModel* slice : m_radioModel->slices()) {
+        if (slice) { watchNoiseFloor(slice->sliceIndex()); }
+    }
+    connect(m_radioModel, &RadioModel::sliceAdded, sw, watchNoiseFloor);
+    connect(m_radioModel, &RadioModel::sliceRemoved, sw,
+            [refreshNoiseFloor](int) { refreshNoiseFloor(); });
+    connect(m_radioModel, &RadioModel::sliceStateRestored, sw,
+            [refreshNoiseFloor](int) { refreshNoiseFloor(); });
+    connect(m_radioModel, &RadioModel::activeSliceChanged, sw,
+            [refreshNoiseFloor](int) { refreshNoiseFloor(); });
+    connect(m_radioModel, &RadioModel::currentRadioChanged, sw,
+            [refreshNoiseFloor](const RadioInfo&) { refreshNoiseFloor(); });
+    if (PanadapterApplet* applet = m_panStack ? m_panStack->panadapter(panId) : nullptr) {
+        connect(applet, &PanadapterApplet::activeSliceChanged, sw,
+                [refreshNoiseFloor](const QString&, int) { refreshNoiseFloor(); });
+    }
+    refreshNoiseFloor();
+
     // Recording plan Task 24: rewind on this pan's waterfall, for the slice
     // it tunes (resolved on each use, as the handlers below are).
     if (sw->findChild<DsrRewindLink*>(QStringLiteral("DsrRewindLink"), Qt::FindDirectChildrenOnly) == nullptr) {
@@ -11878,6 +11920,8 @@ void MainWindow::dispatchFftFrameToPans(int streamIndex,
             // operator's Cal Offset and never written over it.
             sw->setStationCalOffsetDb(
                 static_cast<float>(m_radioModel->rxMeterOffsetDbForStream(streamIndex)));
+            sw->setRxStepAttOffsetDb(
+                static_cast<float>(m_radioModel->rxStepAttOffsetDbForStream(streamIndex)));
             // Screen-thread plan Task 15: the pan reduces the frame on its
             // own reduction thread and draws the rows when they come back.
             sw->submitSpectrumLinear(streamIndex, binsLinear,
@@ -11900,10 +11944,13 @@ void MainWindow::pushSpectrumCalToPans()
             for (int stream = 0; stream < 5; ++stream) {
                 const auto offset =
                     static_cast<float>(m_radioModel->rxMeterOffsetDbForStream(stream));
+                const auto stepAttOffset =
+                    static_cast<float>(m_radioModel->rxStepAttOffsetDbForStream(stream));
                 for (const QString& panId : router->pansForReceiver(stream)) {
                     if (SpectrumWidget* sw = m_panStack->spectrum(panId)) {
                         if (!placed.contains(sw)) {
                             sw->setStationCalOffsetDb(offset);
+                            sw->setRxStepAttOffsetDb(stepAttOffset);
                             placed.insert(sw);
                         }
                     }
@@ -11913,6 +11960,8 @@ void MainWindow::pushSpectrumCalToPans()
     }
     if (SpectrumWidget* active = activeSpectrumWidget(); active && !placed.contains(active)) {
         active->setStationCalOffsetDb(static_cast<float>(m_radioModel->rxMeterOffsetDb()));
+        active->setRxStepAttOffsetDb(
+            static_cast<float>(m_radioModel->rxStepAttOffsetDb()));
     }
 }
 
@@ -14942,6 +14991,11 @@ void MainWindow::populateDefaultMeter()
             [this](const SliceModel* slice) -> SpectrumWidget* {
                 return maxBinSpectrumFor(slice);
             }));
+        pump->setDisplayFloorSource(
+            [this](const SliceModel* slice) -> double {
+                SpectrumWidget* sw = maxBinSpectrumFor(slice);
+                return sw ? sw->rxNoiseFloorDisplayFloorDbmForMeter() : qQNaN();
+            });
     }
 
     // 2026-05-22 spectrum-calibration fix (Fix 1 from the S-meter / spectrum

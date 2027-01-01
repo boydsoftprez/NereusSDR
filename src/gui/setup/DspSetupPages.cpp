@@ -422,6 +422,9 @@ void AgcAlcSetupPage::rebuildForActiveSlice()
     m_rxLevelerRelease = nullptr;
     m_rxLevelerMaxCut = nullptr;
     m_rxLevelerBoostLbl = nullptr;
+    m_rxNoiseFloorChk = nullptr;
+    m_rxNoiseFloorDepth = nullptr;
+    m_rxNoiseFloorThreshold = nullptr;
     RadioModel* model = this->model();
     SliceModel* slice = selectedSlice();
     if (!slice) {
@@ -721,6 +724,67 @@ void AgcAlcSetupPage::rebuildForActiveSlice()
             [this](DSPMode) { refreshRxLevelerBoost(); });
     updateRxLevelerGating(slice->rxLevelerMode());
     refreshRxLevelerBoost();
+
+    // RX Noise Floor (receive only). Lower the noise floor by a chosen
+    // depth while no signal is present; a signal above the threshold comes
+    // back at full level. The same depth shapes the panadapter and S-meter.
+    QGroupBox* nfGrp = addSection("RX Noise Floor (receive only)");
+    QVBoxLayout* nfLay = qobject_cast<QVBoxLayout*>(nfGrp->layout());
+
+    m_rxNoiseFloorChk = new QCheckBox("Enable");
+    m_rxNoiseFloorChk->setProperty("nereusSetupId", "dsp.agcAlc.rxNoiseFloorEnabled");
+    m_rxNoiseFloorChk->setChecked(slice->rxNoiseFloorEnabled());
+    m_rxNoiseFloorChk->setToolTip(QStringLiteral(
+        "Lowers the receive noise floor by the chosen depth. Full audio "
+        "returns when a signal is detected; receive-only, no transmit "
+        "effect. VAX, TCI and decoders still get the plain audio."));
+    nfLay->addWidget(m_rxNoiseFloorChk);
+
+    m_rxNoiseFloorDepth = new QSpinBox;
+    m_rxNoiseFloorDepth->setProperty("nereusSetupId", "dsp.agcAlc.rxNoiseFloorDepthDb");
+    m_rxNoiseFloorDepth->setRange(RxNoiseFloor::kDepthMinDb, RxNoiseFloor::kDepthMaxDb);
+    m_rxNoiseFloorDepth->setSuffix(" dB");
+    m_rxNoiseFloorDepth->setValue(slice->rxNoiseFloorDepthDb());
+    m_rxNoiseFloorDepth->setToolTip(QStringLiteral(
+        "How far noise at the floor is lowered, on the audio, panadapter and "
+        "S-meter."));
+    addLabeledSpinner(nfLay, "Depth", m_rxNoiseFloorDepth);
+
+    m_rxNoiseFloorThreshold = new QSpinBox;
+    m_rxNoiseFloorThreshold->setProperty("nereusSetupId", "dsp.agcAlc.rxNoiseFloorThresholdDb");
+    m_rxNoiseFloorThreshold->setRange(RxNoiseFloor::kThresholdMinDb,
+                                      RxNoiseFloor::kThresholdMaxDb);
+    m_rxNoiseFloorThreshold->setSuffix(" dB");
+    m_rxNoiseFloorThreshold->setValue(slice->rxNoiseFloorThresholdDb());
+    m_rxNoiseFloorThreshold->setToolTip(QStringLiteral(
+        "How far above the tracked noise floor a signal must be to restore "
+        "full audio and the true display level."));
+    addLabeledSpinner(nfLay, "Threshold", m_rxNoiseFloorThreshold);
+
+    connect(m_rxNoiseFloorChk, &QCheckBox::toggled,
+            slice, &SliceModel::setRxNoiseFloorEnabled);
+    connect(slice, &SliceModel::rxNoiseFloorEnabledChanged,
+            m_rxNoiseFloorChk, [this](bool on) {
+        if (!m_rxNoiseFloorChk) { return; }
+        QSignalBlocker b(m_rxNoiseFloorChk);
+        m_rxNoiseFloorChk->setChecked(on);
+    });
+    connect(m_rxNoiseFloorDepth, QOverload<int>::of(&QSpinBox::valueChanged),
+            slice, &SliceModel::setRxNoiseFloorDepthDb);
+    connect(slice, &SliceModel::rxNoiseFloorDepthDbChanged,
+            m_rxNoiseFloorDepth, [this](int dB) {
+        if (!m_rxNoiseFloorDepth) { return; }
+        QSignalBlocker b(m_rxNoiseFloorDepth);
+        m_rxNoiseFloorDepth->setValue(dB);
+    });
+    connect(m_rxNoiseFloorThreshold, QOverload<int>::of(&QSpinBox::valueChanged),
+            slice, &SliceModel::setRxNoiseFloorThresholdDb);
+    connect(slice, &SliceModel::rxNoiseFloorThresholdDbChanged,
+            m_rxNoiseFloorThreshold, [this](int dB) {
+        if (!m_rxNoiseFloorThreshold) { return; }
+        QSignalBlocker b(m_rxNoiseFloorThreshold);
+        m_rxNoiseFloorThreshold->setValue(dB);
+    });
 
     // ══════════════════════════════════════════════════════════════════════════
     // ── TX Leveler ────────────────────────────────────────────────────────────

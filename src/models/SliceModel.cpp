@@ -1293,6 +1293,36 @@ void SliceModel::setRxLevelerGainDb(double dB)
     emit rxLevelerGainDbChanged(rounded);
 }
 
+void SliceModel::setRxNoiseFloorEnabled(bool on)
+{
+    if (holdsListenerWrite(rxNoiseFloorEnabled(), on)) { return; }
+    if (m_rxNoiseFloorEnabled != on) {
+        m_rxNoiseFloorEnabled = on;
+        emit rxNoiseFloorEnabledChanged(on);
+    }
+}
+
+void SliceModel::setRxNoiseFloorDepthDb(int dB)
+{
+    dB = clampLevelerInt(dB, RxNoiseFloor::kDepthMinDb, RxNoiseFloor::kDepthMaxDb);
+    if (holdsListenerWrite(rxNoiseFloorDepthDb(), dB)) { return; }
+    if (m_rxNoiseFloorDepthDb != dB) {
+        m_rxNoiseFloorDepthDb = dB;
+        emit rxNoiseFloorDepthDbChanged(dB);
+    }
+}
+
+void SliceModel::setRxNoiseFloorThresholdDb(int dB)
+{
+    dB = clampLevelerInt(dB, RxNoiseFloor::kThresholdMinDb,
+                         RxNoiseFloor::kThresholdMaxDb);
+    if (holdsListenerWrite(rxNoiseFloorThresholdDb(), dB)) { return; }
+    if (m_rxNoiseFloorThresholdDb != dB) {
+        m_rxNoiseFloorThresholdDb = dB;
+        emit rxNoiseFloorThresholdDbChanged(dB);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Tuning step
 // ---------------------------------------------------------------------------
@@ -2691,6 +2721,9 @@ void SliceModel::copyReceiverSettingsFrom(const SliceModel& source)
     setRxLevelerReleaseMs(source.rxLevelerReleaseMs());
     setRxLevelerMaxCutDb(source.rxLevelerMaxCutDb());
     setRxLevelerMode(source.rxLevelerMode());
+    setRxNoiseFloorDepthDb(source.rxNoiseFloorDepthDb());
+    setRxNoiseFloorThresholdDb(source.rxNoiseFloorThresholdDb());
+    setRxNoiseFloorEnabled(source.rxNoiseFloorEnabled());
     // rfGain is the AGC-T, the WDSP AGC top (setRfGain).
     setRfGain(source.rfGain());
     setStepHz(source.stepHz());
@@ -4234,6 +4267,13 @@ void SliceModel::saveToSettings(Band band)
     s.setValue(sp + QStringLiteral("RxLevelerAttackMs"), m_rxLevelerAttackMs);
     s.setValue(sp + QStringLiteral("RxLevelerReleaseMs"), m_rxLevelerReleaseMs);
     s.setValue(sp + QStringLiteral("RxLevelerMaxCutDb"), m_rxLevelerMaxCutDb);
+    // Receive-only noise-floor mode, per receiver. Additive keys; absent
+    // keys keep the off default.
+    s.setValue(sp + QStringLiteral("RxNoiseFloorEnabled"),
+               boolStr(m_rxNoiseFloorEnabled));
+    s.setValue(sp + QStringLiteral("RxNoiseFloorDepthDb"), m_rxNoiseFloorDepthDb);
+    s.setValue(sp + QStringLiteral("RxNoiseFloorThresholdDb"),
+               m_rxNoiseFloorThresholdDb);
     // Squelch, saved per receiver as Thetis does.
     // From Thetis console.cs:2830-2852 [v2.10.3.15]:
     //   a.Add("chkSquelch_checkstate/" + chkSquelch.CheckState.ToString());
@@ -4713,6 +4753,21 @@ void SliceModel::restoreFromSettings(Band band, bool restoreTuning)
             && raw <= static_cast<int>(RxLevelerMode::Custom)) {
             setRxLevelerMode(static_cast<RxLevelerMode>(raw));
         }
+    }
+    // Receive noise-floor mode. Depth and threshold before the switch so a
+    // restored enabled receiver already has its saved numbers.
+    if (s.contains(sp + QStringLiteral("RxNoiseFloorDepthDb"))) {
+        setRxNoiseFloorDepthDb(
+            s.value(sp + QStringLiteral("RxNoiseFloorDepthDb")).toInt());
+    }
+    if (s.contains(sp + QStringLiteral("RxNoiseFloorThresholdDb"))) {
+        setRxNoiseFloorThresholdDb(
+            s.value(sp + QStringLiteral("RxNoiseFloorThresholdDb")).toInt());
+    }
+    if (s.contains(sp + QStringLiteral("RxNoiseFloorEnabled"))) {
+        setRxNoiseFloorEnabled(
+            s.value(sp + QStringLiteral("RxNoiseFloorEnabled")).toString()
+                == QLatin1String("True"));
     }
 
     // Squelch, per receiver. From Thetis console.cs:4164-4193 [v2.10.3.15]

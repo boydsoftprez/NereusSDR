@@ -1188,7 +1188,21 @@ public:
     // visually sees on the trace.
     double peakDbmInSlicePassband() const;
     double peakDbmInPassband(double lowHz, double highHz) const;
+    double rawPeakDbmInPassband(double lowHz, double highHz) const;
 
+private:
+    struct RxNoiseFloorBandState {
+        double floorDbm{-200.0};
+        bool   floorSet{false};
+        double traceFloorDbm{-200.0};
+        bool   traceFloorSet{false};
+        qint64 savedMs{0};
+    };
+    static constexpr int kRxNoiseFloorBandCount = 28;
+    int rxNoiseFloorBandFor(double loHz, double hiHz) const;
+    double rxNoiseFloorShapedDbmForBand(double dbm, int band) const;
+
+public:
     // Static helper for detector math. Exposed for unit tests.
     // Note: legacy bin-reduction helper, kept for tst_detector_modes;
     // production rendering uses applySpectrumDetector() (free function in
@@ -2259,6 +2273,32 @@ public:
     // hold length instead, through setDisplayKeyed().
     void setNoiseFloorFastAttack(bool on);
     bool noiseFloorFastAttack() const { return m_noiseFloor.fastAttack(); }
+
+    // Receive noise-floor mode display shaping for this pan. When on, the
+    // drawn trace and waterfall floor are lowered by depthDb across the
+    // learned noise floor and lift smoothly back to the true level for
+    // signals above floor + thresholdDb. Display only; the noise-floor
+    // follower still measures the raw trace.
+    void setRxNoiseFloorDisplay(bool on, int depthDb, int thresholdDb);
+    // Step-attenuator dB currently included in m_stationCalOffsetDb. While
+    // RX Noise Floor is engaged, displayCalOffsetDb() removes it so RX ATT
+    // moves the panadapter noise floor and every S-meter source together.
+    void setRxStepAttOffsetDb(float db);
+    float rxStepAttOffsetDb() const { return m_rxStepAttOffsetDb; }
+    // The displayed noise-floor level (dBm, same reference as the
+    // panadapter scale) while RX Noise Floor is shaping the trace; NaN when
+    // not active or the floor follower has no reading yet. S-meter sources
+    // align their quiet floor to this so every meter mode agrees with the pan.
+    double rxNoiseFloorDisplayFloorDbmForMeter() const;
+    // Persist/load per-band learned S-meter floors in AppSettings. On in
+    // production; tests turn it off to avoid touching the live settings file.
+    void setRxNoiseFloorPersistenceEnabled(bool on);
+    bool rxNoiseFloorDisplayForTest() const { return m_rxNoiseFloorDisplay; }
+    int  rxNoiseFloorDepthDbForTest() const { return m_rxNoiseFloorDepthDb; }
+    int  rxNoiseFloorThresholdDbForTest() const { return m_rxNoiseFloorThresholdDb; }
+    // Applies the display shaping to a trace copy using this pan's current
+    // follow floor (test seam and used by updateReducedSpectrumOverlays).
+    void applyRxNoiseFloorDisplayTo(QVector<float>& pixels) const;
 
     // NF colour customisation — From Thetis display.cs:2316/2329 [v2.10.3.13]:
     //   noisefloor_color      = Color.Red     (line + box)
@@ -5354,6 +5394,22 @@ private:
     int    m_stepHz{100};           // tuning step size
 
     int    m_panIndex{0};            // for per-pan settings keys
+    // Receive noise-floor mode display (receive only; applied to drawn
+    // spectrum and waterfall pixels, not to the measured trace).
+    bool   m_rxNoiseFloorDisplay{false};
+    int    m_rxNoiseFloorDepthDb{18};
+    int    m_rxNoiseFloorThresholdDb{6};
+    bool   m_rxNoiseFloorPersistence{true};
+    float  m_rxStepAttOffsetDb{0.0f};
+    // Per-band passband-peak S-meter quiet floors. Each band keeps its own
+    // learned floor (seed), then keeps adapting live against the live
+    // panadapter trace floor for band openings/time of day. Mutable because
+    // the measurement methods are const on the GUI thread.
+    mutable std::array<RxNoiseFloorBandState, kRxNoiseFloorBandCount>
+        m_rxNoiseFloorPeakBands{};
+    // Raw trace before receive NFL display shaping, kept so measurements
+    // (Max Bin, roundtable, noise floor) read the unshaped value.
+    QVector<float> m_rxNoiseFloorRawPixels;
 
     // 3D Stacked-Trace Spectrum Plan Task 18: this widget's owned
     // DisplaySettingsModel (one per SpectrumWidget / panadapter),
