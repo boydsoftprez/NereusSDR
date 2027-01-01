@@ -96,6 +96,9 @@
 //                AI-assisted via Anthropic Claude Code.
 //   2026-11-05 - J.J. Boyd (KG4VCF), hot keys plan Task 3: beginFrequencyEdit, shared with the double click.
 //                AI-assisted implementation via Anthropic Claude Code.
+//   2027-01-01 - The Roundtable line's spoken name says when this radio
+//                decoded the callsign. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-10-25 - The BIN tooltip says both ears hear the same audio while
 //                noise reduction, SNB or the auto-notch is on (issue #650).
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code
@@ -718,6 +721,9 @@ public:
     {
         m_line = line;
         QString name = line.text;
+        if (line.decoded) {
+            name += QStringLiteral(", decoded by your radio");
+        }
         if (line.mentions > 0) {
             name += line.mentions == 1 ? QStringLiteral(", 1 message names you")
                                        : QStringLiteral(", %1 messages name you").arg(line.mentions);

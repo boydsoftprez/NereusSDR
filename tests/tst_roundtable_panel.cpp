@@ -24,6 +24,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01 - The callsign this radio decoded on an unknown turn. J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-31 - The window lists a frequency under its band. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-31 - The digital voice modes' purple is a data color. J.J. Boyd
@@ -1904,6 +1906,80 @@ private slots:
         QCOMPARE(names.size(), 1);
         QVERIFY(!names.first()->isEnabled());
         QCOMPARE(names.first()->toolTip(), QStringLiteral("Tune a slice here to name a turn"));
+    }
+
+    // The callsign, the mode and where the name is from, live and ended, and
+    // Name as it was. A known talker takes its place with no such line.
+    void aNameThisRadioDecodedStandsForUnknown()
+    {
+        const QString note = QStringLiteral("Decoded by your radio · not on Roundtable");
+        const QString spoken = QStringLiteral("VA3WTB, PACE V1, decoded by your radio");
+        const QJsonObject name{{"callsign", "VA3WTB"}, {"mode", "PACE V1"}};
+        const QString dir = qEnvironmentVariable("NEREUS_ROUNDTABLE_CAPTURE_DIR");
+        const auto capture = [&dir](RoundtablePanel& panel, const char* stem) {
+            if (!dir.isEmpty()) { QVERIFY(panel.grab().save(dir + QLatin1Char('/') + QLatin1String(stem) + ".png")); }
+        };
+        QJsonObject live = turn(31, QStringLiteral("unknown"), {}, g_now - 9000, QJsonValue::Null);
+        live.insert("decoded", name);
+        QJsonObject ended = turn(20, QStringLiteral("unknown"), {}, g_now - 300000, g_now - 240000);
+        for (const bool compact : {false, true}) {
+            Posed p;
+            RoundtablePanel panel(&p.model);
+            panel.setCompactHistory(compact);
+            panel.resize(340, 700);
+            panel.followSlice(0);
+            panel.show();
+            QJsonObject plain = live;
+            plain.remove("decoded");
+            p.model.applyRoom(roomOf(kRoom, {plain}, {ended}, {}));
+            settle();
+            const QString big = compact ? QStringLiteral("roundtableDeskSpeaker") : QStringLiteral("roundtableTalkerName");
+            QTRY_COMPARE(texts(&panel, big), QStringList{compact ? QStringLiteral("Unknown") : QStringLiteral("? Unknown")});
+            QVERIFY(texts(&panel, QStringLiteral("roundtableDecodedNote")).isEmpty());
+
+            p.model.applyRoom(roomOf(kRoom, {live}, {ended}, {}));
+            settle();
+            QTRY_COMPARE(texts(&panel, big), QStringList{QStringLiteral("VA3WTB")});
+            QCOMPARE(child<QLabel>(&panel, big)->accessibleName(), spoken);
+            QCOMPARE(texts(&panel, compact ? QStringLiteral("roundtableDeskVoice") : QStringLiteral("roundtableTalkerVoice")),
+                     QStringList{QStringLiteral("PACE V1")});
+            QCOMPARE(texts(&panel, QStringLiteral("roundtableDecodedNote")), QStringList{note});
+            auto* input = child<QLineEdit>(&panel, QStringLiteral("roundtableTalkerNameInput"));
+            QVERIFY(input != nullptr && input->isEnabled());
+            capture(panel, compact ? "panel-compact-decoded" : "panel-decoded");
+
+            QJsonObject known = live;
+            known.remove("decoded");
+            known.insert("kind", "talking");
+            known.insert("talkers", QJsonArray{talker(QStringLiteral("t"), QStringLiteral("W1TLK"))});
+            p.model.applyRoom(roomOf(kRoom, {known}, {ended}, {}));
+            settle();
+            QTRY_COMPARE(texts(&panel, big), QStringList{QStringLiteral("W1TLK")});
+            QVERIFY(texts(&panel, QStringLiteral("roundtableDecodedNote")).isEmpty());
+        }
+
+        ended.insert("decoded", name);
+        Posed p;
+        p.model.applyRoom(roomOf(kRoom, {}, {ended}, {}));
+        RoundtablePanel panel(&p.model);
+        panel.resize(340, 700);
+        panel.followSlice(0);
+        panel.show();
+        settle();
+        QStringList said;
+        for (QLabel* label : panel.findChildren<QLabel*>()) { said.append(label->text()); }
+        QVERIFY2(said.contains(QStringLiteral("Last turn by VA3WTB · PACE V1, 4 m ago"))
+                     || said.contains(QStringLiteral("Last turn by VA3WTB · PACE V1, 4 min ago")),
+                 qPrintable(said.join(QLatin1Char('|'))));
+        QCOMPARE(texts(&panel, QStringLiteral("roundtableReadingsTitle")),
+                 QStringList{QStringLiteral("READINGS OF VA3WTB")});
+        QCOMPARE(texts(&panel, QStringLiteral("roundtableTurnWho")), QStringList{QStringLiteral("VA3WTB")});
+        QCOMPARE(texts(&panel, QStringLiteral("roundtableTurnVoice")), QStringList{QStringLiteral("PACE V1")});
+        auto* who = child<QLabel>(&panel, QStringLiteral("roundtableTurnWho"));
+        QCOMPARE(who->accessibleName(), spoken);
+        QCOMPARE(who->toolTip(), spoken);
+        QCOMPARE(panel.findChildren<QPushButton*>(QStringLiteral("roundtableTurnNameBtn")).size(), 1);
+        capture(panel, "panel-ended-decoded");
     }
 
     void earlierTurnsShownSetting()

@@ -168,6 +168,7 @@ On the frequency your slice is tuned to, in its current mode, a line stands in t
 | **Last double**, with **Combined RF** | The overlap has ended. |
 | **Double ended 3s ago** | Shown for 8 seconds on the remaining talker's line. Its readings start fresh after the overlap. |
 | **Unknown** | A signal is on the air that nobody has been identified on. Roundtable does not guess who it is. |
+| A callsign and mode beside the amber **Unknown** mark | Your own radio decoded that station in NORA V2, PACE V1, MONDRIAN or RADE V1, but it is not on Roundtable. The details say **Decoded by your radio · not on Roundtable**. Only your station's screens show the name; it is not sent to Roundtable. |
 | A dimmed callsign with a dash | That station is on the frequency but has no report of this turn. It is not a reading of zero. |
 | **No readings** or **Waiting for readings**, in the details | Nobody is listed on the frequency yet. |
 

@@ -8,6 +8,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01 - A Roundtable tag whose unknown turn this radio decoded has
+//                 the mode beside the callsign. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-31 - Your Roundtable line is drawn again when only the talker's
 //                 digital voice mode changes. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
@@ -14842,7 +14845,7 @@ bool roundtableTagsEqual(const QList<RoundtableTag>& a, const QList<RoundtableTa
         if (x.roomId != y.roomId || x.hz != y.hz || x.state != y.state || x.label != y.label
             || x.members != y.members || x.mine != y.mine || x.active != y.active || x.mentionsMe != y.mentionsMe
             || x.stations != y.stations || x.keyed != y.keyed || x.reportLines != y.reportLines
-            || x.mergedHz != y.mergedHz) {
+            || x.mergedHz != y.mergedHz || x.decodedMode != y.decodedMode) {
             return false;
         }
     }
@@ -14869,7 +14872,8 @@ bool roundtableCardsEqual(const RoundtableCardModel& a, const RoundtableCardMode
 {
     return a.kind == b.kind && a.hz == b.hz && a.liveHz == b.liveHz && a.keyed == b.keyed && a.keyedYou == b.keyedYou
         && a.clockMs == b.clockMs && a.endedAgoMs == b.endedAgoMs && a.frozen == b.frozen && a.note == b.note
-        && a.digital == b.digital && a.voice == b.voice && roundtableCardRowsEqual(a.rows, b.rows);
+        && a.digital == b.digital && a.voice == b.voice && a.decoded.callsign == b.decoded.callsign
+        && a.decoded.mode == b.decoded.mode && roundtableCardRowsEqual(a.rows, b.rows);
 }
 
 // Beside a frequency tag's name, "+N" for the others there (D20). A legacy
@@ -14927,7 +14931,8 @@ QStringList roundtableTagLabelChoices(const RoundtableTag& tag)
 QString roundtableFoldWho(const RoundtableTag& tag)
 {
     if (static_cast<RoundtableGlyph>(tag.state) == RoundtableGlyph::Unknown) {
-        return QStringLiteral("Unknown talker");
+        return tag.decodedMode.isEmpty() ? QStringLiteral("Unknown talker")
+                                         : tag.label + QStringLiteral(" \u00b7 ") + tag.decodedMode;
     }
     return tag.label;
 }
@@ -14971,7 +14976,7 @@ void SpectrumWidget::measureRoundtableTags(const QFont& labelFont, const QFont& 
         const int names = roundtableTagNames(tag);
         // A double names who is on it; any other tag takes room for any of its stations.
         const QStringList choices = names > 0 ? QStringList{tag.label} : roundtableTagLabelChoices(tag);
-        QString key = choices.join(QChar(0x1e)) + QChar(0x1f) + count;
+        QString key = choices.join(QChar(0x1e)) + QChar(0x1f) + count + QChar(0x1d) + tag.decodedMode;
         for (int k = 0; k < names; ++k) {
             key += QChar(0x1f) + tag.keyed.at(k);
         }
@@ -14993,8 +14998,12 @@ void SpectrumWidget::measureRoundtableTags(const QFont& labelFont, const QFont& 
             if (names > 0 && !count.isEmpty()) {
                 width += kRoundtableTagLineGap + countMetrics.horizontalAdvance(count);
             }
+            // A name this radio decoded has its mode beside it.
+            const int mode = tag.decodedMode.isEmpty()
+                ? 0 : labelMetrics.horizontalAdvance(QLatin1Char(' ') + tag.decodedMode) + 1;
+            width += mode;
             // A double's bound holds a name for each.
-            const int bound = names > 0 ? kRoundtableTagMaxWidth * kRoundtableTagNames : kRoundtableTagMaxWidth;
+            const int bound = names > 0 ? kRoundtableTagMaxWidth * kRoundtableTagNames : kRoundtableTagMaxWidth + mode;
             found = m_roundtableTagWidths.insert(key, std::min(width, bound));
         }
         tag.width = found.value();
@@ -15462,9 +15471,18 @@ void SpectrumWidget::layoutAndDrawRoundtableTags(QPainter* painter, const QPaint
         p.setPen(isDouble && !stale ? QColor(0xe0, 0x6c, 0x6e) : text);
         p.drawText(QRect(textLeft, rect.top(), labelRoom, kRoundtableTagHeight), Qt::AlignVCenter | Qt::AlignLeft,
                    label);
+        int labelEnd = textLeft + labelMetrics.horizontalAdvance(label);
+        // The mode beside a name this radio decoded; left out where it does not fit.
+        const int modeWidth = labelMetrics.horizontalAdvance(first->decodedMode);
+        if (modeWidth > 0 && labelEnd + space + modeWidth <= textLeft + labelRoom) {
+            p.setPen(stale ? text : roundtableVoiceColor());
+            p.drawText(QRect(labelEnd + space, rect.top(), modeWidth + 1, kRoundtableTagHeight),
+                       Qt::AlignVCenter | Qt::AlignLeft | Qt::TextSingleLine, first->decodedMode);
+            labelEnd += space + modeWidth;
+        }
         p.setFont(countFont);
         p.setPen(count);
-        const int countLeft = textLeft + labelMetrics.horizontalAdvance(label) + space;
+        const int countLeft = labelEnd + space;
         p.drawText(QRect(countLeft, rect.top(), countWidth + 2, kRoundtableTagHeight), Qt::AlignVCenter | Qt::AlignLeft,
                    members);
     }

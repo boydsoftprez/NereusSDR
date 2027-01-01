@@ -31,6 +31,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01: An unknown turn this station's own radio decoded shows the
+//               callsign and the mode (`decoded`). J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 //   2026-12-31: The digital voice mode of each station: beside the talker on
 //               the line, the card and the flag, and the others listed by mode.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -127,6 +130,20 @@ enum class RoundtableGlyph : int {
     Offline = 6,  // a red ring: offline
 };
 
+/// The station this radio decoded on an unknown turn, from the turn's or the
+/// summary's `decoded`. Empty on any other turn and without a name. It is not
+/// signed in to Roundtable, so the turn keeps its unknown glyph and color.
+struct RoundtableDecodedName {
+    QString callsign;
+    QString mode;  // in words, "PACE V1"
+    bool isEmpty() const { return callsign.isEmpty(); }
+};
+NEREUS_GUI_EXPORT RoundtableDecodedName roundtableDecodedName(const QJsonObject& turnOrSummary);
+/// "Decoded by your radio · not on Roundtable".
+NEREUS_GUI_EXPORT QString roundtableDecodedNoteText();
+/// "VA3WTB, PACE V1, decoded by your radio", for tooltips and accessible names.
+NEREUS_GUI_EXPORT QString roundtableDecodedSpokenText(const RoundtableDecodedName& name);
+
 /// One room as a tag on the pan.
 struct RoundtableTag {
     QString roomId;
@@ -139,6 +156,7 @@ struct RoundtableTag {
     bool mentionsMe = false; // a message there names you
     QJsonArray stations;     // unique scoped people at this exact context
     QStringList keyed;       // who is on the air here; a Double lists each current participant
+    QString decodedMode;     // the mode beside a label this radio decoded (state Unknown); else empty
     QStringList reportLines; // the active frequency's report, as plain text
     QList<qint64> mergedHz;  // other exact frequencies roundtableMergeDoubleTags folded into this tag
     double width = 0.0;      // how wide it draws, to its own text; 0 takes the layout's tagWidth
@@ -284,6 +302,7 @@ struct RoundtableCardModel {
     QString note;           // the link's note, else "Double ended 3s ago" for 8 seconds
     bool digital = false;   // a digital voice frequency: stations are shown with their mode
     QString voice;          // the mode of the one talker the head names, as RoundtableCardPerson::voice
+    RoundtableDecodedName decoded;  // who this radio decoded, when the turn itself is unknown
 };
 
 /// The words for the mode beside the name in a card's head: "NORA V2", or
@@ -548,11 +567,12 @@ struct RoundtableFlagLine {
     // When even that is too long and you are hidden: "KC1ABC/MM · MONDRIAN", the
     // dimmed glyph alone saying Hidden. Empty otherwise.
     QString shortestText;
+    bool decoded = false;  // the name is what this radio decoded
     bool operator==(const RoundtableFlagLine& other) const
     {
         return visible == other.visible && glyph == other.glyph && text == other.text
             && mentions == other.mentions && dimmed == other.dimmed && shortText == other.shortText
-            && shortestText == other.shortestText;
+            && shortestText == other.shortestText && decoded == other.decoded;
     }
     bool operator!=(const RoundtableFlagLine& other) const { return !(*this == other); }
 };

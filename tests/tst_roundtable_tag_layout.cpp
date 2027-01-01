@@ -20,6 +20,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01 - The callsign and mode this radio decoded on an unknown turn.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-31 - Digital voice modes on the line and the card, and the lists by
 //                 mode. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
@@ -4047,6 +4049,224 @@ private slots:
                 for (const QString& mode : modes) {
                     QVERIFY2(recorder.texts.contains(mode), qPrintable(mode + QStringLiteral(" in ") + recorder.texts.join('|')));
                 }
+            }
+        }
+    }
+
+    // An unknown turn this radio decoded: the callsign and mode on the tag, the
+    // line and the card, live and ended, with the unknown glyph, bar and frame.
+    void aNameThisRadioDecodedStandsForUnknown()
+    {
+        using Kind = RoundtableCardModel::Kind;
+        CardRig rig;
+        constexpr qint64 kDial = 7160000;
+        const QString source = QStringLiteral("fdvu-7160000");
+        const QString context = RoundtableModel::frequencyContextId(kDial, QStringLiteral("fdvu"));
+        const QJsonObject name{{"callsign", "VA3WTB"}, {"mode", "PACE V1"}};
+        const QString note = QStringLiteral("Decoded by your radio · not on Roundtable");
+        QCOMPARE(roundtableDecodedNoteText(), note);
+        QJsonObject station = cardPerson("fdvu-7160000", "r", "K4PAC", kDial, false);
+        station.insert("family", "fdvu");
+        station.insert("voice", "PACEV1");
+        const auto with = [&name](QJsonObject object, bool decoded) {
+            if (decoded) { object.insert("decoded", name); }
+            return object;
+        };
+        const auto card = [&] { return roundtableCardModelFor(&rig.model, {}, context, kDial, nullptr); };
+        // The tag of the frequency, seen from another one.
+        const auto tag = [&] {
+            for (const RoundtableTag& one : roundtableTagsFor(&rig.model, {})) {
+                if (one.roomId == context) { return one; }
+            }
+            return RoundtableTag{};
+        };
+        const auto directory = [&](bool decoded) {
+            rig.rooms({with(QJsonObject{{"id", source}, {"family", "fdvu"}, {"hz", kDial}, {"state", "unknown"},
+                                        {"stations", QJsonArray{station}}}, decoded)});
+        };
+        const auto view = [&](const QJsonObject& turn, bool ended) {
+            rig.model.applyRoom(QJsonObject{{"id", source}, {"view", "frequency"}, {"family", "fdvu"}, {"hz", kDial},
+                {"members", QJsonArray{station}}, {"now", ended ? QJsonArray{} : QJsonArray{turn}},
+                {"earlier", ended ? QJsonArray{turn} : QJsonArray{}}, {"messages", QJsonArray{}}});
+        };
+
+        directory(false);
+        QCOMPARE(card().kind, Kind::Unknown);
+        QVERIFY(card().decoded.isEmpty());
+        QCOMPARE(tag().label, QStringLiteral("Unknown"));
+        QVERIFY(tag().decodedMode.isEmpty());
+        directory(true);
+        QCOMPARE(card().decoded.callsign, QStringLiteral("VA3WTB"));
+        QCOMPARE(tag().label, QStringLiteral("VA3WTB"));
+        QCOMPARE(tag().decodedMode, QStringLiteral("PACE V1"));
+        QCOMPARE(tag().state, static_cast<int>(RoundtableGlyph::Unknown));
+
+        // The turn in view, without the name and with it: drawn again at once.
+        directory(false);
+        const QJsonObject live = cardTurn(1, "unknown", kDial, "fdvu-7160000", rig.now - 42000, {});
+        view(live, false);
+        const RoundtableCardModel unknown = card();
+        QCOMPARE(roundtableViewHeadText(unknown), QStringLiteral("Unknown signal"));
+        QVERIFY(roundtableCardVoiceText(unknown).isEmpty());
+        view(with(live, true), false);
+        const RoundtableCardModel named = card();
+        QCOMPARE(named.kind, Kind::Unknown);
+        QVERIFY(named.keyed.isEmpty());
+        QVERIFY(named.voice.isEmpty());
+        QCOMPARE(roundtableViewHeadText(named), QStringLiteral("VA3WTB"));
+        QCOMPARE(roundtableCardVoiceText(named), QStringLiteral("PACE V1"));
+        QVERIFY(!roundtableCardSameStructure(unknown, named));
+        QCOMPARE(tag().label, QStringLiteral("VA3WTB"));
+
+        // The line: both texts, and the amber of an unknown turn.
+        QImage device(1, 1, QImage::Format_ARGB32_Premultiplied);
+        const auto line = [&device](const RoundtableCardModel& model) {
+            return lineTexts(model, placeRoundtableStripLine(model, kStrip, 600, false, QStringLiteral("dBm"), &device));
+        };
+        QVERIFY(line(unknown).contains(QStringLiteral("Unknown")));
+        QVERIFY(line(named).contains(QStringLiteral("VA3WTB")));
+        QVERIFY(line(named).contains(QStringLiteral("PACE V1")));
+        QVERIFY(!line(named).contains(QStringLiteral("Unknown")));
+
+        // The card: one small line under the heading, and only then.
+        const auto cardTexts = [](const RoundtableCardModel& model, int width, bool mine = true) {
+            RoundtableViewModel shown;
+            shown.card = model;
+            shown.mine = mine;
+            shown.family = QStringLiteral("fdvu");
+            shown.sliceHz = 7160000;
+            TextRecorder recorder;
+            QPainter painter(&recorder);
+            paintRoundtableView(painter, shown, QRect(0, 0, width, roundtableViewLayout(shown, width, false, &recorder).total),
+                                false);
+            painter.end();
+            return recorder.texts;
+        };
+        QVERIFY(!cardTexts(unknown, kRoundtableInspectorWidth).contains(note));
+        for (const bool mine : {true, false}) {
+            const QStringList texts = cardTexts(named, kRoundtableInspectorWidth, mine);
+            QVERIFY2(texts.contains(QStringLiteral("VA3WTB")), qPrintable(texts.join('|')));
+            QVERIFY(texts.contains(QStringLiteral("PACE V1")));
+            QVERIFY(texts.contains(note));
+        }
+        // Narrower than the words: elided, never past the edge.
+        QVERIFY(!cardTexts(named, 200).contains(note));
+        QVERIFY(std::any_of(cardTexts(named, 200).cbegin(), cardTexts(named, 200).cend(), [](const QString& text) {
+            return text.startsWith(QStringLiteral("Decoded by")) && text.endsWith(QChar(0x2026));
+        }));
+        RoundtableViewModel tall;
+        tall.mine = true;
+        tall.family = QStringLiteral("fdvu");
+        tall.card = unknown;
+        const int before = roundtableViewLayout(tall, kRoundtableInspectorWidth, false, &device).total;
+        tall.card = named;
+        const int after = roundtableViewLayout(tall, kRoundtableInspectorWidth, false, &device).total;
+        QVERIFY(after > before);  // the line has its own height
+
+        // Ended: worded as any last talker.
+        rig.rooms({QJsonObject{{"id", source}, {"family", "fdvu"}, {"hz", kDial}, {"state", "quiet"},
+                               {"stations", QJsonArray{station}}}});
+        QJsonObject over = live;
+        over.insert("end", rig.now - 5000);
+        view(over, true);
+        const RoundtableCardModel last = card();
+        QCOMPARE(last.kind, Kind::LastTalker);
+        QVERIFY(line(last).contains(QStringLiteral("Unknown")));
+        RoundtableTag probe = tag();
+        const auto heading = [&] {
+            return roundtableTagReportLines(probe, rig.model.room(context), rig.now).value(0);
+        };
+        QVERIFY(heading().startsWith(QStringLiteral("Last unknown signal")));
+        view(with(over, true), true);
+        QVERIFY(line(card()).contains(QStringLiteral("VA3WTB")));
+        QVERIFY(line(card()).contains(QStringLiteral("PACE V1")));
+        QVERIFY(heading().startsWith(QStringLiteral("Last talker: VA3WTB")));
+        QVERIFY(!roundtableCardSameStructure(last, card()));
+
+        // A known talker takes its place, with no such line.
+        QJsonObject caller = cardPerson("fdvu-7160000", "w", "W1AW", kDial, true);
+        caller.insert("family", "fdvu");
+        caller.insert("voice", "PACEV1");
+        view(cardTurn(1, "talking", kDial, "fdvu-7160000", rig.now - 42000, {caller}), false);
+        QCOMPARE(card().kind, Kind::Talking);
+        const QStringList known = cardTexts(card(), kRoundtableInspectorWidth);
+        QVERIFY(known.contains(QStringLiteral("W1AW")));
+        QVERIFY(!known.contains(note));
+        QVERIFY(!known.contains(QStringLiteral("VA3WTB")));
+    }
+
+    // The colors of a decoded name: white and violet beside the amber glyph.
+    void aDecodedNameIsWhiteWithItsModeViolet()
+    {
+        RoundtableCardModel card = talkingCard(2, RoundtableCardModel::Kind::Unknown);
+        card.keyed.clear();
+        card.digital = true;
+        const DrawnLine plain = drawLine(card);
+        card.decoded = {QStringLiteral("VA3WTB"), QStringLiteral("PACE V1")};
+        const DrawnLine drawn = drawLine(card);
+        const RoundtableStripLineParts parts = roundtableStripLineParts(card, drawn.placed, QStringLiteral("dBm"), &drawn.image);
+        QVERIFY(!parts.voice.isNull());
+        QVERIFY(hasColorOrBlend(drawn.image, parts.voice, roundtableVoiceColor()));
+        const QColor amber(0xd8, 0xa5, 0x5f);
+        QVERIFY(hasColor(plain.image, drawn.placed.line, amber));
+        QVERIFY(hasColor(drawn.image, drawn.placed.line, amber));
+    }
+
+    // NEREUS_ROUNDTABLE_CARD_CAPTURES=<dir>: the tag, the line and the card.
+    void decodedCaptures()
+    {
+        const QString directory = qEnvironmentVariable("NEREUS_ROUNDTABLE_CARD_CAPTURES");
+        if (directory.isEmpty()) { return; }
+        AppSettings::instance().setValue(QStringLiteral("Roundtable/SignalFormat"), QStringLiteral("Both"));
+        const auto restore = qScopeGuard([] { AppSettings::instance().remove(QStringLiteral("Roundtable/SignalFormat")); });
+        for (const bool ended : {false, true}) {
+            Pan pan(640);
+            pan.flag->setMode(DSPMode::LSB);
+            pan.widget.updateVfoPositions();
+            pan.widget.refreshReceiverFlagRegion();
+            RoundtableCardModel card = talkingCard(3, ended ? RoundtableCardModel::Kind::LastTalker
+                                                            : RoundtableCardModel::Kind::Unknown);
+            card.keyed.clear();
+            card.digital = true;
+            card.clockMs = ended ? 0 : 42000;
+            card.endedAgoMs = ended ? 15000 : 0;
+            card.decoded = {QStringLiteral("VA3WTB"), QStringLiteral("PACE V1")};
+            const auto tag = [](qint64 hz, const char* label, const char* mode, int members) {
+                RoundtableTag one = tagAt(QStringLiteral("frequency:fdvu-%1").arg(hz), hz);
+                one.state = static_cast<int>(RoundtableGlyph::Unknown);
+                one.label = QString::fromUtf8(label);
+                one.decodedMode = QString::fromUtf8(mode);
+                one.members = members;
+                for (int i = 0; i < members; ++i) {
+                    one.stations.append(QJsonObject{{"callsign", QStringLiteral("K%1AB").arg(i)}});
+                }
+                return one;
+            };
+            pan.widget.setRoundtableTags({tag(7125000, "VA3WTB", "PACE V1", 2), tag(7150000, "Unknown", "", 1),
+                                          tag(7175000, "KC1ABC/MM", "MONDRIAN", 12)}, RoundtableTagDisplay::Live);
+            pan.widget.setRoundtableCard(card, QStringLiteral("frequency:fdvu-7200000"));
+            pan.widget.setUpdatesEnabled(true);
+            QImage product(pan.widget.size(), QImage::Format_ARGB32_Premultiplied);
+            product.fill(QColor(15, 15, 26));
+            QPainter painter(&product);
+            pan.widget.drawFreqScaleForTest(painter, pan.widget.freqScaleRectForTest());
+            pan.widget.drawRoundtableStrip(painter, pan.widget.spectrumLayout().roundtableStripChrome);
+            pan.widget.drawRoundtableTagsForTest(painter, pan.widget.roundtableTagSpectrumRectForTest());
+            painter.end();
+            const QRect strip = pan.widget.roundtableStripRectForTest();
+            QVERIFY(product.copy(QRect(0, strip.top() - 30, product.width(), strip.height() + 31))
+                        .save(directory + (ended ? QStringLiteral("/strip-ended.png") : QStringLiteral("/strip-live.png"))));
+
+            // The card, at its usual height and at the smallest it goes to.
+            for (const bool smallest : {false, true}) {
+                RoundtableFrequencyPeek peek(&pan.widget);
+                peek.setSlice(7200000, QStringLiteral("fdvu"), QStringLiteral("A"));
+                peek.setInspectorSpot(QRect(0, smallest ? 420 : 60, 1100, smallest ? 130 : 500), QRect(), 600);
+                peek.showOwn(7200000, QStringLiteral("fdvu"));
+                peek.refresh(card, -73.0, false);
+                QVERIFY(peek.grab().save(directory + QStringLiteral("/card-%1%2.png")
+                            .arg(ended ? QStringLiteral("ended") : QStringLiteral("live"),
+                                 smallest ? QStringLiteral("-smallest") : QString())));
             }
         }
     }

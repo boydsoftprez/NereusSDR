@@ -325,6 +325,11 @@
 //   2026-11-17 - txProfile.import (importTxProfileForStation) and the
 //                 window's import request to the Core. Brian Sutton
 //                 (W4KZO), AI-assisted via xAI Grok.
+//   2027-01-01 - RoundtableModel hears each slice's decoder (its signal and
+//                the callsigns it reads), so an unknown turn on this
+//                station's screens shows the station it decoded.
+//                NereusSDR-original. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-11-26 - New Slice's Band is used only when a receiver can be
 //                given to that band; otherwise the slice opens where it was
 //                copied to and newSliceBandNotUsed says why, also in a
@@ -7733,6 +7738,8 @@ void RadioModel::pushRoundtableSlices()
         }
     }
     m_roundtable->setSlices(states);
+    // Which over a decoded callsign belongs to: shown here, never sent.
+    m_roundtableModel->setDecoderSlices(states);
     // Roundtable plan Task 11: and which room each is in (`sliceRooms`).
     // Roundtable plan Task 15: placed on the next turn of the event loop,
     // not inside this call. A window's tune reaches here while the Core
@@ -22335,11 +22342,12 @@ void RadioModel::onNeuralVoiceStation(SliceModel* slice, const QString& callsign
     slice->setLastDigitalVoiceGrid(grid);
     slice->setLastRadeRxCallsign(callsign);
     const int sliceId = slice->sliceIndex();
+    const QString mode = digitalVoiceDisplayName(slice->dspMode());
+    m_roundtableModel->noteDecodedCallsign(sliceId, callsign, mode);
     if (callsign.isEmpty()) {
         m_voiceOverRows.remove(sliceId);  // another over began
         return;
     }
-    const QString mode = digitalVoiceDisplayName(slice->dspMode());
     const QString payload =
         grid.isEmpty() ? callsign : QStringLiteral("%1 %2").arg(callsign, grid);
     const qint64 hz = qRound64(slice->frequency());
@@ -22416,6 +22424,8 @@ void RadioModel::onRadeTextDecoded(int sliceId, const QString& callsign,
         // setter so a repeat EOO of the same call does not re-emit.
         if (!callsign.isEmpty()) {
             slice->setLastRadeRxCallsign(callsign);
+            // The name on Roundtable's unknown turn, on this station only.
+            m_roundtableModel->noteDecodedCallsign(sliceId, callsign, digitalVoiceDisplayName(received));
         }
     }
 
@@ -22557,6 +22567,7 @@ void RadioModel::onRadeSyncChanged(int sliceId, bool synced)
         m_radeSyncDropAt.remove(sliceId);
     }
 
+    m_roundtableModel->noteDecoderSignal(sliceId, synced);
     emit radeSyncChanged(sliceId, synced);
 }
 

@@ -175,6 +175,10 @@ callsign: **RADE V1**, **RADE V2**, **NORA V2**, **PACE V1** or
 **MONDRIAN**. **FreeDV** means the station has not said which one it is in.
 On the band, the talker's mode is under the callsign.
 
+Where Roundtable says **Unknown** and your radio decoded the caller, you see
+that callsign and mode, only on your own station's screens. The gold mark
+stays, because that station is not signed in to Roundtable.
+
 When the talker is in a mode your slice does not hear, the button at the
 bottom reads, for example, **Switch slice A to NORA V2**. Tap it to change
 your slice's mode, and its frequency if the talker is on another one. It does

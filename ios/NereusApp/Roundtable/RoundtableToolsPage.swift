@@ -18,6 +18,8 @@
 // J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-12-31: Digital voice frequencies list their stations by mode, and the room offers the
 // switch to the talker's mode. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2027-01-01: An unknown turn the Core's radio decoded says its callsign and mode.
+// J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 import NereusBand
 import NereusModels
@@ -54,6 +56,8 @@ enum RoundtableToolsList {
         var voices: [VoiceGroup] = []
         /// The one talker's mode there.
         var voice: String? = nil
+        /// Who the Core's radio decoded, on an unknown signal.
+        var decoded: RoundtableModel.Decoded? = nil
         var mine: Bool { !letters.isEmpty }
     }
 
@@ -144,10 +148,12 @@ enum RoundtableToolsList {
                      letters: [Int64: String], mentionCounts: [String: Int], now: Int64) -> [Row] {
         rooms.map { room in
                 let glyph = RoundtableFlagLine.glyph(ofState: room.state)
+                let decoded = glyph == .unknown ? room.decoded : nil
                 let mine = sliceRooms.filter { $0.value == room.id }.keys.sorted().compactMap { letters[$0] }
                 return Row(id: room.id, hz: room.hz, frequency: room.stations.isEmpty ? RoundtableText.shortFrequency(room.hz) : RoundtableTagLayout.frequencyText(room.hz),
                            glyph: glyph, who: glyph == .doubled
                                ? who(glyph, talkers: room.keyedNames.isEmpty ? room.talkers : room.keyedNames)
+                               : decoded != nil ? decoded?.callsign ?? ""
                                : room.stations.isEmpty ? who(glyph, talkers: room.talkers)
                                : room.stations.map { RoundtableText.withNth($0.callsign, $0.nth) }.joined(separator: ", "),
                            sub: sub(room, glyph: glyph, now: now), letters: mine,
@@ -155,7 +161,8 @@ enum RoundtableToolsList {
                            // A double and an unknown signal name no one mode.
                            voices: glyph == .doubled || glyph == .unknown ? [] : voiceGroups(room),
                            voice: glyph == .talking && !room.stations.isEmpty && VoiceModeNames.isDigital(family: room.family)
-                               ? VoiceModeNames.display(wireName: RoundtableTagLayout.talkerVoice(of: room)) : nil)
+                               ? VoiceModeNames.display(wireName: RoundtableTagLayout.talkerVoice(of: room)) : decoded?.mode,
+                           decoded: decoded)
             }
     }
 
@@ -179,7 +186,7 @@ enum RoundtableToolsList {
         case .talking:
             return WideRow(base: row, who: names.first ?? "Unknown talker", sub: row.sub + mine, voice: row.voice)
         case .unknown:
-            return WideRow(base: row, who: "Unknown talker", sub: row.sub + mine)
+            return WideRow(base: row, who: row.decoded?.callsign ?? "Unknown talker", sub: row.sub + mine, voice: row.decoded?.mode)
         case .quiet, .waiting, .offline, .you:
             return WideRow(base: row, who: "Quiet", sub: row.sub + mine,
                            voice: row.voices.isEmpty ? nil : row.voices.map(\.mode).joined(separator: ", "))
@@ -471,7 +478,10 @@ struct RoundtableRoomRow: View {
                     .foregroundStyle(row.quiet ? RoundtableColours.dim : RoundtableColours.bright)
                     .frame(width: frequencyWidth, alignment: .leading)
                 VStack(alignment: .leading, spacing: 1) {
-                    if row.voices.isEmpty {
+                    if let decoded = row.decoded {
+                        RoundtableDecodedName(decoded: decoded, font: .system(size: 13),
+                                              modeFont: .system(size: 13, weight: .semibold), colour: RoundtableColours.text)
+                    } else if row.voices.isEmpty {
                         Text(row.who).font(.system(size: 13))
                             .foregroundStyle(row.quiet ? RoundtableColours.dim : RoundtableColours.text)
                     } else {
