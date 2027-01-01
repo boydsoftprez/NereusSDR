@@ -1693,6 +1693,7 @@ struct RoundtableTagLayer: View {
     let tickFoot: CGFloat
     /// The flags' rects on the band, which the card and the tags keep clear of.
     let flagRects: [CGRect]
+    /// The radio is on the air, whoever keyed it: a tag tunes nothing.
     let keyed: Bool
     let sliceLetter: String
     /// The rest they keep clear of: the band's side buttons, the dBm scale's arrows.

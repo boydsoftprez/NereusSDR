@@ -240,14 +240,15 @@ struct RoundtableAppletRoom: View {
 
     private func frequencyHead(_ room: RoundtableModel.Room) -> AnyView {
         AnyView(RoundtableFrequencyHost(roundtable: roundtable, slices: slices, contextId: room.id,
-                                        viewing: roundtable.isViewing, keyed: keyed, linkUp: linkUp,
+                                        viewing: roundtable.isViewing, keyed: transmit.onAirAnywhere, linkUp: linkUp,
                                         panLevel: panLevel, banner: banner(_:),
                                         onTune: { hz, family in
+                                            guard !transmit.onAirAnywhere else { return }
                                             slices.tune(toHz: hz, family: family)
                                             Task { await roundtable.backToSlice() }
                                         },
                                         onSwitch: { offer in
-                                            slices.switchVoice(offer, transmitting: keyed) {
+                                            slices.switchVoice(offer, transmitting: transmit.onAirAnywhere) {
                                                 if roundtable.isViewing { Task { await roundtable.backToSlice() } }
                                             }
                                         },

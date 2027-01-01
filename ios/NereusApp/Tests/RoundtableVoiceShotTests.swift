@@ -331,6 +331,73 @@ struct RoundtableVoiceShotTests {
         await model.disconnect()
     }
 
+    /// On the air with this phone's PTT idle: by VOX, from the Core's own window, or keyed by another device.
+    @Test("on the air by any other key, the switch and Tune are gray and a press moves nothing",
+          arguments: ["view", "room", "own", "applet"])
+    func onAirByAnotherKey(_ place: String) async throws {
+        let pad = UIDevice.current.userInterfaceIdiom == .pad
+        guard pad || place != "applet" else { return }
+        let accessibility = SetupTypedEntryTests.applicationAccessibility()
+        SetupTypedEntryTests.setApplicationAccessibility(true)
+        defer { SetupTypedEntryTests.setApplicationAccessibility(accessibility) }
+        let (model, station) = try await connected()
+        let transmit = model.main.transmit
+        let shape: Shape = pad ? .sideways : .phone
+        let own = place == "own"
+        if own {
+            try await station.deliverRoundtable(Self.scene(keyed: ["VE3WOW"], you: "NORAV2", own: true))
+            try await slice(model, station, mode: 16, hz: Self.hz)
+            #expect(await ShotWait.until { model.roundtable.activeContext?.id == Self.context })
+        }
+        let window = place == "room"
+            ? try makeWindow(RoundtableToolsRoomPage(roundtable: model.roundtable, slices: model.main.slices,
+                                                     transmit: transmit, roomId: Self.context, stationCallsign: "KG4VCF"), shape)
+            : try await openView(model, shape, column: place == "applet", own: own)
+        defer { close(window) }
+        func enabled(_ id: String) -> Bool? {
+            SetupTypedEntryTests.element(id, in: window).map { !$0.accessibilityTraits.contains(.notEnabled) }
+        }
+        func onAir(_ on: Bool, by device: String = "") async {
+            await station.deliver(.delta(.init(key: "radio", properties: [.init(name: "transmitting", value: .bool(on))])))
+            await station.deliver(TransmitScreenTests.txStateDelta(
+                TransmitScreenTests.holder(on ? device : "", short: on && !device.isEmpty ? "Desk" : "", keyed: on && !device.isEmpty)))
+            #expect(await ShotWait.until { transmit.coreOnAir == on && (transmit.onAirElsewhere != nil) == (on && !device.isEmpty) })
+        }
+        await station.deliver(.objectCreate(LinkMessage.ObjectCreate(
+            key: "txState", className: "TransmitState", properties: TransmitScreenTests.holder("", short: "", keyed: false))))
+        #expect(await ShotWait.until { enabled("roundtableViewSwitch") == true })
+        // What the finger came down on, before the radio went on the air.
+        let offer = RoundtableVoiceSwitch.offer(model.roundtable.cardData(context: Self.context), slices: model.main.slices,
+                                                transmitting: transmit.onAirAnywhere, linkUp: true)
+        #expect(offer.enabled)
+        let before = station.messages.count
+        for device in ["", "A1B2C3D4E5F60718"] {
+            await onAir(true, by: device)
+            #expect(!transmit.ptt.transmitting && transmit.onAirAnywhere)
+            #expect(await ShotWait.until { enabled("roundtableViewSwitch") == false }, "the switch is not gray")
+            #expect(try await element("roundtableViewSwitchReason", window).accessibilityLabel == "Not while you transmit")
+            _ = try await element("roundtableViewSwitch", window).accessibilityActivate()
+            model.main.slices.switchVoice(offer, transmitting: transmit.onAirAnywhere) { Issue.record("switched on the air") }
+            await onAir(false)
+            #expect(await ShotWait.until { enabled("roundtableViewSwitch") == true }, "the switch stays gray")
+        }
+        if place == "view" || place == "applet" {
+            // Nothing to switch to: Tune stands there instead, by the same rule.
+            try await station.deliverRoundtable(Self.scene(keyed: ["K1OLD"]))
+            #expect(await ShotWait.until { enabled("roundtableViewTune") == true })
+            await onAir(true)
+            #expect(await ShotWait.until { enabled("roundtableViewTune") == false }, "Tune is not gray")
+            _ = try await element("roundtableViewTune", window).accessibilityActivate()
+        }
+        // Long enough for a write to have gone.
+        try await Task.sleep(for: .milliseconds(500))
+        let sent = station.messages.dropFirst(before)
+        #expect(!sent.contains { if case .propertyWrite = $0 { true } else { false } }, "wrote a property")
+        let keys = sent.compactMap { AccessoryPagesTests.invoke($0)?.verb }.filter { $0.hasPrefix("tx.") }
+        #expect(keys.isEmpty, "sent \(keys)")
+        await model.disconnect()
+    }
+
     /// Set NEREUS_ROUNDTABLE_VOICE_SHOTS to a folder to run this and write its pictures there.
     @Test("shots: the frequency, the room, the list and the button in each case",
           .enabled(if: !(ProcessInfo.processInfo.environment["NEREUS_ROUNDTABLE_VOICE_SHOTS"] ?? "").isEmpty),

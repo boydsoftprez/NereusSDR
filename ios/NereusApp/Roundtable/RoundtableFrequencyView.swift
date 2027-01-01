@@ -408,6 +408,7 @@ struct RoundtableFrequencyTuneBar: View {
     @ObservedObject var roundtable: RoundtableModel
     @ObservedObject var slices: BandSlicesModel
     let contextId: String
+    /// The radio is on the air, whoever keyed it.
     let keyed: Bool
     let linkUp: Bool
     /// Off on your own frequency, which has only the switch.
@@ -507,6 +508,7 @@ struct RoundtableFrequencyHost: View {
     @ObservedObject var slices: BandSlicesModel
     let contextId: String
     let viewing: Bool
+    /// The radio is on the air, whoever keyed it.
     let keyed: Bool
     let linkUp: Bool
     /// This client's pan at a frequency and family.
@@ -615,13 +617,13 @@ struct RoundtableFrequencyPopover: View {
                                        sliceLetter: slices.active?.slice.letter ?? "A",
                                        frequencyHead: AnyView(
                                         RoundtableFrequencyHost(roundtable: roundtable, slices: slices, contextId: room.id,
-                                                                viewing: viewing, keyed: keyed,
+                                                                viewing: viewing, keyed: transmit.onAirAnywhere,
                                                                 linkUp: linkUp, panLevel: panLevel, showsBack: false,
                                                                 showsTune: false, onTune: { _, _ in }, onBack: onBack)),
                                        // Your own frequency has no Tune: with no switch the room takes its height.
                                        frequencyFoot: AnyView(
                                         RoundtableFrequencyTuneBar(roundtable: roundtable, slices: slices, contextId: room.id,
-                                                                   keyed: keyed, linkUp: linkUp, showsTune: viewing,
+                                                                   keyed: transmit.onAirAnywhere, linkUp: linkUp, showsTune: viewing,
                                                                    onTune: onTune, onSwitch: onSwitch)),
                                        showsEarlier: !viewing, viewing: viewing)
                         // As the sheet: your own frequency's id changes with every tune step.

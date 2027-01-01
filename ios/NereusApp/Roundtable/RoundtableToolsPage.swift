@@ -550,7 +550,7 @@ struct RoundtableToolsRoomPage: View {
     private var voiceSwitch: RoundtableVoiceSwitch {
         guard room != nil, roundtable.frequencyAvailable, roundtable.coreReason == nil else { return RoundtableVoiceSwitch() }
         return RoundtableVoiceSwitch.offer(roundtable.cardData(context: roomId), slices: slices,
-                                           transmitting: transmit.ptt.transmitting, linkUp: roundtable.connected)
+                                           transmitting: transmit.onAirAnywhere, linkUp: roundtable.connected)
     }
 
     var body: some View {
@@ -559,7 +559,7 @@ struct RoundtableToolsRoomPage: View {
             page(switching: offer.shown)
             if offer.shown {
                 RoundtableVoiceSwitchButton(offer: offer) {
-                    slices.switchVoice(offer, transmitting: transmit.ptt.transmitting) {
+                    slices.switchVoice(offer, transmitting: transmit.onAirAnywhere) {
                         Task { await roundtable.backToSlice() }
                     }
                 }

@@ -530,20 +530,21 @@ struct RoundtableSheet: View {
                                compact: compactLandscape,
                                frequencyHead: AnyView(
                                 RoundtableFrequencyHost(roundtable: roundtable, slices: slices, contextId: room.id,
-                                                        viewing: viewing, keyed: transmit.ptt.transmitting, linkUp: linkUp,
+                                                        viewing: viewing, keyed: transmit.onAirAnywhere, linkUp: linkUp,
                                                         panLevel: panLevel, showsBack: false, showsTune: false,
                                                         onTune: { _, _ in }, onBack: back)),
                                // Your own frequency has no Tune: with no switch the room takes its height.
                                frequencyFoot: AnyView(
                                 RoundtableFrequencyTuneBar(roundtable: roundtable, slices: slices, contextId: room.id,
-                                                           keyed: transmit.ptt.transmitting, linkUp: linkUp,
+                                                           keyed: transmit.onAirAnywhere, linkUp: linkUp,
                                                            showsTune: viewing,
                                                            onTune: { hz, family in
+                                                               guard !transmit.onAirAnywhere else { return }
                                                                slices.tune(toHz: hz, family: family)
                                                                close()
                                                            },
                                                            onSwitch: { offer in
-                                                               slices.switchVoice(offer, transmitting: transmit.ptt.transmitting) {
+                                                               slices.switchVoice(offer, transmitting: transmit.onAirAnywhere) {
                                                                    if roundtable.isViewing { back() }
                                                                }
                                                            })

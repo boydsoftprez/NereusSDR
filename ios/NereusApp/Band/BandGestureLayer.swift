@@ -503,7 +503,8 @@ struct BandGestureLayer: View {
                                    hzPerPoint: geometry.spanHz / Double(max(1, geometry.size.width)),
                                    top: layout.strip.minY - RoundtableTagLayout.footGap - RoundtableTagLayout.height,
                                    tickFoot: layout.strip.minY,
-                                   flagRects: placements.map(\.rect) + columns.values.sorted { $0.minX < $1.minX }, keyed: keyed,
+                                   flagRects: placements.map(\.rect) + columns.values.sorted { $0.minX < $1.minX },
+                                   keyed: keyed || radioOnAir,
                                    sliceLetter: slices.active?.slice.letter ?? "A",
                                    // Other devices' slice labels share the tag row's height (PR 808: tags piled on them).
                                    panKeepOut: [arrows] + markerRects

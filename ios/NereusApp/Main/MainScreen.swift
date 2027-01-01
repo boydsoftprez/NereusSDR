@@ -708,10 +708,11 @@ struct MainScreen: View {
                                            firstRunNoteSeen: firstRunNoteSeenBinding,
                                            askFirstRun: { firstRunForm = true },
                                            onTune: { hz, family in
+                                               guard !transmit.onAirAnywhere else { return }
                                                main.slices.tune(toHz: hz, family: family)
                                                closeRoundtable()
                                            }, onSwitch: { offer in
-                                               main.slices.switchVoice(offer, transmitting: transmit.ptt.transmitting) {
+                                               main.slices.switchVoice(offer, transmitting: transmit.onAirAnywhere) {
                                                    if roundtable.isViewing { returnToOwn() }
                                                }
                                            }, onBack: { toggleRoundtable(target: .own) }, onClose: closeRoundtable)
