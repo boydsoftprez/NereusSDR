@@ -18460,15 +18460,16 @@ QString RadioModel::radeStartReason(const SliceModel* slice) const
         break;
     }
     // A saved layout starts RADE on one receiver only, the one it names
-    // (activateRestoredRadeReceiveOwner); another RADE slice is left
-    // without a decoder while that one decodes.
-    if (m_restoredRadeReceiveOwner && *m_restoredRadeReceiveOwner != id
-        && m_radeRxRoutes.contains(*m_restoredRadeReceiveOwner)
+    // (activateRestoredVoiceReceivers); another RADE slice is left
+    // without a decoder while that one decodes RADE. The other digital
+    // voice modes all start, and never wait for each other.
+    if (isRadeDspMode(slice->dspMode())
+        && m_restoredRadeReceiveOwner && *m_restoredRadeReceiveOwner != id
+        && qobject_cast<RadeChannel*>(
+               m_radeRxRoutes.value(*m_restoredRadeReceiveOwner).channel.data()) != nullptr
         && !m_radeStartFaults.contains(*m_restoredRadeReceiveOwner)) {
-        const SliceModel* const owner = sliceById(*m_restoredRadeReceiveOwner);
-        return tr("%1 could not start on slice %2: slice %3 is already decoding %4.")
-            .arg(mode, letter, receiverLetter(*m_restoredRadeReceiveOwner),
-                 owner != nullptr ? voiceModeName(owner->dspMode()) : mode);
+        return tr("%1 could not start on slice %2: slice %3 is already decoding %1.")
+            .arg(mode, letter, receiverLetter(*m_restoredRadeReceiveOwner));
     }
     return tr("%1 is not decoding on slice %2. Change slice %2 to another mode and back "
               "to %1 to start it.").arg(mode, letter);
@@ -20665,6 +20666,13 @@ void RadioModel::attachRadeRxWorker(RxDspWorker* worker)
     }
 }
 
+bool RadioModel::anySliceDecodesRade() const
+{
+    return std::any_of(m_radeRxRoutes.cbegin(), m_radeRxRoutes.cend(), [](const RadeRxRoute& route) {
+        return qobject_cast<RadeChannel*>(route.channel.data()) != nullptr;
+    });
+}
+
 quint64 RadioModel::installRadeRxRoute(int sliceId, DigitalVoiceChannel* channel,
                                        SliceModel* slice)
 {
@@ -20678,7 +20686,12 @@ quint64 RadioModel::installRadeRxRoute(int sliceId, DigitalVoiceChannel* channel
     channel->setRxGated(mox() && slice->isTxSlice());
     queueRadeRxRoute(sliceId, channel);
     if (m_receiveLayoutManaged) {
-        m_restoredRadeReceiveOwner = sliceId;
+        // The saved layout names the slice chosen last, and a restart starts
+        // RADE only there. NORA V2, PACE V1 and MONDRIAN start on every slice,
+        // so a slice in one takes the name only while none decodes RADE.
+        if (qobject_cast<RadeChannel*>(channel) != nullptr || !anySliceDecodesRade()) {
+            m_restoredRadeReceiveOwner = sliceId;
+        }
         scheduleSettingsSave(slice);
     }
     refreshRadeTxSelection(mox());
@@ -20701,10 +20714,20 @@ void RadioModel::retireRadeRxRoute(int sliceId, quint64 serial)
     }
     queueRadeRxRoute(sliceId, nullptr);
     if (m_receiveLayoutManaged && m_restoredRadeReceiveOwner == sliceId) {
-        // The saved layout names one RADE receiver, the one chosen last. It
-        // goes with that receiver's decoder, as before; another slice still
-        // decoding does not inherit it (the save asks the operator instead).
+        // Another slice still decoding RADE does not inherit the name: the
+        // save asks the operator, as before. With none, it passes to the slice
+        // in NORA V2, PACE V1 or MONDRIAN that started last, so the layout
+        // keeps saving.
         m_restoredRadeReceiveOwner.reset();
+        if (!anySliceDecodesRade()) {
+            quint64 last = 0;
+            for (auto next = m_radeRxRoutes.cbegin(); next != m_radeRxRoutes.cend(); ++next) {
+                if (next->channel && next->slice && next->serial > last) {
+                    m_restoredRadeReceiveOwner = next.key();
+                    last = next->serial;
+                }
+            }
+        }
         scheduleSettingsSave();
     }
     refreshRadeTxSelection(mox());
@@ -25634,11 +25657,17 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices, 
                 // RadeChannel, configure sideband + start, and call
                 // wireRadeChannel which establishes all the connects.
                 SliceModel* const txRadeSlice = txBoundSlice();
-                if (txRadeSlice && m_wdspEngine && !m_restoredRadeReceiveOwner) {
+                if (txRadeSlice && m_wdspEngine) {
                     const DSPMode mode = txRadeSlice->dspMode();
                     if (isNeuralVoiceDspMode(mode)) {
-                        startNeuralVoice(txRadeSlice);
-                    } else if (isRadeDspMode(mode) && (!isRade2DspMode(mode) || radeV2Enabled())) {
+                        // A saved receive layout starts every slice in these
+                        // modes itself, this one too
+                        // (activateRestoredVoiceReceivers).
+                        if (!m_receiveLayoutManaged || m_receiveLayoutMac.isEmpty()) {
+                            startNeuralVoice(txRadeSlice);
+                        }
+                    } else if (!m_restoredRadeReceiveOwner && isRadeDspMode(mode)
+                               && (!isRade2DspMode(mode) || radeV2Enabled())) {
                         const int sliceId = txRadeSlice->sliceIndex();
                         RadeChannel* radeCh =
                             m_wdspEngine->radeChannel(sliceId);
@@ -25927,17 +25956,19 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices, 
     // R-R3-34: only now do accepted saved receivers have both DSP channels
     // and their worker route. A saved B RADE owner need not own active VFO/TX.
     // On any later managed connect the initial admission is already complete,
-    // so refresh only the retained RADE owner against the newly-created workers.
+    // so refresh the retained RADE owner, and every slice in NORA V2, PACE V1
+    // or MONDRIAN, against the newly-created workers.
     // completeReceiveLayoutStartup remains the one-time admission finalizer;
     // DaemonApp also calls it at Connected and must not republish this owner.
     if (m_receiveLayoutManaged && !m_receiveLayoutMac.isEmpty()
         && !m_receiveLayoutPendingAdmission) {
-        QString error;
-        if (!activateRestoredRadeReceiveOwner(&error)) {
+        QStringList problems;
+        if (!activateRestoredVoiceReceivers(&problems)) {
             m_receiveLayoutProtected = true;
             setReceiveLayoutRestoreStatus(QStringLiteral("degraded"),
                 m_receiveLayoutRestoreMessage + QLatin1Char(' ')
-                    + tr("%1 The saved layout is retained.").arg(error));
+                    + tr("%1 The saved layout is retained.")
+                          .arg(problems.join(QLatin1Char(' '))));
         }
     }
     completeReceiveLayoutStartup();
@@ -33032,12 +33063,37 @@ void RadioModel::prepareReceiveLayout(const QString& radioMac)
                         tr("The configured receivers are used instead.")}));
 }
 
-bool RadioModel::activateRestoredRadeReceiveOwner(QString* error)
+// What decodes after a restart or a reconnect: the slice the saved layout
+// names, the only one started in RADE, and every slice in NORA V2, PACE V1 or
+// MONDRIAN.
+bool RadioModel::activateRestoredVoiceReceivers(QStringList* problems)
 {
-    if (!m_restoredRadeReceiveOwner) {
-        return true;
+    const std::optional<int> owner = m_restoredRadeReceiveOwner;
+    QList<int> ids;
+    if (owner) {
+        ids.append(*owner);
     }
-    const int id = *m_restoredRadeReceiveOwner;
+    for (const SliceModel* const slice : std::as_const(m_slices)) {
+        if (slice != nullptr && isNeuralVoiceDspMode(slice->dspMode())
+            && !ids.contains(slice->sliceIndex())) {
+            ids.append(slice->sliceIndex());
+        }
+    }
+    for (const int id : std::as_const(ids)) {
+        QString error;
+        if (!startRestoredVoiceReceiver(id, &error)) {
+            problems->append(error);
+        }
+    }
+    if (owner) {
+        // Starting the others is nobody's choice of another slice.
+        m_restoredRadeReceiveOwner = owner;
+    }
+    return problems->isEmpty();
+}
+
+bool RadioModel::startRestoredVoiceReceiver(int id, QString* error)
+{
     SliceModel* slice = sliceById(id);
     if (!slice) {
         *error = radeAudioAwaitsReceiver(id);
@@ -33069,6 +33125,9 @@ bool RadioModel::activateRestoredRadeReceiveOwner(QString* error)
         // slice's radeReason.
         const bool started = startNeuralVoice(slice);
         endRadeStart(id, started ? RadeStartFault::None : RadeStartFault::CreateFailed);
+        if (!started) {
+            *error = radeStartReason(slice);
+        }
         return started;
     }
     RadeChannel* channel = m_wdspEngine->radeChannel(id);
@@ -33123,16 +33182,20 @@ void RadioModel::completeReceiveLayoutStartup()
         || !m_receiveLayoutPendingAdmission) {
         return;
     }
-    QString radeNote;
-    if (!activateRestoredRadeReceiveOwner(&radeNote)) {
+    QStringList voiceNotes;
+    if (!activateRestoredVoiceReceivers(&voiceNotes)) {
         m_receiveLayoutProtected = true;
         // Binding already said this when it refused the receiver itself
         // (G2, 2026-09-22 native check: the owner line used to follow the
         // refusal and repeat its ending). Say it once.
         const int owner = m_restoredRadeReceiveOwner.value_or(-1);
-        if (!m_receiveLayoutRestoreMessage.contains(radeAudioAwaitsReceiver(owner, {}))) {
+        if (sliceById(owner) == nullptr
+            && m_receiveLayoutRestoreMessage.contains(radeAudioAwaitsReceiver(owner, {}))) {
+            voiceNotes.removeFirst();  // the owner's, which starts first
+        }
+        if (!voiceNotes.isEmpty()) {
             QStringList notes = reportedRestoreSentences(m_receiveLayoutRestoreMessage);
-            notes.append(radeNote);
+            notes.append(voiceNotes);
             setReceiveLayoutRestoreStatus(QStringLiteral("degraded"), withKeptLayout(notes));
         }
     }
@@ -33222,34 +33285,36 @@ bool RadioModel::captureReceiveLayout(QString* error)
     }
     QList<ReceiveSliceState> slices;
     bool hasRadeMode = false;
-    bool hasNeuralMode = false;
+    std::optional<int> anyNeuralId;
     for (const SliceModel* slice : std::as_const(m_slices)) {
         // iPhone app Task 73 (ruling 5.3): each live slice with its owner,
         // or the device the station device holds it for.
         const SliceOwnership::Mark mark = m_sliceOwnership->mark(slice->sliceIndex());
         slices.append({slice->sliceIndex(), slice->panKey(), slice->frequency(), slice->dspMode(),
                        mark.owner, mark.heldFor});
-        hasRadeMode = hasRadeMode || isDigitalVoiceDspMode(slice->dspMode());
-        hasNeuralMode = hasNeuralMode || isNeuralVoiceDspMode(slice->dspMode());
+        hasRadeMode = hasRadeMode || isRadeDspMode(slice->dspMode());
+        if (!anyNeuralId && isNeuralVoiceDspMode(slice->dspMode())) {
+            anyNeuralId = slice->sliceIndex();
+        }
     }
-    if (hasRadeMode && !m_restoredRadeReceiveOwner) {
+    // The store wants one digital voice slice named. Which one matters only
+    // for RADE: the other modes start on every slice.
+    const std::optional<int> voiceOwner = m_restoredRadeReceiveOwner || hasRadeMode
+        ? m_restoredRadeReceiveOwner : anyNeuralId;
+    if (hasRadeMode && !voiceOwner) {
         // The store may infer a single owner when importing old records.
         // Capturing live state cannot: retiring B must not promote an idle
         // RADE-mode A into a new audio owner on the next process start.
         if (error) {
-            *error = hasNeuralMode
-                ? tr("Your receivers were not saved because it is not clear which "
-                     "receiver should play digital voice audio. Select its mode again on "
-                     "the receiver you want to hear.")
-                : tr("Your receivers were not saved because it is not clear which "
-                     "receiver should play RADE audio. Select RADE mode again on "
-                     "the receiver you want to hear.");
+            *error = tr("Your receivers were not saved because it is not clear which "
+                        "receiver should play RADE audio. Select RADE mode again on "
+                        "the receiver you want to hear.");
         }
         return false;
     }
     QString reason;
     if (ReceiveLayoutStore::stage(AppSettings::instance(), m_receiveLayoutMac,
-                                  slices, &reason, m_restoredRadeReceiveOwner,
+                                  slices, &reason, voiceOwner,
                                   m_diversityTargetSliceId >= 0
                                       ? std::optional<int>(m_diversityTargetSliceId) : std::nullopt)) {
         if (error) {

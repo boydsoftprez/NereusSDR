@@ -1040,8 +1040,7 @@ const QList<ReasonSource>& reasonSources()
         // NORA V2, PACE V1 or MONDRIAN (voiceModeName).
         {"src/models/RadioModel.cpp", {QStringLiteral("radeStartReason")}, {}, 6,
          {QStringLiteral("letter"), QStringLiteral("mode"), QStringLiteral("mode, letter"),
-          QStringLiteral("mode, letter, receiverLetter(*m_restoredRadeReceiveOwner), "
-                         "owner != nullptr ? voiceModeName(owner->dspMode()) : mode")}},
+          QStringLiteral("mode, letter, receiverLetter(*m_restoredRadeReceiveOwner)")}},
         // session.end, auth.result, property.result, settings.reject and
         // the refusals of a verb an older app sends.
         {"src/core/session/StationServer.cpp", {},
@@ -2855,14 +2854,14 @@ const QList<ReasonSource>& propertyTextSources()
           QStringLiteral("completeReceiveLayoutStartup"),
           QStringLiteral("plainReceiveLayoutProblem"), QStringLiteral("withKeptLayout"),
           QStringLiteral("captureReceiveLayout"),
-          QStringLiteral("activateRestoredRadeReceiveOwner"),
+          QStringLiteral("startRestoredVoiceReceiver"),
           QStringLiteral("radeAudioAwaitsReceiver"),
           // The notice for slices a smaller board cannot host.
           QStringLiteral("closedSliceSentence"),
           QStringLiteral("closeSlicesPastChannelLimit")},
          {}, 6,
-         // activateRestoredRadeReceiveOwner's refusal, scanned here.
-         {QStringLiteral("error")},
+         // startRestoredVoiceReceiver's refusals, scanned here, one or several.
+         {QStringLiteral("error"), QStringLiteral("problems.join(QLatin1Char(' '))")},
          // Sentences these functions word, joined by withKeptLayout; and
          // captureReceiveLayout's refusal, both scanned here. The closure
          // notice is closedSliceSentence's sentences (and the refusals

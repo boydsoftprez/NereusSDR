@@ -175,6 +175,9 @@ transmission are out: at most two seconds in PACE V1 and one second in the
 others. RADE's advice on [profiles and power](#prepare-and-transmit-rade)
 holds here too.
 
+**After a restart,** every slice in one of these modes starts decoding again.
+In RADE, only the slice you chose last does.
+
 If the panel shows a reason in place of **RX follows TX**, the mode did not
 start, for example because its model file is missing or damaged. **MONDRIAN
 Lite** under **Receive** means that the Core is using the small MONDRIAN

@@ -3955,7 +3955,7 @@ bool SliceModel::restoreReceiveState(double frequencyHz, DSPMode mode)
     // applier may otherwise reach a live RxChannel.
     {
         // No radio and no DSP yet: the restored layout starts its RADE
-        // decoder at admission (RadioModel::activateRestoredRadeReceiveOwner).
+        // decoder at admission (RadioModel::activateRestoredVoiceReceivers).
         const QScopedValueRollback<bool> deferRade(m_radeStartDeferredToAdmission, true);
         restoreFromSettings(manifestBand);
     }

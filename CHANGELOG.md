@@ -17,9 +17,9 @@
 
 - The Core knows the three modes, their filters and where they may transmit. A
   slice in one plays the station's voice and shows its signal and callsign.
-  Any number of slices can decode at once. After a restart, only the slice you
-  chose last starts by itself, as with RADE. The stations you hear in these
-  modes are not sent to FreeDV Reporter or PSK Reporter.
+  Any number of slices can decode at once, and all of them start again after a
+  restart. In RADE, only the slice you chose last does. The stations you hear in
+  these modes are not sent to FreeDV Reporter or PSK Reporter.
 - **Transmit:** your callsign and grid square from Spot Hub's Settings go out
   with your voice. When you let go, the radio stays keyed until your last word
   and the end of the transmission are out, for at most two seconds in PACE V1

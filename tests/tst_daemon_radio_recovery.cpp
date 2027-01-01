@@ -13,6 +13,7 @@
 #include <QTimer>
 #include <QUdpSocket>
 #include <QSignalSpy>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <functional>
@@ -26,11 +27,14 @@
 #include "core/P2RadioConnection.h"
 #include "core/ReceiveLayoutStore.h"
 #include "core/RxChannel.h"
+#include "core/TxWorkerThread.h"
 #include "core/WidebandFrameAccumulator.h"
 #include "core/WidebandFftEngine.h"
 #include "core/WdspEngine.h"
 #include "core/session/ObjectRegistry.h"
 #include "core/session/StateMirror.h"
+#include "core/voice/NeuralVoiceChannel.h"
+#include "core/voice/VoiceCodec.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 #define private public
@@ -1683,12 +1687,117 @@ private slots:
         app.stop();
     }
 
-    // R-DV-04: the same with the other digital voice modes. B, which the
-    // layout names, decodes; A is silent and says why.
-    void aRestoredDigitalVoiceSliceDecodes()
+    // R-DV-04: every slice in NORA V2, PACE V1 or MONDRIAN decodes again after
+    // a restart, whichever one the layout names, and the transmit slice has
+    // its encoder. Nothing keys.
+    void everyRestoredDigitalVoiceSliceDecodes()
     {
         NereusSDR::Test::P2FakeRadio fake;
         QVERIFY(fake.start());
+        DaemonApp app;
+        QTimer ingress;
+        RadioModel* const model = startWithSlices(app, fake, ingress,
+            {DSPMode::NORA2, DSPMode::PACE, DSPMode::MONDRIAN}, 1);
+        QVERIFY(model);
+        QCOMPARE(model->receiveLayoutRestoreState(), QStringLiteral("accepted"));
+        for (const int id : {0, 1, 2}) {
+            QTRY_VERIFY_WITH_TIMEOUT(model->voiceModeReady(id), 30000);
+            QCOMPARE(model->sliceById(id)->radeReason(), QString());
+        }
+        QCOMPARE(model->restoredRadeReceiveOwner(), std::optional<int>(1));
+        // A, which the layout does not name, transmits.
+        QVERIFY(model->sliceById(0)->isTxSlice());
+        QVERIFY(model->txWorkerForTest() != nullptr);
+        QCOMPARE(model->txWorkerForTest()->radeMicTarget(), model->wdspEngine()->voiceChannel(0));
+        QVERIFY(!model->mox());
+
+        // B leaves its mode while the others decode: the layout still saves.
+        model->sliceById(1)->setDspMode(DSPMode::USB);
+        QCoreApplication::processEvents();
+        QVERIFY(model->voiceModeReady(0) && model->voiceModeReady(2));
+        QCOMPARE(model->restoredRadeReceiveOwner(), std::optional<int>(2));
+        model->sliceById(0)->setFrequency(14'240'000.0);
+        app.stop();
+        AppSettings::instance().clear();
+        AppSettings::instance().load();
+        const auto saved = ReceiveLayoutStore::load(AppSettings::instance(),
+                                                    fake.radioInfo().macAddress);
+        QCOMPARE(static_cast<int>(saved.state),
+                 static_cast<int>(ReceiveLayoutStore::LoadState::Loaded));
+        QCOMPARE(saved.slices.size(), 3);
+        QCOMPARE(saved.slices.at(0).frequencyHz, 14'240'000.0);
+        QCOMPARE(saved.slices.at(0).dspMode, DSPMode::NORA2);
+        QCOMPARE(saved.slices.at(1).dspMode, DSPMode::USB);
+        QCOMPARE(saved.slices.at(2).dspMode, DSPMode::MONDRIAN);
+    }
+
+    // RADE keeps its rule beside the others: it starts on one slice, the one
+    // chosen last in RADE, and only another RADE slice says it waits for it.
+    void restoredRadeAndTheOtherDigitalVoiceModes()
+    {
+        NereusSDR::Test::P2FakeRadio fake;
+        QVERIFY(fake.start());
+        DaemonApp app;
+        QTimer ingress;
+        RadioModel* const model = startWithSlices(app, fake, ingress,
+            {DSPMode::RADE_U, DSPMode::NORA2, DSPMode::RADE_U}, 0);
+        QVERIFY(model);
+        QCOMPARE(model->receiveLayoutRestoreState(), QStringLiteral("accepted"));
+        QTRY_VERIFY_WITH_TIMEOUT(model->voiceModeReady(1), 30000);
+        QVERIFY(model->voiceModeReady(0));
+        QVERIFY(model->wdspEngine()->voiceChannel(2) == nullptr);
+        QCOMPARE(model->sliceById(0)->radeReason(), QString());
+        QCOMPARE(model->sliceById(1)->radeReason(), QString());
+        QCOMPARE(model->sliceById(2)->radeReason(),
+                 QStringLiteral("RADE could not start on slice C: slice A is already decoding RADE."));
+
+        // B chosen again does not take the name from the RADE slice.
+        model->sliceById(1)->setDspMode(DSPMode::USB);
+        model->sliceById(1)->setDspMode(DSPMode::NORA2);
+        QTRY_VERIFY_WITH_TIMEOUT(model->voiceModeReady(1), 30000);
+        QCOMPARE(model->restoredRadeReceiveOwner(), std::optional<int>(0));
+
+        // A leaves RADE. C only reads RADE, so B has the name, and B is not
+        // what keeps C silent.
+        model->sliceById(0)->setDspMode(DSPMode::USB);
+        QCoreApplication::processEvents();
+        QCOMPARE(model->restoredRadeReceiveOwner(), std::optional<int>(1));
+        QVERIFY(model->voiceModeReady(1));
+        QCOMPARE(model->sliceById(2)->radeReason(),
+                 QStringLiteral("RADE is not decoding on slice C. Change slice C to another mode "
+                                "and back to RADE to start it."));
+        app.stop();
+    }
+
+    // B's model file is missing. A decodes, and only B says why it does not.
+    void aMissingModelFileStopsOnlyItsSlice()
+    {
+        NeuralVoiceChannel::setOpenerForTest(
+            [](DSPMode mode, const QString& path) -> std::unique_ptr<VoiceCodec> {
+                return mode == DSPMode::PACE ? nullptr : VoiceCodec::open(mode, path);
+            });
+        const auto real = qScopeGuard([] { NeuralVoiceChannel::setOpenerForTest({}); });
+        NereusSDR::Test::P2FakeRadio fake;
+        QVERIFY(fake.start());
+        DaemonApp app;
+        QTimer ingress;
+        RadioModel* const model = startWithSlices(app, fake, ingress,
+            {DSPMode::NORA2, DSPMode::PACE}, 1);
+        QVERIFY(model);
+        QTRY_VERIFY_WITH_TIMEOUT(model->voiceModeReady(0), 30000);
+        QTRY_COMPARE(model->sliceById(1)->radeReason(),
+                     QStringLiteral("PACE V1 could not start. Its model file is missing or damaged."));
+        QVERIFY(!model->voiceModeReady(1));
+        QCOMPARE(model->sliceById(0)->radeReason(), QString());
+        app.stop();
+    }
+
+private:
+    // A Core restarted with a saved slice in each of `modes`, connected to
+    // `fake` and with the saved layout restored; null when it did not get there.
+    static RadioModel* startWithSlices(DaemonApp& app, NereusSDR::Test::P2FakeRadio& fake,
+                                       QTimer& ingress, const QList<DSPMode>& modes, int owner)
+    {
         RadioInfo info = fake.radioInfo();
         info.name = QStringLiteral("Fake P2 ANAN-G2");
         info.boardType = HPSDRHW::Saturn;
@@ -1696,57 +1805,42 @@ private slots:
         cfg.radioMac = info.macAddress;
         cfg.sliceCount = 1;
         cfg.sampleRateHz = 48000;
+        constexpr std::array<double, 3> kHz{14'236'000.0, 7'177'000.0, 21'313'000.0};
+        QList<ReceiveSliceState> slices;
+        for (int id = 0; id < modes.size(); ++id) {
+            slices.append({id, QStringLiteral("pan-0"), kHz.at(std::size_t(id)), modes.at(id)});
+        }
         QString error;
-        QVERIFY2(ReceiveLayoutStore::stage(AppSettings::instance(), info.macAddress,
-                     {{0, QStringLiteral("pan-0"), 14'236'000.0, DSPMode::NORA2},
-                      {1, QStringLiteral("pan-0"), 7'177'000.0, DSPMode::PACE}},
-                     &error, std::optional<int>(1)),
-                 qPrintable(error));
-        QVERIFY2(AppSettings::instance().save(&error), qPrintable(error));
-
-        QTimer ingress;
+        if (!ReceiveLayoutStore::stage(AppSettings::instance(), info.macAddress, slices, &error,
+                                       std::optional<int>(owner))
+            || !AppSettings::instance().save(&error)) {
+            qWarning().noquote() << error;
+            return nullptr;
+        }
         ingress.setInterval(5);
         connect(&ingress, &QTimer::timeout, &fake, [&fake]() {
             if (fake.hasClient()) {
                 fake.sendDdc(2);
                 fake.sendDdc(3);
+                fake.sendDdc(4);
                 fake.sendStatus();
             }
         });
         ingress.start();
-
-        DaemonApp app;
         prepare(app);
         app.m_discoveryProviderForTest = [info]() { return QList<RadioInfo>{info}; };
-        QVERIFY(app.start(cfg));
+        if (!app.start(cfg)) {
+            return nullptr;
+        }
         RadioModel* const model = app.m_radioModel.get();
-        model->configureP2TransportForTest(fake.outboundPortBase(),
-                                           fake.inputRolePortBase(), kP2ConnectTimeoutMs,
-                                           kP2EstablishedSilenceTimeoutMs);
-        QTRY_VERIFY_WITH_TIMEOUT(model->isConnected(), 15000);
-        QTRY_VERIFY_WITH_TIMEOUT(
-            model->receiveLayoutRestoreState() == QStringLiteral("accepted")
-                || model->receiveLayoutRestoreState() == QStringLiteral("degraded"),
-            15000);
-        QCOMPARE(model->receiveLayoutRestoreState(), QStringLiteral("accepted"));
-        SliceModel* const a = model->sliceById(0);
-        SliceModel* const b = model->sliceById(1);
-        QVERIFY(a && b);
-        QCOMPARE(a->dspMode(), DSPMode::NORA2);
-        QCOMPARE(b->dspMode(), DSPMode::PACE);
-        QTRY_VERIFY_WITH_TIMEOUT(model->voiceModeReady(1), 30000);
-        QVERIFY2(b->radeReason().isEmpty(), qPrintable(b->radeReason()));
-        QVERIFY(!model->voiceModeReady(0));
-        QTRY_COMPARE(a->radeReason(),
-                     QStringLiteral("NORA V2 could not start on slice A: slice B is already "
-                                    "decoding PACE V1."));
-        // Chosen again, A decodes too.
-        a->setDspMode(DSPMode::USB);
-        a->setDspMode(DSPMode::NORA2);
-        QTRY_VERIFY_WITH_TIMEOUT(model->voiceModeReady(0), 30000);
-        QVERIFY(a->radeReason().isEmpty());
-        QVERIFY(model->voiceModeReady(1));
-        app.stop();
+        model->configureP2TransportForTest(fake.outboundPortBase(), fake.inputRolePortBase(),
+                                           kP2ConnectTimeoutMs, kP2EstablishedSilenceTimeoutMs);
+        const bool restored = QTest::qWaitFor([model] {
+            return model->isConnected()
+                && (model->receiveLayoutRestoreState() == QStringLiteral("accepted")
+                    || model->receiveLayoutRestoreState() == QStringLiteral("degraded"));
+        }, 15000);
+        return restored && model->slices().size() == modes.size() ? model : nullptr;
     }
 };
 

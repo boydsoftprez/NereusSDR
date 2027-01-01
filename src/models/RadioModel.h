@@ -9076,7 +9076,8 @@ private:
     void removeSliceImpl(int sliceId, bool persist = true, bool mayCloseLast = false,
                          bool requireUnclaimed = false);
     void bindReceiveLayoutSlices();
-    bool activateRestoredRadeReceiveOwner(QString* error);
+    bool activateRestoredVoiceReceivers(QStringList* problems);
+    bool startRestoredVoiceReceiver(int id, QString* error);
     void setReceiveLayoutRestoreStatus(const QString& state, const QString& message);
     bool captureReceiveLayout(QString* error);
     // setHostsStationDevice / addStartingSlices: keeps the receive layout's
@@ -9121,6 +9122,7 @@ private:
         QPointer<SliceModel> slice;
     };
 
+    bool anySliceDecodesRade() const;
     quint64 installRadeRxRoute(int sliceId, DigitalVoiceChannel* channel,
                                SliceModel* slice);
     // True when the slice already has this channel's route, which is then

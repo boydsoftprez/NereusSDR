@@ -2575,7 +2575,7 @@ private:
     void applyRadeModeChange(DSPMode oldMode, DSPMode newMode);
     // restoreReceiveState's offline seam, before the radio and its DSP
     // exist: the restored layout's own RADE start
-    // (RadioModel::activateRestoredRadeReceiveOwner) runs later, so
+    // (RadioModel::activateRestoredVoiceReceivers) runs later, so
     // applyRadeModeChange creates no decoder while this is set.
     bool m_radeStartDeferredToAdmission{false};
     // Set by restoreFromSettingsForBandChange: restoreFromSettings skips the step.
