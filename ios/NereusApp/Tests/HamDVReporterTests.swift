@@ -169,15 +169,16 @@ struct HamDVReporterTests {
         await model.disconnect()
     }
 
-    @Test("Start, Stop, Auto-Start, Save and the callsign row, pressed on the page")
+    @Test("Spot Hub's row, then Start, Stop, Auto-Start, Save and the callsign row, pressed on the page")
     func presses() async throws {
         let (model, station) = try await connected()
         let hamdv = model.hamdv
-        let window = try makeWindow(tools(model, Self.page), .phone)
+        let window = try makeWindow(tools(model, [.spotHub]), .phone)
         defer { close(window) }
         func press(_ id: String) async throws {
             #expect(try await element(id, window).accessibilityActivate(), "\(id)")
         }
+        try await press("spotHub.hamDv")
         try await press("hamdv.run")
         #expect(await sent(station, "hamdv.start") == [])
         #expect(await settle { hamdv.running })
@@ -197,6 +198,12 @@ struct HamDVReporterTests {
         try await press("hamdv.save")
         #expect(await sent(station, "hamdv.setMessage") == [.init(name: "text", value: .utf8("QRV on 20"))])
         #expect(await settle { hamdv.station?.message == "QRV on 20" && hamdv.draft == nil })
+        // A refusal shows in the Core's words, and a press clears it.
+        station.refuseNext("hamdv.start", reason: "The Core does not run the HamDV map.")
+        try await press("hamdv.run")
+        #expect(try await element("accessoryRefusal", window).accessibilityLabel == "The Core does not run the HamDV map.")
+        try await press("accessoryRefusal")
+        #expect(hamdv.note == nil)
         try await press("hamdv.identity")
         _ = try await element("spotIdentity.callsign", window)
         await model.disconnect()

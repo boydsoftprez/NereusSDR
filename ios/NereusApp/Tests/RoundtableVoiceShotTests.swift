@@ -375,6 +375,7 @@ struct RoundtableVoiceShotTests {
             await onAir(true, by: device)
             #expect(!transmit.ptt.transmitting && transmit.onAirAnywhere)
             #expect(await ShotWait.until { enabled("roundtableViewSwitch") == false }, "the switch is not gray")
+            try write(window, "rt-on-air-switch-\(place)")
             #expect(try await element("roundtableViewSwitchReason", window).accessibilityLabel == "Not while you transmit")
             _ = try await element("roundtableViewSwitch", window).accessibilityActivate()
             model.main.slices.switchVoice(offer, transmitting: transmit.onAirAnywhere) { Issue.record("switched on the air") }
@@ -388,6 +389,7 @@ struct RoundtableVoiceShotTests {
             #expect(await ShotWait.until { enabled(tune) == true })
             await onAir(true)
             #expect(await ShotWait.until { enabled(tune) == false }, "Tune is not gray")
+            try write(window, "rt-on-air-tune-\(place)")
             if place == "room" {
                 #expect(try await element(tune, window).accessibilityHint == "Not while you transmit")
                 #expect(try await element("roundtableTuneHereReason", window).accessibilityLabel == "Not while you transmit")
