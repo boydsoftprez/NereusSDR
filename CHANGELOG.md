@@ -91,6 +91,15 @@
 
 ### Before you transmit
 
+**Not yet tried on the air:**
+
+- **NORA V2, PACE V1, MONDRIAN and RADE's new microphone processing** have been
+  tested with recorded and generated audio, not yet on the air.
+- **The HamDV connection** has been tested with a stand-in server, not the live
+  map.
+
+**What changes:**
+
 - **Check your drive in RADE after updating.** In RADE, mic gain, EQ and
   leveler now shape your voice, and the transmitted signal is left alone. The
   signal now goes out at one fixed level, close to full scale, so your power

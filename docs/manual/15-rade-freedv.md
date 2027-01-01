@@ -175,6 +175,11 @@ transmission are out: at most two seconds in PACE V1 and one second in the
 others. RADE's advice on [profiles and power](#prepare-and-transmit-rade)
 holds here too.
 
+**When stations follow each other quickly,** the callsign can lag. NORA V2 can
+show the last station's callsign for a moment when another station comes up
+within 1.5 seconds. MONDRIAN may show no callsign when stations follow each
+other within a second.
+
 **After a restart,** every slice in one of these modes starts decoding again.
 In RADE, only the slice you chose last does.
 
