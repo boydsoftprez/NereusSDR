@@ -11082,6 +11082,8 @@ void RadioModel::wireTxWorkerRade(TxWorkerThread* worker)
                 }
                 const SliceModel* const txSlice = txBoundSlice();
                 const DSPMode mode = txSlice ? txSlice->dspMode() : DSPMode::USB;
+                m_overEncoder = txSlice && m_wdspEngine
+                    ? m_wdspEngine->voiceChannel(txSlice->sliceIndex()) : nullptr;
                 // Every digital voice mode sends only what its encoder made,
                 // never the microphone.
                 const bool encoded = isDigitalVoiceDspMode(mode);
@@ -11180,7 +11182,14 @@ bool RadioModel::radeEndOfOverTailPermitted() const
     if (txSlice == nullptr) {
         return false;
     }
-    return isDigitalVoiceDspMode(txSlice->dspMode());
+    if (!isDigitalVoiceDspMode(txSlice->dspMode())) {
+        return false;
+    }
+    // Only the encoder that sent the over can end it. After a change to
+    // another digital voice mode or slice while keyed, its replacement has
+    // sent nothing, and its end may be longer than the limit set at the key.
+    return m_overEncoder && m_wdspEngine
+        && m_overEncoder == m_wdspEngine->voiceChannel(txSlice->sliceIndex());
 }
 
 bool RadioModel::startRadeEndOfOverTail()

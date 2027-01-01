@@ -642,6 +642,69 @@ private slots:
         }
     }
 
+    void anOverCutShort_data()
+    {
+        QTest::addColumn<DSPMode>("mode");
+        QTest::addColumn<DSPMode>("next");  // the same: the phone that keyed is lost
+        QTest::newRow("NORA V2 to PACE V1") << DSPMode::NORA2 << DSPMode::PACE;
+        QTest::newRow("PACE V1 to MONDRIAN") << DSPMode::PACE << DSPMode::MONDRIAN;
+        QTest::newRow("MONDRIAN to NORA V2") << DSPMode::MONDRIAN << DSPMode::NORA2;
+        QTest::newRow("PACE V1 to RADE") << DSPMode::PACE << DSPMode::RADE_U;
+        QTest::newRow("NORA V2, lost phone") << DSPMode::NORA2 << DSPMode::NORA2;
+        QTest::newRow("PACE V1, lost phone") << DSPMode::PACE << DSPMode::PACE;
+        QTest::newRow("MONDRIAN, lost phone") << DSPMode::MONDRIAN << DSPMode::MONDRIAN;
+    }
+    // Keyed, and the mode changes or the phone's link is lost: no end of an
+    // over is started, the radio unkeys, and the next over has nothing of it.
+    void anOverCutShort()
+    {
+        QFETCH(DSPMode, mode);
+        QFETCH(DSPMode, next);
+        openBench(std::make_shared<Bench>());
+        Rig rig;
+        rig.enter(mode);
+        QTRY_VERIFY(rig.ready());
+        KeyerIdentity phone;
+        phone.deviceId = QByteArrayLiteral("phone");
+        phone.session = QStringLiteral("station:1");
+        rig.mox().setMox(true, phone);
+        rig.settle();
+        QVERIFY(rig.model.mox());
+        rig.talk(speechFor(400));
+        QVERIFY(tones(rig.connection.sent).contains(QLatin1Char('s')));
+        QElapsedTimer timer;
+        if (next != mode) {
+            rig.enter(next);
+            QTRY_VERIFY(rig.ready());
+            QVERIFY(rig.model.mox());
+            rig.talk(speechFor(300));
+            timer.start();
+            rig.mox().setMox(false, phone);
+        } else {
+            timer.start();
+            // What the Core does when it loses the device that keyed.
+            rig.model.stopAllTx(QStringLiteral("link lost"));
+        }
+        QVERIFY(!rig.model.endOfOverTailActive());
+        QVERIFY(rig.received());
+        QTRY_VERIFY(!rig.connection.mox.empty() && !rig.connection.mox.back());
+        QVERIFY(timer.elapsed() < endOfOverLimitMs(mode));
+        QVERIFY(!tones(rig.connection.sent).contains(QLatin1Char('e')));
+        QCOMPARE(rig.worker->radeAudioQueuedSamplesForTest(), 0);
+
+        // Before the first step of the next over is encoded, nothing goes out.
+        rig.settle();
+        rig.connection.sent.clear();
+        QVERIFY(rig.key());
+        rig.silence(blocksIn(100));
+        QVERIFY(rig.connection.sent.size() > 3000);
+        QCOMPARE(rms(rig.connection.sent, 0, rig.connection.sent.size()), 0.0);
+        rig.mox().abortEndOfOverTail();
+        rig.mox().setMox(false);
+        rig.mox().abortEndOfOverTail();
+        QVERIFY(rig.received());
+    }
+
     // ── The encoder ─────────────────────────────────────────────────────────
 
     void oneEncoderFollowsTheTransmitSlice()

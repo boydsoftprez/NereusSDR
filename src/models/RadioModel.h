@@ -7938,6 +7938,8 @@ private:
     // While a tail runs: the TX slice's dspModeChanged and the arbiter's
     // txBoundSliceChanged, each ending it.
     QMetaObject::Connection m_endOfOverTailModeWatch;
+    // The TX slice's encoder when this key began; null once it is closed.
+    QPointer<DigitalVoiceChannel> m_overEncoder;
     // Set around teardownConnection's unkey: a disconnect sends no tail,
     // and does not wait for the send ring (G-05).
     bool m_refuseEndOfOverTail{false};
