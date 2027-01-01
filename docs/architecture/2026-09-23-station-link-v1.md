@@ -8616,7 +8616,8 @@ These command groups need a sentence beyond the table:
   from a peer at agreed minor 11 that declared `hamdv` 1 (otherwise "Update
   this app to use HamDV."). `hamdv.start` and `hamdv.stop` start and stop
   them; the Core connects only while a radio is connected and a slice is in
-  NORA V2, PACE V1 or MONDRIAN, and reports the first such slice made.
+  NORA V2, PACE V1 or MONDRIAN, and reports the slice on the air, else the
+  one last used from any device.
   `hamdv.setAutoStart` (`on` bool) and `hamdv.setMessage` (`text` utf8, one
   line, cut at 100 characters; empty clears it) save the setting. Starting
   what runs and stopping what does not change nothing. None touches the

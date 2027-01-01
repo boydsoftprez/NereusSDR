@@ -20,6 +20,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01 - hamDvSlice: the HamDV map follows the slice last used.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-31 - wireHamDvReporter: what the HamDV map is told
 //                (R-DV-14). J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
@@ -7286,6 +7288,45 @@ static QString roundtableModeOf(DSPMode mode)
     return {};
 }
 
+// JJ 2027-01-01: the slice on the air, else the one last used by any device.
+SliceModel* RadioModel::hamDvSlice() const
+{
+    const auto inMode = [this](SliceModel* slice) {
+        return slice != nullptr && m_slices.contains(slice)
+            && isNeuralVoiceDspMode(slice->dspMode());
+    };
+    if (isTransmitting()) {
+        SliceModel* const keyed = txBoundSlice();
+        if (inMode(keyed)) {
+            return keyed;
+        }
+    }
+    for (const QPointer<SliceModel>& slice : m_hamDvUsed) {
+        if (inMode(slice.data())) {
+            return slice.data();
+        }
+    }
+    // None used yet: the first one made (m_slices is in creation order).
+    for (SliceModel* slice : m_slices) {
+        if (inMode(slice)) {
+            return slice;
+        }
+    }
+    return nullptr;
+}
+
+void RadioModel::noteHamDvUse(SliceModel* slice)
+{
+    // Saved values coming back are not the operator's doing.
+    if (slice == nullptr || m_loadingSliceState) {
+        return;
+    }
+    m_hamDvUsed.removeIf([slice](const QPointer<SliceModel>& used) {
+        return used.isNull() || used.data() == slice;
+    });
+    m_hamDvUsed.prepend(slice);
+}
+
 // R-DV-14: the HamDV map's reports. They only look at what the slices and the
 // key already announce; nothing here is asked before the station transmits.
 void RadioModel::wireHamDvReporter()
@@ -7295,11 +7336,7 @@ void RadioModel::wireHamDvReporter()
         HamDvReporterBridge::Station station;
         station.radioConnected = isConnected();
         station.transmitting = isTransmitting();
-        // The first one made (m_slices is in creation order).
-        for (const SliceModel* slice : m_slices) {
-            if (slice == nullptr || !isNeuralVoiceDspMode(slice->dspMode())) {
-                continue;
-            }
+        if (const SliceModel* const slice = hamDvSlice()) {
             const int id = slice->sliceIndex();
             // Playing the past, a slice is still where it was live.
             const std::optional<qint64> liveHz = m_recordingService
@@ -7311,7 +7348,6 @@ void RadioModel::wireHamDvReporter()
             station.live = !liveHz.has_value();
             station.synced = m_radeSyncedSlices.value(id, false);
             station.callsign = slice->lastRadeRxCallsign();
-            break;
         }
         return station;
     };
@@ -7319,27 +7355,47 @@ void RadioModel::wireHamDvReporter()
     m_spotSourceHost->setHamdv(m_hamDvReporter.get(), m_hamDvBridge.get());
 
     HamDvReporterBridge* const bridge = m_hamDvBridge.get();
-    const auto watch = [bridge](SliceModel* slice) {
+    const auto watch = [this, bridge](SliceModel* slice) {
         if (slice == nullptr) {
             return;
         }
-        connect(slice, &SliceModel::frequencyChanged, bridge, &HamDvReporterBridge::refreshSoon,
-                Qt::UniqueConnection);
-        connect(slice, &SliceModel::dspModeChanged, bridge, &HamDvReporterBridge::refreshSoon,
-                Qt::UniqueConnection);
+        // Playing a recording moves the dial there and back, which is not
+        // tuning: playedFrom is where the slice was live.
+        connect(slice, &SliceModel::frequencyChanged, bridge,
+                [this, bridge, slice, playedFrom = std::optional<qint64>()](double hz) mutable {
+            const std::optional<qint64> liveHz = m_recordingService
+                ? m_recordingService->rewoundLiveFrequencyHz(slice->sliceIndex()) : std::nullopt;
+            const bool backFromPlaying = playedFrom == std::llround(hz);
+            playedFrom = liveHz;
+            if (!liveHz && !backFromPlaying) {
+                noteHamDvUse(slice);
+            }
+            bridge->refreshSoon();
+        });
+        connect(slice, &SliceModel::dspModeChanged, bridge, [this, bridge, slice] {
+            noteHamDvUse(slice);
+            bridge->refreshSoon();
+        });
     };
     for (SliceModel* slice : slices()) {
         watch(slice);
     }
-    connect(this, &RadioModel::sliceAdded, bridge, [this, bridge, watch](int) {
-        for (SliceModel* slice : slices()) {
-            watch(slice);
-        }
+    connect(this, &RadioModel::sliceAdded, bridge, [this, bridge, watch](int id) {
+        watch(sliceById(id));
         bridge->refreshSoon();
     });
     connect(this, &RadioModel::sliceRemoved, bridge, &HamDvReporterBridge::refreshSoon);
     connect(this, &RadioModel::connectionStateChanged, bridge, &HamDvReporterBridge::refreshSoon);
-    connect(this, &RadioModel::transmittingChanged, bridge, &HamDvReporterBridge::refreshSoon);
+    connect(this, &RadioModel::transmittingChanged, bridge, [this, bridge](bool transmitting) {
+        // Keying is use, and the keyed slice stays the one reported after it.
+        if (transmitting) {
+            SliceModel* const keyed = txBoundSlice();
+            m_hamDvKeyed = keyed != nullptr && isNeuralVoiceDspMode(keyed->dspMode())
+                ? keyed : nullptr;
+        }
+        noteHamDvUse(m_hamDvKeyed);
+        bridge->refreshSoon();
+    });
     // Both edges, so a short gap between two signals is seen.
     connect(this, &RadioModel::radeSyncChanged, bridge, [bridge](int, bool) { bridge->refresh(); });
     connect(this, &RadioModel::radeSnrChanged, bridge, &HamDvReporterBridge::onSnr);
@@ -30508,6 +30564,8 @@ void RadioModel::loadSliceState(SliceModel* slice)
     if (!slice) {
         return;
     }
+
+    const QScopedValueRollback<bool> loading(m_loadingSliceState, true);
 
     // One-shot migration of legacy Vfo* flat keys. No-op if already migrated.
     SliceModel::migrateLegacyKeys();
