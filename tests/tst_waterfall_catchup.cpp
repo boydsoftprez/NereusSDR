@@ -118,6 +118,7 @@ private slots:
     void steadyRunningHoldsNothingBack_data();
     void steadyRunningHoldsNothingBack();
     void aBacklogOverHalfASecondSnaps();
+    void heldTickerRowsMoveByTheClock();
     void resetClearsTheDebt();
     void theRingMarginCoversTheLongestCatchUp();
     void heldBackPictureShowsTheMarginRows();
@@ -256,6 +257,43 @@ void TstWaterfallCatchUp::aBacklogOverHalfASecondSnaps()
     pic.frame(2200);
     QVERIFY(pic.catchUp.debtRows() > 0.0);
     QVERIFY((1.0 + pic.catchUp.debtRows()) * pic.periodMs <= WaterfallCatchUp::kMaxTrailMs);
+}
+
+// 2027-01-01: rows of a busy screen thread, each written 0 to 36 ms after
+// its tick was due. Held to the tick's own time the picture moves by the
+// clock alone; started when each row was written it rests and jumps.
+void TstWaterfallCatchUp::heldTickerRowsMoveByTheClock()
+{
+    constexpr int kPeriodMs = 30;
+    constexpr int kLateMs[] = {3, 36, 0, 28, 11, 36, 7, 19};
+    const auto worstStepError = [&](bool held) {
+        Picture pic;
+        pic.periodMs = kPeriodMs;
+        pic.timerMs = 16.0;
+        int next = 1;
+        double last = 0.0;
+        double worst = 0.0;
+        for (qint64 nowMs = 1000; nowMs <= 5000; ++nowMs) {
+            for (;;) {
+                const qint64 slotMs = 1000 + qint64(next) * kPeriodMs;
+                if (nowMs < slotMs + kLateMs[next % 8]) {
+                    break;
+                }
+                pic.row(held ? slotMs + WaterfallCatchUp::kTickerRowHoldMs : nowMs);
+                ++next;
+            }
+            if (nowMs % 16 == 0) {
+                const double shown = pic.frame(nowMs);
+                if (nowMs > 1500) {
+                    worst = std::max(worst, std::abs(shown - last - 16.0 / kPeriodMs));
+                }
+                last = shown;
+            }
+        }
+        return worst;
+    };
+    QVERIFY2(worstStepError(true) < 1e-6, "a held row moved off the clock");
+    QVERIFY(worstStepError(false) > 0.3);
 }
 
 void TstWaterfallCatchUp::resetClearsTheDebt()

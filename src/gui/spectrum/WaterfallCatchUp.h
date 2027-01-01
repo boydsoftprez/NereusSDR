@@ -72,7 +72,14 @@ public:
     // jitter of rows against frames in steady running never makes debt.
     static constexpr double kNormalPaceMargin = 1.5;
 
-    // A row written by the ticker at nowMs.
+    // 2027-01-01 (J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code):
+    // a ticker row starts its glide this long after the tick was due, whenever
+    // the screen thread got to it. A tick handled up to this late no longer
+    // rests the glide and then jumps it, as RemoteWaterfallRowClock does for
+    // a remote pan. The waterfall runs this much further behind the trace.
+    static constexpr qint64 kTickerRowHoldMs = 40;
+
+    // A row whose glide starts at nowMs (ahead of the clock for a held row).
     void rowWritten(qint64 nowMs);
 
     // A drawn frame at nowMs. periodMs is the row period and frameMs the
@@ -88,9 +95,9 @@ public:
     // elsewhere, the waterfall is paused or cleared, or the pan is remote.
     void reset();
 
-    // Today's glide progress, 0 just after a row and 1 at rest: the same
-    // formula renderGpuFrame applies (elapsed since the row over the
-    // period, clamped).
+    // Today's glide progress, 0 as a row's glide starts and 1 at rest, and
+    // below 0 while a held row waits for its start (kTickerRowHoldMs at
+    // most): the formula renderGpuFrame applies.
     static double glideProgress(qint64 nowMs, qint64 lastRowMs, double periodMs);
 
 private:

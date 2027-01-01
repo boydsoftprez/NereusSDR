@@ -13,6 +13,9 @@
 //             a burst of queued ticks is no longer shown at once; see the
 //             note below and WaterfallCatchUp.h (screen-thread plan, D9).
 //
+// 2027-01-01  J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code:
+//             each tick carries the time it was due.
+//
 // Dedicated worker-thread ticker for waterfall row pushes.  Isolates
 // the timer from main-thread state so a momentarily-busy GUI thread
 // can no longer delay the push cadence.
@@ -72,7 +75,9 @@ signals:
     // Emitted on the worker thread at every PreciseTimer tick.
     // Connect to SpectrumWidget's slot with Qt::QueuedConnection so the
     // handler runs on the main thread when the event loop is free.
-    void tick();
+    // slotMs is when the tick was due, on QDateTime::currentMSecsSinceEpoch():
+    // a tick handled late still says which moment its row belongs to.
+    void tick(qint64 slotMs);
 
 public:
     // Move both *this* and m_timer onto the given worker thread.  Must

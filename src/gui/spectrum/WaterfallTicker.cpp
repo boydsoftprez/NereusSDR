@@ -9,6 +9,7 @@
 // =================================================================
 #include "WaterfallTicker.h"
 
+#include <QDateTime>
 #include <QThread>
 
 #include <algorithm>
@@ -143,7 +144,9 @@ void WaterfallTicker::onTimerTick()
     ++m_ticksSinceAnchor;
     // Emit on the worker thread; Qt routes via auto-queued connection
     // to the SpectrumWidget slot on the main thread.
-    emit tick();
+    const qint64 lateNs = std::max<qint64>(
+        0, m_anchor.nsecsElapsed() - m_ticksSinceAnchor * m_periodNs.load());
+    emit tick(QDateTime::currentMSecsSinceEpoch() - lateNs / 1'000'000);
     scheduleNextTick();
 }
 

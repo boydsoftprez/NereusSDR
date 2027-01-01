@@ -8,6 +8,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01 - On Windows the display tick shows the spectrum by itself
+//                 (SpectrumDirectPresent.h), and a local pan's waterfall
+//                 scrolls by the time its ticks were due. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2027-01-01 - A Roundtable tag whose unknown turn this radio decoded has
 //                 the mode beside the callsign. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
@@ -868,6 +872,7 @@
 
 #include "SpectrumWidget.h"
 #include "gui/GraphicsDeviceLoss.h"
+#include "gui/SpectrumDirectPresent.h"
 #include "gui/ScopedChildWidget.h"
 #include "gui/PureSignalViewStyle.h"
 #include "gui/styles/WorkspacePalette.h"
@@ -1177,6 +1182,13 @@ SpectrumWidget::SpectrumWidget(QWidget* parent)
             if (!presentIntelSpectrumFrame(this)) {
                 repaint();
             }
+#elif defined(Q_OS_WIN) && defined(NEREUS_GPU_SPECTRUM)
+            // 2027-01-01 KG4VCF: an update() here refreshes the whole
+            // window, 33 ms at the median on JJ's G2 window, and the
+            // waterfall stepped (SpectrumDirectPresent.h).
+            if (!presentSpectrumDirectly(this)) {
+                update();
+            }
 #else
             update();
 #endif
@@ -1235,9 +1247,11 @@ SpectrumWidget::SpectrumWidget(QWidget* parent)
     // 2026-12-25: through a FrameBacklog. Each tick is still its own event, in
     // its place among the frames; after a stall longer than about 2 s the
     // waterfall has a gap instead of replaying all of it.
-    struct Tick {};
+    struct Tick {
+        qint64 slotMs{kNoTickSlot};
+    };
     const auto ticks = makeFrameBacklog<Tick>(this, WaterfallTicker::kMaxTicksHeld,
-                                              [this](const Tick&) {
+                                              [this](const Tick& tick) {
         if (m_waterfallTickerPausedForTest) {
             return;
         }
@@ -1248,10 +1262,12 @@ SpectrumWidget::SpectrumWidget(QWidget* parent)
             pumpRemoteWaterfallOnTick();
             return;
         }
-        onWaterfallTick();
+        onWaterfallTick(tick.slotMs);
     }, Qt::QueuedConnection);
     connect(m_waterfallTicker, &WaterfallTicker::tick, this,
-            [ticks, ticker = m_waterfallTicker]() { ticks->push({}, ticker->ticksHeld()); },
+            [ticks, ticker = m_waterfallTicker](qint64 slotMs) {
+                ticks->push(Tick{slotMs}, ticker->ticksHeld());
+            },
             Qt::DirectConnection);
     m_remoteRowSteadyClock.start();
     // Read once: a remote pan's row clock trace (diagnostics only).
@@ -3256,7 +3272,7 @@ void SpectrumWidget::setRemoteSpectrumContext(const SpectrumEndpointContext& con
     }
 }
 
-void SpectrumWidget::onWaterfallTick()
+void SpectrumWidget::onWaterfallTick(qint64 slotMs)
 {
     // Push on tick, EXCEPT while the TX analyzer owns the waterfall.
     //
@@ -3293,20 +3309,22 @@ void SpectrumWidget::onWaterfallTick()
     // ticks already waiting waits behind them, so rows keep their order.
     if (m_localFramesDrawn < m_localFramesSubmitted || !m_wfDeferredTicks.empty()) {
         if (m_wfDeferredTicks.size() >= kMaxDeferredWaterfallTicks) {
+            const qint64 oldestSlotMs = m_wfDeferredTicks.front().slotMs;
             m_wfDeferredTicks.pop_front();
-            writeLocalTickerRow();
+            writeLocalTickerRow(oldestSlotMs);
         }
-        m_wfDeferredTicks.push_back(m_localFramesSubmitted);
+        m_wfDeferredTicks.push_back({m_localFramesSubmitted, slotMs});
         flushDeferredWaterfallTicks();
         return;
     }
-    writeLocalTickerRow();
+    writeLocalTickerRow(slotMs);
 }
 
 void SpectrumWidget::flushDeferredWaterfallTicks()
 {
     while (!m_wfDeferredTicks.empty()
-           && m_wfDeferredTicks.front() <= m_localFramesDrawn) {
+           && m_wfDeferredTicks.front().framesNeeded <= m_localFramesDrawn) {
+        const qint64 slotMs = m_wfDeferredTicks.front().slotMs;
         m_wfDeferredTicks.pop_front();
         // A transmit view or a remote pan since the tick: its rows come
         // from elsewhere, as onWaterfallTick would have found.
@@ -3314,11 +3332,11 @@ void SpectrumWidget::flushDeferredWaterfallTicks()
             m_wfDeferredTicks.clear();
             return;
         }
-        writeLocalTickerRow();
+        writeLocalTickerRow(slotMs);
     }
 }
 
-void SpectrumWidget::writeLocalTickerRow()
+void SpectrumWidget::writeLocalTickerRow(qint64 slotMs)
 {
     const bool imdFreshReceiverRow = m_pendingWfPixelsDbmDirty
         && m_imdPresenter.frame().context.sourceEligible;
@@ -3346,9 +3364,11 @@ void SpectrumWidget::writeLocalTickerRow()
         // (WaterfallCatchUp.h); a burst of them after a stall is shown over
         // the next frames.
         m_wfWritingTickerRow = true;
+        m_wfTickerRowSlotMs = slotMs;
         pushWaterfallRow(m_pendingWfPixelsDbm, imdFreshReceiverRow,
                          imdAcceptedOrdinal);
         m_wfWritingTickerRow = false;
+        m_wfTickerRowSlotMs = kNoTickSlot;
     }
 }
 
@@ -12297,12 +12317,17 @@ void SpectrumWidget::pushWaterfallRow(const QVector<float>& wfPixelsDbm,
     // could clip an occasional timer tick due to QTimer / wall-clock
     // drift, leaving a visible gap in the waterfall scroll.  m_wfLastPushMs
     // is still updated for any observability (paint debug, telemetry).
+    // 2027-01-01 KG4VCF: a ticker row's glide starts a fixed time after its
+    // tick was due, not when the screen thread got to it, so a busy thread
+    // no longer rests the scroll and then jumps it (WaterfallCatchUp.h).
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    m_wfLastPushMs = now;
+    m_wfLastPushMs = (m_wfWritingTickerRow && m_wfTickerRowSlotMs != kNoTickSlot)
+        ? m_wfTickerRowSlotMs + WaterfallCatchUp::kTickerRowHoldMs
+        : now;
     // Screen-thread plan (D9): a ticker row is counted for the catch-up; a
     // row from anywhere else (transmit, a remote pan) clears it.
     if (m_wfWritingTickerRow) {
-        m_wfCatchUp.rowWritten(now);
+        m_wfCatchUp.rowWritten(m_wfLastPushMs);
     } else {
         m_wfCatchUp.reset();
     }
@@ -19812,14 +19837,13 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
     const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
     // A remote pan's rows come at the Core's row period: gliding over the
     // update period instead reached the next row early and rested there.
-    const float pushPeriodMs = static_cast<float>(waterfallRowPeriodMs());
-    const float elapsedMs = static_cast<float>(qMax<qint64>(0, nowMs - m_wfLastPushMs));
     // A remote pan glides by its row clock, which put this frame's rows in
     // (paintEvent): when a row reached the main thread no longer moves it,
     // so a late hand-off neither rests the glide nor jumps it after.
     const float pushFrac = (m_remoteSpectrum && m_remoteRowClock.running())
         ? qBound(0.0f, m_remoteRowClock.progress(), 1.0f)
-        : qBound(0.0f, elapsedMs / pushPeriodMs, 1.0f);
+        : static_cast<float>(WaterfallCatchUp::glideProgress(nowMs, m_wfLastPushMs,
+                                                             waterfallRowPeriodMs()));
     // 2026-10-11 KG4VCF: the glide rests while the waterfall is paused. A
     // paused waterfall shows a fixed set of rows, but every row that arrives
     // underneath still restarts m_wfLastPushMs, and the glide lifted the

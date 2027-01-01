@@ -16,8 +16,8 @@ double WaterfallCatchUp::glideProgress(qint64 nowMs, qint64 lastRowMs, double pe
     if (periodMs <= 0.0) {
         return 1.0;
     }
-    const double elapsedMs = double(std::max<qint64>(0, nowMs - lastRowMs));
-    return std::clamp(elapsedMs / periodMs, 0.0, 1.0);
+    const double elapsedMs = double(std::max<qint64>(-kTickerRowHoldMs, nowMs - lastRowMs));
+    return std::min(elapsedMs / periodMs, 1.0);
 }
 
 double WaterfallCatchUp::todayPosition(qint64 nowMs, double periodMs) const

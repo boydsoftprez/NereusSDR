@@ -2164,6 +2164,7 @@ set(GUI_SOURCES
     src/gui/VaxFirstRunCheck.cpp
     src/gui/SpectrumWidget.cpp
     src/gui/SpectrumIntelPresent.cpp
+    src/gui/SpectrumDirectPresent.cpp
     src/gui/WaterfallImpulseBlanker.cpp
     src/gui/WheelStepAccumulator.cpp
     src/gui/hotkeys/TransmitButtonGuard.cpp

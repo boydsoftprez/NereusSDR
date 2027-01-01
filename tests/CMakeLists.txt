@@ -4035,6 +4035,9 @@ nereus_add_test(tst_waterfall_scrollback)
 # A burst of rows after a screen-thread stall is shown over the next
 # frames, at most two rows a frame, and steady running holds nothing back.
 nereus_add_test(tst_waterfall_catchup)
+# The spectrum shown by itself on Windows, and the spacing of the window's own
+# refreshes around it (SpectrumDirectPresent.h).
+nereus_add_test(tst_spectrum_direct_present NATIVE_WINDOW EXTRA_LABELS gpu)
 
 # ── Waterfall history through a width drag ───────────────────────────────
 # Dragging a dock edge changes the spectrum's width on every mouse move

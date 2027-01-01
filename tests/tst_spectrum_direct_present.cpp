@@ -1,0 +1,168 @@
+// no-port-check: NereusSDR-original.
+// Modification history (NereusSDR):
+//   2027-01-01 - J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//
+// The spectrum shown by itself on Windows (SpectrumDirectPresent.h): it draws
+// without painting its neighbors, keeps the controls that lie over it, and
+// goes on after a resize, a move to another window and a hide. The governor
+// that spaces out the window's own refreshes is checked on every platform.
+#include "NativeWindowFrames.h"
+#include "gui/SpectrumDirectPresent.h"
+#include "gui/SpectrumWidget.h"
+
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QPointer>
+#include <QScreen>
+#include <QtTest>
+
+using namespace NereusSDR;
+
+namespace {
+
+class CountingWidget : public QWidget {
+public:
+    using QWidget::QWidget;
+    int paints{0};
+
+protected:
+    void paintEvent(QPaintEvent*) override { ++paints; }
+};
+
+// Until the widget's pending paints are done, so a count starts from rest.
+void settle()
+{
+    QTest::qWait(250);
+}
+
+} // namespace
+
+class TstSpectrumDirectPresent : public QObject {
+    Q_OBJECT
+private slots:
+    void gapFollowsTheRefreshAndIsBounded()
+    {
+        QCOMPARE(WindowRefreshGovernor::gapAfterMs(0), qint64(0));
+        QCOMPARE(WindowRefreshGovernor::gapAfterMs(12), qint64(12));
+        QCOMPARE(WindowRefreshGovernor::gapAfterMs(900), WindowRefreshGovernor::kMaxGapMs);
+    }
+
+    void aRefreshInTheGapWaitsAndIsNotLost()
+    {
+        CountingWidget top;
+        top.resize(200, 120);
+        top.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&top));
+        settle();
+        WindowRefreshGovernor* governor = WindowRefreshGovernor::forWindow(&top);
+        QCOMPARE(WindowRefreshGovernor::forWindow(&top), governor);
+
+        governor->noteSpectrumPresented();
+        governor->startGapForTest(300);
+        const int before = top.paints;
+        top.update();
+        QTest::qWait(60);
+        QCOMPARE(top.paints, before);
+        QTRY_COMPARE_WITH_TIMEOUT(top.paints, before + 1, 2000);
+    }
+
+    void withoutTheSpectrumNothingWaits()
+    {
+        CountingWidget top;
+        top.resize(200, 120);
+        top.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&top));
+        settle();
+        WindowRefreshGovernor::forWindow(&top)->startGapForTest(60'000);
+        const int before = top.paints;
+        top.update();
+        QTRY_VERIFY_WITH_TIMEOUT(top.paints > before, 2000);
+    }
+
+#if defined(Q_OS_WIN) && defined(NEREUS_GPU_SPECTRUM)
+    void spectrumDrawsAloneAndSurvivesItsWindow()
+    {
+        NEREUS_SKIP_WITHOUT_QRHI();
+        QTest::failOnWarning(QRegularExpression(QStringLiteral("QRhi|swapchain|Failed to")));
+        QWidget first;
+        auto* row = new QHBoxLayout(&first);
+        auto* spectrum = new SpectrumWidget(&first);
+        spectrum->setWaterfallTickerPausedForTest(true);
+        auto* neighbor = new CountingWidget(&first);
+        row->addWidget(spectrum, 3);
+        row->addWidget(neighbor, 1);
+        // Stands for the flag: an ordinary control on top of the spectrum.
+        auto* flag = new QLabel(spectrum);
+        flag->setAutoFillBackground(true);
+        QPalette red;
+        red.setColor(QPalette::Window, QColor(230, 20, 20));
+        flag->setPalette(red);
+        flag->setGeometry(40, 40, 60, 40);
+        first.resize(800, 480);
+        first.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&first));
+        QSignalSpy frames(spectrum, &QRhiWidget::frameSubmitted);
+        NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(*spectrum, frames, 5000));
+        settle();
+
+        const auto presentsAlone = [&](const char* when) {
+            const int paintsBefore = neighbor->paints;
+            const qsizetype framesBefore = frames.count();
+            for (int i = 0; i < 5; ++i) {
+                QVERIFY2(presentSpectrumDirectly(spectrum), when);
+            }
+            QCOMPARE(neighbor->paints, paintsBefore);
+            QCOMPARE(frames.count(), framesBefore + 5);
+        };
+        const auto flagIsOnScreen = [&] {
+            const QPoint middle = flag->mapToGlobal(flag->rect().center());
+            const QImage shot = flag->screen()->grabWindow(
+                0, middle.x(), middle.y(), 1, 1).toImage();
+            const QColor seen = shot.isNull() ? QColor() : shot.pixelColor(0, 0);
+            return seen.red() > 180 && seen.green() < 80 && seen.blue() < 80;
+        };
+        presentsAlone("at rest");
+        if (QTest::currentTestFailed()) { return; }
+        QTRY_VERIFY_WITH_TIMEOUT(flagIsOnScreen(), 3000);
+
+        // A control changed over the spectrum reaches the screen, and stays
+        // there when the spectrum next shows itself.
+        flag->move(120, 90);
+        settle();
+        presentsAlone("after the flag moved");
+        if (QTest::currentTestFailed()) { return; }
+        QTRY_VERIFY_WITH_TIMEOUT(flagIsOnScreen(), 3000);
+
+        first.resize(1000, 600);
+        settle();
+        presentsAlone("after a resize");
+        if (QTest::currentTestFailed()) { return; }
+
+        // Out to a window of its own and back, as a floated panadapter goes.
+        QWidget second;
+        auto* other = new QHBoxLayout(&second);
+        second.resize(640, 400);
+        second.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&second));
+        other->addWidget(spectrum);
+        NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(*spectrum, frames, 5000));
+        settle();
+        presentsAlone("floated");
+        if (QTest::currentTestFailed()) { return; }
+        row->insertWidget(0, spectrum, 3);
+        NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(*spectrum, frames, 5000));
+        settle();
+        presentsAlone("docked again");
+        if (QTest::currentTestFailed()) { return; }
+
+        spectrum->hide();
+        QVERIFY(!presentSpectrumDirectly(spectrum));
+        spectrum->show();
+        settle();
+        presentsAlone("shown again");
+    }
+#endif
+};
+
+QTEST_MAIN(TstSpectrumDirectPresent)
+#include "tst_spectrum_direct_present.moc"
