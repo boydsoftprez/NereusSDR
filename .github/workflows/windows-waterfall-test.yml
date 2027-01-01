@@ -1,0 +1,484 @@
+# Temporary: a Windows test build of claude/windows-waterfall-present. Lives
+# only on claude/windows-waterfall-testbuild and is never merged.
+name: Windows waterfall test build
+on:
+  push:
+    branches: [claude/windows-waterfall-testbuild]
+permissions:
+  contents: read
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    env:
+      NEREUS_DEPENDENCY_ARCHIVE_DIR: ${{ github.workspace }}/.nereus-deps
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      # Release title gate (see "Fetch the release tag" in build-linux).
+      - name: Restore dependency downloads
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ github.workspace }}/.nereus-deps
+          key: nereus-deps-${{ runner.os }}-${{ hashFiles('cmake/NereusDependencyArchives.cmake', 'cmake/FetchDependencyArchives.cmake') }}
+          restore-keys: |
+            nereus-deps-${{ runner.os }}-
+
+      - name: Fetch dependency downloads
+        shell: bash
+        run: |
+          # pwd -W gives Git Bash's D:/ form on Windows; elsewhere it fails
+          # and plain pwd is used.
+          mirrors="$(cd "$RUNNER_TEMP" && (pwd -W 2>/dev/null || pwd))/nereus-git-mirrors.gitconfig"
+          cmake -DNEREUS_DEPENDENCY_ARCHIVE_DIR="$NEREUS_DEPENDENCY_ARCHIVE_DIR" \
+                -DNEREUS_GIT_MIRROR_CONFIG="$mirrors" \
+                -P cmake/FetchDependencyArchives.cmake
+          git config --global --add include.path "$mirrors"
+
+      - name: Set up MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Install Qt6
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.11.0'
+          host: 'windows'
+          target: 'desktop'
+          arch: 'win64_msvc2022_64'
+          # Qt 6.8+ folds qtsvg into qtbase; not listable as a separate module.
+          modules: 'qtmultimedia qtserialport qtwebsockets qtshadertools'
+          cache: true
+
+      - name: Install Ninja and NSIS
+        run: |
+          choco install ninja -y
+          choco install nsis -y
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Set up DeepFilterNet3 library
+        shell: pwsh
+        run: pwsh -File setup-deepfilter.ps1
+
+      # sccache intentionally not used on Windows — see ci.yml for the
+      # explanation. Qt is already cached via install-qt-action.
+
+      - name: Setup FFTW3
+        shell: pwsh
+        run: |
+          $fftw_dir = "third_party/fftw3"
+          New-Item -ItemType Directory -Force -Path "$fftw_dir/include", "$fftw_dir/lib", "$fftw_dir/bin"
+          # The zip from the dependency downloads above, already checked
+          # against its pinned SHA-256 (as ci.yml's Windows leg takes it).
+          Copy-Item "$env:NEREUS_DEPENDENCY_ARCHIVE_DIR/fftw-3.3.5-dll64.zip" fftw.zip
+          Expand-Archive -Path fftw.zip -DestinationPath fftw-tmp
+          Copy-Item fftw-tmp/fftw3.h "$fftw_dir/include/"
+          Copy-Item fftw-tmp/libfftw3-3.dll "$fftw_dir/bin/"
+          cd fftw-tmp
+          lib /def:libfftw3-3.def /out:fftw3.lib /machine:x64
+          cd ..
+          Copy-Item fftw-tmp/fftw3.lib "$fftw_dir/lib/"
+
+      # LAME, the MP3 encoder for recordings on the Core
+      # (docs/attribution/LAME-PROVENANCE.md): LAME 3.100 built from source
+      # with MSYS2's MINGW64 toolchain, as the Intel macOS row builds it.
+      # MSYS2's own mingw-w64-x86_64-lame package imports libmpg123-0.dll,
+      # which this package does not ship. It is a C DLL, so this MSVC build
+      # links it through an import library made from its exports, as the
+      # FFTW DLL above, and ships it beside NereusSDR.exe.
+      - name: Set up MSYS2 MINGW64 toolchain for LAME
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: mingw-w64-x86_64-gcc make
+
+      - name: Download LAME source
+        shell: pwsh
+        run: |
+          # The tarball and SHA-256 the Intel macOS row pins (Homebrew's
+          # lame formula's values).
+          # Windows' own curl.exe, the same fetch as that row.
+          & curl.exe -fsSL https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz -o lame.tar.gz
+          if ($LASTEXITCODE -ne 0) { Write-Error "lame.tar.gz download failed"; exit 1 }
+          $sha = (Get-FileHash -LiteralPath lame.tar.gz -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($sha -ne 'ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e') {
+            Write-Error "lame.tar.gz SHA-256 is $sha, not the pinned value"
+            exit 1
+          }
+
+      - name: Build LAME from source
+        shell: msys2 {0}
+        # Shared only (LGPL-2.1 section 6(b): a user can swap the library),
+        # no frontend, and no decoder: minimp3 decodes MP3 on every
+        # platform, so the library carries LAME's encoder alone. Names the
+        # library does not define are taken out of include/libmp3lame.sym,
+        # its export list, or the -no-undefined DLL link fails:
+        # lame_init_old (Homebrew's fix, as on the Intel macOS row), and
+        # the hip_* and lame_decode* functions, which mpglib_interface.c
+        # defines only with the decoder (HAVE_MPGLIB).
+        run: |
+          set -euo pipefail
+          PREFIX="$(cygpath -u '${{ github.workspace }}')/lame-win64"
+          tar xzf lame.tar.gz
+          cd lame-3.100
+          sed -i -e '/^lame_init_old$/d' -e '/^hip_/d' -e '/^lame_decode/d' include/libmp3lame.sym
+
+          ./configure --disable-dependency-tracking --disable-debug \
+            --enable-shared --disable-static --disable-frontend --disable-decoder \
+            --prefix="$PREFIX"
+          make -j"$(nproc)"
+          make install
+
+          test -f "$PREFIX/include/lame/lame.h"     || { echo "::error::lame/lame.h not installed"; exit 1; }
+          test -f "$PREFIX/bin/libmp3lame-0.dll"    || { echo "::error::libmp3lame-0.dll not installed"; exit 1; }
+
+      - name: Stage LAME
+        shell: pwsh
+        run: |
+          $built = Join-Path '${{ github.workspace }}' 'lame-win64'
+          $lame = "third_party/lame"
+          New-Item -ItemType Directory -Force -Path "$lame/include/lame", "$lame/lib", "$lame/bin" | Out-Null
+          Copy-Item (Join-Path $built 'include/lame/lame.h') "$lame/include/lame/"
+          Copy-Item (Join-Path $built 'bin/libmp3lame-0.dll') "$lame/bin/"
+          # The DLL must need only Windows' own DLLs: nothing else of MSYS2's
+          # is shipped beside it.
+          $deps = & dumpbin /dependents "$lame/bin/libmp3lame-0.dll" |
+            Where-Object { $_ -match '^\s+(\S+\.dll)\s*$' } | ForEach-Object { $Matches[1] }
+          Write-Output "libmp3lame-0.dll needs: $($deps -join ', ')"
+          $foreign = @($deps | Where-Object { $_ -notmatch '^(KERNEL32|msvcrt|USER32|ADVAPI32|api-ms-win-.*)\.dll$' })
+          if ($foreign.Count -gt 0) {
+            Write-Error "libmp3lame-0.dll needs DLLs this package does not ship: $($foreign -join ', ')"
+            exit 1
+          }
+          $names = & dumpbin /exports "$lame/bin/libmp3lame-0.dll" |
+            Where-Object { $_ -match '^\s+\d+\s+[0-9A-Fa-f]+\s+[0-9A-Fa-f]+\s+(\S+)' } |
+            ForEach-Object { $Matches[1] }
+          if (-not ($names -contains 'lame_init')) {
+            Write-Error "libmp3lame-0.dll exports no lame_init"
+            exit 1
+          }
+          # Decision check V10, printed: LAME's own decoder, which NereusSDR
+          # does not use (minimp3 decodes on every platform).
+          Write-Output "hip_decode exports: $(@($names | Where-Object { $_ -like 'hip_decode*' }) -join ', ')"
+          Set-Content -Path "$lame/lib/libmp3lame-0.def" -Value (@('LIBRARY libmp3lame-0.dll', 'EXPORTS') + $names)
+          lib /def:"$lame/lib/libmp3lame-0.def" /out:"$lame/lib/mp3lame.lib" /machine:x64
+
+      - name: Configure
+        shell: bash
+        run: |
+          # -DNEREUS_GPU_SPECTRUM=ON is explicit so CMake's FATAL_ERROR
+          # fires at configure time if the Qt install is missing the
+          # ShaderTools or Gui private modules. v0.1.1 silently shipped
+          # without GPU spectrum because this flag was implicit; never
+          # again.
+          #
+          # LAME_ROOT: the folder "Stage LAME" filled.
+          #
+          # vcpkg (Remote Daemon R2, Task 17 fix round 1, coordinator
+          # decision): windows-latest ships vcpkg with
+          # VCPKG_INSTALLATION_ROOT already set, so no separate install
+          # step is needed. The toolchain file below triggers vcpkg's
+          # manifest-mode install (reads vcpkg.json at the repo root) as
+          # part of THIS SAME configure run, before find_package(OpenSSL)
+          # in CMakeLists.txt executes, installing into
+          # build/vcpkg_installed/x64-windows-static-md. -static-md:
+          # static OpenSSL libraries against the dynamic CRT, matching
+          # what Qt itself links against here, and avoiding a runtime DLL
+          # to deploy (this project has already shipped a release broken
+          # by a missing runtime DLL: v0.5.0's Windows installer without
+          # rade.dll). vcpkg.json's builtin-baseline is pinned to a real
+          # vcpkg commit (fix round 2, coordinator-supplied: the commit
+          # vcpkg's annotated release tag 2026.07.29 dereferences to) --
+          # see that file's own note and the CMakeLists.txt
+          # find_package(OpenSSL) block for the full reasoning and how to
+          # bump it when taking a future OpenSSL update. Fix round 4:
+          # this comment previously (correctly, at the time) called that
+          # baseline a placeholder still needing a real SHA; stale after
+          # round 2 landed one, corrected here.
+          #
+          # OPENSSL_ROOT_DIR is passed explicitly, pointing at that same
+          # vcpkg install location, as a defensive belt-and-suspenders
+          # measure: windows-latest preinstalls Strawberry Perl, which
+          # bundles its own MinGW-built OpenSSL that is NOT link-
+          # compatible with this MSVC build. Naming the root rather than
+          # trusting the toolchain file's search order to win on its own
+          # is the point; the CMakeLists.txt find_package(OpenSSL) block
+          # asserts the resolved OPENSSL_INCLUDE_DIR is actually under
+          # this root and fails the configure loudly if not, rather than
+          # linking the wrong copy silently.
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+            -DNEREUS_GPU_SPECTRUM=ON -DNEREUSSDR_BUILD_TAG=WATERFALL-TEST \
+            -DNEREUS_REQUIRE_SERIALPORT=ON -DNEREUS_REQUIRE_FTDI=ON \
+            -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" \
+            -DVCPKG_TARGET_TRIPLET=x64-windows-static-md \
+            -DOPENSSL_ROOT_DIR="$(pwd)/build/vcpkg_installed/x64-windows-static-md" \
+            -DLAME_ROOT="$(pwd)/third_party/lame"
+
+      - name: Build
+        id: windows_build
+        shell: bash
+        run: cmake --build build -j${NUMBER_OF_PROCESSORS} --target all tst_spectrum_direct_present tst_waterfall_catchup tst_container_content_host_native tst_spectrum_gpu_waterfall_ring_seam tst_spectrum_resize
+
+      - name: Record failed Windows link diagnostics
+        if: ${{ failure() && steps.windows_build.outcome == 'failure' }}
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path windows-link-diagnostics | Out-Null
+          Select-String -Path build/CMakeCache.txt -Pattern '^CMAKE_(BUILD_TYPE|CXX_COMPILER|MSVC_RUNTIME_LIBRARY|CXX_FLAGS|C_FLAGS)' |
+            ForEach-Object { $_.Line } |
+            Set-Content windows-link-diagnostics/cmake-flags.txt
+          Get-ChildItem build/CMakeFiles/nereus_library_pch.dir -Recurse -Filter cmake_pch.cxx.obj |
+            ForEach-Object {
+              & dumpbin /symbols $_.FullName > windows-link-diagnostics/pch-symbols.txt
+              & dumpbin /directives $_.FullName > windows-link-diagnostics/pch-directives.txt
+            }
+          if (Test-Path build/NereusCore.lib) {
+            & dumpbin /linkermember:1 build/NereusCore.lib > windows-link-diagnostics/core-import-members.txt
+          }
+
+      - name: Upload failed Windows link diagnostics
+        if: ${{ failure() && steps.windows_build.outcome == 'failure' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-link-diagnostics
+          path: |
+            windows-link-diagnostics/
+            build/CMakeFiles/NereusCore.dir/exports.def
+            build/CMakeFiles/NereusCore.dir/exports.def.objs
+            build/CMakeFiles/NereusCore.rsp
+            build/CMakeFiles/NereusSDRLib.dir/exports.def
+            build/CMakeFiles/NereusSDRLib.dir/exports.def.objs
+            build/CMakeFiles/NereusSDRLib.rsp
+            build/CMakeFiles/nereus_library_pch.dir/**/cmake_pch.cxx.obj
+            build/compile_commands.json
+            build/CMakeFiles/rules.ninja
+            build/build.ninja
+          retention-days: 7
+
+      - name: Deploy Qt
+        shell: pwsh
+        run: |
+          mkdir deploy
+          copy build\NereusSDR.exe deploy\
+          if (Test-Path "third_party\fftw3\bin\libfftw3-3.dll") {
+            copy third_party\fftw3\bin\libfftw3-3.dll deploy\
+          }
+          # libfftw3f-3.dll (single-precision) is the one FFTEngine actually
+          # imports — committed in-tree at third_party/fftw3/bin/. windeployqt
+          # only resolves Qt DLLs, so this non-Qt dependency must be staged
+          # by hand or the .exe fails to start on clean installs with
+          # "libfftw3f-3.dll was not found" (shipped broken in v0.1.2).
+          if (Test-Path "third_party\fftw3\bin\libfftw3f-3.dll") {
+            copy third_party\fftw3\bin\libfftw3f-3.dll deploy\
+          } else {
+            Write-Error "libfftw3f-3.dll missing from third_party\fftw3\bin\ — Windows artifact would ship broken"
+            exit 1
+          }
+          # deepfilter.dll — Rust DFNR runtime (windeployqt only handles Qt DLLs;
+          # this non-Qt dependency must be staged by hand or the .exe fails to
+          # start with "deepfilter.dll was not found").
+          $dfnrDll = "third_party\deepfilter\lib\windows-x86_64\deepfilter.dll"
+          if (Test-Path $dfnrDll) {
+            Copy-Item $dfnrDll deploy\
+          } else {
+            Write-Error "deepfilter.dll missing from third_party\deepfilter\lib\windows-x86_64\ — Windows artifact would ship broken (DFNR will crash at load)"
+            exit 1
+          }
+          # rade.dll: librade SHARED library produced by third_party/rade.
+          # NereusSDR.exe load-time imports it via __declspec(dllimport),
+          # so without rade.dll on the DLL search path the .exe fails to
+          # launch with "rade.dll was not found". windeployqt only resolves
+          # Qt DLLs, so this non-Qt dep must be staged by hand. v0.5.0
+          # shipped without this stanza and the Windows installer was
+          # broken; never again.
+          $radeDll = "build\third_party\rade\src\rade.dll"
+          if (Test-Path $radeDll) {
+            Copy-Item $radeDll deploy\
+          } else {
+            Write-Error "rade.dll missing from build\third_party\rade\src\ (Windows artifact would ship broken: NereusSDR.exe will fail to launch with 'rade.dll was not found')"
+            exit 1
+          }
+          # NereusSDRLib.dll is the application itself, built SHARED so the
+          # ~514 test executables stop each embedding a private 22 MB copy.
+          # windeployqt resolves only Qt DLLs, so like rade.dll it must be
+          # staged by hand. This is the single most load-bearing file in the
+          # artifact: without it NereusSDR.exe does not start at all.
+          $appDll = "build\NereusSDRLib.dll"
+          if (Test-Path $appDll) {
+            Copy-Item $appDll deploy\
+          } else {
+            Write-Error "NereusSDRLib.dll missing from build\ (Windows artifact would ship broken: NereusSDR.exe will fail to launch with 'NereusSDRLib.dll was not found')"
+            exit 1
+          }
+          # libmp3lame-0.dll: LAME, which NereusCore.dll imports for MP3
+          # recordings (staged by "Stage LAME"). windeployqt only resolves Qt
+          # DLLs, so it is copied here or the Core fails to load.
+          $lameDll = "third_party\lame\bin\libmp3lame-0.dll"
+          if (Test-Path $lameDll) {
+            Copy-Item $lameDll deploy\
+          } else {
+            Write-Error "libmp3lame-0.dll missing from third_party\lame\bin\ (Windows artifact would ship broken: NereusCore.dll imports it)"
+            exit 1
+          }
+          $coreDll = "build\NereusCore.dll"
+          if (Test-Path $coreDll) {
+            Copy-Item $coreDll deploy\
+          } else {
+            Write-Error "NereusCore.dll missing from build\ (Windows artifact would ship broken)"
+            exit 1
+          }
+          # nereus-audio-capture.exe: the microphone capture helper (R-R3-36).
+          # NereusSDR.exe looks for it beside itself; without it the PC
+          # microphone reports the helper missing. windeployqt runs on
+          # NereusSDR.exe only, so it is staged by hand; it loads the Qt and
+          # app DLLs NereusSDR.exe already brought into deploy\.
+          $helperExe = "build\nereus-audio-capture.exe"
+          if (Test-Path $helperExe) {
+            Copy-Item $helperExe deploy\
+          } else {
+            Write-Error "nereus-audio-capture.exe missing from build\ (Windows artifact would ship broken: the PC microphone cannot be opened)"
+            exit 1
+          }
+          # nereus-plugin-scan.exe: reads receive (FX) plugins in its own
+          # program, looked for beside NereusSDR.exe and nereusd.exe.
+          $pluginScanExe = "build\nereus-plugin-scan.exe"
+          if (Test-Path $pluginScanExe) {
+            Copy-Item $pluginScanExe deploy\
+          } else {
+            Write-Error "nereus-plugin-scan.exe missing from build\ (Windows artifact would ship broken: no receive plugin would be found)"
+            exit 1
+          }
+          $stationExe = "build\nereusd.exe"
+          if (-not (Test-Path $stationExe)) {
+            Write-Error "nereusd.exe missing from build"
+            exit 1
+          }
+          Copy-Item $stationExe deploy\
+          if (-not (Test-Path "deploy\nereusd.exe")) { exit 1 }
+          # windeployqt only deploys the Qt modules imported by the binaries it
+          # is given. NereusCore.dll and NereusSDRLib.dll import Qt modules
+          # that NereusSDR.exe itself does not (WebSockets, Multimedia,
+          # SerialPort), so every binary we ship is passed here, after it
+          # has been staged. v2026.10.0 ran windeployqt on NereusSDR.exe
+          # alone and shipped without Qt6WebSockets.dll, Qt6Multimedia.dll
+          # and Qt6SerialPort.dll: the .exe failed to start on every install.
+          # The logbook uses Qt's SQLite driver only. The SDK's drivers for
+          # other databases import client DLLs the artifact does not ship.
+          $sqlDrivers = Join-Path (& qmake -query QT_INSTALL_PLUGINS) "sqldrivers"
+          Get-ChildItem $sqlDrivers -File -ErrorAction Stop |
+            Where-Object { $_.Name -ne 'qsqlite.dll' } | Remove-Item
+          windeployqt --release --no-translations --no-system-d3d-compiler `
+            deploy\NereusSDR.exe deploy\NereusSDRLib.dll deploy\NereusCore.dll `
+            deploy\nereus-audio-capture.exe deploy\nereus-plugin-scan.exe `
+            deploy\nereusd.exe
+          if ($LASTEXITCODE -ne 0) { Write-Error "windeployqt failed"; exit 1 }
+          $drivers = @(Get-ChildItem deploy\sqldrivers -File -ErrorAction SilentlyContinue |
+            ForEach-Object { $_.Name })
+          if ($drivers.Count -ne 1 -or $drivers[0] -ne 'qsqlite.dll') {
+            Write-Error "Windows artifact must carry Qt's SQLite driver and no other; found: $($drivers -join ', ')"
+            exit 1
+          }
+          # QRZ's photos are JPEG or GIF.
+          if (-not (Test-Path deploy\imageformats\qjpeg.dll) -or -not (Test-Path deploy\imageformats\qgif.dll)) { Write-Error "Windows artifact lacks Qt's JPEG or GIF plugin"; exit 1 }
+          # Every DLL a shipped binary imports must be in deploy\ or be a
+          # Windows system DLL / API set; anything else means the artifact
+          # would fail to launch with "<name>.dll was not found".
+          $present = @{}
+          Get-ChildItem deploy -Recurse -File | ForEach-Object { $present[$_.Name.ToLower()] = $true }
+          $missing = @()
+          Get-ChildItem deploy -File -Include *.exe,*.dll -Recurse |
+            Where-Object { $_.Name -ne 'vc_redist.x64.exe' } |
+            ForEach-Object {
+              $bin = $_
+              & dumpbin /nologo /dependents $bin.FullName | ForEach-Object {
+                if ($_ -match '^\s+(\S+\.dll)\s*$') {
+                  $dll = $Matches[1]
+                  $lower = $dll.ToLower()
+                  if (-not $present.ContainsKey($lower) -and
+                      -not $lower.StartsWith('api-ms-') -and
+                      -not $lower.StartsWith('ext-ms-') -and
+                      -not $lower.StartsWith('vcruntime') -and
+                      -not $lower.StartsWith('msvcp') -and
+                      -not (Test-Path (Join-Path $env:SystemRoot "System32\$dll"))) {
+                    $missing += "$($bin.Name) -> $dll"
+                  }
+                }
+              }
+            }
+          if ($missing.Count -gt 0) {
+            $missing | ForEach-Object { Write-Host "::error::unresolved import: $_" }
+            Write-Error "Windows artifact would ship broken: unresolved DLL imports"
+            exit 1
+          }
+          # Copy third-party license notices + both root license files
+          # (LICENSE and LICENSE-DUAL-LICENSING) into the portable deploy
+          # tree so both the ZIP and the NSIS installer pick them up.
+          Copy-Item -Recurse packaging\third-party-licenses deploy\licenses
+          # Deck plugins, laid out by the NereusDeckPlugins target.
+          Copy-Item -Recurse build\deck-plugins deploy\plugins
+          Copy-Item LICENSE deploy\licenses\
+          Copy-Item LICENSE-DUAL-LICENSING deploy\licenses\
+          # DFNR (Apache-2.0 + MIT) and rnnoise (BSD) license files
+          New-Item -ItemType Directory -Force -Path deploy\licenses\deepfilter | Out-Null
+          Copy-Item third_party\deepfilter\LICENSE        deploy\licenses\deepfilter\
+          Copy-Item third_party\deepfilter\LICENSE-APACHE deploy\licenses\deepfilter\
+          Copy-Item third_party\deepfilter\LICENSE-MIT    deploy\licenses\deepfilter\
+          Copy-Item third_party\deepfilter\COMMIT         deploy\licenses\deepfilter\
+          New-Item -ItemType Directory -Force -Path deploy\licenses\rnnoise | Out-Null
+          Copy-Item third_party\rnnoise\LICENSE           deploy\licenses\rnnoise\
+          # NORA, PACE and MONDRIAN (MIT): license files and models
+          foreach ($model in 'nora\nora2.bin', 'pace\pace.bin', 'mondrian\mondrian.bin', 'mondrian\mondrian_lite.bin') {
+            $lib, $file = $model -split '\\'
+            New-Item -ItemType Directory -Force -Path "deploy\licenses\$lib", "deploy\models\$lib" | Out-Null
+            Copy-Item "third_party\$lib\LICENSE" "deploy\licenses\$lib\" -ErrorAction Stop
+            Copy-Item "third_party\$lib\models\$file" "deploy\models\$lib\" -ErrorAction Stop
+          }
+          # rnnoise models
+          New-Item -ItemType Directory -Force -Path deploy\models\rnnoise | Out-Null
+          Copy-Item third_party\rnnoise\models\Default_large.bin deploy\models\rnnoise\
+          Copy-Item third_party\rnnoise\models\Default_small.bin deploy\models\rnnoise\
+          # DeepFilterNet3 ONNX tarball
+          New-Item -ItemType Directory -Force -Path deploy\models\dfnet3 | Out-Null
+          Copy-Item third_party\deepfilter\models\DeepFilterNet3_onnx.tar.gz deploy\models\dfnet3\
+
+      - name: Create portable ZIP
+        shell: pwsh
+        run: |
+          $name = "NereusSDR-waterfall-test-Windows-x64-portable.zip"
+          Compress-Archive -Path deploy\* -DestinationPath $name
+          $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $name).Path)
+          try {
+            if (-not ($archive.Entries | Where-Object { $_.FullName -eq 'nereusd.exe' })) {
+              throw 'nereusd.exe missing from portable ZIP'
+            }
+            $names = $archive.Entries | ForEach-Object { $_.FullName -replace '\\', '/' }
+            foreach ($needed in 'models/nora/nora2.bin', 'models/pace/pace.bin',
+                                'models/mondrian/mondrian.bin', 'models/mondrian/mondrian_lite.bin',
+                                'licenses/nora.txt', 'licenses/pace.txt', 'licenses/mondrian.txt') {
+              if ($names -notcontains $needed) { throw "$needed missing from portable ZIP" }
+            }
+          } finally { $archive.Dispose() }
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: |
+            NereusSDR-*.zip
+          retention-days: 7
+
+      - name: Test the waterfall change
+        shell: bash
+        working-directory: build
+        run: |
+          export PATH="$(cygpath -u "$GITHUB_WORKSPACE")/deploy:$PATH"
+          ctest --output-on-failure --no-tests=error --timeout 300 \
+            -R '^(tst_spectrum_direct_present|tst_waterfall_catchup|tst_container_content_host_native|tst_spectrum_gpu_waterfall_ring_seam|tst_spectrum_resize)'
