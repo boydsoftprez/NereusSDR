@@ -97,7 +97,7 @@ HamDV is a public map of stations using NORA V2, PACE V1 and MONDRIAN, at `hamdv
 
 The map is public. It shows your callsign, grid, frequency, message and who you hear, while a slice is in NORA V2, PACE V1 or MONDRIAN. The callsign and grid square are the ones in Spot Hub's **Settings**; without them it does not start.
 
-Once started, the Core connects while a radio is connected and a slice is in one of the three modes, and disconnects when that ends. With several such slices it reports the first one you made. It sends:
+Once started, the Core connects while a radio is connected and a slice is in one of the three modes, and disconnects when that ends. With several such slices it reports one: the one you are transmitting on, or else the one you last tuned, changed the mode of or transmitted on, from any device. If that slice closes or leaves these modes, the one used before it takes over. Until you use one after the Core starts, it is the first one made. It sends:
 
 * Your frequency, about seven seconds after you stop tuning, or at once when you transmit or change bands.
 * Your mode, and when you start and stop transmitting.

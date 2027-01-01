@@ -12,6 +12,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01 - hamDvSlice: the HamDV map follows the slice last used.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-31 - what the HamDV map is told
 //                (R-DV-14). J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
@@ -11075,6 +11077,15 @@ private:
     std::unique_ptr<HamDvReporterClient> m_hamDvReporter;
     std::unique_ptr<HamDvReporterBridge> m_hamDvBridge;
     void wireHamDvReporter();
+    // The slice the map is told about; null when none is in the three modes.
+    SliceModel* hamDvSlice() const;
+    void noteHamDvUse(SliceModel* slice);
+    // The slices tuned, changed in mode or keyed since the start, last first.
+    QList<QPointer<SliceModel>> m_hamDvUsed;
+    // The slice on the air, when it is in one of the three modes.
+    QPointer<SliceModel> m_hamDvKeyed;
+    // True while loadSliceState puts saved values on a slice.
+    bool m_loadingSliceState{false};
 
     // Monotonic index passed to SpotModel::applySpotStatus on every adapter
     // dispatch. Increments once per emitted spot regardless of source.

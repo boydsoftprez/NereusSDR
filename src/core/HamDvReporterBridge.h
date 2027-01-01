@@ -9,8 +9,9 @@
 //
 // NereusSDR-original (R-DV-14): decides when the HamDV map's client runs
 // and what it says. It is connected only while the operator started it, a
-// radio is connected and a slice is in NORA V2, PACE V1 or MONDRIAN; the
-// first such slice made is the one reported, never one in RADE.
+// radio is connected and a slice is in NORA V2, PACE V1 or MONDRIAN. Of
+// several such slices the one on the air is reported, else the one last used
+// (RadioModel::hamDvSlice), never one in RADE.
 //
 // It looks at the station (a function the RadioModel gives it) and changes
 // nothing there. It runs in the main thread, where neither audio nor keying

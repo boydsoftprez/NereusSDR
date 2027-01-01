@@ -6,6 +6,8 @@
 // first below.
 //
 // Modification history (NereusSDR):
+//   2027-01-01: The map follows the slice last used. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 //   2026-12-31: Created. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //               Claude Code.
 
@@ -76,6 +78,23 @@ QString wire(const char* name, const char* data)
 QJsonArray logOf(const SpotSourceHost& host)
 {
     return QJsonDocument::fromJson(host.hamdvSentLog().toUtf8()).array();
+}
+
+// Every mode the map was told, in order, with "+" while on the air.
+QStringList modesTold(const StandIn& map)
+{
+    QStringList out;
+    for (const QJsonObject& report : map.events("tx_report")) {
+        out.append(report.value("mode").toString()
+                   + (report.value("transmitting").toBool() ? QStringLiteral("+") : QString()));
+    }
+    return out;
+}
+
+int lastHz(const StandIn& map)
+{
+    const QList<QJsonObject> told = map.events("freq_change");
+    return told.isEmpty() ? 0 : told.constLast().value("freq").toInt();
 }
 
 // A bridge that looks at a station the test makes, with the test's clock.
@@ -303,7 +322,7 @@ private slots:
         QCOMPARE(map.events("tx_report").constFirst().value("mode").toString(),
                  QStringLiteral("MONDRIAN1"));
 
-        // The first such slice made is the one reported.
+        // The slice last used is the one reported, then the one before it.
         core->addSlice(QStringLiteral("pan-0"));
         core->sliceById(1)->setDspMode(DSPMode::PACE);
         a->setDspMode(DSPMode::NORA2);
@@ -329,6 +348,147 @@ private slots:
         a->setDspMode(DSPMode::NORA2);
         QTest::qWait(300);
         QCOMPARE(map.connections, 2);
+    }
+
+    // Rules 2 and 3 of 2027-01-01: the slice last tuned or changed in mode,
+    // and the one used before it when that one leaves or closes.
+    void theSliceLastUsedIsReported()
+    {
+        StandIn map;
+        setIdentity();
+        const std::unique_ptr<RadioModel> core = makeCore(map);
+        core->addSlice(QStringLiteral("pan-0"));
+        core->addSlice(QStringLiteral("pan-0"));
+        SliceModel* const a = core->sliceById(0);
+        SliceModel* const b = core->sliceById(1);
+        SliceModel* const c = core->sliceById(2);
+        QVERIFY(a && b && c);
+        a->setFrequency(14236000.0);
+        b->setFrequency(7177000.0);
+        c->setFrequency(21313000.0);
+        a->setDspMode(DSPMode::NORA2);
+        QVERIFY(core->spotSourceHost()->startHamdv(nullptr));
+        QStringList expected{QStringLiteral("NORAV2")};
+        QTRY_COMPARE(modesTold(map), expected);
+        // Entering one of the modes is use.
+        b->setDspMode(DSPMode::PACE);
+        expected << QStringLiteral("PACEV1");
+        QTRY_COMPARE(modesTold(map), expected);
+        QCOMPARE(lastHz(map), 7177000);
+        c->setDspMode(DSPMode::MONDRIAN);
+        expected << QStringLiteral("MONDRIAN1");
+        QTRY_COMPARE(modesTold(map), expected);
+        // So is tuning.
+        a->setFrequency(14240000.0);
+        expected << QStringLiteral("NORAV2");
+        QTRY_COMPARE(modesTold(map), expected);
+        QCOMPARE(lastHz(map), 14240000);
+        // It leaves the modes: C was used before it. C closes: B is left.
+        a->setDspMode(DSPMode::USB);
+        expected << QStringLiteral("MONDRIAN1");
+        QTRY_COMPARE(modesTold(map), expected);
+        core->removeSlice(2);
+        expected << QStringLiteral("PACEV1");
+        QTRY_COMPARE(modesTold(map), expected);
+        QCOMPARE(map.connections, 1);
+        b->setDspMode(DSPMode::USB);
+        QTRY_COMPARE(core->spotSourceHost()->hamdvState(), QStringLiteral("waiting"));
+    }
+
+    // Rule 4: slices that come back from the settings have not been used.
+    void restoredSlicesAreNotUsed()
+    {
+        StandIn map;
+        setIdentity();
+        {
+            const std::unique_ptr<RadioModel> before = makeCore(map);
+            before->addSlice(QStringLiteral("pan-0"));
+            SliceModel* const a = before->sliceById(0);
+            SliceModel* const b = before->sliceById(1);
+            QVERIFY(a && b);
+            a->setFrequency(14236000.0);
+            a->setDspMode(DSPMode::NORA2);
+            a->saveToSettings(Band::Band20m);
+            b->setFrequency(7177000.0);
+            b->setDspMode(DSPMode::PACE);
+            b->saveToSettings(Band::Band40m);
+        }
+        const std::unique_ptr<RadioModel> core = makeCore(map);
+        core->addSlice(QStringLiteral("pan-0"));
+        SliceModel* const a = core->sliceById(0);
+        SliceModel* const b = core->sliceById(1);
+        QVERIFY(a && b);
+        QSignalSpy restored(b, &SliceModel::dspModeChanged);
+        core->loadSliceStateForTest(a);
+        core->loadSliceStateForTest(b);
+        QCOMPARE(a->dspMode(), DSPMode::NORA2);
+        QCOMPARE(b->dspMode(), DSPMode::PACE);
+        QCOMPARE(restored.count(), 1);
+        QVERIFY(core->spotSourceHost()->startHamdv(nullptr));
+        QStringList expected{QStringLiteral("NORAV2")};
+        QTRY_COMPARE(modesTold(map), expected);
+        QCOMPARE(lastHz(map), 14236000);
+        b->setFrequency(7178000.0);
+        expected << QStringLiteral("PACEV1");
+        QTRY_COMPARE(modesTold(map), expected);
+    }
+
+    // Rules 1 and 5: the keyed slice, and after the key until another is used.
+    void theKeyedSliceIsReported()
+    {
+        StandIn map;
+        setIdentity();
+        const std::unique_ptr<RadioModel> core = makeCore(map);
+        core->addSlice(QStringLiteral("pan-0"));
+        SliceModel* const a = core->sliceById(0);
+        SliceModel* const b = core->sliceById(1);
+        QVERIFY(a && b);
+        QCOMPARE(core->txBoundSlice(), a);
+        a->setDspMode(DSPMode::NORA2);
+        b->setFrequency(7177000.0);
+        b->setDspMode(DSPMode::PACE);
+        QVERIFY(core->spotSourceHost()->startHamdv(nullptr));
+        QStringList expected{QStringLiteral("PACEV1")};
+        QTRY_COMPARE(modesTold(map), expected);
+        core->moxController()->setMox(true);
+        expected << QStringLiteral("NORAV2+");
+        QTRY_COMPARE(modesTold(map), expected);
+        // Tuned meanwhile, B waits for its next use.
+        b->setFrequency(7178000.0);
+        core->moxController()->setMox(false);
+        expected << QStringLiteral("NORAV2");
+        QTRY_COMPARE(modesTold(map), expected);
+        QTest::qWait(300);
+        QCOMPARE(modesTold(map), expected);
+        b->setFrequency(7179000.0);
+        expected << QStringLiteral("PACEV1");
+        QTRY_COMPARE(modesTold(map), expected);
+    }
+
+    // Rule 6: a key in USB changes nothing.
+    void aKeyInAnotherModeChangesNothing()
+    {
+        StandIn map;
+        setIdentity();
+        const std::unique_ptr<RadioModel> core = makeCore(map);
+        core->addSlice(QStringLiteral("pan-0"));
+        core->addSlice(QStringLiteral("pan-0"));
+        QVERIFY(core->sliceById(1) && core->sliceById(2));
+        QCOMPARE(core->txBoundSlice(), core->sliceById(0));
+        core->sliceById(0)->setDspMode(DSPMode::USB);
+        core->sliceById(1)->setDspMode(DSPMode::NORA2);
+        core->sliceById(2)->setDspMode(DSPMode::PACE);
+        QVERIFY(core->spotSourceHost()->startHamdv(nullptr));
+        const QStringList expected{QStringLiteral("PACEV1")};
+        QTRY_COMPARE(modesTold(map), expected);
+        core->moxController()->setMox(true);
+        QTRY_VERIFY(core->isTransmitting());
+        QTest::qWait(300);
+        QCOMPARE(modesTold(map), expected);
+        core->moxController()->setMox(false);
+        QTRY_VERIFY(!core->isTransmitting());
+        QTest::qWait(300);
+        QCOMPARE(modesTold(map), expected);
     }
 
     void whatItSaysToTheServer()

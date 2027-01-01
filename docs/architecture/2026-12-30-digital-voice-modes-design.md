@@ -45,6 +45,7 @@ Then show each station's exact digital voice mode in Roundtable (RADE V1, RADE V
 | DV12 | **The full MONDRIAN model ships,** and is used wherever the computer can run it (4.1). | 2026-12-31, on shipping only the small one: "I think that's the wrong call" |
 | DV13 | **EQ and leveler act on the microphone, never on the transmitted signal** (6.4). | 2026-12-31: "still enabled for the microphone input, but did not affect the transmitted waveform audio" |
 | DV14 | **PACE V1 ends an over as HamDV does:** the radio unkeys as soon as the ending has been sent, two seconds after release at most. The other modes keep one second (6.4). | 2026-12-31: "do it like HamDV, two seconds max for PACE" |
+| DV15 | **The HamDV map follows the slice last used,** on whichever device (9.2). Before, a phone's slice stayed hidden while the PC had one. | Decided by JJ, 2027-01-01 |
 
 ### 3.2 What the mockup settles
 
@@ -266,7 +267,7 @@ From N4IP's [reporting document](https://github.com/ibelinp/nora-vocoder/blob/ma
 A `HamDvReporterClient` in the Core shares its connection code with the FreeDV Reporter client: `wss://hamdv.rfcake.com/socket.io/?EIO=4&transport=websocket`, role `report_wo`, protocol version 2, with the callsign and grid from Spot Hub's Settings and `NereusSDR` with its version.
 
 - It connects when reporting is on, a radio is connected and a slice is in NORA V2, PACE V1 or MONDRIAN. It disconnects when one of these ends, which takes the station off the map.
-- With several such slices, the first one made is reported, as for FreeDV.
+- With several such slices, one is reported (DV15): the one on the air; otherwise the one last tuned, changed in mode or keyed, from any device. Entering one of the modes counts as use, and a keyed slice stays the one reported after the key ends until another is used. When the reported slice closes or leaves the modes, the one used before it takes over. Keying a slice in another mode changes nothing. Until one is used after the Core starts, it is the first one made; slices coming back from the settings do not count as used.
 - It retries a lost connection with the FreeDV client's growing delays, and keeps to at most 5 messages a second.
 
 | Report | When |
