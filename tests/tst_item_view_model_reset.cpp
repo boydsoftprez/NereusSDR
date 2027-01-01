@@ -502,7 +502,14 @@ private slots:
         QCOMPARE(watch.resets, 2);
         QStringList expected = before;
         QCOMPARE(expected.last(), QStringLiteral("RADE V1 (LSB)"));
-        expected.insert(expected.size() - 1, QStringLiteral("RADE V2 (USB)"));
+        // RADE V2 goes between RADE V1 and the three newer modes.
+        const int newer = expected.indexOf(QStringLiteral("NORA V2 (USB)"));
+        QVERIFY(newer > 0);
+        QCOMPARE(expected.at(newer - 1), QStringLiteral("RADE V1 (USB)"));
+        QCOMPARE(expected.mid(newer, 3),
+                 (QStringList{QStringLiteral("NORA V2 (USB)"), QStringLiteral("PACE V1 (USB)"),
+                              QStringLiteral("MONDRIAN (USB)")}));
+        expected.insert(newer, QStringLiteral("RADE V2 (USB)"));
         expected.append(QStringLiteral("RADE V2 (LSB)"));
         QCOMPARE(comboTexts(*combo), expected);
         QCOMPARE(combo->itemData(combo->findData(QStringLiteral("RADE2-L")), Qt::ToolTipRole).toString(),
@@ -545,7 +552,14 @@ private slots:
         QCOMPARE(watch.resets, 2);
         QStringList expected = before;
         QCOMPARE(expected.last(), QStringLiteral("RADE V1 (LSB)"));
-        expected.insert(expected.size() - 1, QStringLiteral("RADE V2 (USB)"));
+        // RADE V2 goes between RADE V1 and the three newer modes.
+        const int newer = expected.indexOf(QStringLiteral("NORA V2 (USB)"));
+        QVERIFY(newer > 0);
+        QCOMPARE(expected.at(newer - 1), QStringLiteral("RADE V1 (USB)"));
+        QCOMPARE(expected.mid(newer, 3),
+                 (QStringList{QStringLiteral("NORA V2 (USB)"), QStringLiteral("PACE V1 (USB)"),
+                              QStringLiteral("MONDRIAN (USB)")}));
+        expected.insert(newer, QStringLiteral("RADE V2 (USB)"));
         expected.append(QStringLiteral("RADE V2 (LSB)"));
         QCOMPARE(comboTexts(*combo), expected);
         QCOMPARE(combo->itemData(combo->findData(QStringLiteral("RADE2-U")), Qt::ToolTipRole).toString(),
