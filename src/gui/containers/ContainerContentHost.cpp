@@ -839,7 +839,15 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
             // A native sibling can promote children inside QWidget's base
             // constructor, before QRhiWidget selects its API. Configure the
             // leaf fully, then attach it to its final host before any paint.
-            run = new MeterWidget(); run->setParent(m_body); runContext = row.context;
+            run = new MeterWidget();
+#if defined(Q_OS_WIN) && defined(NEREUS_METER_GPU)
+            // Let Qt composite the stack into its host. A native window per
+            // run also promotes the scroll body and viewport to HWNDs that
+            // outlive the meters when the stack moves to a floating window.
+            run->setAttribute(Qt::WA_NativeWindow, false);
+#endif
+            run->setParent(m_body);
+            runContext = row.context;
             // The host sizes meter runs itself; container zoom leaves them.
             run->setProperty("zoomExempt", true);
             m_meters.append(run);

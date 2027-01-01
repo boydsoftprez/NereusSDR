@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original native mixed-host and Main wiring evidence.
 // Modification history (NereusSDR):
+//   2027-01-01 - Exercise stacked D3D11 meters across dock and display changes.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-13 - Isolate the docked filter pane on Metal.
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-10-26 — Skip the GPU frame cases where QRhi is unavailable by
@@ -18,6 +20,9 @@
 #include <QWindow>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QScreen>
+#include "gui/containers/EdgeDockStrip.h"
+#include "gui/styles/WorkspacePreview.h"
 #include "gui/instruments/LongpathContent.h"
 #include "gui/widgets/BandwidthFilterPane.h"
 #include "core/AppSettings.h"
@@ -70,6 +75,88 @@ private slots:
         RadioDiscovery discovery; discovery.holdOffScans(std::chrono::minutes(5));
     }
     void cleanupTestCase() { QFile::remove(AppSettings::instance().filePath()); RadioDiscovery::clearHoldOffForTest(); }
+#if defined(Q_OS_WIN) && defined(NEREUS_METER_GPU)
+    void windowsMeterStackResizes()
+    {
+        NEREUS_SKIP_WITHOUT_QRHI();
+        QTest::failOnWarning(QRegularExpression("Failed to create .*swapchain.*"));
+        const bool preview = WorkspacePreview::enabled();
+        WorkspacePreview::setEnabledForTest(true);
+        const auto restore = qScopeGuard([preview] { WorkspacePreview::setEnabledForTest(preview); });
+        ContainerContentRegistry registry;
+        ContainerDocument document;
+        document.id = "stack";
+        document.layout = ContentLayout::VerticalStack;
+        for (const QString& type : {"meter.leveler", "meter.alcGain", "meter.mic", "meter.alc"}) {
+            document.contents.append(registry.makeEntry(type));
+        }
+        // Different source contexts split the four bars into two GPU surfaces.
+        document.contents[0].context["rxSourceMode"] = "followSelectedRx";
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        AppSettings settings(dir.filePath("workspace.xml"));
+        ContainerWorkspaceStore store(settings);
+        QMainWindow dock;
+        dock.setAttribute(Qt::WA_ShowWithoutActivating);
+        dock.resize(970, 400);
+        auto* middle = new EdgeDockSplitter(Qt::Horizontal, &dock);
+        auto* center = new QWidget(middle);
+        // The spectrum has a native window even with the radio disconnected.
+        center->setAttribute(Qt::WA_NativeWindow);
+        middle->addWidget(center);
+        auto* area = new EdgeDockArea(middle, center, &dock);
+        dock.setCentralWidget(area);
+        ContainerManager manager(center, middle);
+        manager.setEdgeDockArea(area);
+        manager.setWorkspaceAdapter(&store, &registry);
+        dock.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dock));
+        ContainerDocument main;
+        main.id = "main";
+        main.contents = {registry.makeEntry("meter.ananMulti")};
+        document.geometry = QRect(100, 100, 326, 257);
+        struct Placement { DockMode mode; DockEdge edge; };
+        const Placement placements[] = {
+            {DockMode::PanelDocked, DockEdge::Left},
+            {DockMode::PanelDocked, DockEdge::Bottom},
+            {DockMode::Floating, DockEdge::Left},
+            {DockMode::PanelDocked, DockEdge::Left}
+        };
+        for (const Placement placement : placements) {
+            document.dockMode = placement.mode;
+            document.edge = placement.edge;
+            WorkspaceDocument draft = store.snapshot();
+            draft.mainContainerId = main.id;
+            draft.containers = {main, document};
+            QCOMPARE(manager.commitWorkspace(draft, draft.revision).status, CommitStatus::Saved);
+            auto* host = manager.contentHost(document.id);
+            QVERIFY(host);
+            QCOMPARE(host->window() != &dock, placement.mode == DockMode::Floating);
+            QVERIFY(QTest::qWaitForWindowExposed(host->window()));
+            auto* scroll = host->findChild<QScrollArea*>(QString(), Qt::FindDirectChildrenOnly);
+            QVERIFY(scroll);
+            const auto meters = host->meterSurfaces();
+            QCOMPARE(meters.size(), 2);
+            for (QScreen* screen : QGuiApplication::screens()) {
+                host->window()->move(screen->availableGeometry().topLeft() + QPoint(50, 50));
+                QTRY_COMPARE(host->window()->screen(), screen);
+                for (int width : {326, 375, 419, 312, 326}) {
+                    if (placement.mode == DockMode::Floating) {
+                        host->window()->resize(width, 257);
+                    } else {
+                        area->setThickness(placement.edge, width);
+                        area->refreshLayout();
+                    }
+                    QCoreApplication::processEvents();
+                    scroll->verticalScrollBar()->setValue(0);
+                    capture(meters.first(), "top");
+                    scroll->verticalScrollBar()->setValue(scroll->verticalScrollBar()->maximum());
+                    capture(meters.last(), "bottom");
+                }
+            }
+        }
+    }
+#endif
 #if defined(Q_OS_MAC) && defined(NEREUS_METER_GPU)
     void filterStackOwnsItsSurfaceAndScrollClip()
     {
