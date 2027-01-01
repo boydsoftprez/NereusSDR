@@ -52,6 +52,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRandomGenerator>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QWebSocket>
@@ -1382,12 +1383,17 @@ private slots:
         QCOMPARE(listed().value("decoded").toObject(), want);
 
         // RADE V1's name comes as the over ends. The FreeDV Reporter's name for
-        // the station, which only the slice's flag takes, is not one.
+        // the station, which only the slice's flag takes, is not one. The over
+        // lasts 4 s on the model's clock, as its turn must have been on the air.
+        qint64 steady = RoundtableModel::steadyMs();
+        const auto restoreClock = qScopeGuard([] { RoundtableModel::setSteadyClockForTest({}); });
+        RoundtableModel::setSteadyClockForTest([&steady] { return steady; });
         slice->setDspMode(DSPMode::RADE_U);
         QVERIFY(decodedIn(own).isEmpty());
         show(2, 0);
         slice->setLastRadeRxCallsign(QStringLiteral("N0FDV"));
         QVERIFY(decodedIn(own).isEmpty());
+        steady += 4000;
         show(2, 1);
         core.model.onRadeTextDecoded(slice->sliceIndex(), QStringLiteral("W5ABC"), QString());
         QCOMPARE(decodedIn(own), (QJsonObject{{"callsign", "W5ABC"}, {"mode", "RADE V1"}}));
