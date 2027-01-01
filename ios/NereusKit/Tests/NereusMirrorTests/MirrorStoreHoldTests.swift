@@ -223,6 +223,33 @@ import Testing
         #expect(slice["afGain"] == .int(70))
     }
 
+    @Test("the Core's own value can be read under the operator's, and its word on it is told though nothing shown moves")
+    func coreValueUnderAHold() async throws {
+        let store = store()
+        let slice = try #require(store.object("slice:0"))
+        var spoke: [String] = []
+        var values: [MirrorValue?] = []
+        let watch = store.coreSpoke.sink { key, properties in
+            spoke.append("\(key) \(properties.sorted().joined(separator: ","))")
+            values.append(store.coreValue(key, property: "afGain"))
+        }
+        defer { watch.cancel() }
+        let (task, write) = try await startWrite(store, "afGain", .int(80))
+        #expect(store.coreValue("slice:0", property: "afGain") == .int(50))
+        #expect(spoke.isEmpty)
+        store.apply(.delta(LinkMessage.Delta(key: "slice:0", properties: [
+            .init(ordinal: 7, name: "afGain", value: .i64(42)),
+        ])))
+        #expect(slice["afGain"] == .int(80))
+        #expect(store.coreValue("slice:0", property: "afGain") == .int(42))
+        store.apply(result(write, accepted: true, kept: .i64(80)))
+        #expect(await task.value.accepted)
+        #expect(store.coreValue("slice:0", property: "afGain") == .int(80))
+        #expect(spoke == ["slice:0 afGain", "slice:0 afGain"])
+        #expect(values == [.int(42), .int(80)])
+        #expect(store.coreValue("slice:9", property: "afGain") == nil)
+    }
+
     @Test("a direct newer completed write survives an older timed-out result", arguments: [true, false])
     func completedEditSurvivesOlderResult(accepted: Bool) async throws {
         let store = store()

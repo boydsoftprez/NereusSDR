@@ -5,6 +5,9 @@
 // 2026-11-17: J.J. Boyd (KG4VCF), AI-assisted via Claude Code: while the
 //   recorder shows the past the view does not follow the slice the rewind
 //   retunes (PR 808 part 2).
+// 2026-12-28: J.J. Boyd (KG4VCF), AI-assisted via Claude Code: a view the
+//   Core refused because its receiver had not moved there yet is asked for
+//   again once the receiver covers it.
 
 import Combine
 import Foundation
@@ -38,7 +41,8 @@ import os
 /// unsubscribe) is sent before anything that grows; nothing more is sent
 /// while an operation waits for its `allocation-result`; an increase goes
 /// only when it fits the headroom the Core has confirmed. A refused request
-/// is not sent again until the budget or the wishes change. After 10 s with
+/// is not sent again until the budget or the wishes change, or, for a view
+/// outside the receiver, until the Core's receiver covers it. After 10 s with
 /// no result the allocation is ``stalled``: increases stop, a reduction can
 /// still go, and a late result reconciles it. Without the budget wire each
 /// request goes as it changes and the Core's `rejected` says when one fails.
@@ -246,6 +250,32 @@ final class BandSubscriber: ObservableObject {
     private var requested: Holding = .none
     /// The request the Core last refused, not sent again until the wishes change.
     private var refused: DisplaySubscription?
+
+    /// What a slice's receiver covers on the Core.
+    private struct CoreReceiver: Equatable {
+        let centreHz: Double
+        let sampleRateHz: Double
+
+        /// The Core's own test (`requestOverlapsSource`, DaemonMediaController.cpp).
+        func covers(_ view: DisplaySubscription) -> Bool {
+            abs(view.centreHz - centreHz) < (view.spanHz + sampleRateHz) / 2
+        }
+    }
+
+    /// The Core's words for a view its receiver does not cover, as every
+    /// released Core sends them (`DaemonMediaController.cpp`), and for a
+    /// display its receiver left (`kRetireReasonSourceRetune`).
+    private static let outsideReceiverReason = "This view reaches past what the receiver covers."
+    private static let retunedAwayReason = "The receiver was retuned away from this view."
+    /// The mirrored properties ``coreReceiver(ofSlice:)`` reads.
+    private static let receiverProperties: Set<String> = ["frequency", "shiftOffsetHz", "sampleRateHz"]
+
+    /// The Core's receiver when the newest view was asked for.
+    private var askedReceiver: CoreReceiver?
+    /// ``refused`` waits for the receiver to cover it.
+    private var refusedForReceiver = false
+    /// The receiver ``refused`` was last compared with.
+    private var comparedReceiver: CoreReceiver?
     private var outstanding: [Operation] = []
     private var deadlineTask: Task<Void, Never>?
     private var watches: Set<AnyCancellable> = []
@@ -295,6 +325,13 @@ final class BandSubscriber: ObservableObject {
         slices.$activeSliceId.sink { [weak self] _ in self?.queueReplan() }.store(in: &watches)
         mirror.$capabilities.sink { [weak self] _ in self?.queueReplan() }.store(in: &watches)
         settings.$values.sink { [weak self] _ in self?.queueReplan() }.store(in: &watches)
+        // The Core's receiver moved: a typed frequency already shows here,
+        // so nothing above need change with it.
+        mirror.coreSpoke.sink { [weak self] key, properties in
+            guard let self, self.refusedForReceiver, let refused = self.refused, key == "slice:\(refused.sliceId)",
+                  !properties.isDisjoint(with: Self.receiverProperties) else { return }
+            self.queueReplan()
+        }.store(in: &watches)
         // Another pan's wish, or the operator's focus, moved this pan's share.
         self.shared.observe(pan: panId) { [weak self] in self?.queueReplan() }
     }
@@ -404,6 +441,7 @@ final class BandSubscriber: ObservableObject {
     /// Settles what to ask for now and sends what the order allows.
     func replan() {
         reconcileRefusal()
+        askAgainIfNowCovered()
         noteSharing()
         if closed {
             // A closed pan asks for nothing; its endpoint goes.
@@ -841,6 +879,7 @@ final class BandSubscriber: ObservableObject {
             subscription.revision = revision
             let normalised = Self.normalised(subscription)
             requested = .endpoint(subscription)
+            askedReceiver = coreReceiver(ofSlice: subscription.sliceId)
             begin(Operation(endpointId: endpointId, revision: revision, holding: .endpoint(subscription),
                             charge: charge, panKey: slices.active?.panKey, ask: asking), byResult: byResult)
             Task { @MainActor in
@@ -958,7 +997,7 @@ final class BandSubscriber: ObservableObject {
             }
         } else {
             if case .endpoint(let sent) = operation.holding, isCurrentRequest(sent) {
-                refused = Self.normalised(sent)
+                refuse(sent, reason: result.reason, comparedWith: askedReceiver)
             }
             if !operation.ask, result.acceptedRevision == 0, case .endpoint(let sent) = operation.holding,
                isCurrentRequest(sent) {
@@ -1068,7 +1107,9 @@ final class BandSubscriber: ObservableObject {
               held.endpointId == id, held.revision == revision else { return false }
         let current = isCurrentRequest(held)
         if current {
-            refused = Self.normalised(held)
+            // Retuned away: the Core has just compared the view with where its receiver is.
+            refuse(held, reason: reason, comparedWith: reason == Self.retunedAwayReason
+                ? coreReceiver(ofSlice: held.sliceId) : askedReceiver)
             setRefusal(reason, for: held)
             requested = .none
             if endpointId == id {
@@ -1085,6 +1126,41 @@ final class BandSubscriber: ObservableObject {
         }
         noteClaim()
         return true
+    }
+
+    /// The Core refused `subscription`, last compared with `receiver`.
+    private func refuse(_ subscription: DisplaySubscription, reason: String, comparedWith receiver: CoreReceiver?) {
+        refused = Self.normalised(subscription)
+        refusedForReceiver = reason == Self.outsideReceiverReason || reason == Self.retunedAwayReason
+        comparedReceiver = receiver
+    }
+
+    /// Where the Core has the slice's receiver, by its own last word: the
+    /// slice shows a frequency typed here before the Core has tuned to it.
+    private func coreReceiver(ofSlice sliceId: Int) -> CoreReceiver? {
+        let key = "slice:\(sliceId)"
+        guard let frequency = ToolValue.number(mirror.coreValue(key, property: "frequency")),
+              let shift = ToolValue.number(mirror.coreValue(key, property: "shiftOffsetHz")),
+              let rate = ToolValue.number(mirror.coreValue(key, property: "sampleRateHz")) else {
+            return nil
+        }
+        return CoreReceiver(centreHz: frequency - shift, sampleRateHz: rate)
+    }
+
+    /// A frequency typed on another band moves the view here at once, so its
+    /// ask can reach the Core before the Core has moved the receiver, and is
+    /// refused. The wish does not change again, so the receiver's move lets
+    /// the view go again, whichever of the two words comes first. Each move
+    /// is compared once: a view that stays outside is not asked for again.
+    /// The desktop's remote window does the same
+    /// (`RemoteMediaController::askAgainForViewsNowCovered`).
+    private func askAgainIfNowCovered() {
+        guard refusedForReceiver, let view = refused, let receiver = coreReceiver(ofSlice: view.sliceId),
+              receiver != comparedReceiver else { return }
+        comparedReceiver = receiver
+        if receiver.covers(view) {
+            refused = nil
+        }
     }
 
     /// Reconcile after the mirror settles, regardless of whether its slice

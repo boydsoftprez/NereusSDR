@@ -1,5 +1,7 @@
 // NereusSDR for iOS: the band's display subscription: what it asks for, and the budget's order of sending
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// 2026-12-28: J.J. Boyd (KG4VCF), AI-assisted via Claude Code: a view refused
+//   before the receiver moved is asked for again.
 
 import CoreGraphics
 import Foundation
@@ -29,6 +31,19 @@ struct BandSubscriberTests {
 
         var subscriptions: [DisplaySubscription] {
             operations.compactMap { if case .subscribe(let subscription) = $0 { return subscription } else { return nil } }
+        }
+    }
+
+    /// The frequency writes that left for the Core, in order.
+    @MainActor
+    final class Wire {
+        var writes: [(id: UInt32, hz: Double)] = []
+
+        func note(_ message: LinkMessage) {
+            if case .propertyWrite(let write) = message, let id = write.writeId,
+               let entry = write.properties.first, entry.name == "frequency", case .f64(let hz) = entry.value {
+                writes.append((id, hz))
+            }
         }
     }
 
@@ -63,13 +78,16 @@ struct BandSubscriberTests {
     }
 
     private func rig(budget: Bool = true, extras: Bool = false, bytes: Int64 = 50_000_000,
-                     deadline: Duration = .seconds(10)) -> Rig {
-        let store = MirrorStore(send: { _ in })
+                     deadline: Duration = .seconds(10), wire: Wire? = nil) -> Rig {
+        let store = MirrorStore(send: { message in await wire?.note(message) })
         store.apply(.hello(LinkMessage.Hello(major: 1, minor: 11, settingsSchema: 0, peer: "nereusd")))
         var capabilities: [LinkMessage.PropertyEntry] = [
             .init(ordinal: 0, name: "remoteMediaVersion", value: .i64(1)),
             .init(ordinal: 0, name: "displayExtrasVersion", value: .i64(extras ? 1 : 0)),
         ]
+        if wire != nil {
+            capabilities.append(.init(ordinal: 0, name: "propertyResultVersion", value: .i64(1)))
+        }
         if budget {
             capabilities += [
                 .init(ordinal: 0, name: "remoteDisplayBudgetVersion", value: .i64(1)),
@@ -523,6 +541,144 @@ struct BandSubscriberTests {
         #expect(rig.sent.operations.count == 1)
         rig.band.requestView(TuneGestures.View(centerHz: Self.frequency, spanHz: 24_000))
         #expect(await settle { rig.sent.subscriptions.count == 2 })
+    }
+
+    // MARK: A view refused before the receiver moved
+
+    /// The Core's words, as every released Core sends them.
+    private static let outsideReceiver = "This view reaches past what the receiver covers."
+    private static let retunedAway = "The receiver was retuned away from this view."
+    private static let otherBand = 14_100_000.0
+
+    /// The Core's own word on the slice: its frequency, in the middle of its receiver.
+    private func coreMoves(_ rig: Rig, to hz: Double) {
+        rig.store.apply(.delta(LinkMessage.Delta(key: "slice:0", properties: [
+            .init(ordinal: 1, name: "frequency", value: .f64(hz)),
+            .init(ordinal: 27, name: "shiftOffsetHz", value: .f64(0)),
+            .init(ordinal: 28, name: "sampleRateHz", value: .i64(Self.sampleRate)),
+        ])))
+    }
+
+    private func answer(_ rig: Rig, _ write: (id: UInt32, hz: Double)) {
+        rig.store.apply(.propertyResult(LinkMessage.PropertyResult(key: "slice:0", writeId: write.id, results: [
+            .init(property: "frequency", accepted: true, reason: "", value: .init(ordinal: 1, name: "frequency", value: .f64(write.hz))),
+        ])))
+    }
+
+    /// The Core refuses `subscription`; on the budget wire it still holds `held`.
+    private func refusal(of subscription: DisplaySubscription, holding held: DisplaySubscription?, budget: Bool,
+                         reason: String) -> MediaControlEvent {
+        budget ? allocationResult(endpointId: subscription.endpointId, revision: subscription.revision, accepted: false,
+                                  reason: reason, acceptedRevision: held?.revision ?? 0)
+            : .rejected(.init(endpointId: subscription.endpointId, revision: subscription.revision, reason: reason))
+    }
+
+    /// A band shown, then a frequency on another band typed on the pad while
+    /// an earlier frequency write is still unanswered, so the new view's
+    /// subscribe goes first: the first display, and the refused-to-be one.
+    private func typeOtherBand(_ rig: Rig, _ wire: Wire, budget: Bool) async throws
+        -> (first: DisplaySubscription, early: DisplaySubscription) {
+        coreMoves(rig, to: Self.frequency)
+        rig.subscriber.receive(.mediaState(.connected))
+        #expect(await settle { rig.sent.subscriptions.count == 1 })
+        let first = try #require(rig.sent.subscriptions.last)
+        if budget { rig.subscriber.receive(result(for: first)) }
+        await quiet()
+        Task { _ = await rig.slices.enter(Self.frequency, sliceId: 0) }
+        #expect(await settle { wire.writes.count == 1 })
+        Task { _ = await rig.slices.enter(Self.otherBand, sliceId: 0) }
+        #expect(await settle { rig.sent.subscriptions.count == 2 })
+        let early = try #require(rig.sent.subscriptions.last)
+        #expect(early.centreHz == Self.otherBand)
+        // The view is asked for, and its frequency has not left yet.
+        #expect(wire.writes.map(\.hz) == [Self.frequency])
+        return (first, early)
+    }
+
+    @Test("a view asked for before its frequency reached the Core is asked for again, once, when the receiver covers it",
+          arguments: [false, true], [false, true])
+    func refusedViewIsAskedForOnceTheReceiverMoves(budget: Bool, moveFirst: Bool) async throws {
+        let wire = Wire()
+        let rig = rig(budget: budget, wire: wire)
+        let (first, early) = try await typeOtherBand(rig, wire, budget: budget)
+        if !moveFirst {
+            rig.subscriber.receive(refusal(of: early, holding: first, budget: budget, reason: Self.outsideReceiver))
+            await quiet()
+            #expect(rig.sent.subscriptions.count == 2)
+        }
+        answer(rig, wire.writes[0])
+        #expect(await settle { wire.writes.count == 2 })
+        coreMoves(rig, to: Self.otherBand)
+        answer(rig, wire.writes[1])
+        await quiet()
+        if moveFirst {
+            #expect(rig.sent.subscriptions.count == 2)
+            // On the budget wire the old display's end carries the refused
+            // revision, so it can be the answer.
+            rig.subscriber.receive(refusal(of: early, holding: nil, budget: budget,
+                                           reason: budget ? Self.retunedAway : Self.outsideReceiver))
+        }
+        #expect(await settle { rig.sent.subscriptions.count == 3 })
+        let again = try #require(rig.sent.subscriptions.last)
+        #expect(again.centreHz == early.centreHz && again.spanHz == early.spanHz)
+        if budget { rig.subscriber.receive(result(for: again)) }
+        await quiet()
+        #expect(rig.sent.subscriptions.count == 3)
+        #expect(rig.subscriber.acceptedDisplay?.subscription == again)
+    }
+
+    @Test("a view the receiver does not reach is not asked for again, whatever the receiver does meanwhile",
+          arguments: [false, true])
+    func viewOutsideTheReceiverStaysRefused(budget: Bool) async throws {
+        let wire = Wire()
+        let rig = rig(budget: budget, wire: wire)
+        let (_, early) = try await typeOtherBand(rig, wire, budget: budget)
+        rig.subscriber.receive(refusal(of: early, holding: nil, budget: budget, reason: Self.outsideReceiver))
+        // The Core's receiver goes elsewhere while the typed frequency waits.
+        coreMoves(rig, to: 21_100_000)
+        await quiet()
+        coreMoves(rig, to: 28_100_000)
+        await quiet()
+        #expect(rig.sent.subscriptions.count == 2)
+        #expect(rig.subscriber.displayRefusal == Self.outsideReceiver)
+        // One ask for one move, even when the Core refuses that too.
+        coreMoves(rig, to: Self.otherBand)
+        #expect(await settle { rig.sent.subscriptions.count == 3 })
+        let again = try #require(rig.sent.subscriptions.last)
+        rig.subscriber.receive(refusal(of: again, holding: nil, budget: budget, reason: Self.outsideReceiver))
+        coreMoves(rig, to: Self.otherBand)
+        await quiet()
+        #expect(rig.sent.subscriptions.count == 3)
+    }
+
+    @Test("a refusal for another reason is not asked for again when the receiver moves", arguments: [false, true])
+    func otherRefusalsIgnoreTheReceiver(budget: Bool) async throws {
+        let wire = Wire()
+        let rig = rig(budget: budget, wire: wire)
+        let (first, early) = try await typeOtherBand(rig, wire, budget: budget)
+        rig.subscriber.receive(refusal(of: early, holding: first, budget: budget, reason: "The display does not fit."))
+        coreMoves(rig, to: Self.otherBand)
+        await quiet()
+        #expect(rig.sent.subscriptions.count == 2)
+    }
+
+    @Test("a band button: the Core ends the old display and says where the slice went; the new view is asked for once",
+          arguments: [false, true])
+    func bandButtonAsksOnce(budget: Bool) async throws {
+        let rig = rig(budget: budget)
+        coreMoves(rig, to: Self.frequency)
+        rig.subscriber.receive(.mediaState(.connected))
+        #expect(await settle { rig.sent.subscriptions.count == 1 })
+        let first = try #require(rig.sent.subscriptions.last)
+        if budget { rig.subscriber.receive(result(for: first)) }
+        rig.subscriber.receive(refusal(of: first, holding: nil, budget: budget, reason: Self.retunedAway))
+        await quiet()
+        #expect(rig.sent.subscriptions.count == 1)
+        coreMoves(rig, to: Self.otherBand)
+        #expect(await settle { rig.sent.subscriptions.count == 2 })
+        #expect(rig.sent.subscriptions.last?.centreHz == Self.otherBand)
+        await quiet()
+        #expect(rig.sent.subscriptions.count == 2)
     }
 
     @Test("past the deadline the allocation stalls: an increase waits, a reduction goes, a late result settles it")

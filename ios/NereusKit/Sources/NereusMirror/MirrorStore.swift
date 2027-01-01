@@ -3,6 +3,9 @@
 // Modification history (NereusSDR):
 // 2026-11-16: Recording plan Task 15, the recordings object read by key.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-28: coreValue and coreSpoke, the Core's own word on a property
+//   under a value the operator is writing. J.J. Boyd (KG4VCF), AI-assisted
+//   via Claude Code.
 
 import Combine
 import NereusLink
@@ -131,6 +134,11 @@ public final class MirrorStore: ObservableObject {
     /// Answers, and lost links, of writes already reported not confirmed.
     public let lateAnswers = PassthroughSubject<LateAnswer, Never>()
 
+    /// The Core said something about an object: its key and the properties
+    /// named, once the store has them. Also sent when the Core's value of a
+    /// held property is not the one shown (``coreValue(_:property:)``).
+    public let coreSpoke = PassthroughSubject<(key: String, properties: Set<String>), Never>()
+
     /// The held properties, `key.property`, whose latest write has had no
     /// answer within answerDeadline.
     @Published public private(set) var unconfirmedWrites: Set<String> = []
@@ -247,6 +255,15 @@ public final class MirrorStore: ObservableObject {
     /// The object with `key`, if the Core has created it.
     public func object(_ key: String) -> MirrorObject? {
         objectsByKey[key]
+    }
+
+    /// The Core's own last value of a property, also while the operator's
+    /// shows over it.
+    public func coreValue(_ key: String, property: String) -> MirrorValue? {
+        if let hold = holds[key]?[property] {
+            return hold.core
+        }
+        return objectsByKey[key]?[property]
     }
 
     /// Every object of one class, in the order the Core created them.
@@ -626,6 +643,7 @@ public final class MirrorStore: ObservableObject {
             values[entry.name] = MirrorValue(entry.value)
         }
         unconfirmed.remove(create.key)
+        defer { coreSpoke.send((create.key, Set(values.keys))) }
         if let existing = objectsByKey[create.key], existing.className == create.className {
             // The operator's values stay over the Core's until their writes
             // are answered (the desktop's restoreOperatorValues,
@@ -708,6 +726,7 @@ public final class MirrorStore: ObservableObject {
         }
         object.merge(shown)
         recordTxSwr(delta.key, changes: changes)
+        coreSpoke.send((delta.key, Set(changes.keys)))
     }
 
     private func applyResult(_ result: LinkMessage.PropertyResult) {
@@ -750,6 +769,7 @@ public final class MirrorStore: ObservableObject {
             settle(pending, writeId: result.writeId, outcome: outcome)
         }
         objectsByKey[result.key]?.merge(shown)
+        coreSpoke.send((result.key, Set(kept.keys).union([pending.property])))
         finish(pending, outcome)
     }
 
