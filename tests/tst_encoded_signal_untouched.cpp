@@ -17,7 +17,10 @@
 //                                 to RADE: nothing of the microphone leaves.
 //   settingsLeaveTheEncodedSignalAlone the same encoded signal with every
 //                                 processor off and with all of them on.
-//   theVoiceIsShapedOnce               the same settings do reach the voice.
+//   theMuteControlSilencesTheEncoder   the operator's mute, here and from a
+//                                 remote session, to exact zeros.
+//   theVoiceIsShapedOnce               the same settings do reach the voice,
+//                                 by the decibels set and no more.
 //   leavingPutsEverythingBack          USB after RADE is USB with the
 //                                 operator's settings, also through
 //                                 captureState / applyState.
@@ -48,6 +51,7 @@
 #include "core/WdspTypes.h"
 #include "core/audio/TxMicSource.h"
 #include "core/dsp/VoiceTxChain.h"
+#include "core/session/StateMirror.h"
 #include "core/session/media/RemoteMicReceiver.h"
 #include "core/voice/NeuralVoiceChannel.h"
 #include "core/voice/VoiceEncodeWorker.h"
@@ -439,6 +443,60 @@ private slots:
         QVERIFY(rms(heard, heard.size() / 2) > 0.05);
     }
 
+    void theMuteControlSilencesTheEncoder_data()
+    {
+        QTest::addColumn<DSPMode>("mode");
+        QTest::addColumn<bool>("remote");
+        for (const DSPMode mode : {DSPMode::RADE_U, DSPMode::NORA2, DSPMode::PACE, DSPMode::MONDRIAN}) {
+            const QByteArray name = digitalVoiceDisplayName(mode).toUtf8();
+            QTest::addRow("%s, this computer", name.constData()) << mode << false;
+            QTest::addRow("%s, a remote session", name.constData()) << mode << true;
+        }
+    }
+
+    // The operator's own control, through RadioModel's wiring: the mute on
+    // this computer, and the one a window or a phone writes over the link.
+    void theMuteControlSilencesTheEncoder()
+    {
+        QFETCH(DSPMode, mode);
+        QFETCH(bool, remote);
+        Transmitter t;
+        RadioModel model;
+        model.wireTransmitChainForTest(t.tx);
+        const auto detach = qScopeGuard([&] { model.injectTxChannelForTest(nullptr); });
+        StateMirror mirror;
+        // As the Core's session server watches it (StationServer).
+        QVERIFY(mirror.watch(QByteArrayLiteral("transmit"), &model.transmitModel()));
+        const auto setMuted = [&](bool muted) {
+            if (remote) {
+                return mirror.applyInbound(QByteArrayLiteral("transmit"), "micMuted", muted).accepted;
+            }
+            model.transmitModel().setMicMute(!muted);  // true: the microphone is in use
+            return true;
+        };
+        t.worker.setRemoteRadioMicActive(true);
+        t.enter(mode);
+        t.key();
+        const std::vector<float> voice = tone(kBlocksPerSecond, 0.3f, 1000.0);
+        t.run(voice);
+        std::vector<float> heard = t.heard();
+        QVERIFY(rms(heard, heard.size() / 2) > 0.05);
+
+        QVERIFY(setMuted(true));
+        QVERIFY(model.transmitModel().micMuted());
+        t.run(tone(kConverterBlocks + 38, 0.3f, 1000.0));  // as in mutedMicIsSilentToTheEncoder
+        t.heard();
+        t.run(voice);
+        heard = t.heard();
+        QVERIFY(heard.size() > 15000);
+        QVERIFY(std::all_of(heard.begin(), heard.end(), [](float v) { return v == 0.0f; }));
+
+        QVERIFY(setMuted(false));
+        t.run(voice);
+        heard = t.heard();
+        QVERIFY(rms(heard, heard.size() / 2) > 0.05);
+    }
+
     // The transmit path is chosen when the key goes down, so a mode change
     // while keyed still has the microphone going into the transmitter.
     void aMutedMicStaysSilentIntoRade()
@@ -486,39 +544,74 @@ private slots:
         QVERIFY2(later < -80.0, qPrintable(QString::number(later)));
     }
 
+    void theVoiceIsShapedOnce_data()
+    {
+        QTest::addColumn<DSPMode>("mode");
+        QTest::newRow("RADE V1") << DSPMode::RADE_U;
+        QTest::newRow("NORA V2") << DSPMode::NORA2;
+        QTest::newRow("PACE V1") << DSPMode::PACE;
+        QTest::newRow("MONDRIAN") << DSPMode::MONDRIAN;
+    }
+
+    // Once, by what was set: a stage that ran twice would double its decibels.
     void theVoiceIsShapedOnce()
     {
+        QFETCH(DSPMode, mode);
         constexpr int kSeconds = 4;
-        const std::vector<float> voice = speech(kSeconds, 0.2f);
+        // Tones at the EQ's own bands, and what the EQ is set to there.
+        const std::vector<std::pair<double, double>> curve{
+            {250.0, -6.0}, {500.0, 0.0}, {1000.0, 6.0}, {2000.0, 12.0}, {4000.0, 12.0}};
+        std::vector<float> voice(std::size_t(kSeconds * kRate), 0.0f);
+        for (const auto& [hz, gain] : curve) {
+            const std::vector<float> one = tone(kSeconds * kBlocksPerSecond, 0.01f, hz);
+            std::transform(voice.begin(), voice.end(), one.begin(), voice.begin(), std::plus<float>());
+        }
         const std::vector<float> encoded = encodedSignal(kSeconds * kBlocksPerSecond);
         struct Result { std::vector<float> encoder; Iq iq; };
-        const auto transmit = [&](double gainDb, bool eq) {
+        const auto transmit = [&](double gainDb, bool eq, bool leveler) {
             Transmitter t;
             everythingOff(*t.tx);
             t.tx->setMicPreamp(std::pow(10.0, gainDb / 20.0));
             t.tx->setTxEqProfile({32, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000},
                                  {0, -12, -12, -12, -6, 0, 6, 12, 12, 0, 0});
             t.tx->setTxEqRunning(eq);
-            t.enter(DSPMode::RADE_U);
+            t.tx->setTxLevelerTopDb(6.0);
+            t.tx->setTxLevelerOn(leveler);
+            t.enter(mode);
             t.key();
             t.run(voice, encoded);
             Result r{t.heard(), t.connection.sent};
             return r;
         };
-        const Result plain = transmit(0.0, false);
-        const Result louder = transmit(6.0, false);
-        const Result shaped = transmit(0.0, true);
-        QCOMPARE(louder.encoder.size(), plain.encoder.size());
-        QCOMPARE(shaped.encoder.size(), plain.encoder.size());
-        const double gain = db(rms(louder.encoder, 0) / rms(plain.encoder, 0));
-        QVERIFY2(std::abs(gain - 6.0) <= 0.2, qPrintable(QString::number(gain)));
-        double difference = 0.0;
-        for (std::size_t i = 0; i < plain.encoder.size(); ++i) {
-            difference += std::pow(double(shaped.encoder[i] - plain.encoder[i]), 2.0);
+        // The level of `hz` over the last second the encoder was handed.
+        const auto level = [](const Result& r, double hz) {
+            constexpr int kEncoderRate = 16000;
+            std::complex<double> sum;
+            for (std::size_t i = r.encoder.size() - kEncoderRate; i < r.encoder.size(); ++i) {
+                sum += double(r.encoder[i])
+                    * std::polar(1.0, -2.0 * std::numbers::pi * hz * double(i) / kEncoderRate);
+            }
+            return db(std::abs(sum));
+        };
+        const Result plain = transmit(0.0, false, false);
+        const Result louder = transmit(6.0, false, false);
+        const Result shaped = transmit(0.0, true, false);
+        // Far under the leveler's target, so it gives all the 6 dB it may.
+        const Result leveled = transmit(0.0, false, true);
+        QVERIFY(plain.encoder.size() > 16000);
+        for (const auto& [hz, want] : curve) {
+            const double gain = level(louder, hz) - level(plain, hz);
+            const double eq = level(shaped, hz) - level(plain, hz);
+            const double raised = level(leveled, hz) - level(plain, hz);
+            const QString seen = QStringLiteral("%1 Hz: gain %2 dB, EQ %3 dB, leveler %4 dB")
+                                     .arg(hz).arg(gain).arg(eq).arg(raised);
+            QVERIFY2(std::abs(gain - 6.0) <= 0.2, qPrintable(seen));
+            QVERIFY2(std::abs(eq - want) <= 1.0, qPrintable(seen));
+            QVERIFY2(std::abs(raised - 6.0) <= 0.2, qPrintable(seen));
         }
-        QVERIFY(std::sqrt(difference / double(plain.encoder.size())) > 0.1 * rms(plain.encoder, 0));
-        QVERIFY(differenceDb(shaped.iq, plain.iq, kRate) < -80.0);
-        QVERIFY(differenceDb(louder.iq, plain.iq, kRate) < -80.0);
+        for (const Result* const changed : {&louder, &shaped, &leveled}) {
+            QVERIFY(differenceDb(changed->iq, plain.iq, kRate) < -80.0);
+        }
     }
 
     void leavingPutsEverythingBack_data()
