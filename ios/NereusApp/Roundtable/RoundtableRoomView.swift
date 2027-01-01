@@ -915,7 +915,7 @@ struct RoundtableRoomView: View {
                         .accessibilityLabel("Jump to unread mention")
                 }
                 Button { pathSettingsOpen = true } label: {
-                    Image(systemName: "gearshape").frame(minWidth: 44, minHeight: 44)
+                    Image(systemName: "gearshape").font(.system(size: 17)).frame(minWidth: 44, minHeight: 44)
                 }
                 .accessibilityLabel("Roundtable path settings")
                 .accessibilityIdentifier("roundtablePathSettings")

@@ -1,5 +1,7 @@
 // NereusSDR for iOS: the main screen's toolbar: RX panel, speaker, slice, pan, display and the link
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// 2026-12-31: Upright it fits a 320 point wide phone.
+//             J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import NereusBand
 import SwiftUI
@@ -101,26 +103,10 @@ struct Toolbar: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("toolbarSideways")
             } else {
-                HStack(spacing: 0) {
-                    rxPanelButton
-                    Spacer(minLength: 0)
-                    speakerButton
-                    Spacer(minLength: 0)
-                    sliceButton
-                    Spacer(minLength: 0)
-                    panButton
-                    Spacer(minLength: 0)
-                    displayButton
-                    Spacer(minLength: 0)
-                    // Upright the chip names the path only when it is the
-                    // relay, as picture 07 draws "Relay 71 ms".
-                    linkChip(showsPath: app.linkRelayed)
-                    Spacer(minLength: 0)
-                    txPanelButton
+                // The width alone sizes the row, so a new round-trip time never does.
+                GeometryReader { proxy in
+                    upright(width: proxy.size.width)
                 }
-                .padding(.horizontal, 4)
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("toolbar")
             }
         }
         .frame(height: Self.height)
@@ -129,6 +115,39 @@ struct Toolbar: View {
             Rectangle().fill(ChromeColours.barBorder).frame(height: 1).ignoresSafeArea(edges: .horizontal)
         }
     }
+
+    private func upright(width: CGFloat) -> some View {
+        let tight = width < Self.tightBelow
+        let stacked = width < Self.stackedBelow
+        return HStack(spacing: 0) {
+            rxPanelButton
+            Spacer(minLength: 0)
+            speakerButton
+            Spacer(minLength: 0)
+            sliceButton
+            Spacer(minLength: 0)
+            panButton
+            Spacer(minLength: 0)
+            displayButton
+            Spacer(minLength: 0)
+            // Upright the chip names the path only when it is the
+            // relay, as picture 07 draws "Relay 71 ms".
+            linkChip(showsPath: app.linkRelayed, stacked: stacked, tight: tight)
+            Spacer(minLength: 0)
+            txPanelButton
+        }
+        // "Relay 999 ms" on an iPhone 17 takes the edges' room.
+        .padding(.horizontal, app.linkRelayed && !stacked ? 2 : 4)
+        .frame(height: Self.height)
+        .environment(\.toolbarTight, tight)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("toolbar")
+    }
+
+    /// Below this width the words and buttons draw a little smaller.
+    static let tightBelow: CGFloat = 360
+    /// Below this width the link chip puts "Relay" over the time.
+    static let stackedBelow: CGFloat = 400
 
     // MARK: The buttons
 
@@ -144,7 +163,7 @@ struct Toolbar: View {
                 .stroke(rxPanelOpen ? workspaceForeground(.glass) : ChromeColours.icon,
                         style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
                 .frame(width: 22, height: 22)
-                .frame(width: 40, height: 40)
+                .modifier(ToolbarIconFrame())
                 .background {
                     if rxPanelOpen {
                         WorkspaceFace(.glass)
@@ -172,7 +191,7 @@ struct Toolbar: View {
                 .stroke(txPanelOpen ? workspaceForeground(.glass) : ChromeColours.icon,
                         style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
                 .frame(width: 22, height: 22)
-                .frame(width: 40, height: 40)
+                .modifier(ToolbarIconFrame())
                 .background {
                     if txPanelOpen {
                         WorkspaceFace(.glass)
@@ -218,7 +237,7 @@ struct Toolbar: View {
                 .stroke(app.audioMuted ? ChromeColours.iconMuted : ChromeColours.icon,
                         style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
                 .frame(width: 22, height: 22)
-                .frame(width: 40, height: 40)
+                .modifier(ToolbarIconFrame())
                 .background {
                     if soundPanelOpen {
                         WorkspaceFace(.glass)
@@ -321,14 +340,14 @@ struct Toolbar: View {
     /// The link's dot and round-trip time open Connection and performance.
     /// Its touch area reaches 44 points each way around the chip
     /// without taking any more of the toolbar's room.
-    private func linkChip(showsPath: Bool) -> some View {
+    private func linkChip(showsPath: Bool, stacked: Bool = false, tight: Bool = false) -> some View {
         let link = LinkState(connection: app.connection, roundTripMs: app.roundTripMs, offline: offline,
                              relayed: app.linkRelayed)
         let core = main.coreName ?? app.coreHost
         return Button {
             openPerformance()
         } label: {
-            LinkChip(link: link, showsPath: showsPath, core: core)
+            LinkChip(link: link, showsPath: showsPath, stacked: stacked, tight: tight, core: core)
                 .padding(.horizontal, Self.linkTouchOutset)
                 .padding(.vertical, (Self.height - LinkChip.height) / 2)
                 .contentShape(Rectangle())
@@ -346,14 +365,32 @@ struct Toolbar: View {
     static let linkTouchOutset: CGFloat = 10
 }
 
-private extension View {
-    /// A toolbar word; `open` while its sheet is out (the board's `.tbtn.is-open`).
-    func toolbarText(open: Bool = false) -> some View {
-        font(.system(size: 14, weight: .semibold))
+private extension EnvironmentValues {
+    /// The upright toolbar on a phone narrower than ``Toolbar/tightBelow``.
+    @Entry var toolbarTight = false
+}
+
+/// An icon button's room in the toolbar.
+private struct ToolbarIconFrame: ViewModifier {
+    @Environment(\.toolbarTight) private var tight
+
+    func body(content: Content) -> some View {
+        content.frame(width: tight ? 36 : 40, height: 40)
+    }
+}
+
+/// A toolbar word; `open` while its sheet is out (the board's `.tbtn.is-open`).
+private struct ToolbarText: ViewModifier {
+    let open: Bool
+    @Environment(\.toolbarTight) private var tight
+
+    func body(content: Content) -> some View {
+        content
+            .font(.system(size: tight ? 12 : 14, weight: .semibold))
             .foregroundStyle(open ? ChromeColours.toolbarOpenText : ChromeColours.text)
             .lineLimit(1)
             .fixedSize()
-            .padding(.horizontal, 5)
+            .padding(.horizontal, tight ? 2 : 5)
             .frame(height: 34)
             .background {
                 if open {
@@ -362,5 +399,11 @@ private extension View {
             }
             .frame(height: 40)
             .contentShape(Rectangle())
+    }
+}
+
+private extension View {
+    func toolbarText(open: Bool = false) -> some View {
+        modifier(ToolbarText(open: open))
     }
 }

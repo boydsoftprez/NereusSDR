@@ -169,6 +169,39 @@ struct HamDVReporterTests {
         await model.disconnect()
     }
 
+    @Test("Start, Stop, Auto-Start, Save and the callsign row, pressed on the page")
+    func presses() async throws {
+        let (model, station) = try await connected()
+        let hamdv = model.hamdv
+        let window = try makeWindow(tools(model, Self.page), .phone)
+        defer { close(window) }
+        func press(_ id: String) async throws {
+            #expect(try await element(id, window).accessibilityActivate(), "\(id)")
+        }
+        try await press("hamdv.run")
+        #expect(await sent(station, "hamdv.start") == [])
+        #expect(await settle { hamdv.running })
+        var stop: NSObject?
+        for _ in 0..<100 where stop?.accessibilityLabel != "Stop" {
+            stop = try await element("hamdv.run", window)
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(stop?.accessibilityLabel == "Stop")
+        try await press("hamdv.run")
+        #expect(await sent(station, "hamdv.stop") == [])
+        #expect(await settle { !hamdv.running })
+        try await press("hamdv.autoStart")
+        #expect(await sent(station, "hamdv.setAutoStart") == [.init(name: "on", value: .bool(true))])
+        #expect(await settle { hamdv.station?.autoStart == true })
+        hamdv.typeMessage("QRV on 20")
+        try await press("hamdv.save")
+        #expect(await sent(station, "hamdv.setMessage") == [.init(name: "text", value: .utf8("QRV on 20"))])
+        #expect(await settle { hamdv.station?.message == "QRV on 20" && hamdv.draft == nil })
+        try await press("hamdv.identity")
+        _ = try await element("spotIdentity.callsign", window)
+        await model.disconnect()
+    }
+
     private static func textView(in view: UIView) -> UITextView? {
         (view as? UITextView) ?? view.subviews.lazy.compactMap(textView(in:)).first
     }
@@ -377,7 +410,8 @@ struct HamDVReporterTests {
 
     /// The page as the device shows it, then scrolled to its end when it is longer than the screen.
     private func shoot(_ name: String, _ model: AppModel, _ route: [ToolsTab.Page]) async throws {
-        for shape in Shape.all where !shape.name.hasPrefix("iphone-375") {
+        let phone = UIDevice.current.userInterfaceIdiom == .phone
+        for shape in Shape.all + (phone ? [.zoomed.at(.accessibility5, "largest-text")] : []) {
             let sideways = shape.size.width > shape.size.height
             let window = try makeWindow(tools(model, route, iPad: shape.iPad, sideways: sideways), shape)
             defer { close(window) }

@@ -50,8 +50,8 @@ struct DigitalVoiceShotTests {
         }
     }
 
-    @Test("both screens in each mode, and on an older Core", .timeLimit(.minutes(10)))
-    func shots() async throws {
+    /// A model on a stand-in Core with the three modes, and the band's picture.
+    private func connected() async throws -> (AppModel, FakeStation) {
         let defaults = try #require(UserDefaults(suiteName: "DigitalVoiceShotTests"))
         let model = AppModel(displaySettings: BandDisplaySettingsStore(defaults: defaults))
         let station = try FakeStation(additions: [.remoteTx])
@@ -69,8 +69,100 @@ struct DigitalVoiceShotTests {
         #expect(await ShotWait.until { model.main.modes.modes.count == 19 })
         model.main.band.endpointId = 1
         model.main.band.receive(.context(try #require(BandFlagShotTests.context())))
-        let catalog = try #require(model.main.catalogFeed.catalog)
+        return (model, station)
+    }
 
+    @Test("pressing a mode on the Modes page and in the flag's Mode panel asks the Core for it")
+    func presses() async throws {
+        let accessibility = SetupTypedEntryTests.applicationAccessibility()
+        SetupTypedEntryTests.setApplicationAccessibility(true)
+        defer { SetupTypedEntryTests.setApplicationAccessibility(accessibility) }
+        let (model, station) = try await connected()
+        let shape: Shape = UIDevice.current.userInterfaceIdiom == .pad ? .sideways : .phone
+        var asked: [Int64] = []
+        for tab in [AppTab.modes, .panadapter] {
+            let window = try makeWindow(tab, shape, model)
+            defer { close(window, model) }
+            if tab == .panadapter {
+                _ = try await ShotWait.requireBandLaidOut(model.main.band, in: window)
+                #expect(await ShotWait.until { model.main.slices.entries.contains { $0.id == 0 } })
+                model.main.flagControls.toggle(.panel(0, .mode))
+            }
+            for mode in VoiceModeNames.neural {
+                var button: NSObject?
+                #expect(await ShotWait.until {
+                    button = SetupTypedEntryTests.element("modesMode\(mode.label)", in: window)
+                    return button != nil
+                })
+                #expect(try #require(button, "\(mode.label) on \(tab)").accessibilityActivate())
+                asked.append(Int64(mode.id))
+                #expect(await ShotWait.until { ModesTabBindingTests.modesWritten(station) == asked }, "\(mode.label) on \(tab)")
+                await station.deliver(.delta(.init(key: "slice:0", properties: [
+                    .init(ordinal: 2, name: "dspMode", value: .enumeration(Int64(mode.id))),
+                ])))
+                #expect(await ShotWait.until {
+                    model.main.modes.modeLabel == mode.label
+                        && SetupTypedEntryTests.element("modesMode\(mode.label)", in: window)?.accessibilityTraits.contains(.selected) == true
+                }, "\(mode.label) on \(tab) does not light")
+            }
+        }
+        #expect(!model.main.transmit.ptt.transmitting)
+        await model.disconnect()
+    }
+
+    @Test("the Modes page and the toolbar fit every iPhone width, whatever the mode, the text size and the link",
+          .enabled(if: UIDevice.current.userInterfaceIdiom == .phone))
+    func fits() async throws {
+        let accessibility = SetupTypedEntryTests.applicationAccessibility()
+        SetupTypedEntryTests.setApplicationAccessibility(true)
+        defer { SetupTypedEntryTests.setApplicationAccessibility(accessibility) }
+        let (model, station) = try await connected()
+        // In voice, then in CW, whose rows are the page's widest.
+        for mode in [16, 4] {
+            await station.deliver(.delta(.init(key: "slice:0", properties: [
+                .init(ordinal: 2, name: "dspMode", value: .enumeration(Int64(mode))),
+            ])))
+            #expect(await ShotWait.until { model.main.modes.modes.first { $0.lit }?.id == mode })
+            for width in [320.0, 375, 390, 402] {
+                for type in [DynamicTypeSize.large, .accessibility5] {
+                    let page = UIHostingController(rootView: ModesPage(model: model.main.modes, micLevel: model.main.micLevel)
+                        .environment(\.horizontalSizeClass, .compact).dynamicTypeSize(type))
+                    let wide = page.sizeThatFits(in: CGSize(width: width, height: 10_000)).width
+                    #expect(wide <= width + 0.5, "the Modes page is \(wide) wide in \(width), mode \(mode), \(type)")
+                }
+            }
+        }
+        for width in [320.0, 375, 390, 402, 440] {
+            let shape = Shape(name: "toolbar", size: CGSize(width: width, height: 700), safeArea: .zero)
+            let window = try makeWindow(.panadapter, shape, model)
+            defer { close(window, model) }
+            _ = try await ShotWait.requireBandLaidOut(model.main.band, in: window)
+            var others = 0.0
+            for item in Toolbar.Item.allCases {
+                let frame = try #require(SetupTypedEntryTests.element(item.rawValue, in: window), "no \(item)").accessibilityFrame
+                if item != .link {
+                    others += frame.width
+                    #expect(frame.minX >= 0 && frame.maxX <= width, "\(item) at \(frame) leaves \(width)")
+                }
+            }
+            // Beside them, the widest the link chip gets.
+            for link in [LinkState(connection: .connected, roundTripMs: 999), LinkState(connection: .connected, roundTripMs: nil, offline: true),
+                         LinkState(connection: .connected, roundTripMs: 999, relayed: true)] {
+                let chip = UIHostingController(rootView: LinkChip(link: link, showsPath: link.relayed,
+                                                                  stacked: width < Toolbar.stackedBelow,
+                                                                  tight: width < Toolbar.tightBelow, core: nil).fixedSize())
+                    .sizeThatFits(in: CGSize(width: 1_000, height: 100)).width
+                let edges = link.relayed && width >= Toolbar.stackedBelow ? 4.0 : 8
+                #expect(others + chip + edges <= width + 0.5, "\(link.spoken(core: nil)): \(others) + \(chip) in \(width)")
+            }
+        }
+        await model.disconnect()
+    }
+
+    @Test("both screens in each mode, and on an older Core", .timeLimit(.minutes(10)))
+    func shots() async throws {
+        let (model, station) = try await connected()
+        let catalog = try #require(model.main.catalogFeed.catalog)
         let shapes = Shape.all
         for mode in VoiceModeNames.neural {
             let name = try #require(VoiceModeNames.display(modeId: mode.id))
@@ -128,8 +220,7 @@ struct DigitalVoiceShotTests {
         ])))
     }
 
-    /// The radio screen is drawn with the flag alone, then with its Mode panel open.
-    private func shoot(_ tab: AppTab, _ name: String, _ shape: Shape, _ model: AppModel) async throws {
+    private func makeWindow(_ tab: AppTab, _ shape: Shape, _ model: AppModel) throws -> UIWindow {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(origin: .zero, size: shape.size)
@@ -142,17 +233,32 @@ struct DigitalVoiceShotTests {
         host.view.frame = window.bounds
         window.rootViewController = host
         window.isHidden = false
-        defer {
-            model.main.flagControls.close()
-            window.isHidden = true
-            window.rootViewController = nil
-        }
         window.layoutIfNeeded()
         let own = host.view.safeAreaInsets
         host.additionalSafeAreaInsets = UIEdgeInsets(top: shape.safeArea.top - own.top, left: -own.left,
                                                      bottom: shape.safeArea.bottom - own.bottom, right: -own.right)
+        return window
+    }
+
+    private func close(_ window: UIWindow, _ model: AppModel) {
+        model.main.flagControls.close()
+        window.isHidden = true
+        window.rootViewController = nil
+    }
+
+    /// The radio screen is drawn with the flag alone, then with its Mode panel open.
+    private func shoot(_ tab: AppTab, _ name: String, _ shape: Shape, _ model: AppModel) async throws {
+        let window = try makeWindow(tab, shape, model)
+        defer { close(window, model) }
         guard tab == .panadapter else {
             await ShotWait.laidOut(window)
+            if name == "modes-NORA2", let scroll = Self.scrolls(in: window).max(by: { $0.contentSize.height < $1.contentSize.height }) {
+                try write(window, "dv-\(shape.name)-\(name)")
+                // The page's end, where Transmit is.
+                scroll.setContentOffset(CGPoint(x: 0, y: max(scroll.contentSize.height - scroll.bounds.height - 640, 0)), animated: false)
+                await ShotWait.laidOut(window)
+                return try write(window, "dv-\(shape.name)-\(name)-transmit")
+            }
             return try write(window, "dv-\(shape.name)-\(name)")
         }
         let draw = try await ShotWait.requireBandLaidOut(model.main.band, in: window)
@@ -167,6 +273,10 @@ struct DigitalVoiceShotTests {
         try await Task.sleep(for: .milliseconds(500))
         await ShotWait.laidOut(window)
         try write(window, "dv-\(shape.name)-\(name)-panel")
+    }
+
+    private static func scrolls(in view: UIView) -> [UIScrollView] {
+        [view as? UIScrollView].compactMap { $0 } + view.subviews.flatMap(scrolls(in:))
     }
 
     private func write(_ window: UIWindow, _ name: String) throws {

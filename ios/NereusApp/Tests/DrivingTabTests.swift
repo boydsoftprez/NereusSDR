@@ -981,6 +981,28 @@ struct DrivingTabTests {
         await rig.end()
     }
 
+    @Test("NORA V2, PACE V1 and MONDRIAN pressed on the mode page: one write each, and the button names the mode",
+          .timeLimit(.minutes(2)))
+    func voiceModesPressed() async throws {
+        let rig = try await Rig()
+        let window = try await DrivingWindow(rig, screen: Self.upright)
+        await window.drawn()
+        var wrote: [String] = []
+        for mode in VoiceModeNames.neural {
+            try await Self.press("drivingMode", window)
+            try await Self.press("drivingModePick.\(mode.label)", window)
+            wrote.append(Self.wrote(0, Int64(mode.id)))
+            #expect(rig.page.page == .road)
+            #expect(await Self.modeWrites(rig) == wrote)
+            await Self.accept(rig)
+            await window.drawn()
+            #expect(window.element("drivingMode")?.accessibilityLabel == "Mode, \(ModePicker.spokenLabel(mode.label))")
+        }
+        #expect(rig.order.isEmpty, "a mode moved transmit or keyed")
+        await window.close()
+        await rig.end()
+    }
+
     @Test("a refused mode: the Core's words show on the road page, and the button reads the old mode", .timeLimit(.minutes(2)))
     func refusedMode() async throws {
         let rig = try await Rig()

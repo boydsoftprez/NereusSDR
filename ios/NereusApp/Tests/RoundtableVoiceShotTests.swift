@@ -288,6 +288,49 @@ struct RoundtableVoiceShotTests {
         await model.disconnect()
     }
 
+    /// The other places the button stands: a frequency opened from Tools, your own frequency, and the iPad's applet.
+    @Test("the switch pressed in Tools' room, on your own frequency and in the iPad's applet", arguments: ["room", "own", "applet"])
+    func switchElsewhere(_ place: String) async throws {
+        let pad = UIDevice.current.userInterfaceIdiom == .pad
+        guard pad || place != "applet" else { return }
+        let accessibility = SetupTypedEntryTests.applicationAccessibility()
+        SetupTypedEntryTests.setApplicationAccessibility(true)
+        defer { SetupTypedEntryTests.setApplicationAccessibility(accessibility) }
+        let (model, station) = try await connected()
+        let shape: Shape = pad ? .sideways : .phone
+        let own = place == "own"
+        if own {
+            try await station.deliverRoundtable(Self.scene(keyed: ["VE3WOW"], you: "NORAV2", own: true))
+            try await slice(model, station, mode: 16, hz: Self.hz)
+            #expect(await ShotWait.until { model.roundtable.activeContext?.id == Self.context })
+        }
+        let window = place == "room"
+            ? try makeWindow(RoundtableToolsRoomPage(roundtable: model.roundtable, slices: model.main.slices,
+                                                     transmit: model.main.transmit, roomId: Self.context,
+                                                     stationCallsign: "KG4VCF"), shape)
+            : try await openView(model, shape, column: place == "applet", own: own)
+        defer { close(window) }
+        let button = try await element("roundtableViewSwitch", window)
+        #expect(button.accessibilityLabel == "Switch slice A to \(own ? "MONDRIAN" : "NORA V2")" && !button.accessibilityTraits.contains(.notEnabled))
+        let before = station.messages.count
+        func writes() -> [String] {
+            station.messages.dropFirst(before).compactMap { message in
+                guard case .propertyWrite(let write) = message else { return nil }
+                return write.key + " " + write.properties.map(\.name).joined(separator: ",")
+            }
+        }
+        #expect(button.accessibilityActivate())
+        #expect(await ShotWait.until { writes() == ["slice:0 dspMode"] }, "\(writes())")
+        try await keep("dspMode", .enumeration(own ? 18 : 16), station)
+        if !own {
+            #expect(await ShotWait.until { writes() == ["slice:0 dspMode", "slice:0 frequency"] }, "\(writes())")
+            try await keep("frequency", .f64(Double(Self.hz)), station)
+        }
+        #expect(await ShotWait.until { SetupTypedEntryTests.element("roundtableViewSwitch", in: window) == nil }, "the switch stays")
+        #expect(!model.main.transmit.ptt.transmitting)
+        await model.disconnect()
+    }
+
     /// Set NEREUS_ROUNDTABLE_VOICE_SHOTS to a folder to run this and write its pictures there.
     @Test("shots: the frequency, the room, the list and the button in each case",
           .enabled(if: !(ProcessInfo.processInfo.environment["NEREUS_ROUNDTABLE_VOICE_SHOTS"] ?? "").isEmpty),

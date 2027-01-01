@@ -405,7 +405,7 @@ struct RoundtableToolsPage: View {
                 .accessibilityIdentifier("roundtableTools.connection")
                 Spacer(minLength: 0)
                 Button { pathSettingsOpen = true } label: {
-                    Image(systemName: "gearshape").frame(minWidth: 44, minHeight: 44)
+                    Image(systemName: "gearshape").font(.system(size: 17)).frame(minWidth: 44, minHeight: 44)
                 }
                 .accessibilityLabel("Roundtable path settings")
                 .accessibilityIdentifier("roundtableTools.pathSettings")

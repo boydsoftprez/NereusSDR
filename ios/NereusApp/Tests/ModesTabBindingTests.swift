@@ -2563,7 +2563,7 @@ struct ModesTabBindingTests {
     }
 
     /// Every `dspMode` this app has sent the Core, in order.
-    private static func modesWritten(_ station: FakeStation) -> [Int64] {
+    static func modesWritten(_ station: FakeStation) -> [Int64] {
         station.messages.flatMap { message -> [Int64] in
             guard case .propertyWrite(let write) = message else {
                 return []

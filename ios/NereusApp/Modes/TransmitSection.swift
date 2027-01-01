@@ -5,6 +5,8 @@
 // 2026-10-27: CW transmit final fix wave F2: the TX filter, LEV, EQ, CFC,
 //             VOX and its level and delay greyed in CW with the desktop's
 //             words. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-31: The TX filter row fits a 320 point wide phone.
+//             J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import NereusModels
 import SwiftUI
@@ -28,28 +30,20 @@ struct TransmitSection: View {
 
     var body: some View {
         ModesChrome.section("Transmit") {
-            HStack(spacing: 6) {
-                ModesChrome.label("TX filter")
-                ValueField(text: ModesChrome.hertz(model.txFilterLowHz), accessibility: "TX filter low edge",
-                           disabled: !filterEditable || model.txFilterLowHz == nil || transmit.inCw, minWidth: 74, minHeight: 44) {
-                    model.openTxFilterPad(low: true)
+            // On the narrowest phone Match RX takes a line of its own.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    txFilterEdges
+                    Spacer(minLength: 0)
+                    matchRxButton
                 }
-                .accessibilityIdentifier("modesTxFilterLow")
-                Text("to")
-                    .font(.system(size: 11))
-                    .foregroundStyle(ChromeColours.textDim)
-                ValueField(text: ModesChrome.hertz(model.txFilterHighHz), accessibility: "TX filter high edge",
-                           disabled: !filterEditable || model.txFilterHighHz == nil || transmit.inCw, minWidth: 74, minHeight: 44) {
-                    model.openTxFilterPad(low: false)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) { txFilterEdges }
+                    HStack(spacing: 6) {
+                        ModesChrome.label("")
+                        matchRxButton
+                    }
                 }
-                .accessibilityIdentifier("modesTxFilterHigh")
-                Spacer(minLength: 0)
-                PanelButton(label: "Match RX", lit: false, style: .dsp, disabled: !filterEditable || transmit.inCw) {
-                    model.matchRx()
-                }
-                .frame(width: 78)
-                .accessibilityHint("Sets the TX filter to the receive filter")
-                .accessibilityIdentifier("modesMatchRx")
             }
             if let reason = transmit.settingsReason(1) {
                 ModesChrome.note("TX filter: " + reason)
@@ -178,6 +172,34 @@ struct TransmitSection: View {
         .environment(\.panelButtonHeight, 44)
         .environment(\.panelSliderHeight, 44)
         .environment(\.panelTextScale, textSize.isAccessibilitySize ? 1.5 : 1)
+    }
+
+    /// The TX filter's label and its two edges.
+    @ViewBuilder
+    private var txFilterEdges: some View {
+        ModesChrome.label("TX filter")
+        ValueField(text: ModesChrome.hertz(model.txFilterLowHz), accessibility: "TX filter low edge",
+                   disabled: !filterEditable || model.txFilterLowHz == nil || transmit.inCw, minWidth: 74, minHeight: 44) {
+            model.openTxFilterPad(low: true)
+        }
+        .accessibilityIdentifier("modesTxFilterLow")
+        Text("to")
+            .font(.system(size: 11))
+            .foregroundStyle(ChromeColours.textDim)
+        ValueField(text: ModesChrome.hertz(model.txFilterHighHz), accessibility: "TX filter high edge",
+                   disabled: !filterEditable || model.txFilterHighHz == nil || transmit.inCw, minWidth: 74, minHeight: 44) {
+            model.openTxFilterPad(low: false)
+        }
+        .accessibilityIdentifier("modesTxFilterHigh")
+    }
+
+    private var matchRxButton: some View {
+        PanelButton(label: "Match RX", lit: false, style: .dsp, disabled: !filterEditable || transmit.inCw) {
+            model.matchRx()
+        }
+        .frame(width: 78)
+        .accessibilityHint("Sets the TX filter to the receive filter")
+        .accessibilityIdentifier("modesMatchRx")
     }
 
     /// RF power and the TX filter (version 1) may change.

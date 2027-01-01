@@ -280,6 +280,57 @@ struct DrivingShotTests {
         await rig.end()
     }
 
+    /// Display Zoom's 320 points, and the smallest phone, each also at the largest text.
+    @Test("on the narrowest phones, also with the largest text, nothing leaves the screen's sides",
+          arguments: [320.0, 375], [DynamicTypeSize.large, .accessibility5])
+    func narrow(_ width: Double, _ type: DynamicTypeSize) async throws {
+        let screen = DrivingScreen(description: "\(Int(width))-\(type == .large ? "default" : "largest-text")",
+                                   size: CGSize(width: width, height: width == 320 ? 568 : 667),
+                                   safeArea: UIEdgeInsets(top: 20, left: 0, bottom: 0, right: 0), type: type)
+        let rig = try await DrivingTransmitTests.Rig()
+        await DrivingTabTests.live(rig)
+        await rig.fake.deliver(.delta(LinkMessage.Delta(key: "slice:0", properties: [
+            .init(ordinal: 2, name: "dspMode", value: .enumeration(18)),
+        ])))
+        #expect(await Eventually.holds { rig.station.inView?.modeLabel == "MONDRIAN" })
+        let window = try await DrivingWindow(rig, screen: screen)
+        window.feed()
+        let road = ["drivingSlice", "drivingMode", "drivingLock", "drivingSettings", "drivingFrequency", "drivingMeter",
+                    "drivingTuneDown", "drivingTuneUp", "drivingVolumeUp", "drivingPtt"]
+        let modes = VoiceModeNames.neural.map { "drivingModePick.\($0.label)" } + ["drivingModePick.USB", "drivingPageClose"]
+        for (page, ids) in [(DrivingModel.Page.road, road), (.modes, modes),
+                            (.settings, DrivingTabTests.settingsRows + ["drivingDone", "drivingMode"])] {
+            if page != .road { rig.page.open(page) }
+            await window.drawn()
+            try window.write("\(page)-\(screen)", folder: "narrow")
+            for id in ids {
+                let frame = try #require(window.element(id), "no \(id)").accessibilityFrame
+                #expect(frame.minX >= -0.5 && frame.maxX <= width + 0.5, "\(id) at \(frame) leaves \(screen)")
+            }
+            if page != .road { rig.page.close() }
+        }
+        // The mode's whole name keeps its room beside the lock and Settings, "Hold to unlock" and the TX pill.
+        for state in ["ready", "locked", "onair"] {
+            if state == "locked" { rig.page.lock() }
+            if state == "onair" {
+                rig.page.unlock()
+                await rig.onAir(true)
+                #expect(await Eventually.holds { rig.transmit.transmittingHere })
+            }
+            await window.drawn()
+            try window.write("top-\(state)-\(screen)", folder: "narrow")
+            let mode = try #require(window.element("drivingMode")).accessibilityFrame
+            #expect(mode.width >= 60, "\(state): the mode button is \(mode.width) wide")
+            for id in state == "ready" ? ["drivingLock", "drivingSettings"] : state == "locked" ? ["drivingUnlock"] : ["txPill"] {
+                let frame = try #require(window.element(id), "no \(id)").accessibilityFrame
+                #expect(frame.minX >= mode.maxX && frame.maxX <= width + 0.5, "\(id) at \(frame)")
+            }
+        }
+        await rig.onAir(false)
+        await window.close()
+        await rig.end()
+    }
+
     @Test("the digits halfway from 7.239 to 7.240, as wide as at rest")
     func rollingDigits() throws {
         func image(_ rolled: Double) throws -> UIImage {

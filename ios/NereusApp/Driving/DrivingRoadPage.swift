@@ -40,7 +40,7 @@ struct DrivingRoadPage: View {
             ZStack(alignment: .topLeading) {
                 place(.top, frames) {
                     DrivingTopRow(model: model, station: station, transmit: transmit, link: Self.link(app, flow),
-                                  core: main.coreName ?? app.coreHost)
+                                  core: main.coreName ?? app.coreHost, narrow: proxy.size.width < DrivingTopRow.narrowBelow)
                 }
                 place(.frequency, frames) {
                     DrivingFrequency(model: model, station: station, linkUp: linkUp, measures: measures)
@@ -122,8 +122,11 @@ struct DrivingTopRow: View {
     let core: String?
     /// The Settings page's row: Done in place of the lock and Settings.
     var settings = false
+    /// A phone this narrow draws the row's buttons smaller, so the mode's name keeps its room.
+    var narrow = false
 
     static let height: CGFloat = 44
+    static let narrowBelow: CGFloat = 360
 
     var body: some View {
         HStack(spacing: 0) {
@@ -136,15 +139,15 @@ struct DrivingTopRow: View {
             }
             Spacer(minLength: 6)
                 .layoutPriority(-1)
-            HStack(spacing: 10) {
+            HStack(spacing: narrow ? 6 : 10) {
                 if transmit.ptt.transmitting || (link.isUp && transmit.sendingHere) {
                     TxPill(transmit: transmit, large: true) { model.stopTransmitting() }
                 } else {
-                    LinkChip(link: link, core: core)
+                    LinkChip(link: link, tight: narrow, core: core)
                     if settings {
                         done
                     } else if model.locked {
-                        DrivingUnlockButton(model: model)
+                        DrivingUnlockButton(model: model, narrow: narrow)
                     } else {
                         lockButton
                         settingsButton
@@ -171,7 +174,7 @@ struct DrivingTopRow: View {
                 }
                 DrivingOpensArrow()
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, narrow ? 5 : 8)
             .frame(height: Self.height)
             .contentShape(Rectangle())
         }
@@ -207,7 +210,7 @@ struct DrivingTopRow: View {
         } label: {
             Image(systemName: "lock.fill")
                 .font(.system(size: 20, weight: .semibold))
-                .frame(width: 52, height: Self.height)
+                .frame(width: narrow ? 44 : 52, height: Self.height)
                 .contentShape(Rectangle())
         }
         .buttonStyle(WorkspaceButtonStyle(.raised))
@@ -238,10 +241,10 @@ struct DrivingTopRow: View {
 
     private func title(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 15, weight: .bold))
+            .font(.system(size: narrow ? 13 : 15, weight: .bold))
             .lineLimit(1)
             .fixedSize()
-            .padding(.horizontal, 16)
+            .padding(.horizontal, narrow ? 8 : 16)
             .frame(height: Self.height)
             .contentShape(Rectangle())
     }
@@ -303,6 +306,7 @@ private struct DrivingOpensArrow: View {
 /// A tap on anything the lock blocks shakes it.
 struct DrivingUnlockButton: View {
     @ObservedObject var model: DrivingModel
+    var narrow = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Whether the finger that came down is still on the button; nil without one.
     @GestureState private var stayed: Bool?
@@ -320,16 +324,16 @@ struct DrivingUnlockButton: View {
 
     var body: some View {
         let held = stayed == true
-        HStack(spacing: 8) {
+        HStack(spacing: narrow ? 5 : 8) {
             Image(systemName: "lock.fill")
-                .font(.system(size: 20, weight: .semibold))
+                .font(.system(size: narrow ? 16 : 20, weight: .semibold))
             Text(Self.title)
-                .font(.system(size: 16, weight: .bold))
+                .font(.system(size: narrow ? 13 : 16, weight: .bold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
         }
         .foregroundStyle(ChromeColours.buttonOnAmberText)
-        .padding(.horizontal, 16)
+        .padding(.horizontal, narrow ? 8 : 16)
         .frame(height: DrivingTopRow.height)
         .background {
             WorkspaceFace(.litAmber)
