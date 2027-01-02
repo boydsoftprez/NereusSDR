@@ -10,6 +10,7 @@
 
 #include "gui/plugins/PluginLoadingOverlay.h"
 
+#include "gui/SpectrumDirectPresent.h"
 #include "gui/StyleConstants.h"
 
 #include <QEvent>
@@ -55,6 +56,7 @@ void PluginLoadingOverlay::showLoading()
     // Drawn now: the load that follows holds this thread, so a paint
     // left for the event loop would come only after it.
     repaint();
+    WindowRefreshGovernor::refreshNow(this);
 }
 
 void PluginLoadingOverlay::hideLoading()

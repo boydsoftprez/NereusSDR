@@ -570,6 +570,7 @@ warren@wpratt.com
 
 #include "VfoWidget.h"
 #include "gui/ScopedChildWidget.h"
+#include "gui/SpectrumDirectPresent.h"
 #include "gui/styles/RequestedStyleSheet.h"
 #include "gui/widgets/AppIcon.h"
 #include "gui/RadeModeHints.h"
@@ -6871,6 +6872,7 @@ void VfoWidget::refreshFxButton()
         // Drawn now, not at the next paint: the load that follows holds
         // this thread, and a busy event loop could reach it first.
         m_fxBtn->repaint();
+        WindowRefreshGovernor::refreshNow(m_fxBtn);
     }
 }
 

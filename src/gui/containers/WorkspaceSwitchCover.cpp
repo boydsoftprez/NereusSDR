@@ -23,6 +23,7 @@
 #include "WorkspaceSwitchCover.h"
 
 #include "core/LogCategories.h"
+#include "gui/SpectrumDirectPresent.h"
 
 #include <QApplication>
 #include <QEasingCurve>
@@ -255,6 +256,7 @@ public:
         auto* window = new QtCoverWindow(covered, std::move(snapshot)); // parent: the covered window
         window->show();
         window->repaint();
+        WindowRefreshGovernor::refreshNow(window);
         return std::make_unique<QtCover>(window);
     }
 

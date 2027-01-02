@@ -10,6 +10,7 @@
 #include "gui/SpectrumDirectPresent.h"
 #include "gui/SpectrumWidget.h"
 
+#include <QElapsedTimer>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPointer>
@@ -57,13 +58,35 @@ private slots:
         WindowRefreshGovernor* governor = WindowRefreshGovernor::forWindow(&top);
         QCOMPARE(WindowRefreshGovernor::forWindow(&top), governor);
 
+        QElapsedTimer sinceGap;
+        sinceGap.start();
         governor->noteSpectrumPresented();
-        governor->startGapForTest(300);
+        governor->startGapForTest(400);
         const int before = top.paints;
         top.update();
         QTest::qWait(60);
-        QCOMPARE(top.paints, before);
+        // Only a wait that ended inside the gap says anything.
+        if (sinceGap.elapsed() < 350) {
+            QCOMPARE(top.paints, before);
+        }
         QTRY_COMPARE_WITH_TIMEOUT(top.paints, before + 1, 2000);
+    }
+
+    // The plugin cover: repaint(), and then the thread is held.
+    void refreshNowPaintsInsideTheGap()
+    {
+        CountingWidget top;
+        top.resize(200, 120);
+        top.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&top));
+        settle();
+        WindowRefreshGovernor* governor = WindowRefreshGovernor::forWindow(&top);
+        governor->noteSpectrumPresented();
+        governor->startGapForTest(60'000);
+        const int before = top.paints;
+        top.repaint();
+        WindowRefreshGovernor::refreshNow(&top);
+        QCOMPARE(top.paints, before + 1);
     }
 
     void withoutTheSpectrumNothingWaits()
@@ -127,7 +150,15 @@ private slots:
 
         // A control changed over the spectrum reaches the screen, and stays
         // there when the spectrum next shows itself.
+        // Moved, it goes with the window's refresh, which does not wait.
+        WindowRefreshGovernor* governor = WindowRefreshGovernor::forWindow(&first);
+        governor->noteSpectrumPresented();
+        governor->startGapForTest(60'000);
+        const qsizetype framesBeforeMove = frames.count();
         flag->move(120, 90);
+        QVERIFY(presentSpectrumDirectly(spectrum));
+        QCOMPARE(frames.count(), framesBeforeMove);
+        QTRY_VERIFY_WITH_TIMEOUT(frames.count() > framesBeforeMove, 2000);
         settle();
         presentsAlone("after the flag moved");
         if (QTest::currentTestFailed()) { return; }

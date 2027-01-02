@@ -36,6 +36,11 @@ namespace NereusSDR {
 // region, which takes the copy-free path; the flag and the buttons over the
 // spectrum come from the window picture uploaded at the last refresh.
 //
+// When something has asked the window to redraw the spectrum (a control over
+// it moved, or its size changed), the two belong in one picture: the window's
+// refresh is let through at once and draws the spectrum, and this does not.
+//
+// NEREUS_TRACE_PAINT_RATES logs how many pictures went each way.
 // NEREUS_SPECTRUM_WINDOW_REFRESH=1 turns this off, for comparison.
 NEREUS_GUI_EXPORT bool presentSpectrumDirectly(QRhiWidget* spectrum);
 
@@ -59,6 +64,12 @@ public:
     // The governor of `top`, made on the first call. Owned by `top`.
     static WindowRefreshGovernor* forWindow(QWidget* top);
 
+    // For a repaint() that must be on screen before this returns, because the
+    // thread is about to be held: shows what `widget`'s window holds back.
+    static void refreshNow(const QWidget* widget);
+    // The next refresh does not wait; one being held goes now.
+    void letRefreshThrough();
+
     // The spectrum was just shown by itself.
     void noteSpectrumPresented() { m_sincePresent.start(); }
     // A test sets the gap the next refresh must wait out.
@@ -69,6 +80,7 @@ protected:
 
 private:
     explicit WindowRefreshGovernor(QWidget* top);
+    static WindowRefreshGovernor* find(const QWidget* top);
     void refresh();
 
     QWidget* const m_top;
