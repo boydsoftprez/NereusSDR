@@ -5079,6 +5079,9 @@ private:
     bool m_wfWritingTickerRow{false};
     // With it: when that row's tick was due, or kNoTickSlot.
     qint64 m_wfTickerRowSlotMs{kNoTickSlot};
+    // The row before came from the ticker too; the first after a transmit or
+    // remote row starts its glide at once, from where that one rests.
+    bool m_wfLastRowFromTicker{false};
     QVector<float> reprojectedToView(const QVector<float>& pixelsDbm,
                                      double centreHz, double spanHz) const;
     void refreshRemoteTraceProjection();

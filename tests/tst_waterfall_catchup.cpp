@@ -119,6 +119,7 @@ private slots:
     void steadyRunningHoldsNothingBack();
     void aBacklogOverHalfASecondSnaps();
     void heldTickerRowsMoveByTheClock();
+    void aHeldRowAfterARestDoesNotStepBack();
     void resetClearsTheDebt();
     void theRingMarginCoversTheLongestCatchUp();
     void heldBackPictureShowsTheMarginRows();
@@ -294,6 +295,38 @@ void TstWaterfallCatchUp::heldTickerRowsMoveByTheClock()
     };
     QVERIFY2(worstStepError(true) < 1e-6, "a held row moved off the clock");
     QVERIFY(worstStepError(false) > 0.3);
+}
+
+// 2027-01-01: rows stop for a second (an un-key) and start again, held. The
+// picture waits for the clock instead of stepping back up, and it is on the
+// clock again afterwards.
+void TstWaterfallCatchUp::aHeldRowAfterARestDoesNotStepBack()
+{
+    for (const int periodMs : {10, 30, 33}) {
+        Picture pic;
+        pic.periodMs = periodMs;
+        pic.timerMs = 16.0;
+        double last = 0.0;
+        double worstBack = 0.0;
+        for (qint64 nowMs = 1000; nowMs <= 4000; ++nowMs) {
+            const bool resting = nowMs > 2000 && nowMs < 3000;
+            if (nowMs % periodMs == 0 && !resting) {
+                pic.row(nowMs + WaterfallCatchUp::kTickerRowHoldMs);
+            }
+            if (nowMs % 16 == 0) {
+                const double shown = pic.frame(nowMs);
+                if (nowMs > 1200) {
+                    worstBack = std::max(worstBack, last - shown);
+                }
+                last = shown;
+            }
+        }
+        QVERIFY2(worstBack < 1e-6, qPrintable(QStringLiteral("%1 ms rows: back %2 rows")
+                                                  .arg(periodMs).arg(worstBack)));
+        // 4000 - 16 * k: the last frame is at 4000, its picture on the clock.
+        const double glide = 1.0 - WaterfallCatchUp::glideProgress(4000, pic.lastRowMs, periodMs);
+        QVERIFY(std::abs(last - (double(pic.rows) - glide)) < 1e-6);
+    }
 }
 
 void TstWaterfallCatchUp::resetClearsTheDebt()

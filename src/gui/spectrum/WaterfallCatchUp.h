@@ -85,7 +85,8 @@ public:
     // A drawn frame at nowMs. periodMs is the row period and frameMs the
     // display timer's interval (the longest gap between frames in steady
     // running). Returns the debt in rows: the picture is held back this
-    // many rows from today's glide. The first frame after a reset() moves
+    // many rows from today's glide, or kept ahead of it when negative (a held
+    // row after a rest, kTickerRowHoldMs). The first frame after a reset() moves
     // nothing and returns 0.
     double advance(qint64 nowMs, double periodMs, double frameMs);
 
@@ -111,6 +112,11 @@ private:
     qint64 m_lastFrameMs{0};
     double m_lastTodayPosition{0.0};
     double m_debtRows{0.0};
+    // 2027-01-01: how far the picture stays ahead of today's position. The
+    // first held row after the glide came to rest (an un-key, a stall) puts
+    // today's position back by the hold; the picture waits there instead of
+    // stepping up, until today's position has caught up.
+    double m_aheadRows{0.0};
     // Debt below this is none, so the glide after a catch-up is today's
     // to the bit again.
     static constexpr double kNoDebtRows = 1e-6;

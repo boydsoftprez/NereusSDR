@@ -12321,9 +12321,11 @@ void SpectrumWidget::pushWaterfallRow(const QVector<float>& wfPixelsDbm,
     // tick was due, not when the screen thread got to it, so a busy thread
     // no longer rests the scroll and then jumps it (WaterfallCatchUp.h).
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    m_wfLastPushMs = (m_wfWritingTickerRow && m_wfTickerRowSlotMs != kNoTickSlot)
+    m_wfLastPushMs = (m_wfWritingTickerRow && m_wfLastRowFromTicker
+                      && m_wfTickerRowSlotMs != kNoTickSlot)
         ? m_wfTickerRowSlotMs + WaterfallCatchUp::kTickerRowHoldMs
         : now;
+    m_wfLastRowFromTicker = m_wfWritingTickerRow;
     // Screen-thread plan (D9): a ticker row is counted for the catch-up; a
     // row from anywhere else (transmit, a remote pan) clears it.
     if (m_wfWritingTickerRow) {
@@ -21087,7 +21089,13 @@ VfoWidget* SpectrumWidget::addVfoWidget(int sliceIndex)
     // S-meter bar, a level step asks for a GPU frame only. The bar's own
     // show, hide and moves pick where it is drawn (eventFilter).
     if (VfoLevelBar* bar = w->levelBar()) {
+#if defined(Q_OS_WIN) && defined(NEREUS_GPU_SPECTRUM)
+        // 2027-01-01: the next display tick carries the step. An update()
+        // here would put this picture back in a refresh of the whole window.
+        connect(bar, &VfoLevelBar::pictureChanged, this, [this]() { m_hasNewSpectrum = true; });
+#else
         connect(bar, &VfoLevelBar::pictureChanged, this, [this]() { update(); });
+#endif
         bar->installEventFilter(this);
     }
     w->show();

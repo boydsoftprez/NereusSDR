@@ -4,6 +4,8 @@
 
 #include "SpectrumDirectPresent.h"
 
+#include "core/LogCategories.h"
+
 #include <QCoreApplication>
 #include <QEvent>
 #include <QGuiApplication>
@@ -21,6 +23,37 @@
 #endif
 
 namespace NereusSDR {
+
+#ifdef NEREUS_SPECTRUM_DIRECT_PRESENT
+namespace {
+
+// NEREUS_TRACE_PAINT_RATES: pictures shown alone and left to the window.
+void tracePicture(bool alone)
+{
+    static const bool on = qEnvironmentVariableIntValue("NEREUS_TRACE_PAINT_RATES") != 0;
+    if (!on) {
+        return;
+    }
+    constexpr qint64 kWindowMs = 10'000;
+    static QElapsedTimer window;
+    static int aloneCount = 0;
+    static int withWindowCount = 0;
+    if (!window.isValid()) {
+        window.start();
+    }
+    ++(alone ? aloneCount : withWindowCount);
+    if (window.elapsed() >= kWindowMs) {
+        qCInfo(lcSpectrum) << "SPECTRUM_PICTURES alone" << aloneCount
+                           << "with the window" << withWindowCount
+                           << "in ms" << window.elapsed();
+        aloneCount = 0;
+        withWindowCount = 0;
+        window.start();
+    }
+}
+
+} // namespace
+#endif
 
 bool presentSpectrumDirectly(QRhiWidget* spectrum)
 {
@@ -50,6 +83,14 @@ bool presentSpectrumDirectly(QRhiWidget* spectrum)
     QWidgetPrivate* const widget = QWidgetPrivate::get(spectrum);
     if (!rhi || rhi->isDeviceLost() || rhi->isRecordingFrame() || !widget->usesRhiFlush) {
         return false;
+    }
+    if (widget->inDirtyList) {
+        // The window has been asked to redraw the spectrum: a flag moved, say.
+        // Shown alone, its S-meter bar and marker line would be at the new
+        // place and the flag still at the old one.
+        tracePicture(false);
+        WindowRefreshGovernor::forWindow(top)->letRefreshThrough();
+        return true;
     }
 
     const QPointer<QRhiWidget> guard(spectrum);
@@ -91,12 +132,13 @@ bool presentSpectrumDirectly(QRhiWidget* spectrum)
     if (result != QPlatformBackingStore::FlushSuccess) {
         return false;
     }
+    tracePicture(true);
     WindowRefreshGovernor::forWindow(top)->noteSpectrumPresented();
     return true;
 #endif
 }
 
-WindowRefreshGovernor* WindowRefreshGovernor::forWindow(QWidget* top)
+WindowRefreshGovernor* WindowRefreshGovernor::find(const QWidget* top)
 {
     const QObjectList children = top->children();
     for (QObject* child : children) {
@@ -104,7 +146,30 @@ WindowRefreshGovernor* WindowRefreshGovernor::forWindow(QWidget* top)
             return governor;
         }
     }
+    return nullptr;
+}
+
+WindowRefreshGovernor* WindowRefreshGovernor::forWindow(QWidget* top)
+{
+    if (WindowRefreshGovernor* governor = find(top)) {
+        return governor;
+    }
     return new WindowRefreshGovernor(top); // Owned by top.
+}
+
+void WindowRefreshGovernor::refreshNow(const QWidget* widget)
+{
+    if (WindowRefreshGovernor* governor = find(widget->window())) {
+        governor->letRefreshThrough();
+    }
+}
+
+void WindowRefreshGovernor::letRefreshThrough()
+{
+    m_gapMs = 0;
+    if (m_held.isActive()) {
+        refresh();
+    }
 }
 
 WindowRefreshGovernor::WindowRefreshGovernor(QWidget* top)
