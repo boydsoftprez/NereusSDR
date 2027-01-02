@@ -35,6 +35,7 @@
 #include "gui/setup/NewSliceDefaultsPage.h"
 #include "gui/widgets/VfoWidget.h"
 #include "core/WdspTypes.h"
+#include "core/session/RemoteStationOptions.h"
 #include "gui/applets/RadeApplet.h"
 #include "models/NewSliceDefaults.h"
 #include "models/SliceModel.h"
@@ -135,6 +136,7 @@ private slots:
     void everyPickerListsTheNewModesAfterRadeV2();
     void anOlderCoreGraysTheNewModes();
     void mainWindowOffersTheNewModes();
+    void anOlderCoreGraysTheVoiceHeardEntry();
 
     // VFO flag mode combo includes both RADE sidebands.
     void vfoModeComboHasRadeUpperEntry();
@@ -437,6 +439,33 @@ void TestModeMenuRade::mainWindowOffersTheNewModes()
     slice->setDspMode(DSPMode::LSB);
     QVERIFY(item(QStringLiteral("LSB"))->isChecked());
     QVERIFY(!item(QStringLiteral("MONDRIAN (USB)"))->isChecked());
+}
+
+// A window of a Core that does not listen for the digital voice modes.
+void TestModeMenuRade::anOlderCoreGraysTheVoiceHeardEntry()
+{
+    RemoteStationOptions station;
+    station.url = QStringLiteral("wss://127.0.0.1:1");  // deferred: never opened
+    MainWindow window(station, nullptr, MainWindow::ConnectionStartup::Deferred);
+    RadioModel* const radio = window.radioModel();
+    QCOMPARE(radio->role(), RadioModel::Role::Remote);
+    auto* const heard = window.findChild<QAction*>("showDigitalVoiceHeardAction");
+    QVERIFY(heard);
+    QVERIFY(heard->isVisible() && !heard->isEnabled() && !heard->isChecked());
+    QCOMPARE(heard->toolTip(), QStringLiteral("Connect to the Core to use this."));
+    radio->setStationConnectionState(ConnectionState::Connected);
+    QMenu* modeMenu = nullptr;
+    for (QMenu* menu : window.findChildren<QMenu*>()) {
+        if (menu->actions().contains(heard)) { modeMenu = menu; }
+    }
+    QVERIFY(modeMenu);
+    emit modeMenu->aboutToShow();
+    QVERIFY(heard->isVisible() && !heard->isEnabled() && !heard->isChecked());
+    QCOMPARE(heard->toolTip(), QStringLiteral("Update the Core to use this."));
+    // The Core is updated.
+    radio->setStationHearsDigitalVoice(true);
+    QVERIFY(heard->isEnabled() && heard->isChecked());
+    QCOMPARE(heard->toolTip(), heard->text());  // no reason any more
 }
 
 void TestModeMenuRade::vfoModeComboHasRadeUpperEntry()

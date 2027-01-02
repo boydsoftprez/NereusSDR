@@ -371,6 +371,7 @@ public:
     quint32 receiveRevision() const { return m_receiveRevision.load(); }
 
 #ifdef NEREUS_BUILD_TESTS
+    bool versionSearchEnabledForTest() const { return m_searchEnabled.load(); }
     int rxTickCountForTest() const { return m_rxTickCount.load(std::memory_order_relaxed); }
     // Runs on the decoder thread inside decodeRxBlock while it holds the
     // codec; a test can block in it to hold the codec busy.

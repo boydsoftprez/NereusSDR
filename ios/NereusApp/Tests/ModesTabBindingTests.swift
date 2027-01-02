@@ -1817,9 +1817,7 @@ struct ModesTabBindingTests {
         let ios = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent()
         // The Core dropped the word from every reason it sends (trunk
-        // 40b089c9a), and the phone's own words follow it, but for the one
-        // reason approved with it (R-DV-18, the desktop's words too).
-        let kept = ["NereusSDR does not have NORA V1 yet."]
+        // 40b089c9a), and the phone's own words follow it.
         let literal = try Regex(#""[^"\n]*\byet\b[^"\n]*""#).ignoresCase()
         var found: [String] = []
         for folder in ["NereusApp", "NereusKit/Sources", "NereusActivity", "Shared"] {
@@ -1838,10 +1836,7 @@ struct ModesTabBindingTests {
                         continue
                     }
                     for match in text.matches(of: literal) {
-                        let words = String(text[match.range].dropFirst().dropLast())
-                        if !kept.contains(words) {
-                            found.append("\(file.lastPathComponent): \(words)")
-                        }
+                        found.append("\(file.lastPathComponent): \(text[match.range].dropFirst().dropLast())")
                     }
                 }
             }

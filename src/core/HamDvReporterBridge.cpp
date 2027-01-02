@@ -137,9 +137,11 @@ void HamDvReporterBridge::followDial(const Station& station)
         m_dialMovedMs = now();
     }
     m_lastHz = station.hz;
-    // Keying says where at once.
-    const bool keyedNow = station.sliceTransmitting && !m_keyed;
-    m_keyed = station.sliceTransmitting;
+    // Keying says where at once. A station shown as receive only does not
+    // tell the map that it keyed, not by this either.
+    const bool keyed = station.sliceTransmitting && !m_client->receiveOnly();
+    const bool keyedNow = keyed && !m_keyed;
+    m_keyed = keyed;
     if (station.hz != m_publishedHz
         && (keyedNow || now() - m_dialMovedMs >= kDialRestMs)) {
         publishDial(station.hz);

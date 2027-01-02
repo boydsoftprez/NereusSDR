@@ -4,8 +4,9 @@
 //   2026-12-17 - Automatic RADE receive sideband pair by J.J. Boyd
 //                (KG4VCF), AI-assisted via OpenAI Codex.
 //   2027-01-01 - A passband choice, for the digital voice mode detector.
-//                RADE's is the default and unchanged. J.J. Boyd (KG4VCF),
-//                AI-assisted via Anthropic Claude Code.
+//                RADE's is the default and unchanged. setShift, used by the
+//                detector only. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                Claude Code.
 #pragma once
 
 #include <algorithm>
@@ -95,6 +96,13 @@ public:
         // RxChannel.cpp:2524-2561, wdsp/src/shift.c:33-36,66-111.
         // Positive RF displacement rotates clockwise in the DDC, so mix
         // with the *positive* applied shift to put the tuned dial at DC.
+        m_step = std::polar(1.0, kTau * shiftHz / inputRate);
+    }
+
+    // The receiver moved under the same dial: another shift, the same audio.
+    // Call it after a reset() with a finite shift.
+    void setShift(int inputRate, double shiftHz)
+    {
         m_step = std::polar(1.0, kTau * shiftHz / inputRate);
     }
 

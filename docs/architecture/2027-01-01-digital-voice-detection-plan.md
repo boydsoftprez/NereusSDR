@@ -21,7 +21,7 @@
 - The name shows when the mode heard is not the mode the receiver is in. In USB, LSB and every digital voice mode; no detection in any other mode.
 - Names: `RADE V1`, `RADE V2`, `NORA V1`, `NORA V2`, `PACE V1`, `MONDRIAN`.
 - After the signal ends the name stays dimmed for 30 seconds. Tuning, changing mode, RIT or transmitting clears it at once. Nothing is listened to while the radio transmits.
-- A click sets the heard mode on the sideband it was heard on, at the same dial. A mode that can't be chosen is shown gray and disabled with its reason: NORA V1 `NereusSDR does not have NORA V1 yet.`; NORA V2, PACE V1 or MONDRIAN heard in LSB `NereusSDR receives NORA V2 on USB only.` (with that mode's name). A locked slice, another operator's slice, or a mode the Core does not offer: disabled with the reason the mode list already gives.
+- A click sets the heard mode on the sideband it was heard on, at the same dial. A mode that can't be chosen is shown gray and disabled with its reason: NORA V1 `NereusSDR does not have NORA V1.`; NORA V2, PACE V1 or MONDRIAN heard in LSB `NereusSDR receives NORA V2 on USB only.` (with that mode's name). A locked slice, another operator's slice, or a mode the Core does not offer: disabled with the reason the mode list already gives.
 - The on/off choice is `Show Digital Voice Modes Heard`, on to start with. It is the Core's setting and saved there. Off: nothing runs and nothing shows.
 - User-visible text is exactly as written here. American spelling, no em-dashes, no cites. An unavailable control is disabled with its reason, never hidden.
 

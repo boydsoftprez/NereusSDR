@@ -17,6 +17,8 @@
 #include <QMetaObject>
 #include <QTimer>
 
+#include <utility>
+
 namespace NereusSDR {
 
 namespace {
@@ -90,7 +92,7 @@ HeardVoiceTarget heardVoiceTarget(const QString& name, const RadioModel* radio,
         return target;
     }
     if (name == kNoraV1) {
-        target.reason = QStringLiteral("NereusSDR does not have NORA V1 yet.");
+        target.reason = QStringLiteral("NereusSDR does not have NORA V1.");
         return target;
     }
     for (const DSPMode mode : kVoiceModes) {

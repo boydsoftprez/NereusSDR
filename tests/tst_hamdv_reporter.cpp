@@ -704,6 +704,25 @@ private slots:
         QCOMPARE(r.map.events("tx_report").constLast().value("transmitting").toBool(), true);
     }
 
+    // Receive only: keying does not hurry the dial, so the map can't tell.
+    void receiveOnlyKeyingDoesNotHurryTheDial()
+    {
+        Reports r;
+        r.client.setReceiveOnly(true);
+        QVERIFY(r.connected());
+        r.station.hz = 14237000;
+        r.pass(100);
+        r.station.transmitting = r.station.sliceTransmitting = true;
+        r.pass(1000);
+        (void)r.heard();
+        QCOMPARE(r.map.events("freq_change").size(), 1);
+        r.pass(7000);
+        (void)r.heard();
+        QCOMPARE(r.map.events("freq_change").size(), 2);
+        QCOMPARE(r.map.events("freq_change").constLast().value("freq").toInt(), 14237000);
+        QCOMPARE(r.map.events("tx_report").constLast().value("transmitting").toBool(), false);
+    }
+
     void aStationHeard()
     {
         Reports r;

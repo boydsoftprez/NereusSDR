@@ -14,13 +14,18 @@
 
 #include "dvdetect.h"
 
+#include <QCoreApplication>
+#include <QDeadlineTimer>
 #include <QLoggingCategory>
 #include <QMetaObject>
 #include <QThread>
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <type_traits>
+#include <utility>
+#include <vector>
 
 #if defined(Q_OS_MAC)
 #include <pthread.h>
@@ -72,6 +77,48 @@ HeardVoiceMode modeOf(int dvdMode)
     case DVD_PACE: return HeardVoiceMode::Pace;
     default: return HeardVoiceMode::None;
     }
+}
+
+// ── Threads told to stop and not yet gone. Main thread only. ────────────────
+
+std::vector<std::unique_ptr<QThread>>& retiredThreads()
+{
+    static std::vector<std::unique_ptr<QThread>> threads;
+    return threads;
+}
+
+// Lets go of those that are gone, without waiting for the others.
+void sweepRetiredThreads()
+{
+    std::erase_if(retiredThreads(), [](const std::unique_ptr<QThread>& thread) {
+        return thread->wait(QDeadlineTimer(0));
+    });
+}
+
+// At the end of the application.
+void waitForRetiredThreads()
+{
+    const QDeadlineTimer deadline(VoiceModeDetector::kExitWaitMs);
+    for (std::unique_ptr<QThread>& thread : retiredThreads()) {
+        if (!thread->wait(deadline)) {
+            // A running QThread must not be deleted. The process ends with it.
+            (void)thread.release();
+        }
+    }
+    retiredThreads().clear();
+}
+
+void retireThread(std::unique_ptr<QThread> thread)
+{
+    sweepRetiredThreads();
+    retiredThreads().push_back(std::move(thread));
+    if (QCoreApplication::instance() == nullptr || QCoreApplication::closingDown()) {
+        waitForRetiredThreads();
+        return;
+    }
+    // Once, however often a detector stops.
+    qRemovePostRoutine(waitForRetiredThreads);
+    qAddPostRoutine(waitForRetiredThreads);
 }
 
 }  // namespace
@@ -132,8 +179,8 @@ void VoiceDetectorBridge::stopFeeding()
 void VoiceDetectorBridge::take(const float* i, const float* q, int samples, int rate,
                                double shiftHz, bool upper)
 {
-    if (!m_feeding || rate != m_rate || shiftHz != m_shiftHz || upper != m_upper
-        || m_block.epoch != epoch()) {
+    if (!m_feeding || rate != m_rate || upper != m_upper || m_block.epoch != epoch()
+        || !std::isfinite(shiftHz) || !std::isfinite(m_shiftHz)) {
         m_feeding = true;
         m_rate = rate;
         m_shiftHz = shiftHz;
@@ -142,6 +189,10 @@ void VoiceDetectorBridge::take(const float* i, const float* q, int samples, int 
         m_filled = 0;
         m_sidebands->reset(rate, shiftHz);
         m_block.epoch = restart();
+    } else if (shiftHz != m_shiftHz) {
+        // The receiver moved under the same dial (a panadapter was dragged).
+        m_shiftHz = shiftHz;
+        m_sidebands->setShift(rate, shiftHz);
     }
     static_assert(std::is_trivially_copyable_v<Block>);
     const int side = upper ? 0 : 1;
@@ -177,6 +228,19 @@ bool VoiceDetectorBridge::pop(Block& block)
 
 // ── VoiceModeDetector ───────────────────────────────────────────────────────
 
+struct VoiceModeDetector::Run {
+    int sliceId{0};
+    std::shared_ptr<VoiceDetectorBridge> bridge;
+    std::function<void()> beforeBlockHook;
+    std::atomic<bool> stopping{false};
+    // Main thread only; none once stop() was called.
+    VoiceModeDetector* owner{nullptr};
+
+    static void work(const std::shared_ptr<Run>& run);
+    static void report(const std::shared_ptr<Run>& run, quint32 epoch, HeardVoiceMode mode,
+                       float offsetHz);
+};
+
 VoiceModeDetector::VoiceModeDetector(int sliceId, QObject* parent)
     : QObject(parent), m_sliceId(sliceId), m_bridge(std::make_shared<VoiceDetectorBridge>())
 {
@@ -189,14 +253,26 @@ VoiceModeDetector::~VoiceModeDetector()
 
 void VoiceModeDetector::start()
 {
-    if (m_thread) {
+    if (m_run) {
         return;
     }
-    m_stopping.store(false, std::memory_order_release);
     m_bridge->restart();
-    m_thread.reset(QThread::create([this] { run(); }));
+    m_run = std::make_shared<Run>();
+    m_run->sliceId = m_sliceId;
+    m_run->bridge = m_bridge;
+    m_run->beforeBlockHook = m_beforeBlockHook;
+    m_run->owner = this;
+    // The thread's share goes when its work is done, not with the QThread.
+    m_thread.reset(QThread::create([run = m_run]() mutable {
+        const std::shared_ptr<Run> mine = std::move(run);
+        Run::work(mine);
+    }));
     m_thread->setObjectName(QStringLiteral("VoiceDetect%1").arg(m_sliceId));
     m_thread->setStackSize(kThreadStackBytes);
+    if (QCoreApplication* const app = QCoreApplication::instance()) {
+        connect(m_thread.get(), &QThread::finished, app, [] { sweepRetiredThreads(); },
+                Qt::QueuedConnection);
+    }
 #if defined(Q_OS_WIN)
     m_thread->start(QThread::LowPriority);
 #else
@@ -206,13 +282,14 @@ void VoiceModeDetector::start()
 
 void VoiceModeDetector::stop()
 {
-    if (!m_thread) {
+    if (!m_run) {
         return;
     }
-    m_stopping.store(true, std::memory_order_release);
-    reset();
-    m_thread->wait();
-    m_thread.reset();
+    m_run->owner = nullptr;
+    m_run->stopping.store(true, std::memory_order_release);
+    m_run.reset();
+    reset();  // wakes the thread
+    retireThread(std::move(m_thread));
 }
 
 void VoiceModeDetector::reset()
@@ -229,10 +306,21 @@ void VoiceModeDetector::setGated(bool gated)
     }
 }
 
-void VoiceModeDetector::report(quint32 epoch, HeardVoiceMode mode, float offsetHz)
+// To the main thread, by way of the application: the detector may be gone.
+void VoiceModeDetector::Run::report(const std::shared_ptr<Run>& run, quint32 epoch,
+                                    HeardVoiceMode mode, float offsetHz)
 {
+    QCoreApplication* const app = QCoreApplication::instance();
+    if (app == nullptr || run->stopping.load(std::memory_order_acquire)) {
+        return;
+    }
     QMetaObject::invokeMethod(
-        this, [this, epoch, mode, offsetHz] { deliver(epoch, mode, offsetHz); },
+        app,
+        [run, epoch, mode, offsetHz] {
+            if (run->owner != nullptr) {
+                run->owner->deliver(epoch, mode, offsetHz);
+            }
+        },
         Qt::QueuedConnection);
 }
 
@@ -249,33 +337,37 @@ void VoiceModeDetector::deliver(quint32 epoch, HeardVoiceMode mode, float offset
     emit heardChanged(m_sliceId, mode, offsetHz);
 }
 
-void VoiceModeDetector::run()
+void VoiceModeDetector::Run::work(const std::shared_ptr<Run>& run)
 {
     lowerOwnPriority();
     const std::unique_ptr<dvd, decltype(&dvd_close)> detector(dvd_open(), &dvd_close);
     if (!detector) {
         qCWarning(lcVoiceDetector) << "Not enough memory to listen for digital voice modes on slice"
-                                   << m_sliceId;
+                                   << run->sliceId;
         return;
     }
-    VoiceDetectorBridge& bridge = *m_bridge;
+    const std::atomic<bool>& stopping = run->stopping;
+    VoiceDetectorBridge& bridge = *run->bridge;
+    while (bridge.m_consumer.test_and_set(std::memory_order_acquire)) {
+        bridge.m_consumer.wait(true, std::memory_order_acquire);
+    }
     VoiceDetectorBridge::Block block;
     quint32 epoch = bridge.epoch();
     HeardVoiceMode reported = HeardVoiceMode::None;
-    while (!m_stopping.load(std::memory_order_acquire)) {
+    while (!stopping.load(std::memory_order_acquire)) {
         const quint32 seen = bridge.m_wake.load(std::memory_order_acquire);
         bool more = true;
-        while (more && !m_stopping.load(std::memory_order_acquire)) {
+        while (more && !stopping.load(std::memory_order_acquire)) {
             more = bridge.pop(block);
-            if (more && m_beforeBlockHook) {
-                m_beforeBlockHook();
+            if (more && run->beforeBlockHook) {
+                run->beforeBlockHook();
             }
             if (const quint32 now = bridge.epoch(); now != epoch) {
                 epoch = now;
                 dvd_reset(detector.get());
                 if (reported != HeardVoiceMode::None) {
                     reported = HeardVoiceMode::None;
-                    report(epoch, reported, 0.0f);
+                    report(run, epoch, reported, 0.0f);
                 }
             }
             if (!more) {
@@ -285,29 +377,31 @@ void VoiceModeDetector::run()
                 && dvd_push(detector.get(), block.audio.data(), int(block.audio.size())) != 0) {
                 const dvd_state state = dvd_get(detector.get());
                 reported = modeOf(state.mode);
-                report(epoch, reported, state.tune);
+                report(run, epoch, reported, state.tune);
             }
-            m_processed.fetch_add(1, std::memory_order_release);
+            bridge.m_processed.fetch_add(1, std::memory_order_release);
         }
 #ifdef NEREUS_BUILD_TESTS
         {
-            const std::lock_guard<std::mutex> lock(m_idleMutex);
+            const std::lock_guard<std::mutex> lock(bridge.m_idleMutex);
         }
-        m_idle.notify_all();
+        bridge.m_idle.notify_all();
 #endif
-        if (!m_stopping.load(std::memory_order_acquire)) {
+        if (!stopping.load(std::memory_order_acquire)) {
             bridge.m_wake.wait(seen, std::memory_order_acquire);
         }
     }
+    bridge.m_consumer.clear(std::memory_order_release);
+    bridge.m_consumer.notify_one();
 }
 
 #ifdef NEREUS_BUILD_TESTS
 bool VoiceModeDetector::waitIdleForTest(int timeoutMs)
 {
     const quint64 target = m_bridge->blocksPushed();
-    std::unique_lock<std::mutex> lock(m_idleMutex);
-    return m_idle.wait_for(lock, std::chrono::milliseconds(timeoutMs), [&] {
-        return m_processed.load(std::memory_order_acquire) >= target;
+    std::unique_lock<std::mutex> lock(m_bridge->m_idleMutex);
+    return m_bridge->m_idle.wait_for(lock, std::chrono::milliseconds(timeoutMs), [&] {
+        return m_bridge->m_processed.load(std::memory_order_acquire) >= target;
     });
 }
 #endif

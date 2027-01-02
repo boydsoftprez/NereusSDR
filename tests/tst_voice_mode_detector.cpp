@@ -25,9 +25,11 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <complex>
 #include <cstring>
+#include <memory>
 #include <numbers>
 #include <semaphore>
 
@@ -134,6 +136,11 @@ public:
     }
 
     bool more() const { return m_at + 160 <= m_i.size(); }
+    // The receiver moved: the same station is elsewhere in it.
+    void moveTo(double shiftHz)
+    {
+        m_turn = std::polar(1.0, 2.0 * std::numbers::pi * shiftHz / m_rate);
+    }
     // The next 20 ms, as the radio sends it: Q lags I above the middle.
     QVector<float> next()
     {
@@ -167,7 +174,7 @@ private:
     }
 
     const int m_rate;
-    const std::complex<double> m_turn;
+    std::complex<double> m_turn;
     std::complex<double> m_phase{1.0};
     Resampler m_upI;
     Resampler m_upQ;
@@ -176,6 +183,21 @@ private:
     std::vector<float> m_waitingI;
     std::vector<float> m_waitingQ;
     size_t m_at{0};
+};
+
+// Holds a detector's thread before a block. Shared with the thread, which may
+// outlive the test.
+struct Hold {
+    std::atomic<bool> next{false};
+    std::binary_semaphore held{0};
+    std::binary_semaphore go{0};
+    void beforeBlock()
+    {
+        if (next.exchange(false)) {
+            held.release();
+            go.acquire();
+        }
+    }
 };
 
 struct Heard {
@@ -413,24 +435,31 @@ private slots:
         QVERIFY(rig.until(air, 7.0));
         QCOMPARE(rig.detector->heard(), Mode::RadeV1);
 
-        // Another shift: the name ends by itself, and the signal is off tune.
+        // The receiver moves under the same dial: the name stays. Once with
+        // the new shift three steps late, as the radio answers in its own time.
         rig.heard.clear();
+        const quint32 same = rig.detector->bridge()->epoch();
+        air.moveTo(9000.0);
         rig.rx->setShiftFrequency(9000.0);
         QVERIFY(rig.until(air, 8.0));
-        QCOMPARE(rig.heard.size(), size_t(1));
-        QCOMPARE(rig.heard[0].mode, Mode::None);
-        QVERIFY(rig.heard[0].at < 7.1);
-
-        rig.heard.clear();
+        air.moveTo(0.0);
+        QVERIFY(rig.until(air, 8.06));
         rig.rx->setShiftFrequency(0.0);
-        QVERIFY(rig.until(air, 9.5));
-        QVERIFY2(rig.heard.size() == 1 && rig.heard[0].mode == Mode::RadeV1
-                     && rig.heard[0].at > 8.2, qPrintable(listed(rig.heard)));
+        QVERIFY(rig.until(air, 9.0));
+        QVERIFY2(rig.heard.empty(), qPrintable(listed(rig.heard)));
+        QCOMPARE(rig.detector->heard(), Mode::RadeV1);
+        QCOMPARE(rig.detector->bridge()->epoch(), same);
 
-        // reset(): forgotten without a word, and named again.
-        rig.heard.clear();
+        // Tuned away: forgotten without a word, and the signal is off tune.
         rig.detector->reset();
+        rig.rx->setShiftFrequency(9000.0);
         QCOMPARE(rig.detector->heard(), Mode::None);
+        QVERIFY(rig.until(air, 9.5));
+        QVERIFY2(rig.heard.empty(), qPrintable(listed(rig.heard)));
+
+        // Tuned back: named again.
+        rig.detector->reset();
+        rig.rx->setShiftFrequency(0.0);
         QVERIFY(rig.until(air, 11.0));
         QVERIFY2(rig.heard.size() == 1 && rig.heard[0].mode == Mode::RadeV1
                      && rig.heard[0].at > 9.7, qPrintable(listed(rig.heard)));
@@ -472,17 +501,61 @@ private slots:
                  qPrintable(listed(rig.heard)));
     }
 
-    // Another rate or sideband is a fresh start; the same ones are not.
+    // stop() does not wait for a detector that is held up, and nothing of it is
+    // left once it goes on.
+    void stoppingDoesNotWait()
+    {
+        Rig rig;
+        QVERIFY(rig.setUp(48000, true, 0.0));
+        const auto hold = std::make_shared<Hold>();
+        rig.detector->setBeforeBlockHookForTest([hold] { hold->beforeBlock(); });
+        rig.detector->start();
+        Air air(m_audio, 48000, true, 0.0);
+        QVERIFY(rig.until(air, 7.0));
+        QCOMPARE(rig.detector->heard(), Mode::RadeV1);
+        rig.heard.clear();
+
+        hold->next = true;
+        QVERIFY(rig.step(air, false));
+        QVERIFY(hold->held.try_acquire_for(std::chrono::seconds(30)));
+        rig.detector->stop();  // returns only if it does not wait
+        QVERIFY(!rig.detector->isRunning());
+        // Started again at once: the new thread hears, and the old one is silent.
+        rig.detector->start();
+        QVERIFY(rig.step(air, false));
+        hold->go.release();
+        QVERIFY(rig.until(air, 9.5));
+        QVERIFY2(rig.heard.size() == 1 && rig.heard[0].mode == Mode::RadeV1
+                     && rig.heard[0].at > 7.1, qPrintable(listed(rig.heard)));
+        rig.heard.clear();
+
+        // The detector itself deleted while its thread is held up.
+        hold->next = true;
+        QVERIFY(rig.step(air, false));
+        QVERIFY(hold->held.try_acquire_for(std::chrono::seconds(30)));
+        const std::weak_ptr<VoiceDetectorBridge> bridge = rig.detector->bridge();
+        rig.worker.setVoiceDetector(rig.id, nullptr, true);
+        rig.detector.reset();
+        QCoreApplication::processEvents();
+        QVERIFY(!bridge.expired());
+        hold->go.release();
+        QTRY_VERIFY(bridge.expired());
+        QVERIFY(rig.heard.empty());
+    }
+
+    // Another rate or sideband is a fresh start; the same ones, or only
+    // another shift, are not.
     void rateAndSideband()
     {
         VoiceDetectorBridge bridge;
         const std::vector<float> zeros(1920, 0.0f);
-        const auto feed = [&](int rate, bool upper) {
-            bridge.feed(zeros.data(), zeros.data(), rate / kStepsPerSecond, rate, 500.0, upper);
+        const auto feed = [&](int rate, bool upper, double shiftHz = 500.0) {
+            bridge.feed(zeros.data(), zeros.data(), rate / kStepsPerSecond, rate, shiftHz, upper);
             return bridge.epoch();
         };
         const quint32 first = feed(48000, true);
         QCOMPARE(feed(48000, true), first);
+        QCOMPARE(feed(48000, true, -3000.0), first);
         const quint32 second = feed(96000, true);
         QVERIFY(second != first);
         QCOMPARE(feed(96000, true), second);
@@ -495,25 +568,20 @@ private slots:
     {
         Rig rig;
         QVERIFY(rig.setUp(48000, true, 0.0));
-        std::atomic<bool> hold{false};
-        std::binary_semaphore go{0};
-        rig.detector->setBeforeBlockHookForTest([&] {
-            if (hold.exchange(false)) {
-                go.acquire();
-            }
-        });
+        const auto hold = std::make_shared<Hold>();
+        rig.detector->setBeforeBlockHookForTest([hold] { hold->beforeBlock(); });
         rig.detector->start();
         Air air(m_audio, 48000, true, 0.0);
         QVERIFY(rig.until(air, 7.0));
         QCOMPARE(rig.detector->heard(), Mode::RadeV1);
         rig.heard.clear();
 
-        hold = true;
+        hold->next = true;
         const qsizetype before = rig.mixed->buffer().size();
         QVERIFY(rig.until(air, 9.5, false));  // ends only if the DSP side does not wait
         const quint64 drops = rig.detector->bridge()->drops();
         const qsizetype got = rig.mixed->buffer().size() - before;
-        go.release();
+        hold->go.release();
         QVERIFY(drops > 0);
         QCOMPARE(got, qsizetype(2.5 * 48000) * qsizetype(2 * sizeof(float)));
 
@@ -529,18 +597,21 @@ private slots:
     {
         Rig rig;
         QVERIFY(rig.setUp(48000, true, 0.0));
-        std::atomic<bool> below{false};
-        std::atomic<size_t> stack{0};
-        rig.detector->setBeforeBlockHookForTest([&] {
+        struct Seen {
+            std::atomic<bool> below{false};
+            std::atomic<size_t> stack{0};
+        };
+        const auto seen = std::make_shared<Seen>();
+        rig.detector->setBeforeBlockHookForTest([seen] {
             const auto [low, bytes] = ownThread();
-            below = low;
-            stack = bytes;
+            seen->below = low;
+            seen->stack = bytes;
         });
         rig.detector->start();
         Air air(m_audio, 48000, true, 0.0);
         QVERIFY(rig.until(air, 0.2));
-        QVERIFY(below);
-        QVERIFY(stack >= size_t(512 * 1024));
+        QVERIFY(seen->below);
+        QVERIFY(seen->stack >= size_t(512 * 1024));
     }
 };
 

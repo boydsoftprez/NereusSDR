@@ -17567,7 +17567,7 @@ struct HeardPose {
     DSPMode mode;
     const char* heard;
     int agoSeconds{0};
-    enum Kind { Plain, LongNames, SettingOff } kind{Plain};
+    enum Kind { Plain, LongNames, Bypass, SettingOff } kind{Plain};
 };
 
 void sceneVoiceHeard(SceneContext& ctx, const HeardPose& pose)
@@ -17591,6 +17591,8 @@ void sceneVoiceHeard(SceneContext& ctx, const HeardPose& pose)
         VfoWidget* const flag = flagA(c);
         if (pose.kind == HeardPose::LongNames) {
             flag->setRxAntenna(QStringLiteral("XVTR"));
+        }
+        if (pose.kind == HeardPose::LongNames || pose.kind == HeardPose::Bypass) {
             flag->findChild<QPushButton*>(QStringLiteral("m_rxBypassBtn"))->show();
         }
         flag->showTab(VfoWidget::Tab::Mode);
@@ -17959,6 +17961,8 @@ void appendDigitalVoiceScenes(QVector<Scene>& scenes)
         {"voice-heard--usb-nora1", DSPMode::USB, "NORA V1|on"},
         {"voice-heard--nora2-mondrian", DSPMode::NORA2, "MONDRIAN|on"},
         {"voice-heard--long-names", DSPMode::USB, "MONDRIAN|on", 0, HeardPose::LongNames},
+        {"voice-heard--bypass-rade1", DSPMode::USB, "RADE V1|on", 0, HeardPose::Bypass},
+        {"voice-heard--bypass-rade2", DSPMode::USB, "RADE V2|on", 0, HeardPose::Bypass},
         {"voice-heard--off", DSPMode::USB, "", 0, HeardPose::SettingOff},
     };
     for (const HeardPose& pose : heard) {

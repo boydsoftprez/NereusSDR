@@ -87,6 +87,11 @@ public:
     }
 
     bool more() const { return m_at + 160 <= m_i.size(); }
+    // The receiver moved: the same station is elsewhere in it.
+    void moveTo(double shiftHz)
+    {
+        m_turn = std::polar(1.0, 2.0 * std::numbers::pi * shiftHz / m_rate);
+    }
     // The next 20 ms, as the radio sends it: Q lags I above the middle.
     QVector<float> next()
     {
@@ -120,7 +125,7 @@ private:
     }
 
     const int m_rate;
-    const std::complex<double> m_turn;
+    std::complex<double> m_turn;
     std::complex<double> m_phase{1.0};
     Resampler m_upI;
     Resampler m_upQ;
@@ -263,6 +268,26 @@ private slots:
                                       QStringLiteral("RADE V2|on")}));
     }
 
+    // Dragging the panadapter moves the receiver, not the dial.
+    void aRecenteredReceiverKeepsTheName()
+    {
+        const std::vector<float> audio = recording();
+        Rig rig;
+        QVERIFY(rig.receive());
+        Air air(audio, 48000, true, 0.0);
+        QVERIFY(rig.until(air, 7.0));
+        QCOMPARE(rig.shown(), QStringLiteral("RADE V1|on"));
+        QSignalSpy shown(rig.slice, &SliceModel::digitalVoiceHeardChanged);
+        air.moveTo(-6000.0);
+        rig.radio.wdspEngine()->rxChannel(rig.id)->setShiftFrequency(-6000.0);
+        QVERIFY(rig.until(air, 9.0));
+        QCOMPARE(shown.count(), 0);
+        QCOMPARE(rig.shown(), QStringLiteral("RADE V1|on"));
+        // Tuning clears it at once.
+        rig.slice->setFrequency(14240000.0);
+        QCOMPARE(rig.shown(), QString());
+    }
+
     void onlyVoiceSlicesListen()
     {
         Rig rig;
@@ -280,7 +305,7 @@ private slots:
             rig.slice->setDspMode(mode);
             QVERIFY2(rig.detector() == nullptr, qPrintable(SliceModel::modeName(mode)));
             QCoreApplication::processEvents();
-            QVERIFY(bridge.expired());  // and its memory given back
+            QTRY_VERIFY(bridge.expired());  // and its memory given back
         }
         rig.slice->setDspMode(DSPMode::USB);
 
@@ -433,7 +458,7 @@ private slots:
         const auto target = [&](const char* name) {
             return heardVoiceTarget(QString::fromLatin1(name), &rig.radio, slice);
         };
-        QCOMPARE(target("NORA V1").reason, QStringLiteral("NereusSDR does not have NORA V1 yet."));
+        QCOMPARE(target("NORA V1").reason, QStringLiteral("NereusSDR does not have NORA V1."));
         QVERIFY(!target("NORA V1").canChoose() && !target("NORA V1").mode);
         QVERIFY(!target("FT8").canChoose());
         QVERIFY(!heardVoiceTarget(QStringLiteral("PACE V1"), &rig.radio, nullptr).canChoose());
@@ -516,7 +541,7 @@ private slots:
         rig.slice->setDspMode(DSPMode::AM);
         mix(0.5);
         QCOMPARE(rig.shown(), QString());
-        QVERIFY(bridge.expired());
+        QTRY_VERIFY(bridge.expired());
         rig.slice->setDspMode(DSPMode::USB);
         mix(0.5);
         QVERIFY(rig.detector()->bridge()->blocksPushed() > 0);

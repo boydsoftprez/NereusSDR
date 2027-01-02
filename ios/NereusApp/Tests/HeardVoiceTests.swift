@@ -99,8 +99,8 @@ struct HeardVoiceTests {
     @Test("the mode Switch sets, and why it can't", arguments: [
         (1, "RADE V1", 12, nil), (0, "RADE V1", 13, nil), (1, "RADE V2", 14, nil), (0, "RADE V2", 15, nil),
         (13, "RADE V2", 15, nil), (16, "PACE V1", 17, nil), (1, "MONDRIAN", 18, nil),
-        (1, "NORA V1", nil, "NereusSDR does not have NORA V1 yet."),
-        (0, "NORA V1", nil, "NereusSDR does not have NORA V1 yet."),
+        (1, "NORA V1", nil, "NereusSDR does not have NORA V1."),
+        (0, "NORA V1", nil, "NereusSDR does not have NORA V1."),
         (0, "NORA V2", nil, "NereusSDR receives NORA V2 on USB only."),
         (0, "PACE V1", nil, "NereusSDR receives PACE V1 on USB only."),
         (15, "MONDRIAN", nil, "NereusSDR receives MONDRIAN on USB only."),
@@ -214,9 +214,9 @@ struct HeardVoiceScreenTests {
         #expect(await ShotWait.until { ModesTabBindingTests.modesWritten(station) == [16, 12] })
         await set(station, mode: 1, heard: "NORA V1|on")
         #expect(await ShotWait.until { SetupTypedEntryTests.element("heardSwitchA", in: window)?.accessibilityTraits.contains(.notEnabled) == true })
-        #expect(SetupTypedEntryTests.element("heardSwitchA", in: window)?.accessibilityHint == "NereusSDR does not have NORA V1 yet.")
+        #expect(SetupTypedEntryTests.element("heardSwitchA", in: window)?.accessibilityHint == "NereusSDR does not have NORA V1.")
         #expect(SetupTypedEntryTests.element("heardA", in: window)?.accessibilityLabel
-            == "Slice A, NORA V1 heard. NereusSDR does not have NORA V1 yet.")
+            == "Slice A, NORA V1 heard. NereusSDR does not have NORA V1.")
         #expect(!model.main.transmit.ptt.transmitting)
         await model.disconnect()
     }

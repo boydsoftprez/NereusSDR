@@ -148,7 +148,12 @@ private slots:
         slice->setFrequency(7177000);
         TestableRadeChannel channel;
         channel.setSideband(false);
+        // The decoder's own search stays off: the slice's detector alone
+        // names the other version (DigitalVoiceListener).
+        channel.resetVersionSearch(true);
+        QCOMPARE(channel.versionSearchEnabledForTest(), model.radeV2Enabled());
         model.wireRadeChannel(id, &channel, slice);
+        QVERIFY(!channel.versionSearchEnabledForTest());
         emit channel.alternateVersionFound(8);
         if (!model.radeV2Enabled()) {
             QVERIFY(slice->radeVersionHint().isEmpty());
@@ -165,6 +170,7 @@ private slots:
         QVERIFY(slice->radeVersionHint().isEmpty());
         emit channel.alternateVersionFound(9);
         QVERIFY(slice->radeVersionHint().isEmpty());
+        QVERIFY(!channel.versionSearchEnabledForTest());
     }
     void wireRadeChannelConnectsSnrToSlice();
     void wireRadeChannelEmitsRadioModelSync();

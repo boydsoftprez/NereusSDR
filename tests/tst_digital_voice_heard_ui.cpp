@@ -4,8 +4,8 @@
 // no-port-check: NereusSDR-original test.
 //
 // The digital voice mode heard, on the receiver flag (R-DV-19): a button in the
-// empty space before the TX badge that moves nothing, shortens or gives way
-// when there is no room, and sets the mode as the mode list does. The panel's
+// empty space before the TX badge that moves nothing, takes a short name or
+// gives way when there is no room, and sets the mode as the mode list does. The panel's
 // row is in tst_rade_applet and the menu entry in tst_mode_menu_rade.
 //
 // Modification history (NereusSDR):
@@ -32,6 +32,9 @@ namespace {
 
 const QStringList kNames{QStringLiteral("RADE V1"), QStringLiteral("RADE V2"), QStringLiteral("NORA V1"),
                          QStringLiteral("NORA V2"), QStringLiteral("PACE V1"), QStringLiteral("MONDRIAN")};
+
+const QStringList kShortNames{QStringLiteral("RADE1"), QStringLiteral("RADE2"), QStringLiteral("NORA1"),
+                              QStringLiteral("NORA2"), QStringLiteral("PACE"), QStringLiteral("MOND")};
 
 QSet<int> modesBelow(int count)
 {
@@ -151,6 +154,7 @@ private slots:
         f.settle();
         QVERIFY(!f.heard->isVisible());
         const QList<QRect> before = f.places();
+        QHash<QString, QString> modeShownAs;
         for (const QString& name : kNames) {
             for (const char* state : {"on", "ended"}) {
                 f.slice->setDigitalVoiceHeard(name + QLatin1Char('|') + QLatin1String(state));
@@ -164,8 +168,11 @@ private slots:
                 QVERIFY(f.flag->rect().contains(f.heard->geometry()));
                 const QString text = f.heard->text();
                 QVERIFY(f.heard->fontMetrics().horizontalAdvance(text) <= f.heard->width() - 2);
+                // What is shown stands for this mode and no other.
+                QCOMPARE(modeShownAs.value(text, name), name);
+                modeShownAs.insert(text, name);
                 if (text != name) {
-                    QVERIFY(text.endsWith(QChar(0x2026)));
+                    QCOMPARE(text, kShortNames.at(kNames.indexOf(name)));
                     QVERIFY(f.heard->toolTip().contains(name));
                     QVERIFY(tag || bypass || stretch > 100);
                 }
@@ -228,7 +235,7 @@ private slots:
         f.slice->setDigitalVoiceHeard(QStringLiteral("NORA V1|on"));
         QVERIFY(f.heard->isVisible() && !f.heard->isEnabled());
         QVERIFY(f.heard->styleSheet().contains(gray));
-        QCOMPARE(f.heard->toolTip(), QStringLiteral("NereusSDR does not have NORA V1 yet."));
+        QCOMPARE(f.heard->toolTip(), QStringLiteral("NereusSDR does not have NORA V1."));
         f.slice->setDigitalVoiceHeard(QStringLiteral("NORA V2|on"));
         QVERIFY(!f.heard->isEnabled());
         QCOMPARE(f.heard->toolTip(), QStringLiteral("Update the Core to use NORA V2."));

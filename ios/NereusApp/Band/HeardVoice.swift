@@ -37,7 +37,7 @@ struct HeardVoice: Equatable {
     static func choice(_ name: String, entry: BandSlicesModel.Entry,
                        catalog: StationCatalog?) -> (mode: Int?, reason: String?) {
         if name == VoiceModeNames.noraV1 {
-            return (nil, "NereusSDR does not have NORA V1 yet.")
+            return (nil, "NereusSDR does not have NORA V1.")
         }
         guard let mode = VoiceModeNames.modeId(displayName: name, lowerSideband: entry.slice.lowerSideband) else {
             return (nil, "NereusSDR receives \(name) on USB only.")

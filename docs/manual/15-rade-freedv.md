@@ -85,8 +85,8 @@ Nothing switches by itself.
 
 - **On the flag,** the name lights up in purple on the top line, to the left of
   **TX**, when it is not the mode the slice is in. Click it to switch the slice
-  to that mode on the same dial and sideband. Where the top line is full, the
-  name is shortened or left out.
+  to that mode on the same dial and sideband. Where the top line is full, it
+  shows a short name, for example **RADE1**, or nothing.
 - **On the Digital Voice panel,** the **Heard** row shows the name in every
   mode, USB and LSB included, with a **Switch** button. It reads `--` when
   nothing is heard.
@@ -96,7 +96,7 @@ counts how long ago it was heard. Tuning, changing the mode or transmitting
 clears it at once. You can still switch while it is gray.
 
 A name you cannot choose is gray, and its tip says why. NereusSDR does not have
-NORA V1 yet. NORA V2, PACE V1 and MONDRIAN are on USB only, so they cannot be
+NORA V1. NORA V2, PACE V1 and MONDRIAN are on USB only, so they cannot be
 chosen from LSB. In RADE Auto, neither RADE version is named.
 
 **Mode > Show Digital Voice Modes Heard** turns this on or off. It is the Core's

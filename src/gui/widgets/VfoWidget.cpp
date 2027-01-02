@@ -1115,6 +1115,20 @@ constexpr int kHeardVoiceGapRight = 3;
 constexpr int kHeardVoiceGapTight = 1;  // each side, beside the row's own spacing, when it is full
 constexpr int kHeardVoiceTextPad = 3;   // each side, border included
 
+// The name when the row has no room for the whole one. No two are alike.
+QString heardVoiceShortName(const QString& name)
+{
+    static const QHash<QString, QString> kShort{
+        {QStringLiteral("RADE V1"), QStringLiteral("RADE1")},
+        {QStringLiteral("RADE V2"), QStringLiteral("RADE2")},
+        {QStringLiteral("NORA V1"), QStringLiteral("NORA1")},
+        {QStringLiteral("NORA V2"), QStringLiteral("NORA2")},
+        {QStringLiteral("PACE V1"), QStringLiteral("PACE")},
+        {QStringLiteral("MONDRIAN"), QStringLiteral("MOND")},
+    };
+    return kShort.value(name, name);
+}
+
 QString heardVoiceStyle(bool dimmed)
 {
     const QString sheet = QStringLiteral(
@@ -6011,8 +6025,8 @@ void VfoWidget::refreshHeardVoice()
     placeHeardVoice();
 }
 
-// Before the TX badge, in the space the row leaves. With little room the name is
-// shortened, with none it gives way; the panel still has it.
+// Before the TX badge, in the space the row leaves. With little room it is the
+// short name, with less the button gives way; the panel still has the name.
 void VfoWidget::placeHeardVoice()
 {
     if (!m_heardVoiceBtn || m_collapsed) { return; }
@@ -6020,23 +6034,23 @@ void VfoWidget::placeHeardVoice()
     if (!m_heardVoiceName.isEmpty()) {
         m_heardVoiceBtn->ensurePolished();
         const QFontMetrics metrics = m_heardVoiceBtn->fontMetrics();
-        constexpr int kPad = 2 * kHeardVoiceTextPad;
-        const QString shortest = m_heardVoiceName.left(2) + QChar(0x2026);
-        const int least = metrics.horizontalAdvance(shortest) + kPad;
-        int gapRight = kHeardVoiceGapRight;
-        int room = m_heardVoiceRoom.width() - kHeardVoiceGapLeft - gapRight;
-        if (room < least) {
-            gapRight = kHeardVoiceGapTight;
-            room = m_heardVoiceRoom.width() - 2 * kHeardVoiceGapTight;
-        }
-        const int wanted = std::max(kHeardVoiceW, metrics.horizontalAdvance(m_heardVoiceName) + kPad);
-        const int width = std::min(room, wanted);
-        if (width >= least) {
-            shown = metrics.elidedText(m_heardVoiceName, Qt::ElideRight, width - kPad);
+        const auto place = [&](const QString& text, int gapLeft, int gapRight) {
+            const int room = m_heardVoiceRoom.width() - gapLeft - gapRight;
+            const int least = metrics.horizontalAdvance(text) + 2 * kHeardVoiceTextPad;
+            if (room < least) { return false; }
+            const int width = std::min(room, std::max(kHeardVoiceW, least));
             const int height = std::min(kHeardVoiceH, m_heardVoiceRoom.height());
             m_heardVoiceBtn->setGeometry(
                 m_heardVoiceRoom.right() + 1 - gapRight - width,
                 m_heardVoiceRoom.top() + (m_heardVoiceRoom.height() - height) / 2, width, height);
+            shown = text;
+            return true;
+        };
+        for (const QString& text : {m_heardVoiceName, heardVoiceShortName(m_heardVoiceName)}) {
+            if (place(text, kHeardVoiceGapLeft, kHeardVoiceGapRight)
+                || place(text, kHeardVoiceGapTight, kHeardVoiceGapTight)) {
+                break;
+            }
         }
     }
     const bool whole = shown == m_heardVoiceName || m_heardVoiceTip.contains(m_heardVoiceName);

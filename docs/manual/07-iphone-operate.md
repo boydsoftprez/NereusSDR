@@ -162,7 +162,7 @@ After the signal ends, the line turns gray and counts, for example **NORA V2
 mode or transmitting clears the line at once.
 
 When the mode cannot be chosen, **Switch** is gray and the line says why.
-NereusSDR does not have NORA V1 yet. NORA V2, PACE V1 and MONDRIAN are on USB
+NereusSDR does not have NORA V1. NORA V2, PACE V1 and MONDRIAN are on USB
 only, so they cannot be chosen from LSB. A slice another device controls keeps
 its mode until you take control.
 

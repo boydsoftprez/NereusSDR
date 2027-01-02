@@ -13,12 +13,15 @@
 // the ring full the audio is dropped and the detector starts again.
 //
 // Modification history (NereusSDR):
-//   2027-01-01  J.J. Boyd (KG4VCF)  Created (R-DV-18). AI-assisted
+//   2027-01-01  J.J. Boyd (KG4VCF)  Created (R-DV-18). stop() no longer
+//                 waits; a receiver that moves under the same dial does not
+//                 start the detector again. AI-assisted
 //                 implementation via Anthropic Claude Code.
 // =================================================================
 
 #pragma once
 
+#include "core/NereusCoreExport.h"
 #include "core/audio/AudioRingSpsc.h"
 
 #include <QObject>
@@ -30,6 +33,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <utility>
 
 class QThread;
 
@@ -44,7 +48,7 @@ enum class HeardVoiceMode { None, RadeV1, RadeV2, NoraV1, NoraV2, Pace, Mondrian
 //
 // The epoch counts fresh starts. Audio carries the epoch it belongs to, and
 // the detector forgets everything when a new one begins.
-class VoiceDetectorBridge {
+class NEREUS_CORE_EXPORT VoiceDetectorBridge {
 public:
     // The detector's step: 20 ms at 8 kHz.
     static constexpr int kBlockSamples = 160;
@@ -62,7 +66,9 @@ public:
 
     // ── DSP thread ────────────────────────────────────────────────────────
     // I/Q as the radio sends it. `shiftHz` is the receiver's applied shift.
-    // Another rate, shift or sideband than last time is a fresh start.
+    // Another rate or sideband than last time is a fresh start. Another shift
+    // is not: the receiver may have moved under the same dial. Tuning is
+    // VoiceModeDetector::reset().
     void feed(const float* i, const float* q, int samples, int rate, double shiftHz, bool upper);
     // The audio stops here; what follows later is a fresh start.
     void interrupt();
@@ -105,10 +111,16 @@ private:
     double m_shiftHz{0.0};
     int m_skip{0};    // 24 kHz samples until the next one kept
     int m_filled{0};  // samples in m_block
+    // Held by the detector thread that reads the ring: after stop() and
+    // start() the new one waits for the old one to leave.
+    std::atomic_flag m_consumer = ATOMIC_FLAG_INIT;
+    std::atomic<quint64> m_processed{0};
+    std::mutex m_idleMutex;
+    std::condition_variable m_idle;
 };
 
 // One slice's detector. Lives on the main thread; its signal comes there.
-class VoiceModeDetector : public QObject {
+class NEREUS_CORE_EXPORT VoiceModeDetector : public QObject {
     Q_OBJECT
 public:
     explicit VoiceModeDetector(int sliceId, QObject* parent = nullptr);
@@ -118,14 +130,17 @@ public:
     // For RxDspWorker::setVoiceDetector.
     std::shared_ptr<VoiceDetectorBridge> bridge() const { return m_bridge; }
 
-    // The thread and about 31 MB exist between these two. stop() waits for
-    // the step being worked on.
+    // The thread and about 31 MB exist between these two. stop() does not
+    // wait: the thread ends after the step it is on and frees what it had,
+    // without this object. Only the end of the application waits for it, for
+    // kExitWaitMs at most.
+    static constexpr int kExitWaitMs = 2000;
     void start();
     void stop();
-    bool isRunning() const { return m_thread != nullptr; }
+    bool isRunning() const { return m_run != nullptr; }
 
-    // Forget what was heard. Call it when the slice is tuned: a receiver that
-    // moves without a new shift can't be seen from the I/Q.
+    // Forget what was heard. Call it when the slice is tuned: that can't be
+    // seen from the I/Q.
     void reset();
     // True while the radio transmits: nothing is listened to, and what was
     // heard is forgotten.
@@ -148,20 +163,18 @@ signals:
     void heardChanged(int sliceId, NereusSDR::HeardVoiceMode mode, float offsetHz);
 
 private:
-    void run();
-    void report(quint32 epoch, HeardVoiceMode mode, float offsetHz);
+    // What one thread works with; it outlives this object when it has to.
+    struct Run;
+
     void deliver(quint32 epoch, HeardVoiceMode mode, float offsetHz);
 
     const int m_sliceId;
     const std::shared_ptr<VoiceDetectorBridge> m_bridge;
+    std::shared_ptr<Run> m_run;
     std::unique_ptr<QThread> m_thread;
-    std::atomic<bool> m_stopping{false};
     HeardVoiceMode m_heard{HeardVoiceMode::None};
     // Tests only, but in every build, so the class has one layout.
     std::function<void()> m_beforeBlockHook;
-    std::atomic<quint64> m_processed{0};
-    std::mutex m_idleMutex;
-    std::condition_variable m_idle;
 };
 
 }  // namespace NereusSDR

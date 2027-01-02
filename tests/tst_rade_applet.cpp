@@ -603,7 +603,7 @@ void TestRadeApplet::heardNamesTheModeInEveryMode()
     p.slice->setDigitalVoiceHeard(QStringLiteral("NORA V1|on"));
     QCOMPARE(heard.value->text(), QStringLiteral("NORA V1"));
     QVERIFY(heard.button->isVisible() && !heard.button->isEnabled());
-    QCOMPARE(heard.button->toolTip(), QStringLiteral("NereusSDR does not have NORA V1 yet."));
+    QCOMPARE(heard.button->toolTip(), QStringLiteral("NereusSDR does not have NORA V1."));
 
     p.slice->setDigitalVoiceHeard(QStringLiteral("MONDRIAN|on"));
     const double dial = p.slice->frequency();

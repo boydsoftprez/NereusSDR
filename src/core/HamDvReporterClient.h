@@ -63,6 +63,7 @@ public:
     /// says it transmits. A connection already signed on signs on again. It
     /// changes only what the map is told, never whether the radio transmits.
     void setReceiveOnly(bool on);
+    bool receiveOnly() const { return m_receiveOnly; }
 
     // The newest of each is kept and sent once the server has the station,
     // again after a reconnect, and never twice the same.
