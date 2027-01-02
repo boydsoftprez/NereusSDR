@@ -107,6 +107,8 @@ private slots:
     {
         NEREUS_SKIP_WITHOUT_QRHI();
         QTest::failOnWarning(QRegularExpression(QStringLiteral("QRhi|swapchain|Failed to")));
+        // The comparison switch: the same moves with the window's refresh.
+        const bool alone = qEnvironmentVariableIntValue("NEREUS_SPECTRUM_WINDOW_REFRESH") == 0;
         QWidget first;
         auto* row = new QHBoxLayout(&first);
         auto* spectrum = new SpectrumWidget(&first);
@@ -129,6 +131,12 @@ private slots:
         settle();
 
         const auto presentsAlone = [&](const char* when) {
+            qInfo() << "stage:" << when;
+            if (!alone) {
+                QVERIFY2(!presentSpectrumDirectly(spectrum), when);
+                NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(*spectrum, frames, 5000));
+                return;
+            }
             const int paintsBefore = neighbor->paints;
             const qsizetype framesBefore = frames.count();
             for (int i = 0; i < 5; ++i) {
@@ -156,8 +164,10 @@ private slots:
         governor->startGapForTest(60'000);
         const qsizetype framesBeforeMove = frames.count();
         flag->move(120, 90);
-        QVERIFY(presentSpectrumDirectly(spectrum));
-        QCOMPARE(frames.count(), framesBeforeMove);
+        if (alone) {
+            QVERIFY(presentSpectrumDirectly(spectrum));
+            QCOMPARE(frames.count(), framesBeforeMove);
+        }
         QTRY_VERIFY_WITH_TIMEOUT(frames.count() > framesBeforeMove, 2000);
         settle();
         presentsAlone("after the flag moved");
