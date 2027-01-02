@@ -241,6 +241,9 @@
 //                                    connection to the HamDV map;
 //                                    setStationHamdvAvailable.
 //                                    AI-assisted via Anthropic Claude Code.
+//   2027-01-01  J.J. Boyd / KG4VCF  The HamDV tab's "Show me as receive
+//                                    only" (R-DV-20).
+//                                    AI-assisted via Anthropic Claude Code.
 
 #pragma once
 
@@ -355,7 +358,9 @@ public:
     void setStationFreedvAvailable(bool available, const QString& reason);
     /// R-DV-14: the HamDV tab's controls are disabled, with `reason` where
     /// its state shows, while the Core does not report to the HamDV map.
-    void setStationHamdvAvailable(bool available, const QString& reason);
+    /// `receiveOnly` false: only "Show me as receive only" is disabled, with
+    /// `reason`, as on a Core from before it (R-DV-20).
+    void setStationHamdvAvailable(bool available, const QString& reason, bool receiveOnly = true);
     /// Roundtable plan Task 12: the Roundtable tab's controls are disabled
     /// with `reason` while Roundtable cannot be reached (a window's Core
     /// does not offer it). The tab exists only when the constructor was
@@ -469,6 +474,7 @@ private:
     QString m_stationFreedvReason;
     bool m_stationHamdvAvailable{true};
     QString m_stationHamdvReason;
+    bool m_stationHamdvReceiveOnly{true};
 
     // NereusSDR-native Settings tab (first position) for central
     // operator identity. Post-3J-2 UX fix.
@@ -604,6 +610,7 @@ private:
     QLineEdit*      m_hamdvMessageEdit{nullptr};
     QLabel*         m_hamdvSavedLabel{nullptr};
     QPushButton*    m_hamdvSaveBtn{nullptr};
+    QCheckBox*      m_hamdvReceiveOnlyChk{nullptr};
     QPlainTextEdit* m_hamdvSentLog{nullptr};
     // Why the last request was refused, shown until the Core's own words
     // move on from what they were then.

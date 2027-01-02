@@ -1087,8 +1087,8 @@ public:
     { return { false, stationFreedvUnavailableReason() }; }
 
     // R-DV-14 (stationHamdvVersion 1): the Core reports to the HamDV map.
-    // `verb` is hamdv.start, hamdv.stop, hamdv.setAutoStart (`on`) or
-    // hamdv.setMessage (`text`).
+    // `verb` is hamdv.start, hamdv.stop, hamdv.setAutoStart (`on`),
+    // hamdv.setMessage (`text`) or, from version 2, hamdv.setReceiveOnly (`on`).
     static QString stationHamdvUnavailableReason()
     { return QStringLiteral("Update the Core to use HamDV."); }
     virtual bool stationHamdvAvailable() const { return false; }

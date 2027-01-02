@@ -208,6 +208,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01: stationHamdvReceiveOnlyAvailable (R-DV-20).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-31: coreOffersMode (R-DV-10).
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: PA gain calibration run by the Core for this window.
@@ -1717,6 +1719,9 @@ public:
     CommandOutcome requestFreedv(const QByteArray& verb, const QVariantMap& args) override;
     /// R-DV-14: spotSourcesAvailable() and stationHamdvVersion at least 1.
     bool stationHamdvAvailable() const override;
+    /// R-DV-20: the same with stationHamdvVersion at least 2, for
+    /// hamdv.setReceiveOnly. Not so: stationHamdvUnavailableReason().
+    bool stationHamdvReceiveOnlyAvailable() const;
     /// Verbs hamdv.*; a refusal goes to the spot source host.
     CommandOutcome requestHamdv(const QByteArray& verb, const QVariantMap& args) override;
     /// Parity Task 22 (R-R3-49): minor 11 and supportBundleVersion at least

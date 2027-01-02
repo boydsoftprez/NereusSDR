@@ -20,6 +20,8 @@
 // In a test build (NEREUS_BUILD_TESTS) it connects to this computer only.
 //
 // Modification history (NereusSDR):
+//   2027-01-01 - setReceiveOnly (R-DV-20). J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-12-31 - Created. J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
 // =================================================================
@@ -56,6 +58,11 @@ public:
     /// Used at the next sign-on.
     void setIdentity(const QString& callsign, const QString& grid, const QString& message,
                      const QString& version);
+
+    /// Shows the station as receive only: the sign-on says so, and no report
+    /// says it transmits. A connection already signed on signs on again. It
+    /// changes only what the map is told, never whether the radio transmits.
+    void setReceiveOnly(bool on);
 
     // The newest of each is kept and sent once the server has the station,
     // again after a reconnect, and never twice the same.
@@ -124,6 +131,7 @@ private:
     QString m_callsign;
     QString m_grid;
     QString m_version;
+    bool m_receiveOnly{false};
 
     // What the map should show, and what it was last told.
     struct Reported {

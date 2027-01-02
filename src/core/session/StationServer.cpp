@@ -1,6 +1,9 @@
 // 2026-09-27: validate transmit-region writes and shared confirmations.
 // J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // Modification history (NereusSDR):
+//   2027-01-01 - stationHamdvVersion 2: the map shows the station as receive
+//                only (R-DV-20). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                Claude Code.
 //   2027-01-01 - radeStatusVersion 5: the digital voice mode heard on a slice,
 //                and the Core's choice to listen for them (R-DV-18, R-DV-19).
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -1695,6 +1698,15 @@ bool isHamdvSettingsKey(const QString& key)
     return key.startsWith(QLatin1String("HamDv"), Qt::CaseInsensitive);
 }
 
+// R-DV-20: what came with `hamdv` 2, so a version 1 peer's session stays as
+// it was.
+constexpr int kHamdvReceiveOnlyVersion = 2;
+int hamdvVersionOfSetting(const QString& key)
+{
+    return key.compare(QLatin1String("HamDvReceiveOnly"), Qt::CaseInsensitive) == 0
+        ? kHamdvReceiveOnlyVersion : 1;
+}
+
 bool isRoundtableStream(const QString& stream)
 {
     return stream == QLatin1String(RoundtableModel::kRoomsStream)
@@ -2057,6 +2069,8 @@ constexpr PeerOnlyProperty kPeerOnlyProperties[] = {
     {"SpotSourceHost", "spotSources", false, "hamdvAutoStart", "hamdv"},
     {"SpotSourceHost", "spotSources", false, "hamdvMessage", "hamdv"},
     {"SpotSourceHost", "spotSources", false, "hamdvSentLog", "hamdv"},
+    {"SpotSourceHost", "spotSources", false, "hamdvReceiveOnly", "hamdv", false,
+     kHamdvReceiveOnlyVersion},
     // CW transmit (R-CW-03, R-CW-48): the CW settings (transmitSettingsVersion
     // 16), so an older app's transmit schema, snapshot and deltas keep their
     // bytes.
@@ -7218,9 +7232,13 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
                     : QStringLiteral("This Core cannot share Roundtable with this app."), {}));
             break;
         }
-        // R-DV-14: the hamdv.* verbs, for a peer that declared hamdv.
+        // R-DV-14: the hamdv.* verbs, for a peer that declared hamdv, and
+        // hamdv.setReceiveOnly for one that declared version 2.
         if (message.commandVerb.startsWith("hamdv.")
-            && !peerGetsFeatureProperties(transport, QByteArrayLiteral("hamdv"))) {
+            && (!peerGetsFeatureProperties(transport, QByteArrayLiteral("hamdv"))
+                || (message.commandVerb == "hamdv.setReceiveOnly"
+                    && !peerDeclares(transport, QByteArrayLiteral("hamdv"),
+                                     kHamdvReceiveOnlyVersion)))) {
             send(transport, SessionMessages::commandResult(
                 message.commandVerb, message.commandId, false,
                 QStringLiteral("Update this app to use HamDV."), {}));
@@ -9434,7 +9452,10 @@ bool StationServer::sendCapabilitiesAndSettingsSnapshot(SessionTransport* transp
         if (!roundtableSettings && isRoundtableSettingsKey(it.key())) {
             continue;
         }
-        if (!hamdvSettings && isHamdvSettingsKey(it.key())) {
+        if (isHamdvSettingsKey(it.key())
+            && (!hamdvSettings
+                || !peerDeclares(transport, QByteArrayLiteral("hamdv"),
+                                 hamdvVersionOfSetting(it.key())))) {
             continue;
         }
         entries.append(
@@ -11221,7 +11242,9 @@ void StationServer::sendToPeer(SessionTransport* transport, const SessionMessage
     }
     if (message.kind == SessionMessageKind::SettingsValue
         && isHamdvSettingsKey(QString::fromUtf8(message.objectKey))
-        && !peerGetsFeatureProperties(transport, QByteArrayLiteral("hamdv"))) {
+        && (!peerGetsFeatureProperties(transport, QByteArrayLiteral("hamdv"))
+            || !peerDeclares(transport, QByteArrayLiteral("hamdv"),
+                             hamdvVersionOfSetting(QString::fromUtf8(message.objectKey))))) {
         return;
     }
     switch (message.kind) {
@@ -16711,7 +16734,10 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
             caps.logbookVersion = peerGetsLogbook(transport) ? LogbookFacade::kVersion : 0;
             caps.stationHamdvVersion =
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("hamdv"))
-                    && recordStreamVersion() >= 1 && m_radioModel->hamDvReporter() != nullptr ? 1 : 0;
+                    && recordStreamVersion() >= 1 && m_radioModel->hamDvReporter() != nullptr
+                ? (peerDeclares(transport, QByteArrayLiteral("hamdv"), kHamdvReceiveOnlyVersion)
+                       ? kHamdvReceiveOnlyVersion : 1)
+                : 0;
             caps.nnrLoadWarningVersion =
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("nnrLoadWarning")) ? 1 : 0;
             // Display codec v2 (NSDC v2): for a minor-11 peer that declared

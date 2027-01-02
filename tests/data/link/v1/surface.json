@@ -692,7 +692,7 @@
         {
             "kind": "i64",
             "name": "stationHamdvVersion",
-            "value": 1
+            "value": 2
         },
         {
             "kind": "utf8",
@@ -4081,6 +4081,19 @@
             "capabilityVersion": 1,
             "minMinor": 11,
             "verb": "hamdv.setMessage"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "bool",
+                    "name": "on",
+                    "optional": false
+                }
+            ],
+            "capability": "stationHamdvVersion",
+            "capabilityVersion": 2,
+            "minMinor": 11,
+            "verb": "hamdv.setReceiveOnly"
         },
         {
             "arguments": [
@@ -9690,6 +9703,12 @@
                     "kind": "utf8",
                     "name": "hamdvSentLog",
                     "ordinal": 17
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "bool",
+                    "name": "hamdvReceiveOnly",
+                    "ordinal": 18
                 }
             ]
         },

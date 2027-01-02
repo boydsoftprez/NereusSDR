@@ -6,6 +6,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01: hamdv.setReceiveOnly (R-DV-20).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: startPaGainCalibration and paGainCalibration.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: setPowerLimit.
@@ -1420,6 +1422,8 @@ const QList<CommandVerbSpec>& SessionCommandDispatcher::verbSpecs()
          kRadioIdentitySessionProtocolMinor},
         {"hamdv.setMessage", {arg("text", kUtf8)}, "stationHamdvVersion", 1,
          kRadioIdentitySessionProtocolMinor},
+        {"hamdv.setReceiveOnly", {arg("on", kBool)}, "stationHamdvVersion", 2,
+         kRadioIdentitySessionProtocolMinor},
         // The Core's support bundle and logging categories (R-R3-49,
         // R-IOS-18, parity Task 22, iPhone plan Task 25).
         {"support.collect", {}, "supportBundleVersion", 1, kRadioIdentitySessionProtocolMinor},
@@ -2155,7 +2159,8 @@ void SessionCommandDispatcher::dispatch(const SessionMessage& invoke)
         handleFreedv(invoke);
     } else if (invoke.commandVerb == "hamdv.start" || invoke.commandVerb == "hamdv.stop"
                || invoke.commandVerb == "hamdv.setAutoStart"
-               || invoke.commandVerb == "hamdv.setMessage") {
+               || invoke.commandVerb == "hamdv.setMessage"
+               || invoke.commandVerb == "hamdv.setReceiveOnly") {
         handleHamdv(invoke);
     } else if (invoke.commandVerb == "roundtable.post" || invoke.commandVerb == "roundtable.postAt"
                || invoke.commandVerb == "roundtable.readAt" || invoke.commandVerb == "roundtable.unreadAt"
@@ -6589,13 +6594,13 @@ void SessionCommandDispatcher::handleFreedv(const SessionMessage& invoke)
 }
 
 // R-DV-14 (stationHamdvVersion 1): the HamDV tab's Start, Stop, Auto-Start
-// and Save. None touches the radio, so none waits while it is on the air.
+// and Save, and "Show me as receive only" (R-DV-20, version 2). None touches the radio, so none waits while it is on the air.
 void SessionCommandDispatcher::handleHamdv(const SessionMessage& invoke)
 {
     const QByteArray& verb = invoke.commandVerb;
     QVariant value;
     bool readable = false;
-    if (verb == "hamdv.setAutoStart") {
+    if (verb == "hamdv.setAutoStart" || verb == "hamdv.setReceiveOnly") {
         readable = hasExactlyArguments(invoke.arguments, {"on"})
             && findArgument(invoke.arguments, "on", &value) && value.typeId() == QMetaType::Bool;
     } else if (verb == "hamdv.setMessage") {
@@ -6618,6 +6623,7 @@ void SessionCommandDispatcher::handleHamdv(const SessionMessage& invoke)
         accepted = verb == "hamdv.start"      ? host->startHamdv(&reason)
             : verb == "hamdv.stop"            ? host->stopHamdv(&reason)
             : verb == "hamdv.setAutoStart"    ? host->setHamdvAutoStart(value.toBool(), &reason)
+            : verb == "hamdv.setReceiveOnly"  ? host->setHamdvReceiveOnly(value.toBool(), &reason)
                                               : host->setHamdvMessage(value.toString(), &reason);
     }
     emitResult(verb, invoke.commandId, accepted, reason, {});

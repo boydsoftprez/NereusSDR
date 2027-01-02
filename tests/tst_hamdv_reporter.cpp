@@ -6,6 +6,8 @@
 // first below.
 //
 // Modification history (NereusSDR):
+//   2027-01-01: Receive only on the map (R-DV-20). J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 //   2027-01-01: The map follows the slice last used. J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code.
 //   2026-12-31: Created. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
@@ -558,6 +560,90 @@ private slots:
         QVERIFY(words.contains(QStringLiteral("Message: QRV 40 m")));
     }
 
+    // R-DV-20, through the station's own controller.
+    void receiveOnlyNeverSaysTransmitting()
+    {
+        StandIn map;
+        setIdentity();
+        const std::unique_ptr<RadioModel> core = makeCore(map);
+        SpotSourceHost* const host = core->spotSourceHost();
+        QVERIFY(!host->hamdvReceiveOnly());
+        QVERIFY(host->setHamdvReceiveOnly(true, nullptr));
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("HamDvReceiveOnly")).toString(),
+                 QStringLiteral("True"));
+        QCOMPARE(classifySettingsKey(QStringLiteral("HamDvReceiveOnly")), SettingsScope::Station);
+        QVERIFY(host->setHamdvMessage(QStringLiteral("QRV"), nullptr));
+        core->sliceById(0)->setFrequency(14236000.0);
+        core->sliceById(0)->setDspMode(DSPMode::PACE);
+        QVERIFY(host->startHamdv(nullptr));
+        QTRY_COMPARE(map.events("message_update").size(), 1);
+        QVERIFY(map.texts.constFirst().contains(QStringLiteral("\"rx_only\":true")));
+        QCOMPARE(lastHz(map), 14236000);
+        QStringList expected{QStringLiteral("PACEV1")};
+        QCOMPARE(modesTold(map), expected);
+        QVERIFY(hears(*core, 0, QStringLiteral("W1AW"), 6.0f));
+        QTRY_VERIFY(map.mentions(QStringLiteral("W1AW")));
+
+        core->moxController()->setMox(true);
+        QTRY_VERIFY(core->isTransmitting());
+        QTest::qWait(300);
+        QCOMPARE(modesTold(map), expected);
+
+        // Changed on the air: the map alone hears of it, by a new sign-on.
+        AppSettings::instance().setValue(QStringLiteral("HamDvReceiveOnly"),
+                                         QStringLiteral("False"));
+        expected << QStringLiteral("PACEV1+");
+        QTRY_COMPARE(modesTold(map), expected);
+        QVERIFY(!host->hamdvReceiveOnly());
+        QCOMPARE(map.connections, 2);
+        QVERIFY(core->isTransmitting());
+        QVERIFY(host->setHamdvReceiveOnly(true, nullptr));
+        expected << QStringLiteral("PACEV1");
+        QTRY_COMPARE(modesTold(map), expected);
+        QCOMPARE(map.connections, 3);
+        QVERIFY(core->isTransmitting());
+        core->moxController()->setMox(false);
+        QTRY_VERIFY(!core->isTransmitting());
+        QTest::qWait(300);
+        QCOMPARE(modesTold(map), expected);
+    }
+
+    void receiveOnlySignsOnAgainWithinTheLimit()
+    {
+        Reports r;
+        r.client.setMessage(QStringLiteral("QRV"));
+        QVERIFY(r.connected());
+        QTRY_COMPARE(r.map.events("message_update").size(), 1);
+        // The same value changes nothing.
+        r.client.setReceiveOnly(false);
+        QCOMPARE(r.map.connections, 1);
+        // The window already holds four: the sign-on waits for room.
+        r.map.texts.clear();
+        r.client.setReceiveOnly(true);
+        QTRY_COMPARE(r.map.connections, 2);
+        QTest::qWait(300);
+        QVERIFY(r.map.texts.isEmpty());
+        // Changed again before it went out, it goes out once, as it is now.
+        r.client.setReceiveOnly(false);
+        r.client.setReceiveOnly(true);
+        QCOMPARE(r.map.connections, 2);
+        r.now += 1200;
+        r.client.flushForTest();
+        QTRY_COMPARE(r.map.events("message_update").size(), 1);
+        QCOMPARE(r.map.texts.size(), 4);
+        QVERIFY(r.map.texts.constFirst().contains(QStringLiteral("\"rx_only\":true")));
+        QCOMPARE(lastHz(r.map), 14236000);
+        QCOMPARE(modesTold(r.map), QStringList{QStringLiteral("NORAV2")});
+        QCOMPARE(r.map.events("message_update").constFirst().value("message").toString(),
+                 QStringLiteral("QRV"));
+        // Stopped, a change connects nothing.
+        r.bridge.stop();
+        QTRY_VERIFY(!r.map.isOpen());
+        r.client.setReceiveOnly(false);
+        QTest::qWait(200);
+        QCOMPARE(r.map.connections, 2);
+    }
+
     void autoStartIsOffUntilChosen()
     {
         StandIn map;
@@ -848,7 +934,7 @@ private slots:
         client.startSession(windowEnd, core.server->token());
         core.server->acceptTransport(stationEnd);
         QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 1, kHarnessWaitMs);
-        QCOMPARE(client.capabilities().stationHamdvVersion, 1);
+        QCOMPARE(client.capabilities().stationHamdvVersion, 2);
         QTRY_COMPARE(host->hamdvText(), QStringLiteral("Stopped"));
 
         host->requestHamdvStart();
@@ -864,8 +950,14 @@ private slots:
         QTRY_COMPARE(host->hamdvState(), QStringLiteral("connected"));
         QTRY_COMPARE(host->hamdvMessage(), QStringLiteral("QRV"));
         QTRY_VERIFY(host->hamdvAutoStart());
+        QVERIFY(!host->hamdvReceiveOnly());
+        host->requestHamdvReceiveOnly(true);
+        QTRY_VERIFY(host->hamdvReceiveOnly());
+        QVERIFY(core.model->spotSourceHost()->hamdvReceiveOnly());
+        QTRY_VERIFY(map.mentions(QStringLiteral("\"rx_only\":true")));
+        QTRY_COMPARE(host->hamdvState(), QStringLiteral("connected"));
         QTRY_VERIFY(logOf(*host).size() >= 3);
-        QCOMPARE(map.connections, 1);  // the Core's
+        QCOMPARE(map.connections, 2);  // the Core's, signed on again
         host->requestHamdvStop();
         QTRY_COMPARE(host->hamdvState(), QStringLiteral("off"));
         QTRY_VERIFY(!map.isOpen());
@@ -915,6 +1007,50 @@ private slots:
         QCOMPARE(core.model->spotSourceHost()->hamdvState(), QStringLiteral("connected"));
         QCOMPARE(core.invoke(app, "hamdv.stop").value(QStringLiteral("accepted")).toBool(), true);
         QCOMPARE(core.model->spotSourceHost()->hamdvState(), QStringLiteral("off"));
+    }
+
+    // An app with hamdv 1 is sent what it was, and no word of receive only.
+    void aVersionOneAppKeepsItsSession()
+    {
+        StandIn map;
+        setIdentity();
+        Core core;
+        core.settings->setValue(QStringLiteral("HamDvAutoStart"), QStringLiteral("True"));
+        core.settings->setValue(QStringLiteral("HamDvReceiveOnly"), QStringLiteral("True"));
+        core.model->hamDvReporter()->setServerUrl(map.url());
+        Device first;
+        Device second(QStringLiteral("iPad"), QStringLiteral("tablet"));
+        core.pair(first);
+        core.pair(second);
+        QHash<QByteArray, int> asks = kHolder;
+        asks.insert(QByteArrayLiteral("hamdv"), 1);
+        LoopbackTransport* const one = core.signIn(first, asks);
+        asks.insert(QByteArrayLiteral("hamdv"), 2);
+        LoopbackTransport* const two = core.signIn(second, asks);
+        QCOMPARE(capability(one->received(), QStringLiteral("stationHamdvVersion")), 1);
+        QCOMPARE(capability(two->received(), QStringLiteral("stationHamdvVersion")), 2);
+
+        const QString kSources = QStringLiteral("spotSources");
+        const QString kReceiveOnly = QStringLiteral("hamdvReceiveOnly");
+        const MirrorUpdate on{0, "on", MirrorWireKind::Bool, true};
+        QCOMPARE(core.invoke(two, "hamdv.setReceiveOnly", {on})
+                     .value(QStringLiteral("accepted")).toBool(), true);
+        QTRY_COMPARE(latest(two->received(), kSources, kReceiveOnly).toBool(), true);
+        const QJsonObject refused = core.invoke(one, "hamdv.setReceiveOnly", {on});
+        QCOMPARE(refused.value(QStringLiteral("accepted")).toBool(), false);
+        QCOMPARE(refused.value(QStringLiteral("reason")).toString(),
+                 QStringLiteral("Update this app to use HamDV."));
+        // Its other HamDV values, settings and verbs still work.
+        QCOMPARE(core.invoke(one, "hamdv.start").value(QStringLiteral("accepted")).toBool(), true);
+        QTRY_COMPARE(latest(one->received(), kSources, QStringLiteral("hamdvState")).toString(),
+                     QStringLiteral("waiting"));
+        bool autoStartSent = false;
+        for (const QByteArray& sent : one->received()) {
+            autoStartSent = autoStartSent || sent.contains("HamDvAutoStart");
+            QVERIFY2(sent.contains("command.result") || !sent.toLower().contains("receiveonly"),
+                     sent.left(400).constData());
+        }
+        QVERIFY(autoStartSent);
     }
 };
 

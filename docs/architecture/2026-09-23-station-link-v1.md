@@ -1227,14 +1227,17 @@ verb, no `Roundtable/` setting (section 8) and no `roundtableState` or
 `roundtableText` on `spotSources`. The station does not declare it; the
 desktop's remote window does.
 
-**`hamdv` 1** (R-DV-14): the client shows the Core's reports to the HamDV
+**`hamdv` 1 and 2** (R-DV-14): the client shows the Core's reports to the HamDV
 map. A peer at agreed minor 11 that declares it is sent
 `stationHamdvVersion` (section 6.3) and `spotSources`' five `hamdv`
 properties (section 7.1), and may send the `hamdv.*` verbs (section 9.1). A
 peer that does not declare it sees exactly the wire it was built for: no
 entry, no property, no `HamDv` setting (section 8), and the verbs are refused
-"Update this app to use HamDV.". The station does not declare it; the
-desktop's remote window and the phone app do.
+"Update this app to use HamDV.". Version 2 (R-DV-20) adds the sixth property
+`hamdvReceiveOnly`, the verb `hamdv.setReceiveOnly` and the setting
+`HamDvReceiveOnly`; a peer that declared 1 is sent neither and has the verb
+refused in the same words. The station does not declare it; the desktop's
+remote window declares 2 and the phone app 1.
 
 **`sessionHolder` 1** (iPhone app plan Task 71; the several-devices
 design, ruling 10.1): the Core admits up to four devices at once (section
@@ -1455,7 +1458,7 @@ table.
 | `outputPinsVersion` | 1 |
 | `rxPluginsVersion` | 1 |
 | `logbookVersion` | 2 |
-| `stationHamdvVersion` | 1 |
+| `stationHamdvVersion` | 2 |
 
 <!-- /surface -->
 
@@ -2478,13 +2481,16 @@ When a feature is off, its version is 0:
   `logbook.exchange.v2` (section 9.1). The session protocol minor did not
   change. With no entry a device shares contacts through
   `logbook.exchange.v1`, which adds contacts and never changes one.
-- `stationHamdvVersion`: optional, sent at 1 only at agreed minor 11 to a
-  peer whose hello declared `hamdv` 1, on a Core that runs its own radio. It
+- `stationHamdvVersion`: optional, sent only at agreed minor 11 to a peer
+  whose hello declared `hamdv`, on a Core that runs its own radio: 2 to one
+  that declared 2 or higher, 1 to one that declared 1. It
   follows `logbookVersion` (or the last entry before it when that is absent)
   and comes immediately before `coreBuildInfo`. At 1 the Core reports to the
   HamDV map: it sends `spotSources`' `hamdv` properties (section 7.1) and
-  takes the `hamdv.*` verbs (section 9.1). Against a Core that sends no entry
-  a window says "Update the Core to use HamDV.".
+  takes the `hamdv.*` verbs (section 9.1). Version 2 adds `hamdvReceiveOnly`
+  and `hamdv.setReceiveOnly`. Against a Core that sends no entry a window says
+  "Update the Core to use HamDV."; against one that sends 1 it says so for
+  **Show me as receive only** alone.
 
 - `mediaTunnelVersion` (Task 29 step 2b): 1 when media is on, after every
   previously emitted minor-11 entry (including conditional transmit
@@ -3776,7 +3782,7 @@ resume below 250 ms remains independent of warning presentation.
 | 178 | `mondrianLite` | `bool` | outbound |  |
 | 179 | `digitalVoiceHeard` | `utf8` | outbound |  |
 
-**SpotSourceHost** (18 properties)
+**SpotSourceHost** (19 properties)
 
 | Ordinal | Property | Wire kind | Direction | Enum values |
 | --- | --- | --- | --- | --- |
@@ -3798,6 +3804,7 @@ resume below 250 ms remains independent of warning presentation.
 | 15 | `hamdvAutoStart` | `bool` | outbound |  |
 | 16 | `hamdvMessage` | `utf8` | outbound |  |
 | 17 | `hamdvSentLog` | `utf8` | outbound |  |
+| 18 | `hamdvReceiveOnly` | `bool` | outbound |  |
 
 **StationCatModel** (7 properties)
 
@@ -4380,7 +4387,10 @@ Notes on the keys:
   are the two settings. `hamdvSentLog` is a JSON array of what was sent,
   newest first and at most 20: `utc` (ISO 8601, ending in Z) and `text`. A
   station heard is one entry for as long as it is heard, though it is
-  reported every second.
+  reported every second. `hamdvReceiveOnly` (bool, version 2, sent only to a
+  peer that declared `hamdv` 2 and declared last) is the setting **Show me as
+  receive only**: the map is told at sign-on that the station only receives,
+  and never that it transmits. It does not stop the radio transmitting.
 - **`ioBoard` `outputs`.** The HL2 I/O board's output pins, one bit per
   output (o0 in bit 0), as the Core last read them back from the board's
   output register (169 at 0x1d on I2C bus 1): after `setIoBoardOutput`,
@@ -6940,10 +6950,12 @@ live. A peer that did not declare `roundtable` 1 is sent no `Roundtable/`
 key, in its settings snapshot or as a change.
 
 The HamDV map's settings are the Core's, by the prefix `HamDv`:
-`HamDvAutoStart` (`"False"` when not set) and `HamDvReporter/Message`. A
-write of either takes effect at once, as do the callsign and grid square,
-which are FreeDV Reporter's: a running connection signs on again. A peer that
-did not declare `hamdv` 1 is sent neither.
+`HamDvAutoStart` (`"False"` when not set), `HamDvReporter/Message` and
+`HamDvReceiveOnly` (`"False"` when not set). A write of any takes effect at
+once, as do the callsign and grid square, which are FreeDV Reporter's. A new
+callsign, grid square or `HamDvReceiveOnly` makes a running connection sign on
+again. A peer that did not declare `hamdv` 1 is sent none of them, and one that
+did not declare `hamdv` 2 is not sent `HamDvReceiveOnly`.
 
 ### 8.1 Snapshot and write-through
 
@@ -7401,6 +7413,7 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
 | `hamdv.stop` | none | `stationHamdvVersion` | 1 | 11 |
 | `hamdv.setAutoStart` | `on` bool | `stationHamdvVersion` | 1 | 11 |
 | `hamdv.setMessage` | `text` utf8 | `stationHamdvVersion` | 1 | 11 |
+| `hamdv.setReceiveOnly` | `on` bool | `stationHamdvVersion` | 2 | 11 |
 | `support.collect` | none | `supportBundleVersion` | 1 | 11 |
 | `support.setLogCategories` | `categories` utf8 | `supportBundleVersion` | 1 | 11 |
 | `nnr.setDiagnostics` | `sliceId` i64, `testMode` i64, `outputMode` i64 | `nnrVersion` | 1 | 5 |
@@ -8644,14 +8657,17 @@ These command groups need a sentence beyond the table:
   shared setting. A session ending ends the turn button it was holding.
   The arguments and reasons are in
   [remote rotor control version 1](2026-10-07-remote-rotor-control-v1.md).
-- **The Core's reports to the HamDV map** (R-DV-14, `stationHamdvVersion` 1),
+- **The Core's reports to the HamDV map** (R-DV-14, `stationHamdvVersion` 1 and 2),
   from a peer at agreed minor 11 that declared `hamdv` 1 (otherwise "Update
   this app to use HamDV."). `hamdv.start` and `hamdv.stop` start and stop
   them; the Core connects only while a radio is connected and a slice is in
   NORA V2, PACE V1 or MONDRIAN, and reports the slice on the air, else the
   one last used from any device.
   `hamdv.setAutoStart` (`on` bool) and `hamdv.setMessage` (`text` utf8, one
-  line, cut at 100 characters; empty clears it) save the setting. Starting
+  line, cut at 100 characters; empty clears it) save the setting, and so does
+  `hamdv.setReceiveOnly` (`on` bool), from a peer that declared `hamdv` 2 (any
+  other is refused in the words above): a running connection signs on again
+  with the new value and tells the map everything again. Starting
   what runs and stopping what does not change nothing. None touches the
   radio, so each is answered on and off the air. Refusals: "Enter your
   callsign and grid square in Spot Hub first." (`hamdv.start`), "The Core

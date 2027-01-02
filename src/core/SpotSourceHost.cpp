@@ -128,6 +128,8 @@
 // */
 //
 // Modification history (NereusSDR):
+//   2027-01-01  J.J. Boyd / KG4VCF  hamdvReceiveOnly (R-DV-20). AI-assisted
+//                                    via Anthropic Claude Code.
 //   2026-12-31  J.J. Boyd / KG4VCF  The HamDV map (R-DV-14). AI-assisted
 //                                    via Anthropic Claude Code.
 //   2026-10-03  J.J. Boyd / KG4VCF  Keep UTC handling compatible with Qt 6.4.
@@ -1029,13 +1031,13 @@ void SpotSourceHost::setHamdv(HamDvReporterClient* client, HamDvReporterBridge* 
     connect(bridge, &HamDvReporterBridge::stateChanged, this, &SpotSourceHost::emitHamdvChanged);
     connect(client, &HamDvReporterClient::sent, this, &SpotSourceHost::addHamdvSent);
     if (m_hamdvObserver == 0) {
-        // Whoever writes them, a window's Setup included: the choice and the
+        // Whoever writes them, a window's Setup included: the choices and the
         // message take effect at once, and a running connection signs on
         // again when the callsign or grid square changes.
         m_hamdvObserver = AppSettings::instance().addWriteObserver([this](const QString& key) {
             static const QStringList kKeys{
                 QStringLiteral("HamDvAutoStart"), QStringLiteral("HamDvReporter/Message"),
-                QStringLiteral("FreeDvReporter/Callsign"),
+                QStringLiteral("HamDvReceiveOnly"), QStringLiteral("FreeDvReporter/Callsign"),
                 QStringLiteral("FreeDvReporter/GridSquare"), QStringLiteral("User/Callsign"),
                 QStringLiteral("User/GridSquare"), QStringLiteral("StationCallsign")};
             if (m_hamdvSettingsPending || !kKeys.contains(key)) {
@@ -1065,10 +1067,14 @@ void SpotSourceHost::readHamdvSettings()
     const bool autoStart = settingIsTrue(QStringLiteral("HamDvAutoStart"));
     const QString message = HamDvReporterClient::cutMessage(
         AppSettings::instance().value(QStringLiteral("HamDvReporter/Message")).toString());
-    if (autoStart != m_localHamdv.autoStart || message != m_localHamdv.message) {
+    const bool receiveOnly = settingIsTrue(QStringLiteral("HamDvReceiveOnly"));
+    if (autoStart != m_localHamdv.autoStart || message != m_localHamdv.message
+        || receiveOnly != m_localHamdv.receiveOnly) {
         m_localHamdv.autoStart = autoStart;
         m_localHamdv.message = message;
+        m_localHamdv.receiveOnly = receiveOnly;
         m_hamdv->setMessage(message);
+        m_hamdv->setReceiveOnly(receiveOnly);
         emitHamdvChanged();
     }
     if (m_hamdvBridge->isStarted()
@@ -1145,6 +1151,22 @@ bool SpotSourceHost::setHamdvMessage(const QString& text, QString* reason)
     }
     auto& s = AppSettings::instance();
     s.setValue(QStringLiteral("HamDvReporter/Message"), HamDvReporterClient::cutMessage(text));
+    s.saveInBackground();
+    readHamdvSettings();
+    return true;
+}
+
+bool SpotSourceHost::setHamdvReceiveOnly(bool on, QString* reason)
+{
+    if (m_hamdv.isNull()) {
+        if (reason != nullptr) {
+            *reason = QStringLiteral("The Core does not run the HamDV map.");
+        }
+        return false;
+    }
+    auto& s = AppSettings::instance();
+    s.setValue(QStringLiteral("HamDvReceiveOnly"),
+               on ? QStringLiteral("True") : QStringLiteral("False"));
     s.saveInBackground();
     readHamdvSettings();
     return true;
@@ -1234,6 +1256,15 @@ void SpotSourceHost::requestHamdvMessage(const QString& text)
     }
 }
 
+void SpotSourceHost::requestHamdvReceiveOnly(bool on)
+{
+    QString reason;
+    if (!forwardHamdv("hamdv.setReceiveOnly", {{QStringLiteral("on"), on}})
+        && !setHamdvReceiveOnly(on, &reason)) {
+        emit sourceRefused(kHamdv, reason);
+    }
+}
+
 bool SpotSourceHost::freedvReporterHidden() const
 {
     return forwardsStationSources() ? m_stationFreedvHidden : m_freedvHidden;
@@ -1293,11 +1324,11 @@ bool SpotSourceHost::applyStationValue(const QByteArray& propertyName, const QVa
     }
     if (propertyName.startsWith("hamdv")) {
         HamdvValues next = m_stationHamdv;
-        if (propertyName == "hamdvAutoStart") {
+        if (propertyName == "hamdvAutoStart" || propertyName == "hamdvReceiveOnly") {
             if (value.typeId() != QMetaType::Bool) {
                 return false;
             }
-            next.autoStart = value.toBool();
+            (propertyName == "hamdvAutoStart" ? next.autoStart : next.receiveOnly) = value.toBool();
         } else {
             QString* const field = propertyName == "hamdvState" ? &next.state
                 : propertyName == "hamdvText"                   ? &next.text

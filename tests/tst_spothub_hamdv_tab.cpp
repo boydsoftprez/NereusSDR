@@ -6,12 +6,15 @@
 // map" opens is caught here, never given to a browser.
 //
 // Modification history (NereusSDR):
+//   2027-01-01: "Show me as receive only" (R-DV-20). J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 //   2026-12-31: Created. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //               Claude Code.
 
 #include "HamDvStandIn.h"
 #include "MultiDeviceHarness.h"
 
+#include <QCheckBox>
 #include <QDesktopServices>
 #include <QGroupBox>
 #include <QLabel>
@@ -37,6 +40,10 @@ const QString kWaitingWords =
 const QString kNoIdentityWords =
     QStringLiteral("Enter your callsign and grid square in Spot Hub first.");
 
+const QString kReceiveOnlyTip =
+    QStringLiteral("The map lists this station as receive only and never shows it transmitting. "
+                   "You can still transmit.");
+
 // The dialog on the HamDV tab, as a window opens it.
 struct Hub {
     SpotTableModel table;
@@ -57,6 +64,8 @@ struct Hub {
     QString status() const { return label("hamdvStatusLabel"); }
     QLineEdit* message() const
     { return dialog.findChild<QLineEdit*>(QStringLiteral("hamdvMessageEdit")); }
+    QCheckBox* receiveOnly() const
+    { return dialog.findChild<QCheckBox*>(QStringLiteral("hamdvReceiveOnlyChk")); }
     QPlainTextEdit* sent() const
     { return dialog.findChild<QPlainTextEdit*>(QStringLiteral("hamdvSentLog")); }
     void type(const QString& text) const
@@ -140,6 +149,9 @@ private slots:
         QCOMPARE(hub.button("hamdvStartBtn")->text(), QStringLiteral("Start"));
         QCOMPARE(hub.message()->maxLength(), 100);
         QCOMPARE(hub.button("hamdvSaveBtn")->text(), QStringLiteral("Save"));
+        QCOMPARE(hub.receiveOnly()->text(), QStringLiteral("Show me as receive only"));
+        QCOMPARE(hub.receiveOnly()->toolTip(), kReceiveOnlyTip);
+        QVERIFY(!hub.receiveOnly()->isChecked());
         QCOMPARE(hub.label("hamdvNotice"),
                  QStringLiteral("The map is public. It shows your callsign, grid, frequency, message "
                                 "and who you hear, while a slice is in NORA V2, PACE V1 or MONDRIAN."));
@@ -211,6 +223,13 @@ private slots:
         QCOMPARE(hub.status(), QStringLiteral("Connected"));
         QTRY_VERIFY(hub.sent()->toPlainText().contains(QStringLiteral(" UTC  Message: QRV")));
 
+        hub.receiveOnly()->click();
+        QVERIFY(hub.receiveOnly()->isChecked());
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("HamDvReceiveOnly")).toString(),
+                 QStringLiteral("True"));
+        QTRY_VERIFY(map.mentions(QStringLiteral("\"rx_only\":true")));
+        QTRY_COMPARE(hub.status(), QStringLiteral("Connected"));
+
         hub.button("hamdvStartBtn")->click();
         QCOMPARE(hub.status(), QStringLiteral("Stopped"));
         QTRY_VERIFY(!map.isOpen());
@@ -250,6 +269,12 @@ private slots:
         QTRY_COMPARE(core.model->spotSourceHost()->hamdvMessage(), QStringLiteral("QRV"));
         QTRY_VERIFY(hub.sent()->toPlainText().contains(QStringLiteral("Message: QRV")));
         QCOMPARE(hub.message()->text(), QStringLiteral("QRV"));
+        QVERIFY(client.stationHamdvReceiveOnlyAvailable());
+        hub.receiveOnly()->click();
+        QTRY_VERIFY(core.model->spotSourceHost()->hamdvReceiveOnly());
+        QTRY_VERIFY(hub.receiveOnly()->isChecked());
+        QVERIFY(core.model->spotSourceHost()->setHamdvReceiveOnly(false, nullptr));
+        QTRY_VERIFY(!hub.receiveOnly()->isChecked());
 
         // Changed at the Core, it shows here.
         QVERIFY(core.model->spotSourceHost()->setHamdvAutoStart(true, nullptr));
@@ -305,6 +330,11 @@ private slots:
         hub.button("hamdvAutoStartBtn")->click();
         QVERIFY(!hub.button("hamdvAutoStartBtn")->isChecked());
         QCOMPARE(hub.button("hamdvAutoStartBtn")->text(), QStringLiteral("Auto-Start: OFF"));
+        // So does receive only.
+        hub.receiveOnly()->click();
+        QCOMPARE(core.asked.last(), QStringLiteral("hamdv.setReceiveOnly "));
+        QVERIFY(!hub.receiveOnly()->isChecked());
+        QCOMPARE(hub.status(), core.refusal);
     }
 
     void whatTheServerSaysIsPlainText()
@@ -338,7 +368,7 @@ private slots:
         hub.dialog.setStationHamdvAvailable(false, IStationLink::stationHamdvUnavailableReason());
         QCOMPARE(hub.status(), why);
         const QList<QWidget*> held{hub.button("hamdvAutoStartBtn"), hub.button("hamdvStartBtn"),
-                                   hub.message(), hub.button("hamdvSaveBtn")};
+                                   hub.message(), hub.button("hamdvSaveBtn"), hub.receiveOnly()};
         for (const QWidget* w : held) {
             QVERIFY(w->isVisible() && !w->isEnabled());
             QCOMPARE(w->toolTip(), why);
@@ -351,6 +381,15 @@ private slots:
             QVERIFY(w->isEnabled());
             QVERIFY(w->toolTip() != why);
         }
+        // A Core that has HamDV but not receive only: that box alone.
+        hub.dialog.setStationHamdvAvailable(true, why, false);
+        QCOMPARE(hub.status(), QStringLiteral("Stopped"));
+        QVERIFY(hub.receiveOnly()->isVisible() && !hub.receiveOnly()->isEnabled());
+        QCOMPARE(hub.receiveOnly()->toolTip(), why);
+        QVERIFY(hub.button("hamdvStartBtn")->isEnabled() && hub.message()->isEnabled());
+        hub.dialog.setStationHamdvAvailable(true, QString());
+        QVERIFY(hub.receiveOnly()->isEnabled());
+        QCOMPARE(hub.receiveOnly()->toolTip(), kReceiveOnlyTip);
         // With no Core at all, that is the reason.
         const QString none = QStringLiteral("No Core session.");
         hub.dialog.setStationSettingsAvailable(false, none);

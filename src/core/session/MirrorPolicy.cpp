@@ -6,6 +6,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01: spotSources hamdvReceiveOnly (stationHamdvVersion 2, R-DV-20).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2027-01-01: slice digitalVoiceHeard and radio showDigitalVoiceHeard, gated
 //               on radeStatus 5 (R-DV-18, R-DV-19).
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -1232,6 +1234,8 @@ const MirrorPolicy::Entry kEntries[] = {
     { "SpotSourceHost", "hamdvAutoStart", MirrorDirection::Outbound },
     { "SpotSourceHost", "hamdvMessage", MirrorDirection::Outbound },
     { "SpotSourceHost", "hamdvSentLog", MirrorDirection::Outbound },
+    // Version 2, only to a peer that declared hamdv 2.
+    { "SpotSourceHost", "hamdvReceiveOnly", MirrorDirection::Outbound },
 
     // iPhone app Task 71 (R-IOS-02, sessionHolderVersion 1): who is on the
     // Core, read-only. It changes only as devices come, go, go away and act.

@@ -74,6 +74,9 @@
 - It is off until you start it, on the **HamDV** tab of the desktop's Spot Hub,
   which also sets your message, lists what was sent and opens the map. On
   iPhone and iPad it is under **Spot Hub > HamDV**, in the app's next build.
+- **Show me as receive only,** on the desktop's HamDV tab, lists your station as
+  receive only and never shows it transmitting. You can still transmit. It is
+  the Core's setting, off until you turn it on.
 
 ### Logbook
 

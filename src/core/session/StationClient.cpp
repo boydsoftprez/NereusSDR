@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01: hamdv 2: the map shows the station as receive only (R-DV-20).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2027-01-01: radeStatus 5: the digital voice mode heard on a slice, and the
 //               Core's choice to listen for them (R-DV-18, R-DV-19).
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -1165,8 +1167,8 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     // stationRoundtableVersion 1).
     m_declaredFeatures.insert(QByteArrayLiteral("roundtable"), 2);
     // R-DV-14: this window shows the Core's reports to the HamDV map
-    // (stationHamdvVersion 1).
-    m_declaredFeatures.insert(QByteArrayLiteral("hamdv"), 1);
+    // (stationHamdvVersion 1). Version 2 carries "Show me as receive only".
+    m_declaredFeatures.insert(QByteArrayLiteral("hamdv"), 2);
     // Band stack plan Task 4: this window shows the Core's band stack (the
     // `bandStack` object and the bandStack.* verbs; bandStackVersion 1).
     m_declaredFeatures.insert(QByteArrayLiteral("bandStack"), 1);
@@ -7553,16 +7555,23 @@ bool StationClient::stationHamdvAvailable() const
     return spotSourcesAvailable() && m_capabilities.stationHamdvVersion >= 1;
 }
 
+bool StationClient::stationHamdvReceiveOnlyAvailable() const
+{
+    return stationHamdvAvailable() && m_capabilities.stationHamdvVersion >= 2;
+}
+
 StationClient::CommandOutcome StationClient::requestHamdv(const QByteArray& verb,
                                                           const QVariantMap& args)
 {
-    if (!stationHamdvAvailable()) {
+    const bool available = verb == "hamdv.setReceiveOnly" ? stationHamdvReceiveOnlyAvailable()
+                                                          : stationHamdvAvailable();
+    if (!available) {
         return {false, stationLinkReady() ? stationHamdvUnavailableReason()
                                           : QStringLiteral("Not connected to the Core, so the "
                                                            "HamDV request was not sent.")};
     }
     QList<MirrorUpdate> arguments;
-    if (verb == "hamdv.setAutoStart") {
+    if (verb == "hamdv.setAutoStart" || verb == "hamdv.setReceiveOnly") {
         arguments.append(boolArgument("on", args.value(QStringLiteral("on")).toBool()));
     } else if (verb == "hamdv.setMessage") {
         arguments.append(stringArgument("text", args.value(QStringLiteral("text")).toString()));

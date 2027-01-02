@@ -100,7 +100,7 @@ The map is public. It shows your callsign, grid, frequency, message and who you 
 Once started, the Core connects while a radio is connected and a slice is in one of the three modes, and disconnects when that ends. With several such slices it reports one: the one you are transmitting on, or else the one you last tuned, changed the mode of or transmitted on, from any device. If that slice closes or leaves these modes, the one used before it takes over. Until you use one after the Core starts, it is the first one made. It sends:
 
 * Your frequency, about seven seconds after you stop tuning, or at once when you transmit or change bands.
-* Your mode, and when you start and stop transmitting.
+* Your mode, and when you start and stop transmitting. With **Show me as receive only** on, the map is never told that you transmit.
 * A station you hear, once a second while its signal lasts, with its callsign when the receiver has read it. Nothing is sent while you transmit or for two seconds after.
 * Your status message, up to 100 characters.
 
@@ -117,7 +117,9 @@ On the desktop, open **Tools > Spot Hub** and select **HamDV**, after **FreeDV**
 
 **Auto-Start** starts HamDV each time the Core starts. It is off to begin with and does not start HamDV now. To set your status message, type it in **Message** and select **Save** or press Return; save an empty box to clear it. **Sent to the map** lists the last 20 things sent, newest first, with their UTC times. **Open the map** opens `https://hamdv.rfcake.com/` in your browser.
 
-If the controls are grayed and the tab says **Update the Core to use HamDV.**, the Core you are connected to is older than this feature.
+**Show me as receive only** lists your station on the map as receive only and never shows it transmitting. It is off to begin with. You can still transmit; only the map is told otherwise. Your frequency, mode, message and the stations you hear are still sent. If you change it while connected, the Core disconnects from the map and connects again with the new choice.
+
+If the controls are grayed and the tab says **Update the Core to use HamDV.**, the Core you are connected to is older than this feature. If only **Show me as receive only** is grayed with that reason in its tooltip, the Core has HamDV but is older than this choice.
 
 On iPhone/iPad, use **Tools > Spot Hub > HamDV**. The page shows and changes the same Core connection; [chapter 7](07-iphone-operate.md#report-to-the-hamdv-map-from-the-phone) describes it.
 

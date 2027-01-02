@@ -23163,7 +23163,8 @@ void MainWindow::refreshSpotHubAvailability()
     // R-DV-14: so are the reports to the HamDV map.
     m_spotHubDialog->setStationHamdvAvailable(
         m_stationClient != nullptr && m_stationClient->stationHamdvAvailable(),
-        IStationLink::stationHamdvUnavailableReason());
+        IStationLink::stationHamdvUnavailableReason(),
+        m_stationClient != nullptr && m_stationClient->stationHamdvReceiveOnlyAvailable());
     // Roundtable plan Task 12: Roundtable is the Core's.
     const bool roundtable = m_stationClient != nullptr && m_stationClient->roundtableAvailable();
     m_spotHubDialog->setStationRoundtableAvailable(

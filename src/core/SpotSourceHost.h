@@ -80,6 +80,8 @@
 //                                    settings, Start and Stop, and the list
 //                                    of what was sent. AI-assisted via
 //                                    Anthropic Claude Code.
+//   2027-01-01  J.J. Boyd / KG4VCF  hamdvReceiveOnly (R-DV-20).
+//                                    AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "core/NereusCoreExport.h"
@@ -146,6 +148,9 @@ class NEREUS_CORE_EXPORT SpotSourceHost : public QObject {
     Q_PROPERTY(bool hamdvAutoStart READ hamdvAutoStart NOTIFY sourcesChanged)
     Q_PROPERTY(QString hamdvMessage READ hamdvMessage NOTIFY sourcesChanged)
     Q_PROPERTY(QString hamdvSentLog READ hamdvSentLog NOTIFY sourcesChanged)
+    // R-DV-20 (stationHamdvVersion 2): the map shows the station as receive
+    // only. After the five, and only to a peer that declared hamdv 2.
+    Q_PROPERTY(bool hamdvReceiveOnly READ hamdvReceiveOnly NOTIFY sourcesChanged)
 
 public:
     enum class Placement {
@@ -298,18 +303,20 @@ public:
     /// after construction; never in a remote window, whose Core has them.
     void setHamdv(HamDvReporterClient* client, HamDvReporterBridge* bridge);
     bool runsHamdv() const { return !m_hamdv.isNull(); }
-    /// The Core's hamdv.start, hamdv.stop, hamdv.setAutoStart and
-    /// hamdv.setMessage. The callsign and grid square are FreeDV
+    /// The Core's hamdv.start, hamdv.stop, hamdv.setAutoStart,
+    /// hamdv.setMessage and hamdv.setReceiveOnly. The callsign and grid square are FreeDV
     /// Reporter's. False with the reason when refused.
     bool startHamdv(QString* reason);
     bool stopHamdv(QString* reason);
     bool setHamdvAutoStart(bool on, QString* reason);
     bool setHamdvMessage(const QString& text, QString* reason);
+    bool setHamdvReceiveOnly(bool on, QString* reason);
     QString hamdvState() const;
     QString hamdvText() const;
     bool hamdvAutoStart() const { return hamdvValues().autoStart; }
     QString hamdvMessage() const { return hamdvValues().message; }
     QString hamdvSentLog() const { return hamdvValues().sentLog; }
+    bool hamdvReceiveOnly() const { return hamdvValues().receiveOnly; }
 
     QString state(const QString& source) const;
     QString text(const QString& source) const;
@@ -350,7 +357,7 @@ public:
     using FreedvForwarder = std::function<bool(const QByteArray& verb, const QVariantMap& args,
                                                QString* reason)>;
     void setFreedvForwarder(FreedvForwarder forwarder);
-    /// The same for the HamDV map's four requests (hamdv.*).
+    /// The same for the HamDV map's five requests (hamdv.*).
     void setHamdvForwarder(FreedvForwarder forwarder);
 
 public slots:
@@ -383,12 +390,14 @@ public slots:
     void sendFreedvMessage(const QString& text);
     void requestFreedvQsy(const QString& callsign, qint64 frequencyHz);
     void hideFreedvStation(bool on);
-    /// The HamDV tab's Start, Stop, Auto-Start and Save. The Core's in a
-    /// remote window; a refusal comes back as sourceRefused(kHamdv, reason).
+    /// The HamDV tab's Start, Stop, Auto-Start, Save and "Show me as receive
+    /// only". The Core's in a remote window; a refusal comes back as
+    /// sourceRefused(kHamdv, reason).
     void requestHamdvStart();
     void requestHamdvStop();
     void requestHamdvAutoStart(bool on);
     void requestHamdvMessage(const QString& text);
+    void requestHamdvReceiveOnly(bool on);
     /// A line typed into a cluster console (sent to the Core in a remote
     /// window). The refusal, if any, comes back as sourceRefused.
     void typeCommand(const QString& source, const QString& text);
@@ -418,6 +427,7 @@ private:
         bool autoStart = false;
         QString message;
         QString sentLog = QStringLiteral("[]");
+        bool receiveOnly = false;
         bool operator==(const HamdvValues&) const = default;
     };
 

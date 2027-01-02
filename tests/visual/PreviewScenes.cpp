@@ -8053,6 +8053,12 @@ void appendRoundtableScenes(QVector<Scene>& scenes)
         show("connected", QStringLiteral("Connected"), "connected");
         host.applyStationValue("hamdvAutoStart", true);
         show("connected", QStringLiteral("Connected"), "auto-start");
+        host.applyStationValue("hamdvReceiveOnly", true);
+        show("connected", QStringLiteral("Connected"), "receive-only");
+        host.applyStationValue("hamdvReceiveOnly", false);
+        hub.setStationHamdvAvailable(true, IStationLink::stationHamdvUnavailableReason(), false);
+        show("connected", QStringLiteral("Connected"), "core-without-receive-only");
+        hub.setStationHamdvAvailable(true, QString());
         const QString kLongReason = QStringLiteral(
             "The HamDV map refused the connection: this server is closed for maintenance until "
             "tomorrow morning, please come back after 12:00 UTC. Trying again in 40 s.");

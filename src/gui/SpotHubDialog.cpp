@@ -211,6 +211,8 @@
 //               from Longpath) frees each once, so a parent that dies
 //               while its menu is open no longer frees it twice. With
 //               AI-assisted transformation via Claude Code.
+//   2027-01-01  J.J. Boyd (KG4VCF): the HamDV tab's "Show me as receive
+//               only" (R-DV-20). AI-assisted via Anthropic Claude Code.
 //   2026-12-31  J.J. Boyd (KG4VCF): the HamDV tab after FreeDV (R-DV-14).
 //               NereusSDR-original. AI-assisted via Anthropic Claude Code.
 
@@ -3414,8 +3416,10 @@ void SpotHubDialog::setStationFreedvAvailable(bool available, const QString& rea
     refreshStationSource(SpotSourceHost::kFreedvReporter);
 }
 
-void SpotHubDialog::setStationHamdvAvailable(bool available, const QString& reason)
+void SpotHubDialog::setStationHamdvAvailable(bool available, const QString& reason,
+                                             bool receiveOnly)
 {
+    m_stationHamdvReceiveOnly = receiveOnly;
     m_stationHamdvAvailable = available;
     m_stationHamdvReason = reason;
     refreshHamdv();
@@ -4797,6 +4801,19 @@ void SpotHubDialog::buildHamdvTab(QTabWidget* tabs)
     connect(m_hamdvSaveBtn, &QPushButton::clicked, this, &SpotHubDialog::saveHamdvMessage);
     messageRow->addWidget(m_hamdvSaveBtn);
     stationLayout->addLayout(messageRow);
+    m_hamdvReceiveOnlyChk = new QCheckBox(QStringLiteral("Show me as receive only"));
+    m_hamdvReceiveOnlyChk->setObjectName(QStringLiteral("hamdvReceiveOnlyChk"));
+    m_hamdvReceiveOnlyChk->setToolTip(QStringLiteral(
+        "The map lists this station as receive only and never shows it transmitting. You can "
+        "still transmit."));
+    connect(m_hamdvReceiveOnlyChk, &QCheckBox::clicked, this, [this](bool on) {
+        m_hamdvRefusal.clear();
+        if (m_sourceHost) {
+            m_sourceHost->requestHamdvReceiveOnly(on);
+        }
+        refreshHamdv();  // what the Core holds, until it says otherwise
+    });
+    stationLayout->addWidget(m_hamdvReceiveOnlyChk);
     auto* notice = new QLabel(QStringLiteral(
         "The map is public. It shows your callsign, grid, frequency, message and who you hear, "
         "while a slice is in NORA V2, PACE V1 or MONDRIAN."));
@@ -4866,13 +4883,16 @@ void SpotHubDialog::refreshHamdv()
         : !m_stationSourcesAvailable                ? m_stationSourcesReason
                                                     : m_stationHamdvReason;
     for (QWidget* w : std::initializer_list<QWidget*>{m_hamdvAutoStartBtn, m_hamdvStartBtn,
-                                                      m_hamdvMessageEdit, m_hamdvSaveBtn}) {
+                                                      m_hamdvMessageEdit, m_hamdvSaveBtn,
+                                                      m_hamdvReceiveOnlyChk}) {
         if (!w->property("nereusBaseToolTip").isValid()) {
             w->setProperty("nereusBaseToolTip", w->toolTip());
         }
-        w->setEnabled(available);
-        w->setToolTip(available ? w->property("nereusBaseToolTip").toString() : why);
+        const bool on = available && (w != m_hamdvReceiveOnlyChk || m_stationHamdvReceiveOnly);
+        w->setEnabled(on);
+        w->setToolTip(on ? w->property("nereusBaseToolTip").toString() : why);
     }
+    m_hamdvReceiveOnlyChk->setChecked(m_sourceHost && m_sourceHost->hamdvReceiveOnly());
 
     const QString state = m_sourceHost ? m_sourceHost->hamdvState() : SpotSourceHost::kOff;
     QString text = m_sourceHost ? m_sourceHost->hamdvText() : QString();

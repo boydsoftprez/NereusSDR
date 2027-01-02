@@ -1,6 +1,9 @@
 // NereusSDR for iOS: the positions of the Core's newest capabilities and radio properties in the link surface
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 // Modification history (NereusSDR):
+// 2027-01-01: Receive only on the HamDV map: stationHamdvVersion 2 and
+//   hamdvReceiveOnly, 18 on the spot sources.
+//   J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2027-01-01: The digital voice mode heard, 179 on the slice, and the Core's
 //   choice to listen for them, 53 on the radio.
 //   J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -188,6 +191,7 @@ import Testing
             #expect((capabilities[index]["value"] as? NSNumber)?.intValue == 1)
         }
         #expect((capabilities[137]["value"] as? NSNumber)?.intValue == 2)
+        #expect((capabilities[138]["value"] as? NSNumber)?.intValue == 2)
         #expect(Set(capabilities.compactMap { $0["name"] as? String }).count == 140)
         for entry in expected {
             try #require(capabilities.count > entry.index)
@@ -224,10 +228,10 @@ import Testing
         #expect((linkState["enumValues"] as? [NSNumber])?.map(\.intValue) == [0, 1, 2, 3, 4, 5])
         let host = try #require(classes["SpotSourceHost"] as? [String: Any])
         let hostProperties = try #require(host["properties"] as? [[String: Any]])
-        #expect(hostProperties.count == 18)
+        #expect(hostProperties.count == 19)
         for (ordinal, name) in [(10, "freedvReporterHidden"), (11, "roundtableState"), (12, "roundtableText"),
                                 (13, "hamdvState"), (14, "hamdvText"), (15, "hamdvAutoStart"), (16, "hamdvMessage"),
-                                (17, "hamdvSentLog")] {
+                                (17, "hamdvSentLog"), (18, "hamdvReceiveOnly")] {
             let property = try #require(hostProperties.first { $0["name"] as? String == name })
             #expect((property["ordinal"] as? NSNumber)?.intValue == ordinal, "\(name)")
             #expect(property["direction"] as? String == "outbound", "\(name)")

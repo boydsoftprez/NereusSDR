@@ -1073,7 +1073,8 @@ struct StationCapabilities {
     /// R-DV-14: 1 means the Core reports to the HamDV map: spotSources' five
     /// hamdv properties and the hamdv.* verbs. Sent after logbookVersion and
     /// before coreBuildInfo, only to a peer at minor 11 whose hello declared
-    /// `hamdv` 1.
+    /// `hamdv` 1. Version 2, for a peer that declared `hamdv` 2, adds
+    /// hamdvReceiveOnly and hamdv.setReceiveOnly (R-DV-20).
     int stationHamdvVersion = 0;
     /// Band stack plan Task 4: 1 means the Core mirrors its band stack document
     /// as the read-only `bandStack` object and takes the bandStack.* verbs. Sent

@@ -145,8 +145,8 @@ import Testing
         // Receive plugins phase 2 adds the five rxPlugins.* verbs.
         // The station log adds logbook.exchange.v2. Its version 1 and the
         // Wavelog settings were always taken and are listed since then.
-        // The HamDV map adds four hamdv.* verbs.
-        #expect(commands.count == 264)
+        // The HamDV map adds four hamdv.* verbs, and its version 2 a fifth.
+        #expect(commands.count == 265)
         #expect(Set(commands.compactMap { $0["verb"] as? String }).count == commands.count)
         let expected: [(verb: String, capability: String, version: Int, names: [String], kinds: [String])] = [
             ("diversity.setAutoNull", "diversityControlVersion", 2,
@@ -186,6 +186,7 @@ import Testing
             ("hamdv.stop", "stationHamdvVersion", 1, [], []),
             ("hamdv.setAutoStart", "stationHamdvVersion", 1, ["on"], ["bool"]),
             ("hamdv.setMessage", "stationHamdvVersion", 1, ["text"], ["utf8"]),
+            ("hamdv.setReceiveOnly", "stationHamdvVersion", 2, ["on"], ["bool"]),
             ("roundtable.deleteArchive", "stationRoundtableVersion", 1, ["confirm"], ["utf8"]),
             ("cw.send", "remoteCwVersion", 1, ["text"], ["utf8"]),
             ("cw.memory", "remoteCwVersion", 1, ["number"], ["i64"]),

@@ -6,6 +6,8 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2027-01-01 - setReceiveOnly (R-DV-20). J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-12-31 - Created. J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
 // =================================================================
@@ -152,6 +154,21 @@ void HamDvReporterClient::setIdentity(const QString& callsign, const QString& gr
     m_grid = grid;
     m_version = version;
     setMessage(message);
+}
+
+// hamdv src/reporting/HamDVReporter.cpp:88 [@18014d1]: only the sign-on
+// carries it, so a change means a new one.
+void HamDvReporterClient::setReceiveOnly(bool on)
+{
+    if (m_receiveOnly == on) {
+        return;
+    }
+    m_receiveOnly = on;
+    // Before the sign-on went out, it will carry the new value anyway.
+    if (m_opened && !m_signOnDue) {
+        closeConnection();
+        openConnection();
+    }
 }
 
 void HamDvReporterClient::setFrequency(quint64 hz)
@@ -411,7 +428,7 @@ void HamDvReporterClient::flush()
             {QStringLiteral("callsign"), m_callsign},
             {QStringLiteral("grid_square"), m_grid},
             {QStringLiteral("version"), m_version},
-            {QStringLiteral("rx_only"), false},
+            {QStringLiteral("rx_only"), m_receiveOnly},
             {QStringLiteral("os"), osName()},
             {QStringLiteral("protocol_version"), kProtocolVersion}};
         sendCounted(QStringLiteral("40")
@@ -426,12 +443,12 @@ void HamDvReporterClient::flush()
             emit sent(QStringLiteral("Frequency %1 MHz, USB")
                           .arg(static_cast<double>(m_told.hz) / 1.0e6, 0, 'f', 6));
         }
+        const bool transmitting = m_wanted.transmitting && !m_receiveOnly;
         if (due(!m_wanted.mode.isEmpty()
-                    && (m_wanted.mode != m_told.mode
-                        || m_wanted.transmitting != m_told.transmitting),
+                    && (m_wanted.mode != m_told.mode || transmitting != m_told.transmitting),
                 kMaxReportsPerWindow)) {
             m_told.mode = m_wanted.mode;
-            m_told.transmitting = m_wanted.transmitting;
+            m_told.transmitting = transmitting;
             sendCounted(eventText(QStringLiteral("tx_report"),
                                   {{QStringLiteral("mode"), m_told.mode},
                                    {QStringLiteral("transmitting"), m_told.transmitting}}));

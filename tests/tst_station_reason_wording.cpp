@@ -2072,9 +2072,10 @@ const QList<ReasonSource>& reasonSources()
           // Roundtable plan Task 12: Roundtable's start (the reason it did
           // not start: no Roundtable, or a callsign it can't use).
           QStringLiteral("startRoundtableWith"),
-          // The HamDV map's start and its two settings (R-DV-14).
+          // The HamDV map's start and its three settings (R-DV-14, R-DV-20).
           QStringLiteral("startHamdv"), QStringLiteral("stopHamdv"),
-          QStringLiteral("setHamdvAutoStart"), QStringLiteral("setHamdvMessage")},
+          QStringLiteral("setHamdvAutoStart"), QStringLiteral("setHamdvMessage"),
+          QStringLiteral("setHamdvReceiveOnly")},
          {}, 16,
          {QStringLiteral("wanted"),
           // The operator's own callsign, as entered.
