@@ -1,4 +1,4 @@
-# Digital Voice Detection and HamDV Receive Only Implementation Plan
+# Digital Voice Detection, HamDV Receive Only and RADE V2 Callsigns Implementation Plan
 
 > **Execution:** run with `crew` (`/crew <this file>`) under `cost-aware-execution`.
 > Requirements and acceptance cases are binding; test order and review effort follow
@@ -198,3 +198,56 @@ HamDV: `src/reporting/HamDVReporter.cpp:88`, `src/util.cpp:227-232`, its option 
 **Execution note (advisory):** opus. After Task 4.
 
 - [ ] **Step 1:** Link and models. **Step 2:** Flag line, Modes switch, HamDV. **Step 3:** Tests, pictures, manual, commit.
+
+---
+
+## Task 6: Callsigns in RADE V2
+
+**Requirements:** R-DV-21 (JJ, 2027-01-01): a RADE V2 station's callsign shows while it talks, and NereusSDR sends the operator's own in RADE V2, as FreeDV does.
+
+Source: freedv-backend `0612054` (clone in `refs/freedv-backend`), `src/pipeline/rade_text.cpp` and `.h` (the repeating codeword, one symbol for each modem frame; `rade_text_rx_symbol` :1033, `rade_text_tx_next_symbol`, the rotation search, `rade_text_rx_reset`), `RADEReceiveStep.cpp:263`, `RADETransmitStep.cpp:241`. Its license and header rules: `docs/attribution/HOW-TO-PORT.md`, `FREEDV-GUI-PROVENANCE.md` :122-123.
+
+**Files:**
+- Modify: `src/core/RadeTextCodec.{h,cpp}`, `RadeText.{h,cpp}`, `RadeChannel.{h,cpp}` (V2 receive about :906-930, transmit, end of over), `RadeAutoReceiver.h` (Auto), `src/models/RadioModel.cpp` (`onRadeTextDecoded` :21551 drops V2), the manual (`15-rade-freedv.md:236` says V2 has no callsign), `CHANGELOG.md`, provenance
+- Test: `tst_rade_text_codec` and the RADE channel, Auto, reporter and logbook tests it touches
+
+**Interfaces:** Consumes the callsign RADE V1's end of over already uses. Produces nothing later tasks need.
+
+**Acceptance:**
+- FreeDV's own codewords (made with the upstream code, kept as test data) decode here, from any starting point in the repeat and with the noise levels upstream's unit tests use; ours decode with the upstream decoder. Port upstream's false-callsign rules with the search, and show that several minutes of noise-only symbols give no callsign.
+- Receive: in RADE V2 and in RADE Auto on a V2 signal the callsign appears during the over, everywhere a RADE V1 callsign appears now: flag, panel, phone, Roundtable, logbook, decode list. It is the slice's own, and RADE V1 is unchanged.
+- FreeDV Reporter and PSK Reporter get V2 receptions only as FreeDV itself reports them; read `refs/freedv-backend` and freedv-gui v3.0.0 and follow that. Tests use stand-ins only.
+- The place in the text is dropped when sync is lost, on retune, mode or version change, and a new station never appears under the last one's name beyond the rule RADE V1 already has.
+- Transmit: in RADE V2 one symbol for each modem frame, starting at the codeword's first symbol on each over, with the callsign RADE V1 sends. No callsign set: what FreeDV sends then. RADE V1's transmitted audio is bit for bit as before. In V2 only the data symbols differ: the speech features, level and length are as before.
+- The callsign decodes here from our own V2 transmit audio, end to end, with no radio keyed.
+- No allocation or lock is added on the audio thread, and a callsign change during an over is safe.
+
+**Verification:** touches the transmitted signal: the bit-for-bit V1 case and the end-to-end V2 case are required. On the air: pending, for JJ's bench list.
+
+**Execution note (advisory):** opus. After Task 5.
+
+- [ ] **Step 1:** Codec. **Step 2:** Receive and Auto. **Step 3:** Transmit. **Step 4:** Docs, bench list lines, commit.
+
+---
+
+## Task 7: N4IP's RADE V2 receiver against ours
+
+**Requirements:** a measurement for JJ to decide from. No product code changes.
+
+**Files:**
+- Create: nothing in the repository. Work in a scratch folder on the Mac; report in the crew workspace.
+
+Source: `refs/hamdv` `18014d1`, `src/vocoders/rade_v2_n4ip/` (`c/`, `rx/`, `weights/rade2_n4ip.bin`, `test/received.wav`), `wav/all_radev2.wav`. Ours: `third_party/rade` through `RadeChannel`'s V2 path.
+
+**Acceptance:**
+- Both receivers get the same inputs: clean, white noise at several signal levels down to where ours fails, two-path echoes (1, 2 and 4 ms) with slow and fast fading, a steady carrier on the signal, static crashes, mistuning, and two minutes each of noise only, SSB speech and FT8-like tones. Seeds fixed and the same for both. Every recorded off-air RADE V2 file on hand is used too, and the report says plainly when there is none.
+- For each: time in sync, time to first speech, callsign read, false speech on non-signals, delay, processor time for each second of audio, and speech quality by a measure that compares with the clean decode. Word errors too if a speech recognizer is already on the Mac; install nothing.
+- The Pi 5's processor time, run at the lowest priority for under a minute, touching no service.
+- WAV pairs of the cases that differ most, named so JJ can listen blind, with the key in a separate file.
+- Licenses of every file it would bring, and what it would change on screen and in size.
+
+**Verification:** the numbers, with the commands that made them. Say what they cannot show.
+
+**Execution note (advisory):** opus. After Task 6.
+
+- [ ] **Step 1:** Harness. **Step 2:** Runs, side by side, a minute or two each. **Step 3:** Report.
