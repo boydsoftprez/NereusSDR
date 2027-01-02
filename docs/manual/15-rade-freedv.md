@@ -44,10 +44,13 @@ sideband and skips FreeDV reception reports for the opposite sideband.
 
 ### Matching the dial and sideband
 
-For a RADE2 contact announced on **7.177 MHz**, start on **7.177 MHz USB**.
-The signal center is about 7.1785 MHz. A station on 7.177 MHz LSB occupies
-a different part of the band, centered near 7.1755 MHz. Match both the
-station's dial and its sideband. A sync indication alone can be misleading.
+The FreeDV calling frequency on 40 meters is **7.174 MHz USB**. The signal
+center is about 7.1755 MHz. Older lists, and FreeDV versions before 3.0.0,
+give it as 7.177 MHz, which was an LSB dial reading. FreeDV 3.0.0 moved its
+preset frequencies below 10 MHz down by 3 kHz, except on 60 meters, so that
+USB covers the same part of the band. A station on 7.177 MHz USB is somewhere
+else, centered near 7.1785 MHz. Match both the station's dial and its
+sideband. A sync indication alone can be misleading.
 
 ### Listen in analog and return
 
@@ -55,7 +58,7 @@ While receiving, choose **Analog** on the **Digital Voice** panel or **Mode > Mo
 
 | Starting dial and mode | Analog check | Return |
 | --- | --- | --- |
-| 7.177 MHz RADE2-U | 7.180 MHz LSB | 7.177 MHz RADE2-U |
+| 7.174 MHz RADE2-U | 7.177 MHz LSB | 7.174 MHz RADE2-U |
 | 7.177 MHz RADE-L | 7.177 MHz LSB | 7.177 MHz RADE-L |
 | 14.236 MHz RADE-U | 14.236 MHz USB | 14.236 MHz RADE-U |
 
