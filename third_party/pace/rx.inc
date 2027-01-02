@@ -35,6 +35,7 @@ typedef struct {
     int nsh; double SH[50][5]; int nsl; double SL[100];
     int nr; double Ra[8][56], Rq[8][56];
     int nel; long elk[16]; double ela[16];
+    int nstep; double step;                                                    /* a small step of the timing at the last looks, and at how many in a row */
     long moved_k; double moved_f;                                              /* a place where the signal may have gone: when seen, its tuning */
     int nq, quiet; cd qb[SEEN][6]; double qe[SEEN][6], qs[SEEN][4];                /* is it still there? the last SEEN frames */
     int turning, other; double turn, others;                                   /* the wrong turn (tuning) seen at the last look, if any */
@@ -193,6 +194,26 @@ static void settle(over *o, long k) {
     o->nel = 0; o->off += (j - 8) / 2.; o->arrived = 0; o->since = k + 1; o->nb = 0; for (long q = k - 1; q < k + 2; q++) block(o, q);
 }
 
+/* Some audio lost or added (a sound card, a slow computer) moves everything by a few ms at once: too little to be found as a new place, too much for the slow timing loop, and the equalizer does badly from then on.
+   So every second frame: do the known symbols of the last 8 frames stand clearly higher up to REACH symbols away than where the equalizer expects them? The same step at LOOKS looks in a row, and the timing goes there. Larger ones are found as a new place by the search. */
+enum { REACH = 5, LOOKS = 3 };
+static void stepped(over *o, long k) {
+    if (k < 12 || k % 2) return;
+    enum { M = 4 * REACH + 1, N = 8, C = 2 * REACH }; int len = o->cl >= 2 ? 2 : 4, j = 0; cd s[4][M], x[2 * REACH + 1], b[N][M]; double v[M] = {0}, here = 0, e[N] = {0}, t[N]; memset(s, 0, sizeof s);      /* in fast fading only 2 frames at a time belong together */
+    for (int q = 0; q < N; q++) for (int h = 0; h < 2; h++) { known(o, k - N + 1 + q, -REACH + .5 * h, 2 * REACH + 1 - h, o->f, x); for (int l = 0; l < 2 * REACH + 1 - h; l++) { b[q][2 * l + h] = x[l]; e[q] += pw(x[l]); } }
+    memcpy(t, e, sizeof t); double med = median(t, N) + 1e-20;                 /* a crash of static must not speak for all: no frame counts for more than twice the middle one */
+    for (int q = 0; q < N; q++) { double g = sqrt(1 / dmax(1, e[q] / (2 * med))); for (int l = 0; l < M; l++) s[q / len][l] = add(s[q / len][l], times(b[q][l], g)); }
+    for (int l = 0; l < M; l++) { for (int g = 0; g < N / len; g++) v[l] += pw(s[g][l]) / (K4 * len) / o->pt; if (v[l] > v[j]) j = l; }
+    for (int l = C; l <= C + 6; l++) here = dmax(here, v[l]);                  /* 0 to 3 symbols: what the equalizer can use */
+    double d = (j - C) / 2.; int on = (j < C - 1 || j > C + 6) && v[j] > (len == 2 ? 11 : 8) && v[j] > 2 * here;
+    o->nstep = !on ? 0 : o->nstep && fabs(o->step - d) < 1.1 ? o->nstep + 1 : 1;
+    if (o->nstep >= LOOKS) {
+        o->nstep = 0; o->nel = 0; o->off += d; o->arrived = 0; o->since = k + 1; o->until = k + WATCH; o->nb = 0; for (long q = k - 1; q < k + 2; q++) block(o, q);
+        for (long q = k - N; q < k; q++) { o->TM[(q + C0) % RING] += d; o->mk[(q + C0) % RING] = -99; }      /* what was decided at the wrong place is forgotten */
+    }
+    o->step = d;
+}
+
 static void tuning(over *o, work *w, long k, double sig) {
     double now = (double)((k + C0) * FR) * TS_, n0 = o->n0 / sig, wide = o->cl ? dmax(SPREAD[o->cl], .1) : .05, tm = -1e18, per = dmin(.45 / wide, 9), g0 = k < FIRST ? -6 : -1; int ng = k < FIRST ? 601 : 101, seg[MAXB], top = 0;
     for (int i = 0; i < o->nb; i++) if (o->Tb[i] > now - 10 * FT) tm = dmax(tm, o->Tb[i]);
@@ -331,7 +352,7 @@ static void over_frame(over *o, work *w, cd *z, double *c) {
         if (o->gone >= 4 && back(o, k)) { o->npb = 0; o->gone = 0; held = 0; o->since = k; o->until = k + WATCH; }
     } else {
         if (o->gone) { o->since = o->since > k ? o->since : k; o->until = k + WATCH; }
-        o->gone = 0; if (k <= o->until) settle(o, k);
+        o->gone = 0; if (k <= o->until) settle(o, k); else stepped(o, k);
         if (turned(o, k)) mistuned(o, k);
     }
     if (!held) { tuning(o, w, k, sig); timing(o, k); }

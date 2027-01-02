@@ -8,15 +8,20 @@
 //
 //   NORA V2, MONDRIAN: the author's own test programs, unchanged
 //     (data/voice/*/test_*.c), built with `main` under another name.
-//   PACE V1: the `check` step of its c/Makefile [@d779651]. It writes
+//   PACE V1: the `check` step of its c/Makefile [@1564ab7]. It writes
 //     speech.wav as an over with the callsign W1AW through 16-bit audio,
 //     receives it, and looks for "heard W1AW". Done here through the same
 //     library calls as its command line program.
+//
+// And what the receivers are to ride out, on a signal the library makes:
+//   PACE V1 (1.0.4): a few ms of the radio's audio lost in the middle of an over.
 //
 // =================================================================
 // Modification history (NereusSDR):
 //   2026-12-31 - Written by J.J. Boyd (KG4VCF), with AI-assisted
 //                 implementation via Anthropic Claude Code.
+//   2027-01-01 - PACE V1 with lost audio. J.J. Boyd (KG4VCF), with
+//                 AI-assisted implementation via Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest>
@@ -48,6 +53,24 @@ int run(SelfTest test, const QString& model, const char* data)
     const int result = test(3, argv);
     std::fflush(stdout);
     return result;
+}
+
+constexpr int kSpeechRate = 16000;
+constexpr int kAirRate = 8000;
+constexpr int kSpeechStep = 1920;  // 120 ms
+constexpr int kAirStep = 960;      // 120 ms
+
+// The first `seconds` of the test speech, in whole steps of 120 ms.
+std::vector<float> someSpeech(double seconds)
+{
+    std::vector<float> speech =
+        voicetest::readWav(NEREUS_VOICE_TEST_DATA "/pace/speech.wav", kSpeechRate);
+    const size_t wanted = size_t(seconds * kSpeechRate) / kSpeechStep * kSpeechStep;
+    if (speech.size() < wanted) {
+        return {};
+    }
+    speech.resize(wanted);
+    return speech;
 }
 
 } // namespace
@@ -124,6 +147,61 @@ private slots:
         QCOMPARE(heard, QStringList{QStringLiteral("W1AW")});
         QVERIFY2(samples > spoken * 9 / 10, qPrintable(QString::number(samples)));
         QVERIFY2(std::sqrt(energy / double(samples)) > 0.01, "the decoded voice is silent");
+    }
+
+    // 8 ms of audio lost: 1.0.3 lets go of this over about 3 s later.
+    void paceWithLostAudio()
+    {
+        const std::vector<float> speech = someSpeech(12.0);
+        QVERIFY(!speech.empty());
+        const QByteArray model = ModelPaths::fopenPath(ModelPaths::paceBin());
+        using Modem = std::unique_ptr<pace_t, void (*)(pace_t*)>;
+        const Modem sender(pace_open(model.constData()), &pace_close);
+        QVERIFY(sender != nullptr);
+        QCOMPARE(pace_tx_set_id(sender.get(), "W1AW", ""), 0);
+        pace_tx_reset(sender.get());
+
+        std::vector<float> air(kAirRate / 2, 0.0f);
+        std::vector<float> piece(PACE_TX_MAX_OUT(kSpeechStep));
+        for (size_t i = 0; i < speech.size(); i += kSpeechStep) {
+            const int got = pace_tx(sender.get(), speech.data() + i, kSpeechStep, piece.data());
+            air.insert(air.end(), piece.begin(), piece.begin() + got);
+        }
+        piece.resize(PACE_TX_END_MAX_OUT);
+        const int last = pace_tx_end(sender.get(), piece.data());
+        air.insert(air.end(), piece.begin(), piece.begin() + last);
+        constexpr int kLost = 8 * kAirRate / 1000;
+        const size_t lostAt = air.size() / 2;
+        air.erase(air.begin() + qsizetype(lostAt), air.begin() + qsizetype(lostAt) + kLost);
+
+        const Modem receiver(pace_open(model.constData()), &pace_close);
+        QVERIFY(receiver != nullptr);
+        pace_rx_reset(receiver.get());
+        std::vector<float> out(PACE_RX_MAX_OUT(kAirStep));
+        // The receiver may know of the end half a second before the last sample.
+        const size_t end = air.size() - size_t(kAirRate / 2);
+        bool locked = false;
+        size_t silentSteps = 0;
+        pace_status_t status{};
+        for (size_t i = 0; i + kAirStep <= end; i += kAirStep) {
+            const int got = pace_rx(receiver.get(), air.data() + i, kAirStep, out.data());
+            pace_rx_status(receiver.get(), &status);
+            locked = locked || status.sync;
+            if (locked) {
+                QVERIFY2(status.sync, qPrintable(QStringLiteral("lock lost at %1 s, audio lost at %2 s")
+                    .arg(double(i) / kAirRate).arg(double(lostAt) / kAirRate)));
+            }
+            if (i > lostAt) {
+                double energy = 0.0;
+                for (int k = 0; k < got; ++k) {
+                    energy += double(out[size_t(k)]) * double(out[size_t(k)]);
+                }
+                silentSteps = got > 0 && energy > 0.0 ? 0 : silentSteps + 1;
+                QVERIFY2(silentSteps < 3, "the voice stops after the lost audio");
+            }
+        }
+        QVERIFY(locked);
+        QCOMPARE(QString::fromLatin1(status.callsign), QStringLiteral("W1AW"));
     }
 };
 

@@ -10,7 +10,7 @@ into a radio signal and back with a neural network. It is vendored in
 - **Project:** PACE V1
 - **Repository:** https://github.com/ibelinp/pace-vocoder
 - **Author:** Pieter Ibelings (N4IP)
-- **Pinned commit:** `d779651c6ab64527b409964a8a3d934a81c70aac` (1.0.3, 2026-12-31)
+- **Pinned commit:** `1564ab75ab60cd45240ddf4b029721491f4a265a` (1.0.4, 2027-01-01)
 - **Vendored:** 2026-12-31
 
 ## License
@@ -34,3 +34,4 @@ The model file (`pace.bin`) ships in every package, in `models/pace/`.
 | --- | --- | --- |
 | 2026-12-31 | J.J. Boyd (KG4VCF), with AI-assisted implementation via Anthropic Claude Code | First copy |
 | 2026-12-31 | J.J. Boyd (KG4VCF), with AI-assisted implementation via Anthropic Claude Code | 1.0.2 to 1.0.3 (`d779651c`): `rx.inc` and `pace.h`, one line each |
+| 2027-01-01 | J.J. Boyd (KG4VCF), with AI-assisted implementation via Anthropic Claude Code | 1.0.3 to 1.0.4 (`1564ab75`): `rx.inc`, and the version in `pace.h` |

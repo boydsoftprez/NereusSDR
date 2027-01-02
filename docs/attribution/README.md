@@ -31,7 +31,7 @@ is compatible with Thetis's GPLv2-or-later terms.
 - [ASIO-SDK-PROVENANCE.md](ASIO-SDK-PROVENANCE.md): Steinberg ASIO SDK 2.3.4, vendored unchanged at `third_party/asiosdk/` (Windows only)
 - [LONGPATH-PROVENANCE.md](LONGPATH-PROVENANCE.md): NereusSDR files derived from Longpath (oe5sos/Longpath at bb9f675c), the workspace preview palette
 - [NORA-PROVENANCE.md](NORA-PROVENANCE.md): NORA by Pieter Ibelings (N4IP), nora-vocoder at 7b4b3d1b, vendored at `third_party/nora/`
-- [PACE-PROVENANCE.md](PACE-PROVENANCE.md): PACE by Pieter Ibelings (N4IP), pace-vocoder at d779651c, vendored at `third_party/pace/`
+- [PACE-PROVENANCE.md](PACE-PROVENANCE.md): PACE by Pieter Ibelings (N4IP), pace-vocoder at 1564ab75, vendored at `third_party/pace/`
 - [MONDRIAN-PROVENANCE.md](MONDRIAN-PROVENANCE.md): MONDRIAN by Pieter Ibelings (N4IP), mondrian-vocoder at e99a1733, vendored at `third_party/mondrian/`
 - [LIBSODIUM-PROVENANCE.md](LIBSODIUM-PROVENANCE.md): libsodium 1.0.22, fetched by `cmake/NereusPairing.cmake` for the pairing code
 - [SPAKE2EE-PROVENANCE.md](SPAKE2EE-PROVENANCE.md): SPAKE2+EE (spake2-ee fd3ea61f), fetched by `cmake/NereusPairing.cmake` for the pairing code

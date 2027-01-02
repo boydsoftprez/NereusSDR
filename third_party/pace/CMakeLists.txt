@@ -1,5 +1,5 @@
 # PACE V1 by Pieter Ibelings (N4IP), https://github.com/ibelinp/pace-vocoder
-# at d779651c6ab64527b409964a8a3d934a81c70aac. License: MIT (see LICENSE).
+# at 1564ab75ab60cd45240ddf4b029721491f4a265a. License: MIT (see LICENSE).
 # What was copied, and any change of ours: PROVENANCE.md.
 #
 # Only the files listed here are compiled: pace.c includes tables.h and the six .inc files.

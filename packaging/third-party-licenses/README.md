@@ -16,7 +16,7 @@ directory alongside NereusSDR's own `LICENSE`.
 | WDSP | DSP engine | GPL-2.0-or-later | `wdsp.txt`, `wdsp-notices.txt` | `GPLv2.txt` |
 | RADE (rade_c aae32b90) | RADE digital voice modem, built as the rade shared library | BSD-2-Clause | `rade.txt`, `rade-notices.txt` | `rade.txt` |
 | NORA V2 7b4b3d1b | digital voice library by Pieter Ibelings (N4IP) and its bundled model | MIT | `nora.txt` | `nora.txt` |
-| PACE V1 d779651c | digital voice library by Pieter Ibelings (N4IP) and its bundled model | MIT | `pace.txt` | `pace.txt` |
+| PACE V1 1564ab75 | digital voice library by Pieter Ibelings (N4IP) and its bundled model | MIT | `pace.txt` | `pace.txt` |
 | MONDRIAN e99a1733 | digital voice library by Pieter Ibelings (N4IP) and its bundled models; one change, listed in `third_party/mondrian/PROVENANCE.md` | MIT | `mondrian.txt` | `mondrian.txt` |
 | r8brain-free-src 5c44bebe | sample rate conversion for RADE transmit audio | MIT | `r8brain.txt`, `r8brain-notices.txt` | `r8brain.txt` |
 | libspecbleach 0.2.0 (41d3f583) | NR4 noise reduction | LGPL-2.1-or-later | `libspecbleach.txt` | `LGPLv2.1.txt` |
@@ -89,7 +89,7 @@ directory, or when a text file here is named by no row.
 | RADE (rade_c) | `third_party/rade` | aae32b90a8f24188bd64f94b04a4e13e54cc7383 | desktop packages and the Core | `rade.txt`, `rade-notices.txt` |
 | Opus | ExternalProject `build_opus`, `build_opus_x86` and `build_opus_arm` in `third_party/rade/cmake/BuildOpus.cmake`, built into the rade library with its LPCNet and FARGAN parts | 940d4e5af64351ca8ba8390df3f555484c567fbb | desktop packages and the Core | `opus.txt`, `opus-notices.txt` |
 | NORA V2 | `third_party/nora` (hashes in `third_party/nora/PROVENANCE.md`) | 7b4b3d1b586c09af5b8a7cbb3471dc47038e32d9 | desktop packages and the Core (model too) | `nora.txt` |
-| PACE V1 | `third_party/pace` (hashes in `third_party/pace/PROVENANCE.md`) | d779651c6ab64527b409964a8a3d934a81c70aac | desktop packages and the Core (model too) | `pace.txt` |
+| PACE V1 | `third_party/pace` (hashes in `third_party/pace/PROVENANCE.md`) | 1564ab75ab60cd45240ddf4b029721491f4a265a | desktop packages and the Core (model too) | `pace.txt` |
 | MONDRIAN | `third_party/mondrian` (hashes in `third_party/mondrian/PROVENANCE.md`) | e99a1733c37514b0490075fb9c2635296c80bce5 | desktop packages and the Core (models too) | `mondrian.txt` |
 | r8brain-free-src | `third_party/r8brain` | 5c44bebe9c477d47b1dc7037fcaae2794ff2b4e1 | desktop packages and the Core | `r8brain.txt`, `r8brain-notices.txt` |
 | libspecbleach | `third_party/libspecbleach`, FetchContent `libspecbleach_upstream` | 41d3f58310391e05ecfb8b7c9efb62ea2ba8ef05 (v0.2.0) | desktop packages and the Core | `libspecbleach.txt` |
