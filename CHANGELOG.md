@@ -39,6 +39,10 @@
   a **Heard** row with a **Switch** button in every mode, in place of the "Try
   RADE V2" suggestion. A mode that cannot be chosen is gray and says why. The
   setting is at the end of the **Mode** menu.
+- **On iPhone and iPad, a line under the flag names the mode heard,** with a
+  **Switch** button that puts the slice in it on the same dial. A mode that
+  cannot be chosen is gray and says why. The setting is on the **Modes** page.
+  This needs the app's next build.
 - **On the desktop,** choose them from the **Mode** menu, the flag's mode list
   and the RX panel's list, right after RADE V2. New-slice defaults and the next
   and previous mode keys offer them too. The flag shows the station's callsign,
@@ -81,7 +85,8 @@
   iPhone and iPad it is under **Spot Hub > HamDV**, in the app's next build.
 - **Show me as receive only,** on the desktop's HamDV tab, lists your station as
   receive only and never shows it transmitting. You can still transmit. It is
-  the Core's setting, off until you turn it on.
+  the Core's setting, off until you turn it on. On iPhone and iPad it is on the
+  HamDV page, in the app's next build.
 
 ### Logbook
 

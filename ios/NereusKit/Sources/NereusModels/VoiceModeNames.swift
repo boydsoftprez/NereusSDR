@@ -37,6 +37,25 @@ public enum VoiceModeNames {
         ("NORAV2", 16), ("PACEV1", 17), ("MONDRIAN1", 18), ("RADEV2", 14), ("RADEV1", 12),
     ]
 
+    /// The one mode the Core can name that NereusSDR does not have.
+    public static let noraV1 = "NORA V1"
+
+    /// Whether `name` is one the Core gives a mode it hears on a slice.
+    public static func isHeardName(_ name: String) -> Bool {
+        name == noraV1 || modeId(displayName: name, lowerSideband: false) != nil
+    }
+
+    /// The `dspMode` of a mode by the name ``display(modeId:)`` gives it, on
+    /// one sideband; nil for a name this app does not know there. Only RADE
+    /// has a lower sideband form.
+    public static func modeId(displayName: String, lowerSideband: Bool) -> Int? {
+        guard let id = wire.first(where: { display(modeId: $0.modeId) == displayName })?.modeId else {
+            return nil
+        }
+        guard lowerSideband else { return id }
+        return id < 16 ? id + 1 : nil
+    }
+
     /// What a station in digital voice reads as when its exact mode is not known.
     public static let unknownVoice = "FreeDV"
 

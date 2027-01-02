@@ -1816,9 +1816,10 @@ struct ModesTabBindingTests {
     func noStringPromisesYet() throws {
         let ios = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent()
-        // None kept: the Core dropped the word from every reason it sends
-        // (trunk 40b089c9a), and the phone's own words follow it.
-        let kept: [String] = []
+        // The Core dropped the word from every reason it sends (trunk
+        // 40b089c9a), and the phone's own words follow it, but for the one
+        // reason approved with it (R-DV-18, the desktop's words too).
+        let kept = ["NereusSDR does not have NORA V1 yet."]
         let literal = try Regex(#""[^"\n]*\byet\b[^"\n]*""#).ignoresCase()
         var found: [String] = []
         for folder in ["NereusApp", "NereusKit/Sources", "NereusActivity", "Shared"] {

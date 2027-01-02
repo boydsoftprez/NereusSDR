@@ -6,7 +6,7 @@
 import Foundation
 
 /// The Core's reports to the HamDV map (link document sections 6.3, 7.1 and
-/// 9.1, `stationHamdvVersion` 1). The Core owns the connection, the settings
+/// 9.1, `stationHamdvVersion` 1 and 2). The Core owns the connection, the settings
 /// and the list of what it sent; the phone shows them and asks for changes.
 ///
 /// Part of these words comes from the map's server, so every text is read as
@@ -38,6 +38,8 @@ public struct HamDVStation: Sendable, Equatable {
     /// The Core's words for its state.
     public var text: String
     public var autoStart: Bool
+    /// The map lists this station as receive only; nil from a Core at version 1, which has no such choice.
+    public var receiveOnly: Bool?
     /// The status message the Core has saved.
     public var message: String
     /// Newest first.
@@ -49,6 +51,7 @@ public struct HamDVStation: Sendable, Equatable {
     public static let stopVerb = "hamdv.stop"
     public static let setAutoStartVerb = "hamdv.setAutoStart"
     public static let setMessageVerb = "hamdv.setMessage"
+    public static let setReceiveOnlyVerb = "hamdv.setReceiveOnly"
     /// The Core's limits: its message in UTF-16 units, and its list.
     public static let messageLimit = 100
     public static let sentLimit = 20
@@ -58,12 +61,13 @@ public struct HamDVStation: Sendable, Equatable {
     static let sentLogLimit = 64 * 1024
 
     public init(state: State = .off, text: String = "", autoStart: Bool = false, message: String = "",
-                sent: [Sent] = []) {
+                sent: [Sent] = [], receiveOnly: Bool? = nil) {
         self.state = state
         self.text = text
         self.autoStart = autoStart
         self.message = message
         self.sent = sent
+        self.receiveOnly = receiveOnly
     }
 
     /// Reads the `hamdv` properties of `spotSources`; nil when the Core sent none.
@@ -79,7 +83,8 @@ public struct HamDVStation: Sendable, Equatable {
         }
         self.init(state: State(rawValue: state) ?? .off, text: Self.plainLine(text("hamdvText"), limit: Self.textLimit),
                   autoStart: values["hamdvAutoStart"] == .bool(true), message: Self.cutMessage(text("hamdvMessage")),
-                  sent: Self.sentLog(text("hamdvSentLog")))
+                  sent: Self.sentLog(text("hamdvSentLog")),
+                  receiveOnly: values["hamdvReceiveOnly"].map { $0 == .bool(true) })
     }
 
     /// `text` as the Core saves a message: one plain line, at most ``messageLimit`` long.

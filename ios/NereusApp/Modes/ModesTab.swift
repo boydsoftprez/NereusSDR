@@ -106,8 +106,12 @@ private struct ModesPageBody: View {
                 ModesOwnerBlock(slices: slices, entry: listened, nudged: nudged)
                     .padding(.top, 8)
             }
+            let greyed = ModesGrey(grey: grey, words: listened?.ownerLine) { nudge() }
+            ModePicker(model: model)
+                .modifier(greyed)
+            // The Core's setting, not the slice's: live on a slice this phone listens to.
+            VoiceHeardSwitch(model: model)
             Group {
-                ModePicker(model: model)
                 FilterSection(model: model, rx: model.rx)
                 FrontEndSection(model: model)
                 AgcSection(model: model, rx: model.rx)
@@ -116,7 +120,7 @@ private struct ModesPageBody: View {
                 RitXitSection(model: model)
                 DigitalSection(model: model)
             }
-            .modifier(ModesGrey(grey: grey, words: listened?.ownerLine) { nudge() })
+            .modifier(greyed)
             TransmitSection(model: model, transmit: model.transmit, micLevel: micLevel)
                 .id("modesTransmitSection")
         }

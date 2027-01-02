@@ -104,6 +104,9 @@ setting, so it counts for every window on that Core. While it is off, **Heard**
 reads `Off`. On a Core without this, the menu entry and the row are grayed and
 say to update it.
 
+On iPhone and iPad, the name is on a line under the flag:
+[Switch to the digital voice mode you hear](07-iphone-operate.md#switch-to-the-digital-voice-mode-you-hear).
+
 ### Check for the other RADE version on an older Core
 
 A Core that names the mode it hears shows the other RADE version in **Heard**

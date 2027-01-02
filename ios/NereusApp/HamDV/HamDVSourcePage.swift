@@ -43,6 +43,8 @@ struct HamDVSourcePage: View {
             SpotHubPage.Card {
                 message
                 SpotHubPage.Line()
+                receiveOnly
+                SpotHubPage.Line()
                 Text(HamDVReporterModel.notice)
                     .font(.system(size: 12))
                     .foregroundStyle(ChromeColours.text)
@@ -131,6 +133,23 @@ struct HamDVSourcePage: View {
             if hamdv.joinLines() {
                 UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
             }
+        }
+    }
+
+    // MARK: Receive only
+
+    private var receiveOnly: some View {
+        let on = hamdv.station?.receiveOnly ?? false
+        let reason = hamdv.receiveOnlyReason
+        // The page's header already says why when nothing on it can act.
+        let own = hamdv.coreReason == nil ? reason : nil
+        return SpotHubPage.SettingRow(title: HamDVReporterModel.receiveOnlyTitle,
+                                      detail: HamDVReporterModel.receiveOnlyDetail + (own.map { "\n" + $0 } ?? "")) {
+            SpotHubPage.OnOff(isOn: on, enabled: reason == nil, identifier: "hamdv.receiveOnly", height: 44) {
+                hamdv.setReceiveOnly(!on)
+            }
+            .accessibilityLabel(HamDVReporterModel.receiveOnlyTitle)
+            .accessibilityHint(reason ?? HamDVReporterModel.receiveOnlyDetail)
         }
     }
 

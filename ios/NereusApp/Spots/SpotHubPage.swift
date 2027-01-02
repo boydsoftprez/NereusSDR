@@ -244,6 +244,8 @@ struct SpotHubPage: View {
         let isOn: Bool
         var enabled = true
         let identifier: String
+        /// How tall its touch is; the button itself stays 30.
+        var height: CGFloat = 30
         let toggle: () -> Void
 
         var body: some View {
@@ -256,6 +258,7 @@ struct SpotHubPage: View {
                                 in: RoundedRectangle(cornerRadius: WorkspacePalette.chipRadius))
                     .overlay(RoundedRectangle(cornerRadius: WorkspacePalette.chipRadius)
                         .strokeBorder(isOn ? ChromeColours.buttonOnGreenBorder : ChromeColours.buttonBorder, lineWidth: 1))
+                    .frame(height: height)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

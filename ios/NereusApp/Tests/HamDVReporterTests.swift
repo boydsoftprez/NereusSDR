@@ -105,6 +105,42 @@ struct HamDVReporterTests {
         await model.disconnect()
     }
 
+    // MARK: Receive only
+
+    @Test("Show me as receive only asks the Core, follows it, and alone is disabled on a Core at version 1")
+    func receiveOnly() async throws {
+        let (model, station) = try await connected(additions: [.spots, .hamdvReceiveOnly])
+        let hamdv = model.hamdv
+        #expect(HamDVReporterModel.receiveOnlyTitle == "Show me as receive only")
+        #expect(HamDVReporterModel.receiveOnlyDetail
+            == "The map lists this station as receive only and never shows it transmitting. You can still transmit.")
+        #expect(hamdv.receiveOnlyReason == nil && hamdv.station?.receiveOnly == false)
+        let window = try makeWindow(tools(model, Self.page), .phone)
+        defer { close(window) }
+        let button = try await element("hamdv.receiveOnly", window)
+        #expect(await settle { button.accessibilityFrame.height >= 43.9 && button.accessibilityFrame.width >= 43.9 },
+                "\(button.accessibilityFrame)")
+        #expect(button.accessibilityActivate())
+        #expect(await sent(station, "hamdv.setReceiveOnly") == [.init(name: "on", value: .bool(true))])
+        #expect(await settle { hamdv.station?.receiveOnly == true })
+        // Another device turns it off.
+        await station.deliverHamdv(Scene())
+        #expect(await settle { hamdv.station?.receiveOnly == false })
+        await model.disconnect()
+        #expect(await settle { hamdv.receiveOnlyReason == HamDVReporterModel.notConnectedReason })
+
+        let (older, olderStation) = try await connected()
+        #expect(older.hamdv.coreReason == nil && older.hamdv.receiveOnlyReason == "Update the Core to use HamDV.")
+        let page = try makeWindow(tools(older, Self.page), .phone)
+        defer { close(page) }
+        #expect(try await !isEnabled("hamdv.receiveOnly", page))
+        #expect(try await isEnabled("hamdv.autoStart", page))
+        older.hamdv.setReceiveOnly(true)
+        #expect(older.hamdv.note == "Update the Core to use HamDV.")
+        #expect(!olderStation.messages.contains { AccessoryPagesTests.invoke($0)?.verb == "hamdv.setReceiveOnly" })
+        await older.disconnect()
+    }
+
     // MARK: The message
 
     @Test("typing is kept when the Core's message changes, and Save hands it to the Core")
@@ -273,6 +309,18 @@ struct HamDVReporterTests {
     }
 
     // MARK: Pictures
+
+    @Test("the page with Show me as receive only on, and on a Core at version 1", .timeLimit(.minutes(10)))
+    func receiveOnlyShots() async throws {
+        let (model, station) = try await connected(additions: [.spots, .hamdvReceiveOnly])
+        await station.deliverHamdv(Scene(state: "connected", text: "Connected", receiveOnly: true))
+        try #require(await settle { model.hamdv.station?.receiveOnly == true })
+        try await shoot("receive-only", model, Self.page)
+        await model.disconnect()
+        let (older, _) = try await connected()
+        try await shoot("receive-only-older-core", older, Self.page)
+        await older.disconnect()
+    }
 
     @Test("Spot Hub and the page in each state", .timeLimit(.minutes(10)))
     func shots() async throws {

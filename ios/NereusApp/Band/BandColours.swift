@@ -57,6 +57,15 @@ enum BandColours {
     static let radeOff = tab
     static let radeMode = P.rgb(0xA78BFA) // kept (W2)
 
+    /// The line under the flag that names a digital voice mode heard, lit
+    /// and after it ended (mode-detection.png).
+    static let heardButton = P.rgb(0x221B38)
+    static let heardButtonText = P.rgb(0xCBB9FF)
+    static let heardPast = P.rgb(0x7E7E85)
+    static let heardPastButton = P.rgb(0x141417)
+    static let heardPastButtonBorder = P.rgb(0x3D3D41)
+    static let heardPastButtonText = P.rgb(0xA6A6AC)
+
     /// A slice's colour from the Core's `#RRGGBB`.
     static func slice(_ hex: String) -> Color {
         let rgba = BandPalette.rgba(hex) ?? BandPalette.rgba(BandSlice.colourUnknown) ?? SIMD4(0.5, 0.56, 0.63, 1)

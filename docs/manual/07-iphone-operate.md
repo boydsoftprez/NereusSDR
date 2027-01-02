@@ -147,6 +147,33 @@ mode could not start, with the reason under it. In the three newer modes, a line
 can also say that the mode cannot send your callsign, for example "NORA V2 cannot
 send your callsign." Your voice still goes out.
 
+### Switch to the digital voice mode you hear
+
+On a slice in USB, LSB or a digital voice mode, the Core names the digital
+voice mode it hears when it is not the one the slice is in: RADE V1, RADE V2,
+NORA V1, NORA V2, PACE V1 or MONDRIAN. A line under the slice's flag says, for
+example, **NORA V2 heard**. Nothing switches by itself.
+
+1. Tap **Switch** to put the slice in that mode on the same dial and sideband.
+2. Check the mode on the flag and listen.
+
+After the signal ends, the line turns gray and counts, for example **NORA V2
+12 s ago**, for 30 seconds. You can still tap **Switch**. Tuning, changing the
+mode or transmitting clears the line at once.
+
+When the mode cannot be chosen, **Switch** is gray and the line says why.
+NereusSDR does not have NORA V1 yet. NORA V2, PACE V1 and MONDRIAN are on USB
+only, so they cannot be chosen from LSB. A slice another device controls keeps
+its mode until you take control.
+
+The line sits under the flag. On a short screen held sideways it moves to the
+side, to stay clear of PTT. A flag folded to its one-line tag has no line: tap
+the tag to open the flag.
+
+**Show Digital Voice Modes Heard**, under the modes on the **Modes** page, turns
+this on or off. It is the Core's setting, so it counts for every device on that
+Core. On an older Core it is grayed and says "Update the Core to use this."
+
 ## Read Roundtable reports without retuning
 
 Open **Tools > Roundtable** to check the station's connection. Before
@@ -235,7 +262,7 @@ Tap **Modes** in the tab bar. It is a single vertically scrolling page, arranged
 
 | Section/control | What it does | How to confirm |
 |---|---|---|
-| **Mode** | Selects among modes the Core lists for this slice. **RADE2-U**, **RADE2-L**, **NORA2**, **PACE** and **MONDRIAN** have an asterisk, and a note says they are experimental. RADE2 appears when the Core offers it (the default on updated Cores). NORA2, PACE and MONDRIAN are always listed; an older Core shows them grayed with "Update the Core to use NORA V2." (or the mode's name). See [Use NORA V2, PACE V1 and MONDRIAN](15-rade-freedv.md#use-nora-v2-pace-v1-and-mondrian) | Selected mode button is lit; filter presets below update for that mode |
+| **Mode** | Selects among modes the Core lists for this slice. **RADE2-U**, **RADE2-L**, **NORA2**, **PACE** and **MONDRIAN** have an asterisk, and a note says they are experimental. RADE2 appears when the Core offers it (the default on updated Cores). NORA2, PACE and MONDRIAN are always listed; an older Core shows them grayed with "Update the Core to use NORA V2." (or the mode's name). See [Use NORA V2, PACE V1 and MONDRIAN](15-rade-freedv.md#use-nora-v2-pace-v1-and-mondrian). **Show Digital Voice Modes Heard** names the mode heard on the flag ([details](#switch-to-the-digital-voice-mode-you-hear)) | Selected mode button is lit; filter presets below update for that mode |
 | **Filter** presets and **Low/High** | Chooses a Core-listed filter or opens a number pad for an edge | Preset is lit; read both edges after the Core accepts the change |
 | **Front end** ATT / S-ATT / A-ATT | Chooses preamp/attenuator behavior; radio-provided preamp, step-attenuation range and antenna choices vary by Core/radio | Read selected button, dB value and antenna; unavailable hardware/features are omitted or explained |
 | **AGC** and **AGC-T** | Chooses the Core's AGC mode and threshold; **AUTO** enables automatic threshold control when offered | Lit AGC/AUTO and threshold readout; AUTO may show its selected threshold information |
@@ -434,6 +461,8 @@ chapter does not ensure that the phone or connected Core offers it.
 3. Type a **Message** if you want one, up to 100 characters, and tap **Save**. Save an empty message to clear it. What you type stays until you save it, even if another device changes the message.
 4. Tap **Start**. The page says **Connected** while a slice is in one of the three modes, and "Waiting for a slice in NORA V2, PACE V1 or MONDRIAN" while none is. If the connection fails, it gives the reason and when the Core tries again.
 5. Tap **Stop** to take your station off the map.
+
+**Show me as receive only** is off at first. On, the map lists your station as receive only and never shows it transmitting. You can still transmit. On a Core from before this choice it alone is grayed.
 
 **Auto-Start** is off at first. On, it starts reporting whenever the Core starts. **Sent to the map** lists the last 20 things the Core sent, newest first, in UTC. **Open the map** opens the map in your browser. On an older Core the page says "Update the Core to use HamDV."
 

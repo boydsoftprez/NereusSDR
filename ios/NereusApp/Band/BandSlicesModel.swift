@@ -134,6 +134,8 @@ final class BandSlicesModel: ObservableObject {
         /// line's tag and the flag's height changes only when RXL turns on
         /// or off.
         var rxlOn: Bool = false
+        /// The digital voice mode heard here that the slice is not in; nil for none.
+        var heard: HeardVoice? = nil
 
         /// The Core's full line for who controls it, for a tap on a dimmed control or the band.
         var ownerLine: String? {
@@ -236,6 +238,10 @@ final class BandSlicesModel: ObservableObject {
     static let radeStatusMinor: UInt16 = 11
     /// The version from which a Core sends `digitalVoiceNotice`.
     static let radeStatusNoticeVersion: Int64 = 4
+    /// The version from which a Core sends `digitalVoiceHeard` and takes the
+    /// `radio` object's `showDigitalVoiceHeard`.
+    static let radeStatusHeardVersion: Int64 = 5
+    static let showHeardProperty = "showDigitalVoiceHeard"
     /// The capability under which a Core sends each RADE slice's
     /// `radeReason` (link document section 6.3, "The RADE reason"), to a
     /// phone that declared `radeReason` 1.
@@ -396,6 +402,9 @@ final class BandSlicesModel: ObservableObject {
     /// round buttons, in the band's points: the band's notices keep clear
     /// of the flags' buttons and of Take control on a listened slice's flag.
     @Published var flagRects: [CGRect] = []
+    /// Where the lines that name a digital voice mode heard sit: notices
+    /// keep clear of them, and PTT does not move for them.
+    @Published var heardLineRects: [CGRect] = []
     /// Every flag on the band with whose it is, a folded one too, in the
     /// band's points: the iPad's entry card keeps off them. Not published:
     /// it moves with each tuning step, and only the card follows it.
@@ -474,6 +483,11 @@ final class BandSlicesModel: ObservableObject {
     private var watching: [String: AnyCancellable] = [:]
     private var keysWatch: AnyCancellable?
     private var capabilitiesWatch: AnyCancellable?
+    private var staleWatch: AnyCancellable?
+    /// When each slice's mode heard was first seen ended: the Core sends no time with it.
+    private var heardEnded: [Int: (name: String, at: Date)] = [:]
+    /// The clock a mode heard ages by (tests set their own).
+    var heardClock: () -> Date = { Date() }
     private var throttle = TuneThrottle()
     /// While the Core has a question open, a drag sends only its final
     /// value: each write would replace the question it answers (ruling 7.6).
@@ -523,6 +537,10 @@ final class BandSlicesModel: ObservableObject {
         // The RADE row's gate arrives with the capabilities, which can
         // follow the slices; redraw when it does.
         capabilitiesWatch = store.$capabilities.dropFirst().sink { [weak self] _ in
+            Task { @MainActor in self?.rebuild() }
+        }
+        // A lost link keeps the last values; what was heard then is not heard now.
+        staleWatch = store.$isStale.dropFirst().sink { [weak self] _ in
             Task { @MainActor in self?.rebuild() }
         }
         watchSlices()
@@ -651,6 +669,16 @@ final class BandSlicesModel: ObservableObject {
     func setMode(_ mode: Int, sliceId: Int) {
         guard catalog?.offeredModes.contains(where: { $0.id == mode }) == true else { return }
         writeDirect("dspMode", .enumeration(Int64(mode)), sliceId: sliceId)
+    }
+
+    /// Switch on the line under the slice's flag: the mode heard, on the same
+    /// dial, as choosing it from the mode list does.
+    func switchToHeard(_ name: String, sliceId: Int) {
+        guard let heard = entries.first(where: { $0.id == sliceId })?.heard, heard.name == name,
+              heard.reason == nil, let mode = heard.mode else {
+            return
+        }
+        setMode(mode, sliceId: sliceId)
     }
 
     /// Whether this phone may change the slice: not while its frequency is
@@ -1578,6 +1606,10 @@ final class BandSlicesModel: ObservableObject {
         let accessVersion = SliceAccess.version(in: store)
         let diversity = DiversityState.available(in: store)
             ? store.object("radio")?[DiversityState.propertyName]?.text.flatMap(DiversityState.init(json:)) : nil
+        let showsHeard = radeStatus >= Self.radeStatusHeardVersion && !store.isStale
+            && store.object("radio")?[Self.showHeardProperty]?.flag != false
+        let endedBefore = heardEnded
+        heardEnded = [:]
         var present = Set<Int>()
         for object in store.objects(ofClass: Self.sliceClass) {
             guard let id = Self.sliceId(object) else {
@@ -1632,6 +1664,9 @@ final class BandSlicesModel: ObservableObject {
                                     && (access[id] == nil || access[id]?.incarnation == $0.identity.incarnation) } ?? false
                                 : id == 0 && object["diversityEnabled"]?.flag == true,
                               rxlOn: Self.rxlLift(object, modeLabel: modeLabel) != nil))
+            if showsHeard, let value = object["digitalVoiceHeard"]?.text {
+                next[next.count - 1].heard = heard(value, next[next.count - 1], endedBefore: endedBefore[id])
+            }
             if Self.rxlLift(object, modeLabel: modeLabel) != nil {
                 nextRxlSlices.insert(id)
             }
@@ -1709,6 +1744,21 @@ final class BandSlicesModel: ObservableObject {
             }
         }
         settleActive()
+    }
+
+    /// What the slice's `digitalVoiceHeard` says; nil for nothing, or the mode the slice is in.
+    private func heard(_ value: String, _ entry: Entry, endedBefore: (name: String, at: Date)?) -> HeardVoice? {
+        guard let (name, ended) = HeardVoice.parse(value),
+              entry.mode.flatMap({ VoiceModeNames.display(modeId: $0) }) != name else {
+            return nil
+        }
+        var endedAt: Date?
+        if ended {
+            endedAt = endedBefore?.name == name ? endedBefore?.at : heardClock()
+            heardEnded[entry.id] = endedAt.map { (name, $0) }
+        }
+        let choice = HeardVoice.choice(name, entry: entry, catalog: catalog)
+        return HeardVoice(name: name, endedAt: endedAt, mode: choice.mode, reason: choice.reason)
     }
 
     /// Shows `sliceId` once the Core joins it; a join already in the

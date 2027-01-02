@@ -22,6 +22,13 @@ import Testing
         #expect(HamDVStation(values: ["hamdvState": .text("future")])?.state == .off)
     }
 
+    @Test func receiveOnlyIsReadFromACoreThatHasIt() {
+        #expect(HamDVStation(values: ["hamdvState": .text("off")])?.receiveOnly == nil)
+        for on in [true, false] {
+            #expect(HamDVStation(values: ["hamdvState": .text("off"), "hamdvReceiveOnly": .bool(on)])?.receiveOnly == on)
+        }
+    }
+
     @Test func aListThatIsNotTheCoresShowsNothing() {
         for json in ["", "{}", "not json", #"[1, 2]"#, "[" + String(repeating: " ", count: 70_000) + "]"] {
             #expect(HamDVStation.sentLog(json).isEmpty)

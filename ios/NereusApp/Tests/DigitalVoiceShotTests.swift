@@ -35,6 +35,10 @@ struct DigitalVoiceShotTests {
                                  safeArea: UIEdgeInsets(top: 20, left: 0, bottom: 0, right: 0))
         static let zoomed = Shape(name: "iphone-320", size: CGSize(width: 320, height: 568),
                                   safeArea: UIEdgeInsets(top: 20, left: 0, bottom: 0, right: 0))
+        static let phoneSideways = Shape(name: "iphone-sideways", size: CGSize(width: 874, height: 402),
+                                         safeArea: UIEdgeInsets(top: 0, left: 62, bottom: 21, right: 62))
+        static let smallSideways = Shape(name: "iphone-375-sideways", size: CGSize(width: 667, height: 375),
+                                         safeArea: .zero)
         static let upright = Shape(name: "ipad-upright", size: CGSize(width: 834, height: 1210),
                                    safeArea: UIEdgeInsets(top: 24, left: 0, bottom: 20, right: 0), iPad: true)
         static let sideways = Shape(name: "ipad-sideways", size: CGSize(width: 1210, height: 834),
@@ -51,7 +55,7 @@ struct DigitalVoiceShotTests {
     }
 
     /// A model on a stand-in Core with the three modes, and the band's picture.
-    private func connected() async throws -> (AppModel, FakeStation) {
+    func connected(radeStatus: Int64 = 4) async throws -> (AppModel, FakeStation) {
         let defaults = try #require(UserDefaults(suiteName: "DigitalVoiceShotTests"))
         let model = AppModel(displaySettings: BandDisplaySettingsStore(defaults: defaults))
         let station = try FakeStation(additions: [.remoteTx])
@@ -64,7 +68,7 @@ struct DigitalVoiceShotTests {
         try await ModesTabBindingTests.addFrontEnd(station, model: model, catalogue: ModesTabBindingTests.anan,
                                                    radioHardwareVersion: 7)
         await ModesTabBindingTests.deliverCapabilities(station, model: model, [
-            "radeStatusVersion": .int(4), "radeReasonVersion": .int(1),
+            "radeStatusVersion": .int(radeStatus), "radeReasonVersion": .int(1),
         ])
         #expect(await ShotWait.until { model.main.modes.modes.count == 19 })
         model.main.band.endpointId = 1
@@ -220,7 +224,7 @@ struct DigitalVoiceShotTests {
         ])))
     }
 
-    private func makeWindow(_ tab: AppTab, _ shape: Shape, _ model: AppModel) throws -> UIWindow {
+    func makeWindow(_ tab: AppTab, _ shape: Shape, _ model: AppModel) throws -> UIWindow {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(origin: .zero, size: shape.size)
@@ -240,7 +244,7 @@ struct DigitalVoiceShotTests {
         return window
     }
 
-    private func close(_ window: UIWindow, _ model: AppModel) {
+    func close(_ window: UIWindow, _ model: AppModel) {
         model.main.flagControls.close()
         window.isHidden = true
         window.rootViewController = nil
@@ -279,7 +283,7 @@ struct DigitalVoiceShotTests {
         [view as? UIScrollView].compactMap { $0 } + view.subviews.flatMap(scrolls(in:))
     }
 
-    private func write(_ window: UIWindow, _ name: String) throws {
+    func write(_ window: UIWindow, _ name: String) throws {
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }

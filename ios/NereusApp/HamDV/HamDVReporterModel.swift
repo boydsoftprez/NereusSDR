@@ -22,6 +22,9 @@ final class HamDVReporterModel: ObservableObject {
     static let identityReason = "Enter your callsign and grid square in Spot Hub first."
     static let notice = "The map is public. It shows your callsign, grid, frequency, message and who you hear, "
         + "while a slice is in NORA V2, PACE V1 or MONDRIAN."
+    static let receiveOnlyTitle = "Show me as receive only"
+    static let receiveOnlyDetail = "The map lists this station as receive only and never shows it transmitting. "
+        + "You can still transmit."
     static let server = "hamdv.rfcake.com"
     static let website = URL(string: "https://hamdv.rfcake.com/")!
 
@@ -89,6 +92,11 @@ final class HamDVReporterModel: ObservableObject {
             return coreReason
         }
         return !running && (callsign.isEmpty || gridSquare.isEmpty) ? Self.identityReason : nil
+    }
+
+    /// Why the receive only choice can't be changed: a Core at version 1 has the rest of the page without it.
+    var receiveOnlyReason: String? {
+        coreReason ?? (station?.receiveOnly == nil ? Self.olderCoreReason : nil)
     }
 
     /// The header's words: the state, then the Core's words or the server.
@@ -221,6 +229,14 @@ final class HamDVReporterModel: ObservableObject {
             return
         }
         send(HamDVStation.setAutoStartVerb, [CommandArgument(name: "on", value: .bool(on))])
+    }
+
+    func setReceiveOnly(_ on: Bool) {
+        if let receiveOnlyReason {
+            note = receiveOnlyReason
+            return
+        }
+        send(HamDVStation.setReceiveOnlyVerb, [CommandArgument(name: "on", value: .bool(on))])
     }
 
     private func send(_ verb: String, _ arguments: [CommandArgument],

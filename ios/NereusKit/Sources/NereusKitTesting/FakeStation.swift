@@ -923,7 +923,7 @@ public final class FakeStation: @unchecked Sendable {
             lower(freedvCapability, to: 1)
         }
         if additions.contains(.hamdv), !removed.contains(hamdvCapability) {
-            set(hamdvCapability, 1)
+            set(hamdvCapability, additions.contains(.hamdvReceiveOnly) ? 2 : 1)
         }
         if additions.contains(.remoteTx) {
             properties.removeAll { ["txPermitted", "txRefusalCode", "txRefusalReason", "txRefusalFix"]

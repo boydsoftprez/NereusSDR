@@ -119,7 +119,9 @@
 /// `radeStatusVersion` and, at 1, `radeSynced` and `radeFreqOffsetHz` on
 /// each slice; a Core that sends none leaves the row greyed with its reason.
 /// 4 brings what NORA V2, PACE V1 and MONDRIAN add, of which the row shows
-/// `digitalVoiceNotice`, such as a callsign that cannot be sent.
+/// `digitalVoiceNotice`, such as a callsign that cannot be sent. 5 brings
+/// each slice's `digitalVoiceHeard`, the line under its flag, and `radio`'s
+/// `showDigitalVoiceHeard`, its switch on the Modes page.
 ///
 /// `coreAddresses` 1: the app dials the Core at the addresses the Core
 /// itself reports (``CoreAddressList``), so a phone away from home reaches
@@ -325,7 +327,8 @@
 /// `hamdv` 1: the app shows and changes the Core's reports to the HamDV map.
 /// The Core then sends `stationHamdvVersion` 1 and `spotSources`' five
 /// `hamdv` properties, and takes the `hamdv.*` verbs from this app; a Core
-/// that sends none leaves the page grayed with the update note.
+/// that sends none leaves the page grayed with the update note. 2 brings the
+/// sixth, `hamdvReceiveOnly`, and its verb.
 ///
 /// The PA readings need no declaration: the Core sends its telemetry to
 /// every peer at `stationTelemetryVersion` 4 or later.
@@ -336,7 +339,7 @@ public enum LinkFeatures {
                                             "vax": 1, "txEqCurve": 2,
                                             "diversityPattern": 1, "diversityControl": 1, "logCategoryList": 1, "radioModels": 1, "band2m": 1,
                                             CoreAddressList.featureName: 1,
-                                            "radeStatus": 4, "stationTciSettings": 1,
+                                            "radeStatus": 5, "stationTciSettings": 1,
                                             "txInhibitReason": 1, "alexLpf": 1, "mediaDirect": 1,
                                             "sliceAccess": 3, "cfcProfile": 1, "paProfiles": 1,
                                             "levelCalibration": 1, "adcAttenuators": 1, "rx2Attenuator": 1,
@@ -349,5 +352,5 @@ public enum LinkFeatures {
                                             "bandStack": 1, "recordings": 1,
                                             "anfTuning": 1, "apfShape": 1, "wattMeterCorrection": 1,
                                             "powerLimits": 1, "pulsedTune": 1, "outputPins": 1, "paGainCalibration": 1, "rxPlugins": 1, "logbook": 2,
-                                            "hamdv": 1]
+                                            "hamdv": 2]
 }

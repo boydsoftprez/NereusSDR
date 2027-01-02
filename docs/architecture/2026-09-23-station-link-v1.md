@@ -864,8 +864,9 @@ the choice of a receive policy. Version 4 adds the last station's grid
 square, the callsign notice and which MONDRIAN model runs, for NORA V2,
 PACE V1 and MONDRIAN. Version 5 adds the digital voice mode heard on a slice
 that is not in it, and the Core's choice to listen for them. The desktop
-declares version 5 and the phone version 4. The phone
-shows the callsign notice; it does not show the alternate waveform hints, the
+and the phone declare version 5. The phone
+shows the callsign notice and the mode heard, and changes the Core's choice to
+listen; it does not show the alternate waveform hints, the
 receive policy, the grid square or which MONDRIAN model runs.
 
 **`alexLpf` 1** (R-R3-46, R-R3-49): the client shows which Alex-1 low-pass
@@ -1237,7 +1238,7 @@ entry, no property, no `HamDv` setting (section 8), and the verbs are refused
 `hamdvReceiveOnly`, the verb `hamdv.setReceiveOnly` and the setting
 `HamDvReceiveOnly`; a peer that declared 1 is sent neither and has the verb
 refused in the same words. The station does not declare it; the desktop's
-remote window declares 2 and the phone app 1.
+remote window and the phone app declare 2.
 
 **`sessionHolder` 1** (iPhone app plan Task 71; the several-devices
 design, ruling 10.1): the Core admits up to four devices at once (section
