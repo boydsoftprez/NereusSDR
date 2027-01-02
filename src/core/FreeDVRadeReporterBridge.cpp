@@ -58,6 +58,9 @@
 //                 1971-1996 verbatim.
 //   2026-12-17  J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //                 Bind sync-only uploads to the listed slice and waveform.
+//   2027-01-01  J.J. Boyd / KG4VCF  RADE V2's report carries the callsign
+//                 decoded since sync was gained, as freedv-gui v3.0.0 does.
+//                 AI tooling: Anthropic Claude Code.
 //
 
 #include "FreeDVRadeReporterBridge.h"
@@ -201,8 +204,11 @@ void FreeDVRadeReporterBridge::onTick()
     // V1 uses RADEV1 (freedv-gui src/freedv_interface.cpp:62-63 [@77e793a]).
     // V2 uses RADEV2 even before callsign decode (freedv-gui src/main.cpp:
     // 2534-2554, src/freedv_interface.cpp:48-51,259-262 [@810f8ae]).
+    // From freedv-gui src/main.cpp:2550-2552 [v3.0.0]:
+    // while there's sync but no new callsign - as the station
+    // decoded since sync was gained, or '--' if none has been yet.
     const int snrDb = roundedSnrDb_(sliceId);
-    m_freedv->sendRxReport(QString(), listed.waveform, snrDb);
+    m_freedv->sendRxReport(listed.callsign, listed.waveform, snrDb);
     // Path B is FreeDV-reporter-only (upstream uses
     // m_sharedReporterObject, not the m_reporters[] fan-out). PSK
     // Reporter is intentionally NOT fed here because an empty

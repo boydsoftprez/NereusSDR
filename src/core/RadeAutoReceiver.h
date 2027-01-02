@@ -57,7 +57,8 @@ class RadeAutoReceiver {
         }
 
         // Return true when a previously selected modem loses sync or ends.
-        bool feed(const float* input, int count, bool invert, QByteArray* speech, QByteArray* text)
+        bool feed(const float* input, int count, bool invert, QByteArray* speech, QByteArray* text,
+                  std::vector<float>* symbols)
         {
             auto* rx = modem.get();
             if (!rx) { return false; }
@@ -83,6 +84,12 @@ class RadeAutoReceiver {
                 samples.clear();
                 if (end && text && !bits.empty()) {
                     text->append(reinterpret_cast<const char*>(bits.data()), bits.size() * sizeof(float));
+                }
+                // The V2 text of the selected modem, for the caller's decoder.
+                // From freedv-backend src/pipeline/RADEReceiveStep.cpp:253-267
+                // [@0612054]: one symbol for each rade_rx that gave features.
+                if (v2 && symbols && n > 0) {
+                    symbols->push_back(rade_rx_get_data_symbol(rx));
                 }
                 const float estimate = rade_snrdB_3k_est(rx);
                 if (end || !rade_sync(rx) || rade_mistune(rx) || !std::isfinite(estimate)) {
@@ -161,11 +168,16 @@ public:
         startSearch();
     }
 
-    void process(const float* upper, const float* lower, int count, QByteArray& features, QByteArray& text)
+    // text: a selected V1 modem's end-of-over bits. symbols: a selected V2
+    // modem's data symbols. When version() is no longer 2 afterward, the text
+    // those belong to has ended.
+    void process(const float* upper, const float* lower, int count, QByteArray& features, QByteArray& text,
+                 std::vector<float>& symbols)
     {
         if (m_restart) { startSearch(); }
         if (m_selected) {
-            if (m_selected->direct.feed(m_selected->upper ? upper : lower, count, false, &features, &text)) {
+            if (m_selected->direct.feed(m_selected->upper ? upper : lower, count, false, &features, &text,
+                                          &symbols)) {
                 m_selected = nullptr;
                 m_restart = true;
             }
@@ -175,8 +187,8 @@ public:
         int matches = 0;
         for (auto& candidate : m_candidates) {
             const auto* input = candidate.upper ? upper : lower;
-            candidate.direct.feed(input, count, false, nullptr, nullptr);
-            candidate.reversed.feed(input, count, true, nullptr, nullptr);
+            candidate.direct.feed(input, count, false, nullptr, nullptr, nullptr);
+            candidate.reversed.feed(input, count, true, nullptr, nullptr, nullptr);
             if (candidate.credible()) {
                 winner = &candidate;
                 ++matches;

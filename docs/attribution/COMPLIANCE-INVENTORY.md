@@ -39,7 +39,7 @@ inventory and per-component provenance docs.
 
 # Compliance Inventory
 
-Total tracked files: **7476**
+Total tracked files: **7479**
 
 ## aethersdr-port (86)
 
@@ -795,7 +795,7 @@ Total tracked files: **7476**
 - `third_party/fftw3/lib/libfftw3f-3.a`
 - `third_party/fftw3/lib/libfftw3f-3.def`
 
-## nereussdr-original (4151)
+## nereussdr-original (4152)
 
 - `.claude/commands/triage.md`
 - `.gitattributes`
@@ -3336,6 +3336,7 @@ Total tracked files: **7476**
 - `scripts/discover-thetis-author-tags.py`
 - `scripts/fix-multisource-samphire.py`
 - `scripts/gen-rade-text-vectors.sh`
+- `scripts/gen-rade-v2-text-vectors.sh`
 - `scripts/gen-tci-matrix-readme.py`
 - `scripts/generate-contributor-indexes.py`
 - `scripts/git-hooks/pre-commit`
@@ -5147,7 +5148,7 @@ Total tracked files: **7476**
 - `resources/shaders/waterfall.frag`
 - `resources/shaders/waterfall.vert`
 
-## test (1797)
+## test (1799)
 
 - `tests/CMakeLists.txt`
 - `tests/CatFixtureHarness.h`
@@ -5492,6 +5493,7 @@ Total tracked files: **7476**
 - `tests/data/link/v1/tx-profile-watch-60.json`
 - `tests/data/p1_baseline_bytes.json`
 - `tests/data/p2_baseline_bytes.json`
+- `tests/data/rade_text/freedv_backend_v2_vectors.h`
 - `tests/data/rade_text/freedv_backend_vectors.h`
 - `tests/data/rotor/erc-gs232b-capture-2026-10-07.log`
 - `tests/data/rotor/erc-gs232b-range-2026-10-07.log`
@@ -5617,6 +5619,7 @@ Total tracked files: **7476**
 - `tests/tools/nereus_pairing_peer.cpp`
 - `tests/tools/nereus_rendezvous_peer.cpp`
 - `tests/tools/rade_text_vectors/gen_rade_text_vectors.cpp`
+- `tests/tools/rade_text_vectors/gen_rade_v2_text_vectors.cpp`
 - `tests/tools/rendezvous_service_for_test.py`
 - `tests/tst_about_dialog.cpp`
 - `tests/tst_accessory_panels_layout3.cpp`

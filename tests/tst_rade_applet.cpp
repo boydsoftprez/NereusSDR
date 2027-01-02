@@ -229,8 +229,8 @@ void TestRadeApplet::receiverStatusFollowsTheActiveSliceAndVersion()
     QVERIFY(!applet.snrLabelForTest()->text().contains(QStringLiteral("11")));
     QCOMPARE(applet.freqOffsetLabelForTest()->text(), QStringLiteral("--"));
     QCOMPARE(last->text(), QStringLiteral("--"));
-    b->setLastRadeRxCallsign(QStringLiteral("STALE"));
-    QCOMPARE(last->text(), QStringLiteral("--"));
+    b->setLastRadeRxCallsign(QStringLiteral("D4TEST"));
+    QCOMPARE(last->text(), QStringLiteral("D4TEST"));  // V2 carries one too
     QVERIFY(radio.setActiveSliceById(first));
     QCOMPARE(last->text(), QStringLiteral("C3TEST"));
 }

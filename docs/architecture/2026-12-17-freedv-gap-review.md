@@ -7,6 +7,11 @@ remaining gap. **Missing** means the operator cannot use it through this
 integration. The last column lists proposed checks. See the [audio review](2026-12-13-freedv-audio.md)
 for completed offline comparisons.
 
+Since 2027-01-01 RADE V2 sends and receives callsigns as FreeDV does (R-DV-21,
+[plan](2027-01-01-digital-voice-detection-plan.md)), so "Confirm the other
+station" is covered and the FreeDV Reporter shows a V2 station's callsign. The
+table is as it was on 17 December.
+
 [FreeDV GUI 2.4.1](https://github.com/freedv/freedv-gui/blob/321db15f631db102bb4c3f112148a600b130b68b/src/freedv_interface.cpp#L54-L64)
 offers RADE V1 alongside older Codec2 modes. The [maintenance branch](https://github.com/freedv/freedv-gui/compare/321db15f...7bf502cf)
 includes subsequent fixes. The two development trees differ even though

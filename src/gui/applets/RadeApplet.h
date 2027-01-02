@@ -51,7 +51,7 @@ class SliceModel;
 //   * Freq offset readout (Hz, drives off the new
 //     RadioModel::radeFreqOffsetChanged signal).
 //   * Last decoded callsign on the active slice, including a remote Core
-//     (RADE V1 and the N4IP modes, which add the grid square).
+//     (RADE, and the N4IP modes, which add the grid square).
 //   * "Reset vocoder" button - calls DigitalVoiceChannel::resetTx on the
 //     active slice's channel.  Disabled if the slice has none.
 //

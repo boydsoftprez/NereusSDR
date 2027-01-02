@@ -128,7 +128,7 @@ For a receive session:
 2. Show the desktop **Digital Voice** panel from the applet/container controls, or inspect the RADE row for that slice on iPhone/iPad. Keep the selected slice active while reading its status.
 3. Watch **Sync** and **SNR** together. Gray means not synchronized; yellow means synchronized below 5 dB SNR or a missing numeric estimate; green means synchronized at 5 dB SNR or higher. SNR by itself is not a lock indication. If Sync stays gray, recheck the sideband, tuning, passband and visible signal, then read any Core/build readiness reason. Do not require audible decoded speech before synchronization.
 4. When synchronization holds, listen for decoded RADE speech. Read **Offset** as the modem's signed frequency-offset estimate, not as a command to retune the VFO. If you need to tune the signal, use the receiver's frequency control and watch whether Sync improves.
-5. Read **Last RX** only as a successfully decoded RADE text item. In this build the RADE text path carries the callsign in the end-of-over (EOO) field; it does not provide a grid square or a general text-message channel. A new callsign in **Last RX** confirms that text decode, not that the FreeDV Reporter service connected or that the received voice was intelligible. Only V1 carries a callsign at the end of an over. In Auto, check the detected receive version even if your transmit mode is V2.
+5. Read **Last RX** only as a successfully decoded RADE text item. RADE carries the callsign only: no grid square and no text messages. In V2 it comes with the voice, about 6 seconds into the transmission, or up to 20 seconds for a callsign longer than eight characters or a weak signal. In V1 it comes once, at the end of the transmission. A new callsign in **Last RX** confirms that text decode, not that the FreeDV Reporter service connected or that the received voice was intelligible. RADE Auto shows the callsign in both versions.
 
 The **Digital Voice** panel also has a **Profile** selector for transmit setup and **Reset vocoder**. The profile changes the shared active microphone profile and may be unavailable while transmit settings are refused. Reset affects the active slice's transmit vocoder; it does not retune, repair a missing codec/model, or reset the receive filter. Use either only for its named purpose.
 
@@ -146,7 +146,7 @@ Use the built-in RADE mode and its normal NereusSDR transmit path; an external F
 5. Turn **MOX** off when you finish speaking. The Core can briefly hold
    transmit while it sends the last speech samples and the end marker.
    Wait for the TX indication to clear before changing modes. Listen for
-   the reply. A V1 callsign in **Last RX** identifies the sender but
+   the reply. A callsign in **Last RX** identifies the sender but
    cannot confirm that the other station heard you.
 6. If you changed the shared profile or TX source for the session, restore the previous active profile and source after the transmission, then verify their readbacks. If the Core refuses the profile or key request, follow the displayed refusal and do not repeat the request blindly.
 
@@ -265,7 +265,8 @@ If RADE2 is missing on a remote desktop, iPhone or iPad, check the Core version 
 * **RADE2-U** and **RADE2-L** appear in the **Mode** menu, in the RX applet's mode list and in the VFO flag's mode list. Their tooltips identify both modes as experimental and explain which sideband to choose. On the iPhone and iPad app they appear in the **Modes** page with an asterisk, and a note says "* RADE2, NORA2, PACE and MONDRIAN are experimental."
 * They use a narrower passband than RADE-U and RADE-L, on receive and transmit: 1000 Hz wide instead of 1700 Hz (RADE2-U is 1000 to 2000 Hz, RADE2-L is -2000 to -1000 Hz). This keeps strong nearby signals out of the decoder. A saved RADE2 filter still at the old 1700 Hz changes to the new width once after the update; any other width you set stays. Sync, SNR and Offset read as they do in RADE-U and RADE-L.
 * With **RADE Auto** off and a slice on V2, the suggestion to try RADE V1 listens through the narrower filter and can miss a weak V1 station.
-* A V2 transmission carries no end-of-over callsign. When Auto receives V1, **Last RX** can show a decoded V1 callsign even with **Transmit** set to V2.
+* **Your callsign goes out in both versions while FreeDV Reporter is started,** as in FreeDV: in V2 over and over with your voice, in V1 once at the end. It is the one in Spot Hub's **Settings**. With FreeDV Reporter stopped, none is sent. The other station needs about 6 seconds of a V2 transmission to receive it, or up to 20 if it is longer than eight characters, such as VE3/KG4VCF.
+* **The station you hear is named while it talks in V2.** Its callsign shows on the flag, in **Last RX**, on iPhone and iPad and in Roundtable. As in V1, it stays for 20 seconds after the station stops, or until the next one starts after 2 seconds or more.
 
 If a slice comes back in RADE2-U or RADE2-L while the Core has them off, for example from a saved setting, the slice shows the reason "Experimental RADE V2 is disabled. Start the Core with NEREUS_ENABLE_RADE_V2=1 to enable it." and does not start.
 
@@ -298,7 +299,7 @@ only the dial changes. Following a station from RADE Auto switches the
 slice to manual reception on the chosen mode. Select **Mode > RADE Auto**
 to resume searching. Check your transmit slice before pressing PTT.
 
-The Core reports the sideband of the listed receiver with its dial, including after reconnecting. With multiple RADE receivers, the first one in creation order supplies the station listing. Outgoing QSY requests share that sideband. Check it before inviting someone. A lock can appear as RADEV1 or RADEV2 with SNR and an empty callsign. Automatic end-of-over callsigns remain a V1 feature.
+The Core reports the sideband of the listed receiver with its dial, including after reconnecting. With multiple RADE receivers, the first one in creation order supplies the station listing. Outgoing QSY requests share that sideband. Check it before inviting someone. A lock can appear as RADEV1 or RADEV2 with SNR and an empty callsign. In V2 the callsign follows while the station talks, and in V1 at the end of its transmission. A V2 station is also reported to PSK Reporter when that is started, once for each transmission.
 
 An incoming QSY request on desktop shows the caller, dial and sideband. The invitation carries no version, so it keeps the RADE version on the selected slice. Choose **Change frequency** to follow it or **Cancel** to keep listening. The request expires after a minute. There is no automatic retune. An updated Core is needed for remote invitations. Reconnecting does not replay them.
 

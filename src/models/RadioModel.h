@@ -7228,6 +7228,8 @@ public slots:
     // a single decode row. mode="RADE", source="rade_text". Grid is
     // appended to the payload only when non-empty (I4 Option B does not
     // carry grid; the field is present for future text-channel revs).
+    // RADE V2 gives the callsign every few seconds during the over: one row
+    // for each over (onRadeV2Station).
     void onRadeTextDecoded(int sliceId, const QString& callsign,
                            const QString& grid);
 
@@ -9161,6 +9163,16 @@ private:
     // An encoder's output, at its mode's level, to the TX worker.
     void sendEncodedAudio(const QByteArray& iq, NereusSDR::DSPMode mode);
     void onNeuralVoiceStation(SliceModel* slice, const QString& callsign, const QString& grid);
+    // A callsign that RADE V2 carried beside the voice. The same one comes
+    // again every few seconds for as long as the station talks.
+    void onRadeV2Station(SliceModel* slice, DSPMode received, const QString& callsign);
+    // Whether FreeDV Reporter's listing is this slice as it is now, so a
+    // reception in `received` may be reported there.
+    bool freedvListsReception(const SliceModel* slice, DSPMode received) const;
+    // The callsign RADE sends: FreeDV Reporter's while it is on, otherwise
+    // none. RADE V1 at the end of an over, V2 throughout.
+    QString radeTxCallsign() const;
+    void refreshRadeTxCallsign();
     // Whether this station is transmitting, to the FreeDV Reporter.
     void reportFreedvTransmit(bool active);
     void retireRadeRxRoute(int sliceId, quint64 serial);
@@ -10600,7 +10612,8 @@ private:
     std::unique_ptr<NotchModel>           m_notchModel;
 
     // Phase 3R-bridge: drives the freedv-gui-style RADE "sync-only"
-    // rx_report upload (empty callsign, "RADEV1" mode, 1 Hz) into
+    // rx_report upload (1 Hz; "RADEV1" with no callsign, or "RADEV2" with
+    // the one decoded since sync, if any) into
     // m_freeDvReporter. Ported from freedv-gui src/main.cpp:
     // 1971-1996 [@77e793a]. Path A (callsign-decoded via EOO) is
     // separately driven by RadioModel::onRadeTextDecoded.
@@ -10660,6 +10673,15 @@ private:
         bool    named{false};
     };
     QHash<int, VoiceOverRow> m_voiceOverRows;
+
+    // RADE V2: the callsign each slice decoded since sync was gained, and the
+    // dial it was reported for. From freedv-gui src/main.cpp:2403-2410
+    // [v3.0.0] (syncedCallsign_, lastReportedCallsign_, lastReportedFrequency_).
+    struct RadeV2Heard {
+        QString callsign;
+        qint64  hz{0};
+    };
+    QHash<int, RadeV2Heard> m_radeV2Heard;
 
     // 2026-07-27 (ANAN-G2E lockup): discovery quiet period after any
     // teardown.  Must outlast (a) the radio's stop-transition settling

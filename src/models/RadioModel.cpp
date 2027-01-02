@@ -5727,6 +5727,9 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     // "Hide my station" shows or hides the station at once.
     connect(m_spotSourceHost.get(), &SpotSourceHost::freedvHiddenChanged, this,
             [this]() { updateFreedvReporterVisibility(); });
+    // FreeDV Reporter turned on or off: RADE sends a callsign or none.
+    connect(m_spotSourceHost.get(), &SpotSourceHost::sourcesChanged, this,
+            &RadioModel::refreshRadeTxCallsign);
     // The list starts again on each connect and empties on a disconnect
     // (SpotSourceHost::setFreedvStationList, from freedv-gui).
     if (m_role == Role::Local) {
@@ -5761,7 +5764,7 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     // dwell timer has published the new dial, it would identify the
     // previous frequency. A second receiver may share a dial but use
     // a different sideband or waveform.
-    const auto listedReceiver = [this]() -> FreeDVRadeReporterBridge::ListedReceiver {
+    const auto listedWaveform = [this]() -> FreeDVRadeReporterBridge::ListedReceiver {
         const SliceModel* listed = freedvReportedSlice();
         if (!listed || !isRadeDspMode(listed->dspMode()) || !m_freeDvReporter
             || m_freedvLastPublishedHz == 0
@@ -5776,9 +5779,21 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
                 return {};
             }
             return {listed->sliceIndex(), isRade2DspMode(detected)
-                ? QStringLiteral("RADEV2") : QStringLiteral("RADEV1")};
+                ? QStringLiteral("RADEV2") : QStringLiteral("RADEV1"), {}};
         }
-        return {listed->sliceIndex(), reporterWaveform(listed)};
+        return {listed->sliceIndex(), reporterWaveform(listed), {}};
+    };
+    const auto listedReceiver = [this, listedWaveform]() -> FreeDVRadeReporterBridge::ListedReceiver {
+        FreeDVRadeReporterBridge::ListedReceiver listed = listedWaveform();
+        if (listed.waveform == QStringLiteral("RADEV2")) {
+            // Never the station of the dial this slice was on before.
+            const RadeV2Heard heard = m_radeV2Heard.value(listed.sliceId);
+            const SliceModel* const slice = sliceById(listed.sliceId);
+            if (slice && heard.hz == qRound64(slice->frequency())) {
+                listed.callsign = heard.callsign;
+            }
+        }
+        return listed;
     };
     m_radeReporterBridge = std::make_unique<FreeDVRadeReporterBridge>(
         m_freeDvReporter.get(), m_pskReporter.get(), listedReceiver, this);
@@ -11292,16 +11307,8 @@ bool RadioModel::startRadeEndOfOverTail()
     return m_txWorker->radeMicDraining() || queueRadeEndOfOver();
 }
 
-bool RadioModel::queueRadeEndOfOver()
+QString RadioModel::radeTxCallsign() const
 {
-    if (!radeEndOfOverTailPermitted() || !m_wdspEngine) {
-        return false;
-    }
-    DigitalVoiceChannel* const channel =
-        m_wdspEngine->voiceChannel(txBoundSlice()->sliceIndex());
-    if (!channel || channel != m_txWorker->radeMicTarget() || !channel->isActive()) {
-        return false;
-    }
     // The callsign FreeDV Reporter registers with at the Core, and only
     // while the operator's FreeDV reporting is on, as FreeDV does:
     // From freedv-gui src/main.cpp:2643-2653 [@a4ae053]
@@ -11323,11 +11330,39 @@ bool RadioModel::queueRadeEndOfOver()
     // stops it, which is every reporter state but Off. A connection error
     // or a lost connection leaves it on, as the client keeps retrying.
     //
+    // RADE V2 follows the same rule for the callsign beside the voice, which
+    // has room for a compound one (freedv-gui src/main.cpp:3147-3165
+    // [v3.0.0]). With reporting off FreeDV sends librade's constant -1 there
+    // (RadeText::pushTxDataSymbol).
+    //
     // NORA V2, PACE V1 and MONDRIAN do not use this: they send the station
     // of refreshVoiceStation() during the over, reporting on or off.
     const bool reporting = m_spotSourceHost
         && m_spotSourceHost->freedvReporterState() != SpotSourceHost::kOff;
-    const QString callsign = reporting ? SpotSourceHost::freedvCallsign() : QString();
+    return reporting ? SpotSourceHost::freedvCallsign() : QString();
+}
+
+void RadioModel::refreshRadeTxCallsign()
+{
+    const QString callsign = radeTxCallsign();
+    for (const RadeRxRoute& route : std::as_const(m_radeRxRoutes)) {
+        if (auto* const channel = qobject_cast<RadeChannel*>(route.channel.data())) {
+            channel->setTxStreamCallsign(callsign);
+        }
+    }
+}
+
+bool RadioModel::queueRadeEndOfOver()
+{
+    if (!radeEndOfOverTailPermitted() || !m_wdspEngine) {
+        return false;
+    }
+    DigitalVoiceChannel* const channel =
+        m_wdspEngine->voiceChannel(txBoundSlice()->sliceIndex());
+    if (!channel || channel != m_txWorker->radeMicTarget() || !channel->isActive()) {
+        return false;
+    }
+    const QString callsign = radeTxCallsign();
     // queueEndOfOver emits txModemReady (the speech recorded before the
     // release, then the EOO) and runs the callback right after it, on this
     // thread; wireRadeChannel's lambda queues the samples to the worker, so
@@ -21269,6 +21304,11 @@ void RadioModel::wireRadeChannel(int sliceId, RadeChannel* channel,
             .arg(qRound64(receiver->frequency())).arg(snr));
     });
     resetSearch();
+    // RADE V2's callsign takes seconds to read: what was read before a retune
+    // or a mode change is another station's.
+    connect(slice, &SliceModel::frequencyChanged, channel, [channel]() { channel->resetRxText(); });
+    connect(slice, &SliceModel::dspModeChanged, channel, [channel]() { channel->resetRxText(); });
+    channel->setTxStreamCallsign(radeTxCallsign());
     retireRouteWithChannel(sliceId, channel, routeSerial);
 }
 
@@ -21516,6 +21556,7 @@ void RadioModel::refreshVoiceStation()
             channel->setTxId(callsign, grid);
         }
     }
+    refreshRadeTxCallsign();
 }
 
 void RadioModel::openVoiceModel(NeuralVoiceChannel* channel)
@@ -21591,6 +21632,65 @@ void RadioModel::onNeuralVoiceStation(SliceModel* slice, const QString& callsign
     m_voiceOverRows.insert(sliceId, {m_rxDecodeModel->addDecode(decode), callsign, mode, payload, hz, true});
 }
 
+bool RadioModel::freedvListsReception(const SliceModel* slice, DSPMode received) const
+{
+    const SliceModel* const listed = freedvReportedSlice();
+    return m_freeDvReporter && m_freeDvReporter->isConnected() && listed && listed == slice
+        && isRadeDspMode(listed->dspMode())
+        && isRadeUpperDspMode(received) == isRadeUpperDspMode(listed->dspMode())
+        && static_cast<quint64>(listed->frequency()) == m_freedvLastPublishedHz
+        && reporterSideband(listed) == m_freeDvReporter->lastReportedSideband();
+}
+
+void RadioModel::onRadeV2Station(SliceModel* slice, DSPMode received, const QString& callsign)
+{
+    if (callsign.isEmpty()) {
+        return;
+    }
+    const int sliceId = slice->sliceIndex();
+    const QString mode = digitalVoiceDisplayName(received);
+    slice->setLastRadeRxCallsign(callsign);
+    m_roundtableModel->noteDecodedCallsign(sliceId, callsign, mode);
+
+    // One row in the decode log for each over, kept over a short fade
+    // (onRadeSyncChanged).
+    const qint64 hz = qRound64(slice->frequency());
+    const auto row = m_voiceOverRows.constFind(sliceId);
+    if (row == m_voiceOverRows.cend() || row->callsign != callsign || row->mode != mode
+        || row->hz != hz) {
+        RxDecode decode;
+        decode.callsign = callsign;
+        decode.mode     = mode;
+        decode.source   = QStringLiteral("rade_text");
+        decode.utcTime  = QDateTime::currentDateTimeUtc();
+        decode.freqMhz  = slice->frequency() / 1.0e6;
+        decode.payload  = callsign;
+        m_voiceOverRows.insert(sliceId, {m_rxDecodeModel->addDecode(decode), callsign, mode, callsign, hz, true});
+    }
+
+    // From freedv-gui src/main.cpp:2421,2500-2533 [v3.0.0]:
+    // (A new callsign, or the same one on another frequency,
+    // is a new report, as is the first decode of each over;
+    // the same one again within an over is only passed to
+    // FreeDV Reporter, to keep the station highlighted
+    // there. Neither while playing a recording through
+    // ourselves, which would be a false report.)
+    // NereusSDR plays no recording into its decoder.
+    const double snr = slice->snrDb();
+    const int pendingSnr = std::isnan(snr) ? 0 : static_cast<int>(snr + 0.5);
+    const RadeV2Heard last = m_radeV2Heard.value(sliceId);
+    const bool newReport = last.callsign != callsign || last.hz != hz;
+    m_radeV2Heard.insert(sliceId, {callsign, hz});
+    if (freedvListsReception(slice, received)) {
+        m_freeDvReporter->sendRxReport(callsign, QStringLiteral("RADEV2"), pendingSnr);
+    }
+    if (newReport && m_pskReporter && m_pskReporter->isAutoSendActive()) {
+        // FreeDV names every one of its modes FREEDV to PSK Reporter:
+        // freedv-backend src/reporting/pskreporter.cpp:120-128 [@0612054].
+        m_pskReporter->reportDecode(callsign, QStringLiteral("FREEDV"), slice->frequency() / 1.0e6, pendingSnr);
+    }
+}
+
 bool RadioModel::radeSynced(int sliceId) const
 {
     if (m_role == Role::Remote) {
@@ -21616,9 +21716,12 @@ void RadioModel::onRadeTextDecoded(int sliceId, const QString& callsign,
     const DSPMode received = currentSlice && currentSlice->radeReceivePolicy()
         ? SliceModel::modeFromName(currentSlice->radeDetectedMode())
         : (currentSlice ? currentSlice->dspMode() : DSPMode::RADE_U);
-    if (isRade2DspMode(received) || (currentSlice && currentSlice->radeReceivePolicy()
-                                   && !isRadeDspMode(received))) {
-        return;  // V2 streaming callsigns are outside this experiment.
+    if (currentSlice && currentSlice->radeReceivePolicy() && !isRadeDspMode(received)) {
+        return;
+    }
+    if (currentSlice && isRade2DspMode(received)) {
+        onRadeV2Station(currentSlice, received, callsign);
+        return;
     }
     RxDecode decode;
     decode.callsign = callsign;
@@ -21674,12 +21777,7 @@ void RadioModel::onRadeTextDecoded(int sliceId, const QString& callsign,
     // decoding this station. freedv-gui's addReceiveRecord truncates
     // SNR to (int) so we do the same. From freedv-gui
     // src/reporting/FreeDVReporter.cpp [@77e793a].
-    const SliceModel* listed = freedvReportedSlice();
-    if (m_freeDvReporter && m_freeDvReporter->isConnected() && listed
-        && listed->sliceIndex() == sliceId && isRadeDspMode(listed->dspMode())
-        && isRadeUpperDspMode(received) == isRadeUpperDspMode(listed->dspMode())
-        && static_cast<quint64>(listed->frequency()) == m_freedvLastPublishedHz
-        && reporterSideband(listed) == m_freeDvReporter->lastReportedSideband()) {
+    if (freedvListsReception(sliceById(sliceId), received)) {
         // Wire mode "RADEV1" matches freedv-gui's FREEDV_MODE_RADE string
         // (freedv-gui src/freedv_interface.cpp:63 [@77e793a]).
         m_freeDvReporter->sendRxReport(
@@ -21735,6 +21833,10 @@ void RadioModel::onRadeSyncChanged(int sliceId, bool synced)
     // On rising edge (false -> synced): consult the timestamp and
     // clear if elapsed >= debounce.
     if (!synced) {
+        // From freedv-gui src/main.cpp:2403-2410 [v3.0.0]:
+        // The over has ended (or sync was lost): the next decode, even of
+        // the same callsign on the same frequency, is a new report.
+        m_radeV2Heard.remove(sliceId);
         // Falling edge: record drop timestamp for the next rising edge.
         m_radeSyncDropAt[sliceId] = QDateTime::currentDateTimeUtc();
     } else {
@@ -21767,6 +21869,7 @@ void RadioModel::onRadeSyncChanged(int sliceId, bool synced)
             const qint64 elapsedMs =
                 it.value().msecsTo(QDateTime::currentDateTimeUtc());
             if (elapsedMs >= kRadeSyncDropClearDebounceMs) {
+                m_voiceOverRows.remove(sliceId);  // RADE V2: another over
                 if (auto* slice = sliceById(sliceId)) {
                     if (!slice->lastRadeRxCallsign().isEmpty()) {
                         slice->setLastRadeRxCallsign(QString());

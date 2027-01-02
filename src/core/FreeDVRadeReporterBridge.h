@@ -100,6 +100,8 @@ public:
     struct ListedReceiver {
         int sliceId{-1};
         QString waveform;
+        // RADE V2: the callsign decoded since sync was gained; otherwise empty.
+        QString callsign;
     };
 
     explicit FreeDVRadeReporterBridge(FreeDVReporterClient* freedv,

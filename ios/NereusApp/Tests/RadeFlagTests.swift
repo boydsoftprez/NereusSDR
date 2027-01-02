@@ -236,7 +236,7 @@ struct RadeRowMirrorTests {
         store.apply(.capabilities(LinkMessage.Capabilities(properties: entries)))
     }
 
-    @Test("experimental sidebands show live reception without a text callsign", arguments: ["RADE2-U", "RADE2-L"])
+    @Test("experimental sidebands show live reception before a callsign is decoded", arguments: ["RADE2-U", "RADE2-L"])
     func experimentalReception(label: String) async throws {
         let json = try #require(ModesTabBindingTests.catalogueJSON(ModesTabBindingTests.anan))
         let catalog = try #require(StationCatalog.parse(json: json))

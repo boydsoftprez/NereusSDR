@@ -57,6 +57,10 @@
 //                 (FreeDV sends zeros when it has no callsign to send);
 //                 textDecoded fires only for a non-empty callsign.
 //                 AI tooling: Anthropic Claude Code.
+//   2027-01-01  J.J. Boyd / KG4VCF  RADE V2 callsigns: the text streamed
+//                 beside the voice, sent and received through
+//                 RadeTextCodec's stream classes. AI tooling: Anthropic
+//                 Claude Code.
 // =================================================================
 
 #pragma once
@@ -64,6 +68,7 @@
 #include <QObject>
 #include <QString>
 #include "core/NereusCoreExport.h"
+#include "core/RadeTextCodec.h"
 
 // Forward declaration so RadeText.h does not pull in rade_api.h (and
 // librade's internals) at every callsite.
@@ -94,11 +99,36 @@ public:
     // FreeDV's decoder would accept it and the callsign is not empty.
     void processRxEooBits(const float* eooBits, int nBits);
 
+    // ── RADE V2: the callsign runs beside the voice ─────────────────────
+    //
+    // Sending, on the thread that encodes. A new callsign starts at its first
+    // symbol, also during an over; the same one again changes nothing. Empty
+    // sends the constant -1 that librade holds when nothing is set, which is
+    // what FreeDV sends with its reporting off (third_party/rade/src/
+    // rade_tx_v2.c:51 [@aae32b9]).
+    void setStreamCallsign(const QString& callsign);
+    QString streamCallsign() const { return m_streamCallsign; }
+    // Set the data symbol of the next rade_tx. Once for each.
+    void pushTxDataSymbol(struct rade* rade);
+    // The next symbol is the callsign's first: a new over.
+    void restartTxStream() { m_txStream.restart(); }
+
+    // Receiving, on the thread that decodes. Call once for each rade_rx that
+    // returned speech. Returns the callsign this symbol completed, or an
+    // empty string. A text that is not all callsign is left out, as FreeDV
+    // does.
+    QString processRxDataSymbol(float symbol);
+    // Drop what was heard: sync went, or the signal is another station's.
+    void resetRxStream() { m_rxStream.reset(); }
+
 signals:
     void textDecoded(const QString& callsign);
 
 private:
     QString m_ourCallsign;
+    QString m_streamCallsign;
+    radetext::stream::StreamTransmitter m_txStream;
+    radetext::stream::StreamReceiver m_rxStream;
 };
 
 }  // namespace NereusSDR

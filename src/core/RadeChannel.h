@@ -203,6 +203,8 @@
 //                 (signals, decoder thread, gate, selection) moves to the base
 //                 class DigitalVoiceChannel. No change to how RADE decodes or
 //                 encodes. AI tooling: Anthropic Claude Code.
+//   2027-01-01  J.J. Boyd / KG4VCF  RADE V2 callsigns, sent and received
+//                 beside the voice. AI tooling: Anthropic Claude Code.
 // =================================================================
 
 #pragma once
@@ -213,6 +215,7 @@
 #include <QObject>
 #include <QByteArray>
 #include <QString>
+#include <QStringList>
 #include <atomic>
 #include <functional>
 #include <vector>
@@ -343,6 +346,16 @@ public:
     // The callsign channel (test seam and RadioModel's view).
     RadeText* textChannel() const { return m_textChannel.get(); }
 
+    // RADE V2: the callsign sent beside the voice for the whole over, from its
+    // first symbol at each over's start. Empty sends none. Safe during an
+    // over: a new callsign starts at its first symbol with the next modem
+    // frame. Main thread, as txEncode. RADE V1 has queueEndOfOver's instead.
+    void setTxStreamCallsign(const QString& callsign);
+    QString txStreamCallsign() const;
+    // RADE V2: what was heard so far is another station's (a retune, a mode
+    // change), so the received text starts over. Any thread.
+    void resetRxText();
+
     // ── RADE threads (2026-09-30) ───────────────────────────────────────
 
     // Run one receive block through the codec and return the speech (24 kHz
@@ -425,6 +438,9 @@ private:
     // Fix wave (RADE EOO). Encode m_txHeld then m_txAccum into modem
     // chunks; m_codecMutex held by the caller.
     void encodeSpeechLocked(std::vector<QByteArray>& modemOut);
+    // RADE V2's received text; m_codecMutex held by the caller.
+    void feedRxTextLocked(float symbol, QStringList& callsigns);
+    void dropRxTextLocked();
     // Send a pending end-of-over if the codec is free. Main thread.
     enum class EndOfOverRun { Sent, Busy, Failed, NothingPending };
     EndOfOverRun runPendingEndOfOver();
@@ -529,7 +545,15 @@ private:
 
     // The end-of-over callsign channel (FreeDV's format). Built in the
     // constructor; its textDecoded leaves as rxTextDecoded(callsign, "").
+    // RADE V2's text beside the voice goes through it too: its receive side
+    // belongs to the decoder (under m_codecMutex), its send side to the main
+    // thread.
     std::unique_ptr<RadeText> m_textChannel;
+    // Counted up by resetRxText(). The decoder drops what it has read when
+    // it moved, and a callsign decoded before that is not shown.
+    std::atomic<quint32> m_rxTextEpoch{0};
+    quint32              m_decoderTextEpoch{0};  // decoder side
+    bool                 m_rxTextFed{false};     // decoder side
     // RADE threads: the decoder thread is the base's m_rxWorker; the
     // destructor stops it before stop() runs and any of this goes.
 };

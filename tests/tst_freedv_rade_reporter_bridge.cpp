@@ -344,6 +344,27 @@ private slots:
         QCOMPARE(reports.last().at(0).toInt(), 12);
     }
 
+    // RADE V2: the report carries the callsign decoded since sync, and none
+    // for a dial it was not heard on. V1's never carries one.
+    void pathB_carriesTheCallsignRadeV2Decoded()
+    {
+        FreeDVReporterClient client;
+        markClientConnected(client);
+        ListedReceiver listed{0, QStringLiteral("RADEV2"), {}};
+        FreeDVRadeReporterBridge bridge(&client, nullptr, [&listed] { return listed; });
+        bridge.setReportingEnabled(true);
+        bridge.onRadeSyncChanged(0, true);
+        bridge.onRadeSnrChanged(0, 5.0f);
+        tickReportPeriod(bridge);
+        QCOMPARE(lastRxReportPayload(client).value(QStringLiteral("callsign")).toString(), QString());
+        listed.callsign = QStringLiteral("K6AQ");
+        tickReportPeriod(bridge);
+        const QJsonObject report = lastRxReportPayload(client);
+        QCOMPARE(report.value(QStringLiteral("callsign")).toString(), QStringLiteral("K6AQ"));
+        QCOMPARE(report.value(QStringLiteral("mode")).toString(), QStringLiteral("RADEV2"));
+        QCOMPARE(report.value(QStringLiteral("snr")).toInt(), 5);
+    }
+
     // Path B SNR rounding matches upstream (int)(snr + 0.5):
     //   7.4 -> 7, 7.5 -> 8. Matches freedv-gui main.cpp:1884
     //   `auto pendingSnr = (int)(g_snr + 0.5);`

@@ -237,7 +237,7 @@ searches for the receive version and sideband at the current dial. Check
 | **DRM** | A mode choice does not itself configure an external digital decoder or audio connection. |
 | **SPEC** | A receive/spectrum mode choice; it cannot be used for transmit. |
 | **RADE-U**, **RADE-L** | Correct sideband and RADE profile/status, using the digital-voice instructions. |
-| **RADE2-U**, **RADE2-L** | Experimental, available by default on updated Cores. Same sideband and status checks as RADE-U and RADE-L; no callsign is decoded. |
+| **RADE2-U**, **RADE2-L** | Experimental, available by default on updated Cores. Same sideband and status checks as RADE-U and RADE-L. The station's callsign shows while it talks. |
 | **NORA2**, **PACE**, **MONDRIAN** | Experimental, USB on every band. Match the mode the other station uses; see [NORA V2, PACE V1 and MONDRIAN](15-rade-freedv.md#use-nora-v2-pace-v1-and-mondrian). |
 
 A mode label describes how the slice demodulates. It does not by itself

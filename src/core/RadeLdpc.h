@@ -103,6 +103,8 @@
 //                 ({float real; float imag;}), so this header does not
 //                 pull in rade_api.h and librade's internals.
 //                 AI tooling: Anthropic Claude Code.
+//   2027-01-01  J.J. Boyd / KG4VCF  RADE V2 callsigns: ldpc_decode_bpsk. AI
+//                 tooling: Anthropic Claude Code.
 // =================================================================
 
 #pragma once
@@ -189,5 +191,14 @@ void ldpc_linear_log_map(const LdpcComp* syms,
                          const float*    amplitudes,
                          float           noise_var,
                          float*          llr_out);
+
+// From freedv-backend src/pipeline/ldpc_code.h [@0612054] (LDPCCode::decode,
+// BSD header in RadeLdpc.cpp). The same code with one real symbol per bit, as
+// RADE V2 sends it: +a is bit 0, -a is bit 1. Takes 112 symbols and their 112
+// amplitudes; noise_var is the noise variance per symbol.
+LDPCDecodeResult ldpc_decode_bpsk(const float* syms,
+                                  const float* amplitudes,
+                                  float        noise_var,
+                                  int          max_iter = 30);
 
 }  // namespace NereusSDR::radeldpc

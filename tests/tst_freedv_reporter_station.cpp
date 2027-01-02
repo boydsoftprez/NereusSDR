@@ -838,6 +838,81 @@ private slots:
         QVERIFY(!toPsk.contains("W1AW"));
     }
 
+    // RADE V2, as freedv-gui 3.0.0 reports it: the first decode of an over, a
+    // new callsign and a new frequency go to both services; the same callsign
+    // again goes to FreeDV Reporter only. And RADE sends our callsign only
+    // while FreeDV reporting is on.
+    void radeV2ReceptionsAreReportedAsFreeDvReportsThem()
+    {
+        FakeReporterServer fake;
+        QVERIFY(fake.listen());
+        setCoreIdentity(fake.url());
+        std::unique_ptr<RadioModel> core = makeCore();
+        PskReporterClient* const psk = core->pskReporter();
+        psk->setServerHost(QStringLiteral("127.0.0.1"), 9);
+        psk->setIdentity(QStringLiteral("KG4VCF"), QStringLiteral("EM73"), QStringLiteral("test"));
+        psk->setAutoSendIntervalSec(3600);  // on, and never sent here
+        // What the next datagram to PSK Reporter would hold; FREEDV is the
+        // mode FreeDV names there.
+        const auto toPsk = [psk] { return int(psk->buildDatagramForTest().count("FREEDV")); };
+        SliceModel* const slice = core->sliceById(0);
+        slice->setFrequency(14236000.0);
+        slice->setDspMode(DSPMode::RADE2_U);
+        auto* const channel = qobject_cast<RadeChannel*>(core->wdspEngine()->voiceChannel(0));
+        QVERIFY(channel);
+        QVERIFY(channel->txStreamCallsign().isEmpty());
+        core->restoreStationSpotSources();
+        QCOMPARE(channel->txStreamCallsign(), QStringLiteral("KG4VCF"));
+        QTRY_VERIFY_WITH_TIMEOUT(core->freeDvReporter()->isConnected(), 5000);
+        QTRY_VERIFY(!fake.eventsNamed(QStringLiteral("freq_change")).isEmpty());
+
+        const auto reports = [&fake] {
+            QStringList out;
+            for (const QJsonArray& event : fake.eventsNamed(QStringLiteral("rx_report"))) {
+                const QJsonObject r = event.at(1).toObject();
+                out += QStringLiteral("%1 %2 %3").arg(r.value(QStringLiteral("callsign")).toString(),
+                    r.value(QStringLiteral("mode")).toString()).arg(r.value(QStringLiteral("snr")).toInt());
+            }
+            return out;
+        };
+        const auto hears = [channel](const char* callsign) {
+            emit channel->rxTextDecoded(QString::fromLatin1(callsign), QString());
+        };
+        emit channel->syncChanged(true);
+        emit channel->snrChanged(7.6f);
+        hears("K6AQ");
+        hears("K6AQ");
+        QTRY_COMPARE(reports(), (QStringList{QStringLiteral("K6AQ RADEV2 8"), QStringLiteral("K6AQ RADEV2 8")}));
+        QCOMPARE(toPsk(), 1);
+        // Between decodes, once a second: still that station.
+        FreeDVRadeReporterBridge* const bridge = core->radeReporterBridgeForTest();
+        for (int i = 0; i < FreeDVRadeReporterBridge::kTicksPerReport; ++i) {
+            bridge->tickForTest();
+        }
+        QTRY_COMPARE(reports().size(), 3);
+        QCOMPARE(reports().constLast(), QStringLiteral("K6AQ RADEV2 8"));
+        hears("W1AW");
+        QCOMPARE(toPsk(), 2);
+        // The next over.
+        emit channel->syncChanged(false);
+        emit channel->syncChanged(true);
+        hears("W1AW");
+        QCOMPARE(toPsk(), 3);
+        // Another dial: a new report there, and none to FreeDV Reporter until
+        // it has been told of the new dial.
+        QTRY_COMPARE(reports().size(), 5);
+        slice->setFrequency(14240000.0);
+        hears("W1AW");
+        QCOMPARE(toPsk(), 4);
+        core->freeDvReporter()->updateMessage(QStringLiteral("mark"));
+        QTRY_VERIFY(!fake.eventsNamed(QStringLiteral("message_update")).isEmpty()
+                    && fake.eventsNamed(QStringLiteral("message_update")).constLast().at(1).toObject()
+                            .value(QStringLiteral("message")).toString() == QStringLiteral("mark"));
+        QCOMPARE(reports().size(), 5);
+        core->spotSourceHost()->stopFreedvReporter();
+        QVERIFY(channel->txStreamCallsign().isEmpty());
+    }
+
     void remoteAnalogAndQsyUseWindowSlice()
     {
         RemoteWindowHarness h;

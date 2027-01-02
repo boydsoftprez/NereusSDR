@@ -800,9 +800,10 @@ private:
 
     // ── 2026-05-11 bench: last RADE-decoded speaker callsign ────────────────
     // Sourced from RadeChannel::rxTextDecoded (the EOO aux text channel
-    // embedded in the RADE modem). Updated by
+    // embedded in the RADE modem, or RADE V2's text beside the voice).
+    // Updated by
     // RadioModel::onRadeTextDecoded; cleared by setDspMode when the
-    // slice leaves RADE_U/RADE_L (A+D semantics per JJ bench design
+    // slice leaves RADE (A+D semantics per JJ bench design
     // discussion 2026-05-11: sticky while in RADE, clears on
     // mode-off-RADE). Empty string means "no callsign decoded yet on
     // this slice in the current RADE session." Drives the VFO flag

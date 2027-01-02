@@ -34,6 +34,17 @@
 //                                     drains via the test seam.
 //  11. txWhileInactiveIsNoOp          calling txEncode() without start() must not
 //                                     crash and must not emit any signals.
+//  12. transmittedAudio               what txModemReady carries is what
+//                                     librade gives for the same microphone
+//                                     audio: RADE V1 with its end-of-over
+//                                     callsign, V2 with none, and V2 with only
+//                                     the data symbols set, from the
+//                                     callsign's first one in each over.
+//  13. v2CallsignReachesAnotherChannel the callsign in our own V2 audio, read
+//                                     by a second channel, in RADE V2 and in
+//                                     Auto on both sidebands.
+//  14. v2RetuneDropsWhatWasRead       a retune starts the text over, and a
+//                                     callsign decoded before one never shows.
 //
 // I4 text channel lands in its own task.
 //
@@ -47,6 +58,7 @@
 #include <QSignalSpy>
 #include <QScopeGuard>
 #include <QByteArray>
+#include <QFile>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -61,9 +73,12 @@
 #include <atomic>
 
 #include "core/RadeChannel.h"
+#include "core/RadeTextCodec.h"
+#include "core/Resampler.h"
 
 extern "C" {
 #include "rade_api.h"
+#include "rade_speech.h"
 }
 
 using namespace NereusSDR;
@@ -106,6 +121,17 @@ private slots:
     void endOfOverWhileInactiveSendsNothing();
     void endOfOverCallsignReachesAnotherChannel();
     void endOfOverEncodesHeldSpeechFirstWithoutWaiting();
+
+    // RADE V2 callsigns.
+    void transmittedAudio_data();
+    void transmittedAudio();
+    void v2CallsignReachesAnotherChannel_data();
+    void v2CallsignReachesAnotherChannel();
+    void v2RetuneDropsWhatWasRead();
+
+private:
+    QByteArray recordedSpeech(int ms);
+    QByteArray overInV2(const QString& callsign, int ms);
 };
 
 void TestRadeChannel::initialState()
@@ -972,6 +998,269 @@ void TestRadeChannel::endOfOverEncodesHeldSpeechFirstWithoutWaiting()
     QCoreApplication::processEvents();
     QVERIFY(!sent);
     ch.stop();
+}
+
+// ── RADE V2 callsigns ───────────────────────────────────────────────────────
+
+QByteArray TestRadeChannel::recordedSpeech(int ms)
+{
+    QFile wav(QFINDTESTDATA("../third_party/rade/wav/mooneer.wav"));
+    if (!wav.open(QIODevice::ReadOnly) || !wav.seek(44)) { // PCM mono 16 kHz, 16-bit, standard RIFF header.
+        return {};
+    }
+    const QByteArray once = wav.readAll().left(16000 * 2 * 3);
+    QByteArray out;
+    while (out.size() < ms * 32) {
+        out += once;
+    }
+    return out.left(ms * 32);
+}
+
+// What a station sends in RADE V2, 24 kHz stereo float, with quiet after it.
+QByteArray TestRadeChannel::overInV2(const QString& callsign, int ms)
+{
+    RadeChannel tx;
+    tx.setVersion(RadeChannel::Version::V2);
+    if (!tx.start("dummy")) {
+        return {};
+    }
+    tx.setTxStreamCallsign(callsign);
+    QByteArray air;
+    connect(&tx, &RadeChannel::txModemReady, this, [&air](const QByteArray& block) { air += block; });
+    const QByteArray speech = recordedSpeech(ms);
+    for (qsizetype at = 0; at < speech.size(); at += 1280) {
+        tx.txEncode(speech.mid(at, 1280));
+    }
+    tx.queueEndOfOver({});
+    return air + QByteArray(24000 * 2 * int(sizeof(float)), '\0');
+}
+
+void TestRadeChannel::transmittedAudio_data()
+{
+    QTest::addColumn<bool>("v2");
+    QTest::addColumn<QString>("callsign");
+    QTest::newRow("V1") << false << "KG4VCF";
+    QTest::newRow("V2, no callsign") << true << "";
+    QTest::newRow("V2") << true << "KG4VCF";
+    QTest::newRow("V2, two blocks") << true << "VE3/KG4VCF/P";
+}
+
+void TestRadeChannel::transmittedAudio()
+{
+    QFETCH(bool, v2);
+    QFETCH(QString, callsign);
+    RadeChannel tx;
+    tx.setVersion(v2 ? RadeChannel::Version::V2 : RadeChannel::Version::V1);
+    QVERIFY(tx.start("dummy"));
+    tx.setTxStreamCallsign(callsign);
+    QByteArray sent;
+    connect(&tx, &RadeChannel::txModemReady, this, [&sent](const QByteArray& block) { sent += block; });
+
+    // librade itself, driven as the channel drove it before V2 callsigns.
+    char model[] = "dummy";
+    const std::unique_ptr<rade, decltype(&rade_close)> modem(
+        rade_open(model, RADE_USE_C_ENCODER | RADE_USE_C_DECODER | RADE_VERBOSE_0 | (v2 ? RADE_MODE_V2 : 0)),
+        rade_close);
+    const std::unique_ptr<rade_speech_enc, decltype(&rade_speech_enc_close)> speechEncoder(
+        rade_speech_enc_open(), rade_speech_enc_close);
+    QVERIFY(modem && speechEncoder);
+    Resampler up(8000, 24000, 16384);
+    radetext::stream::StreamTransmitter symbols;
+    const auto setText = [&symbols](const QString& text) {
+        symbols.setText(text.toLatin1().constData(), int(text.size()));
+    };
+    setText(callsign);
+    bool sends = !callsign.isEmpty();
+
+    const QByteArray speech = recordedSpeech(7000);
+    QVERIFY(!speech.isEmpty());
+    for (int over = 0; over < 2; ++over) {
+        std::vector<float> features;
+        QByteArray want;
+        sent.clear();
+        const auto encode = [&](const QByteArray& pcm) {
+            const auto* samples = reinterpret_cast<const int16_t*>(pcm.constData());
+            for (qsizetype at = 0; at < pcm.size() / 2; at += RADE_SPEECH_FRAME_SAMPLES) {
+                float frame[RADE_SPEECH_NB_FEATURES];
+                rade_speech_enc_frame(speechEncoder.get(), samples + at, frame);
+                features.insert(features.end(), std::begin(frame), std::end(frame));
+                if (int(features.size()) < rade_n_features_in_out(modem.get())) {
+                    continue;
+                }
+                std::vector<RADE_COMP> out(size_t(rade_n_tx_out(modem.get())));
+                if (v2 && sends) {
+                    rade_tx_set_data_symbol(modem.get(), symbols.nextSymbol());
+                }
+                rade_tx(modem.get(), out.data(), features.data());
+                features.clear();
+                std::vector<float> real;
+                for (const RADE_COMP& c : out) {
+                    real.push_back(c.real);
+                }
+                want += up.processMonoToStereo(real.data(), int(real.size()));
+            }
+        };
+        // 6.96 s: whole modem frames in both versions (120 ms and 40 ms).
+        const QByteArray first = speech.left(6960 * 32 / 2);
+        const QByteArray rest = speech.mid(first.size(), first.size());
+        tx.txEncode(first);
+        encode(first);
+        if (over == 1 && v2 && sends) {
+            // A new callsign in the middle of an over, and the same one again.
+            tx.setTxStreamCallsign(QStringLiteral("W1AW"));
+            tx.setTxStreamCallsign(QStringLiteral("W1AW"));
+            setText(QStringLiteral("W1AW"));
+        }
+        tx.txEncode(rest);
+        encode(rest);
+        QVERIFY(features.empty());
+        QCOMPARE(tx.radeTxCallCountForTest(), 6960 / (v2 ? 40 : 120));
+        QVERIFY(tx.queueEndOfOver(callsign));
+        if (!v2) {
+            std::vector<float> bits(size_t(rade_n_eoo_bits(modem.get())), 0.0f);
+            radetext::generateTxString(callsign.toLatin1().constData(), int(callsign.size()),
+                                       bits.data(), int(bits.size()));
+            rade_tx_set_eoo_bits(modem.get(), bits.data());
+        }
+        std::vector<RADE_COMP> end(size_t(rade_n_tx_eoo_out(modem.get())));
+        rade_tx_eoo(modem.get(), end.data());
+        std::vector<float> tail(end.size() + 1600 + size_t(up.latencyInputSamples()), 0.0f);
+        for (size_t i = 0; i < end.size(); ++i) {
+            tail[i] = end[i].real;
+        }
+        want += up.processMonoToStereo(tail.data(), int(tail.size()));
+        QCOMPARE(sent.size(), want.size());
+        QVERIFY2(sent == want, qPrintable(QStringLiteral("over %1 differs").arg(over + 1)));
+
+        // The unkey. The next over starts at the text's first symbol.
+        tx.dropTxAudio();
+        rade_speech_enc_reset(speechEncoder.get());
+        up.clear();
+        symbols.restart();
+    }
+}
+
+void TestRadeChannel::v2CallsignReachesAnotherChannel_data()
+{
+    QTest::addColumn<QString>("callsign");
+    QTest::addColumn<int>("policy");
+    QTest::addColumn<bool>("upper");
+    QTest::newRow("RADE V2") << "KG4VCF" << 0 << true;
+    QTest::newRow("RADE V2, two blocks") << "VE3/KG4VCF/P" << 0 << true;
+    QTest::newRow("RADE V2, no callsign") << "" << 0 << true;
+    QTest::newRow("Auto USB") << "KG4VCF" << 1 << true;
+    QTest::newRow("Auto LSB") << "KG4VCF" << 1 << false;
+}
+
+void TestRadeChannel::v2CallsignReachesAnotherChannel()
+{
+    QFETCH(QString, callsign);
+    QFETCH(int, policy);
+    QFETCH(bool, upper);
+    // Two blocks may both have to come round again after the lock.
+    const QByteArray air = overInV2(callsign, callsign.size() > 8 ? 20000 : 14000);
+    QVERIFY(!air.isEmpty());
+    RadeChannel rx;
+    // Auto finds the other version and sideband by itself.
+    rx.setVersion(policy ? RadeChannel::Version::V1 : RadeChannel::Version::V2);
+    rx.setSideband(policy ? !upper : upper);
+    QVERIFY(rx.start("dummy"));
+    rx.setReceivePolicy(policy);
+    QSignalSpy text(&rx, &RadeChannel::rxTextDecoded);
+    QSignalSpy sync(&rx, &RadeChannel::syncChanged);
+    double firstAt = 0.0;
+    const auto* audio = reinterpret_cast<const float*>(air.constData());
+    const int frames = int(air.size() / (2 * sizeof(float)));
+    for (int offset = 0; offset < frames; offset += 2048) {
+        const int count = std::min(2048, frames - offset);
+        QByteArray iq(count * 2 * int(sizeof(float)), '\0');
+        auto* out = reinterpret_cast<float*>(iq.data());
+        for (int i = 0; i < count; ++i) {
+            out[2 * i + (upper ? 0 : 1)] = audio[2 * (offset + i)];
+        }
+        rx.decodeRxBlock(iq);
+        QCoreApplication::sendPostedEvents(&rx, QEvent::MetaCall);
+        if (firstAt == 0.0 && !text.isEmpty()) {
+            firstAt = double(offset + count) / 24000.0;
+        }
+    }
+    QCOMPARE(sync.count(), 2);  // it came and went
+    const int during = text.count();
+    qInfo("first callsign %.1f s into the over", firstAt);
+    if (callsign.isEmpty()) {
+        QCOMPARE(during, 0);
+        return;
+    }
+    QVERIFY2(during >= (callsign.size() > 8 ? 1 : 2), qPrintable(QString::number(during)));
+    for (const QList<QVariant>& heard : std::as_const(text)) {
+        QCOMPARE(heard.at(0).toString(), callsign);
+        QVERIFY(heard.at(1).toString().isEmpty());
+    }
+}
+
+void TestRadeChannel::v2RetuneDropsWhatWasRead()
+{
+    const QByteArray air = overInV2(QStringLiteral("KG4VCF"), 12000);
+    const auto* audio = reinterpret_cast<const float*>(air.constData());
+    const int frames = int(air.size() / (2 * sizeof(float)));
+    // Feeds the over, runs `then` once 4 s in (before the 112 symbols that a
+    // callsign needs), and returns how many seconds in the first one showed.
+    const auto firstShownAt = [&](RadeChannel& rx, const std::function<void()>& then) {
+        QSignalSpy text(&rx, &RadeChannel::rxTextDecoded);
+        bool done = false;
+        for (int offset = 0; offset + 2048 <= frames; offset += 2048) {
+            if (!done && offset >= 4 * 24000) {
+                done = true;
+                then();
+            }
+            QByteArray iq(2048 * 2 * int(sizeof(float)), '\0');
+            auto* out = reinterpret_cast<float*>(iq.data());
+            for (int i = 0; i < 2048; ++i) {
+                out[2 * i] = audio[2 * (offset + i)];
+            }
+            rx.decodeRxBlock(iq);
+            QCoreApplication::sendPostedEvents(&rx, QEvent::MetaCall);
+            if (!text.isEmpty()) {
+                return double(offset + 2048) / 24000.0;
+            }
+        }
+        return -1.0;
+    };
+    const auto listen = [](RadeChannel& rx) {
+        rx.setVersion(RadeChannel::Version::V2);
+        return rx.start("dummy");
+    };
+    RadeChannel kept;
+    QVERIFY(listen(kept));
+    const double plain = firstShownAt(kept, [] {});
+    QVERIFY2(plain > 4.0 && plain < 7.0, qPrintable(QString::number(plain)));
+    RadeChannel retuned;
+    QVERIFY(listen(retuned));
+    const double after = firstShownAt(retuned, [&retuned] { retuned.resetRxText(); });
+    QVERIFY2(after >= 4.0 + 4.48, qPrintable(QString::number(after)));
+    RadeChannel sending;  // the slice's own over in between
+    QVERIFY(listen(sending));
+    const double resumed = firstShownAt(sending, [&sending] {
+        sending.setRxGated(true);
+        sending.setRxGated(false);
+    });
+    QVERIFY2(resumed >= 4.0 + 4.48, qPrintable(QString::number(resumed)));
+
+    // Decoded, but the dial moved before it could be shown.
+    RadeChannel late;
+    QVERIFY(listen(late));
+    QSignalSpy text(&late, &RadeChannel::rxTextDecoded);
+    for (int offset = 0; offset + 2048 <= frames; offset += 2048) {
+        QByteArray iq(2048 * 2 * int(sizeof(float)), '\0');
+        auto* out = reinterpret_cast<float*>(iq.data());
+        for (int i = 0; i < 2048; ++i) {
+            out[2 * i] = audio[2 * (offset + i)];
+        }
+        late.decodeRxBlock(iq);
+    }
+    late.resetRxText();
+    QCoreApplication::sendPostedEvents(&late, QEvent::MetaCall);
+    QCOMPARE(text.count(), 0);
 }
 
 QTEST_GUILESS_MAIN(TestRadeChannel)

@@ -2,6 +2,10 @@
 
 JJ approved separate experimental RADE2-U/RADE2-L modes on 2026-10-11. V1 remains selectable. This is an opt-in experiment, with no claim of on-air readiness or resolution of syllable repetition.
 
+RADE V2 callsigns are sent and received since 2027-01-01 (R-DV-21,
+[plan](2027-01-01-digital-voice-detection-plan.md)).
+The statements below that V2 has no callsign describe the first experiment.
+
 ## Scope and sources
 
 Use the Python-free C codec from freedv/rade_c at c8a3dc156045cae2cd251e1a4be0c304c9ddf2f9. Its standalone v2 text test and real-speech software-channel round trip passed in work/radev2-lab. The latest freedv-gui master is a8d84248837561b618141d0e82d072533d6df127; its DSP backend main is f1976cf0ba68a52bec7b0a1e54b3e861baebac89. Reference checkout source is /Users/j.j.boyd/rade_c.

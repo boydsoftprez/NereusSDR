@@ -14,6 +14,18 @@
 - **The logbook** logs contacts in the three new modes.
 - **The Core names the digital voice mode it hears,** so you know which mode a
   station is using before you switch.
+- **Callsigns in RADE V2:** the station you hear is named while it talks, and
+  your callsign goes out with your voice, as in FreeDV.
+
+### RADE V2
+
+- **The other station's callsign** shows on the flag, in the Digital Voice
+  panel, on iPhone and iPad, in Roundtable and for the logbook, about 6 seconds
+  into its transmission, in RADE V2 and in RADE Auto. It is reported to FreeDV
+  Reporter and PSK Reporter, when they are started, as FreeDV reports it.
+- **Your callsign is sent over and over with your voice** while FreeDV Reporter
+  is started, as RADE V1 sends it at the end of a transmission. With FreeDV
+  Reporter stopped, none is sent. RADE V1 is unchanged.
 
 ### NORA V2, PACE V1 and MONDRIAN
 

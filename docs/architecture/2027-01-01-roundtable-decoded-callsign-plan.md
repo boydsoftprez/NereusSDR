@@ -24,7 +24,7 @@ Roundtable. This file records it.
 - Nothing new is sent to the Roundtable server, HamDV, FreeDV Reporter or PSK Reporter. `RoundtableClient` sends no new field and no `_name` request by itself.
 - Never connect to a live server. Tests use the existing stand-ins.
 - Never transmit, start, stop or touch a running NereusSDR or a Core, or any settings.
-- A name comes only from a real decode: `RadioModel::onRadeTextDecoded` (NORA V2, PACE V1, MONDRIAN and RADE V1). Never from the FreeDV Reporter fallback (`RadioModel.cpp`, the `stationUpdated` connection that also writes `lastRadeRxCallsign`). RADE V2 stays "Unknown".
+- A name comes only from a real decode: `RadioModel::onRadeTextDecoded` (NORA V2, PACE V1, MONDRIAN and RADE V1). Never from the FreeDV Reporter fallback (`RadioModel.cpp`, the `stationUpdated` connection that also writes `lastRadeRxCallsign`). RADE V2 stays "Unknown". (Changed later the same day by R-DV-21: a RADE V2 callsign names the turn too, as `RADE V2`.)
 - The gold glyph, ring and frame stay: they mean the station is not signed in to Roundtable. The turn's kind stays `unknown` everywhere; counts, doubles, naming, reports and history requests behave as before.
 - The server's own `heard` (how many stations heard a turn, a number on every turn and summary) is a different field and stays untouched.
 - User-visible text, exactly: `Decoded by your radio · not on Roundtable`. Mode names as `digitalVoiceDisplayName` gives them (`NORA V2`, `PACE V1`, `MONDRIAN`; RADE V1 as Roundtable already writes it). American spelling, no em-dashes.

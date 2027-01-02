@@ -1397,12 +1397,12 @@ private slots:
         show(2, 1);
         core.model.onRadeTextDecoded(slice->sliceIndex(), QStringLiteral("W5ABC"), QString());
         QCOMPARE(decodedIn(own), (QJsonObject{{"callsign", "W5ABC"}, {"mode", "RADE V1"}}));
-        // RADE V2 reads no callsign here.
+        // RADE V2's name comes while the station talks.
         slice->setDspMode(DSPMode::RADE2_U);
         show(3, 0);
         core.model.onRadeSyncChanged(slice->sliceIndex(), true);
         core.model.onRadeTextDecoded(slice->sliceIndex(), QStringLiteral("K9RV2"), QString());
-        QVERIFY(decodedIn(own).isEmpty());
+        QCOMPARE(decodedIn(own), (QJsonObject{{"callsign", "K9RV2"}, {"mode", "RADE V2"}}));
 
         // Several presences later, the server has heard none of it.
         for (int i = 0; i < 3; ++i) {

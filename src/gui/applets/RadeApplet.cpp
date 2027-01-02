@@ -717,12 +717,8 @@ void RadeApplet::refreshLastCallsign()
         m_lastDecodedLabel->setText(heard.isEmpty() ? QStringLiteral("--") : heard);
         return;
     }
-    const bool v1 = radeAutoActive(slice)
-        ? (slice->radeDetectedMode().isEmpty()
-           || slice->radeDetectedMode() == SliceModel::modeName(DSPMode::RADE_U)
-           || slice->radeDetectedMode() == SliceModel::modeName(DSPMode::RADE_L))
-        : slice && isRadeDspMode(slice->dspMode()) && !isRade2DspMode(slice->dspMode());
-    m_lastDecodedLabel->setText(v1 && !slice->lastRadeRxCallsign().isEmpty()
+    m_lastDecodedLabel->setText(slice && isRadeDspMode(slice->dspMode())
+                                        && !slice->lastRadeRxCallsign().isEmpty()
                                     ? slice->lastRadeRxCallsign() : QStringLiteral("--"));
 }
 
