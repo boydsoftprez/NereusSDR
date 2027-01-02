@@ -17,6 +17,8 @@
 
 #include <QApplication>
 #include <QComboBox>
+#include <QFontInfo>
+#include <QFontMetrics>
 #include <QLabel>
 #include <QPushButton>
 
@@ -182,6 +184,58 @@ private slots:
         f.settle();
         QVERIFY(!f.heard->isVisible());
         QCOMPARE(f.places(), before);
+    }
+
+    // BYPS is always there on a 100D, 200D or Orion MkII.
+    void besideBypassEveryShortNameShows_data()
+    {
+        QTest::addColumn<QString>("antenna");
+        QTest::newRow("ANT1") << QStringLiteral("ANT1");
+        QTest::newRow("XVTR") << QStringLiteral("XVTR");
+    }
+    void besideBypassEveryShortNameShows()
+    {
+        QFETCH(QString, antenna);
+        Flag f;
+        // The Mac's widths, where the row was measured, on any computer: NORA2
+        // in bold 11 px text is 41 px there, and a wider font is narrowed.
+        constexpr int kMeasured = 41;
+        QFont font = f.flag->font();
+        QFont bold = font;
+        bold.setBold(true);
+        bold.setPixelSize(11);
+        const int here = QFontMetrics(bold).horizontalAdvance(QStringLiteral("NORA2"));
+        font.setStretch(std::min(100, 100 * kMeasured / here));
+        f.flag->setFont(font);
+        f.flag->setRxAntenna(antenna);
+        f.flag->findChild<QPushButton*>(QStringLiteral("m_rxBypassBtn"))->show();
+        f.settle();
+        const QList<QRect> before = f.places();
+        QStringList shown;
+        QSet<int> narrow;
+        for (const QString& name : kNames) {
+            f.slice->setDigitalVoiceHeard(name + QStringLiteral("|on"));
+            f.settle();
+            QVERIFY2(f.heard->isVisible(), qPrintable(name));
+            shown.append(f.heard->text());
+            // The look's smallest text is 11 px; the letters are narrower.
+            QCOMPARE(QFontInfo(f.heard->font()).pixelSize(), 11);
+            QVERIFY(f.heard->font().bold());
+            narrow.insert(f.heard->font().stretch());
+            QVERIFY(f.heard->fontMetrics().horizontalAdvance(f.heard->text()) <= f.heard->width() - 4);
+            QVERIFY(f.heard->toolTip().contains(name));
+            QVERIFY(!f.overlaps());
+            QCOMPARE(f.places(), before);
+        }
+        QCOMPARE(shown, kShortNames);
+        QCOMPARE(QSet<QString>(shown.cbegin(), shown.cend()).size(), kNames.size());
+        QCOMPARE(narrow.size(), 1);
+        // With room again, the whole name in its own letters.
+        f.flag->findChild<QPushButton*>(QStringLiteral("m_rxBypassBtn"))->hide();
+        f.settle();
+        QCOMPARE(f.heard->text(), kNames.constLast());
+        const int letters = f.heard->font().stretch();
+        QVERIFY(letters == 0 || letters == f.flag->font().stretch());  // 0: as the row
     }
 
     void aClickIsAChoiceFromTheList()

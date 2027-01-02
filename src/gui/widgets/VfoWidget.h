@@ -1213,10 +1213,12 @@ private:
     QRect   m_heardVoiceRoom;
     QString m_heardVoiceName;
     QString m_heardVoiceTip;
+    int     m_heardVoiceNarrow{100};   // percent
     QList<QMetaObject::Connection> m_heardVoiceSliceConns;
     QList<QMetaObject::Connection> m_heardVoiceModelConns;
     void refreshHeardVoice();
     void placeHeardVoice();
+    QFont narrowedHeardVoiceFont(QFont font, int percent) const;
     QPushButton* m_txBadge{nullptr};
     bool m_inUseByRadio{false};
     // TX badge take: the TX mark setTxSlice last showed, and the offer.

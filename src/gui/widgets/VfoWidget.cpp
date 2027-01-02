@@ -596,6 +596,7 @@ warren@wpratt.com
 #include "core/AppSettings.h"
 
 #include <QFontMetrics>
+#include <QHash>
 #include <QAccessible>
 #include <QAccessibleWidget>
 #include <QApplication>
@@ -1114,9 +1115,15 @@ constexpr int kHeardVoiceGapLeft = 4;
 constexpr int kHeardVoiceGapRight = 3;
 constexpr int kHeardVoiceGapTight = 1;  // each side, beside the row's own spacing, when it is full
 constexpr int kHeardVoiceTextPad = 3;   // each side, border included
+// The short names, beside BYPS: closer to the border, and narrower letters as
+// far as it takes. Their height stays, as the look allows none below 11 px.
+constexpr int kHeardVoiceShortPad = 2;
+constexpr int kHeardVoiceShortGapLeft = 0;
+constexpr int kHeardVoiceNarrowStep = 5;  // percent
+constexpr int kHeardVoiceNarrowest = 70;
 
-// The name when the row has no room for the whole one. No two are alike.
-QString heardVoiceShortName(const QString& name)
+// The names when the row has no room for the whole one. No two are alike.
+const QHash<QString, QString>& heardVoiceShortNames()
 {
     static const QHash<QString, QString> kShort{
         {QStringLiteral("RADE V1"), QStringLiteral("RADE1")},
@@ -1126,7 +1133,7 @@ QString heardVoiceShortName(const QString& name)
         {QStringLiteral("PACE V1"), QStringLiteral("PACE")},
         {QStringLiteral("MONDRIAN"), QStringLiteral("MOND")},
     };
-    return kShort.value(name, name);
+    return kShort;
 }
 
 QString heardVoiceStyle(bool dimmed)
@@ -6025,19 +6032,39 @@ void VfoWidget::refreshHeardVoice()
     placeHeardVoice();
 }
 
+// Letters at `percent` of the width the flag's text has.
+QFont VfoWidget::narrowedHeardVoiceFont(QFont font, int percent) const
+{
+    const int own = this->font().stretch();
+    font.setStretch((own > 0 ? own : int(QFont::Unstretched)) * percent / 100);
+    return font;
+}
+
 // Before the TX badge, in the space the row leaves. With little room it is the
-// short name, with less the button gives way; the panel still has the name.
+// short name, all six equally narrow; with less the button gives way, and the
+// panel still has the name.
 void VfoWidget::placeHeardVoice()
 {
     if (!m_heardVoiceBtn || m_collapsed) { return; }
     QString shown;
     if (!m_heardVoiceName.isEmpty()) {
         m_heardVoiceBtn->ensurePolished();
-        const QFontMetrics metrics = m_heardVoiceBtn->fontMetrics();
-        const auto place = [&](const QString& text, int gapLeft, int gapRight) {
+        const QFont ownFont = m_heardVoiceBtn->font();
+        // `text` in the button, when there is room for each of `names`.
+        const auto place = [&](const QString& text, const QStringList& names, int narrow, int pad,
+                               int gapLeft, int gapRight) {
+            const QFontMetrics metrics(narrowedHeardVoiceFont(ownFont, narrow), m_heardVoiceBtn);
+            int least = 0;
+            for (const QString& name : names) {
+                least = std::max(least, metrics.horizontalAdvance(name) + 2 * pad);
+            }
             const int room = m_heardVoiceRoom.width() - gapLeft - gapRight;
-            const int least = metrics.horizontalAdvance(text) + 2 * kHeardVoiceTextPad;
             if (room < least) { return false; }
+            if (m_heardVoiceNarrow != narrow) {
+                m_heardVoiceNarrow = narrow;
+                // Only the width of the letters; the rest is the sheet's.
+                m_heardVoiceBtn->setFont(narrow == 100 ? QFont() : narrowedHeardVoiceFont(QFont(), narrow));
+            }
             const int width = std::min(room, std::max(kHeardVoiceW, least));
             const int height = std::min(kHeardVoiceH, m_heardVoiceRoom.height());
             m_heardVoiceBtn->setGeometry(
@@ -6046,10 +6073,16 @@ void VfoWidget::placeHeardVoice()
             shown = text;
             return true;
         };
-        for (const QString& text : {m_heardVoiceName, heardVoiceShortName(m_heardVoiceName)}) {
-            if (place(text, kHeardVoiceGapLeft, kHeardVoiceGapRight)
-                || place(text, kHeardVoiceGapTight, kHeardVoiceGapTight)) {
-                break;
+        const QStringList whole{m_heardVoiceName};
+        const QString brief = heardVoiceShortNames().value(m_heardVoiceName);
+        if (!place(m_heardVoiceName, whole, 100, kHeardVoiceTextPad, kHeardVoiceGapLeft, kHeardVoiceGapRight)
+            && !place(m_heardVoiceName, whole, 100, kHeardVoiceTextPad, kHeardVoiceGapTight, kHeardVoiceGapTight)
+            && !brief.isEmpty()) {
+            const QStringList all = heardVoiceShortNames().values();
+            for (int narrow = 100; narrow >= kHeardVoiceNarrowest; narrow -= kHeardVoiceNarrowStep) {
+                if (place(brief, all, narrow, kHeardVoiceShortPad, kHeardVoiceShortGapLeft, kHeardVoiceGapTight)) {
+                    break;
+                }
             }
         }
     }

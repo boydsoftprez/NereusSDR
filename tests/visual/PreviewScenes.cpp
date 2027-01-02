@@ -17963,6 +17963,7 @@ void appendDigitalVoiceScenes(QVector<Scene>& scenes)
         {"voice-heard--long-names", DSPMode::USB, "MONDRIAN|on", 0, HeardPose::LongNames},
         {"voice-heard--bypass-rade1", DSPMode::USB, "RADE V1|on", 0, HeardPose::Bypass},
         {"voice-heard--bypass-rade2", DSPMode::USB, "RADE V2|on", 0, HeardPose::Bypass},
+        {"voice-heard--bypass-mondrian", DSPMode::USB, "MONDRIAN|on", 0, HeardPose::Bypass},
         {"voice-heard--off", DSPMode::USB, "", 0, HeardPose::SettingOff},
     };
     for (const HeardPose& pose : heard) {
