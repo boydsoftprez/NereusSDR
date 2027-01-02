@@ -8789,6 +8789,8 @@ nereus_add_test(tst_main_power_meter_poller)
 nereus_add_test(tst_tx_applet_power_row)
 
 nereus_add_test(tst_accessory_readouts)
+# SPE Expert 1.5K-FA: parser, serial behaviour and panel, fake port.
+nereus_add_test(tst_spe_amp)
 # The Tuner Genius, Power Genius and RF2K-S panels in layout 3: the rows
 # each has, values while passing power, dashes on forward, reflected and
 # SWR when not, every row dashed for an absent device, the tuner's three

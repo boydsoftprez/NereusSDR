@@ -1897,6 +1897,7 @@ warren@wpratt.com
 #include "SMeterWidget.h"            // Task 41 (Phase 3P-II): SMeterWidget header wiring
 #include "applets/AmpApplet.h"
 #include "applets/Rf2ksApplet.h"
+#include "applets/SpeApplet.h"
 #include "applets/AppletVisibilityController.h"
 #include "applets/RxApplet.h"
 #include "core/PgxlConnection.h"
@@ -15536,6 +15537,11 @@ void MainWindow::populateDefaultMeter()
     m_rfKitApplet = new Rf2ksApplet(m_radioModel, nullptr);
     panel->addApplet(m_rfKitApplet);
 
+    // SPE Expert 1.5K-FA: its cable is on this computer, so the panel owns
+    // the serial link itself and needs nothing from the Core.
+    m_speApplet = new SpeApplet(m_radioModel, nullptr);
+    panel->addApplet(m_speApplet);
+
     {
         // Connection -> applet data flow.
         Rf2ksConnection* rfKitConn = m_radioModel->rfKitConnection();
@@ -15826,6 +15832,7 @@ void MainWindow::populateDefaultMeter()
     m_appletsById[QStringLiteral("Roundtable")] = m_roundtableApplet;
     m_appletsById[QStringLiteral("RoundtableControls")] = m_roundtableControlsApplet;
     m_appletsById[QStringLiteral("RfKit")]      = m_rfKitApplet;
+    m_appletsById[QStringLiteral("Spe")]        = m_speApplet;
     m_appletsById[QStringLiteral("Cat")]        = m_catApplet;
     m_appletsById[QStringLiteral("Cwx")]        = m_cwxApplet;
     m_appletsById[QStringLiteral("Recordings")] = m_recordingsApplet;
@@ -15907,6 +15914,9 @@ void MainWindow::populateDefaultMeter()
         });
     m_appletVis->registerApplet(QStringLiteral("RfKit"),
                                 QStringLiteral("RF-Kit RF2K-S"), true);
+    // Placed hidden, one tick away under Containers > Applets.
+    m_appletVis->registerApplet(QStringLiteral("Spe"),
+                                QStringLiteral("SPE Expert 1.5K-FA"), false);
     // Recording plan Task 7: placed hidden, one tick away under
     // Containers > Applets.
     m_appletVis->registerApplet(QStringLiteral("Recordings"),

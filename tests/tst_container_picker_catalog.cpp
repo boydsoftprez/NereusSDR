@@ -180,6 +180,7 @@ const Expected kExpected[] = {
     {"applet:tuner", "4O3A Tuner Genius", kPanels},
     {"applet:rotor", "Rotor", kPanels},
     {"applet:RfKit", "RF-Kit RF2K-S", kPanels},
+    {"applet:spe", "SPE Expert 1.5K-FA", kPanels},
     {"applet:s_meter", "S-Meter", kPanels},
     {"tx.monitor", "TX Monitor", kSections},
     {"tx.power", "TX Power", kSections},

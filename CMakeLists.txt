@@ -1060,6 +1060,7 @@ set(CORE_SOURCES
     src/core/cat/CatStreamFramer.cpp
     src/core/cat/CatTcpTransport.cpp
     src/core/cat/CatSerialTransport.cpp
+    src/core/accessories/SpeAmpConnection.cpp
     src/core/cat/CatPtyTransport.cpp
     src/core/cat/CatReporter.cpp
     src/core/cat/CatParser.cpp
@@ -2665,6 +2666,8 @@ set(GUI_SOURCES
     src/gui/applets/RoundtableControlsApplet.cpp
     src/gui/applets/AmpApplet.cpp
     src/gui/applets/Rf2ksApplet.cpp
+    src/gui/applets/SpeApplet.cpp
+    src/gui/applets/SpeLcdWidget.cpp
     src/gui/applets/TciApplet.cpp
     src/gui/applets/ClientChainApplet.cpp
 )
