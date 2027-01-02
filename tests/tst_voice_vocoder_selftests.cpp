@@ -14,14 +14,15 @@
 //     library calls as its command line program.
 //
 // And what the receivers are to ride out, on a signal the library makes:
+//   MONDRIAN (2027-01-01): a steady carrier on top of the signal.
 //   PACE V1 (1.0.4): a few ms of the radio's audio lost in the middle of an over.
 //
 // =================================================================
 // Modification history (NereusSDR):
 //   2026-12-31 - Written by J.J. Boyd (KG4VCF), with AI-assisted
 //                 implementation via Anthropic Claude Code.
-//   2027-01-01 - PACE V1 with lost audio. J.J. Boyd (KG4VCF), with
-//                 AI-assisted implementation via Anthropic Claude Code.
+//   2027-01-01 - PACE V1 with lost audio, MONDRIAN with a carrier. J.J.
+//                 Boyd (KG4VCF), with AI-assisted implementation via Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest>
@@ -29,11 +30,13 @@
 #include "core/ModelPaths.h"
 #include "voice/VoiceWav.h"
 
+#include "mondrian.h"
 #include "pace.h"
 
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <numbers>
 
 extern "C" int nora2_selftest_main(int argc, char** argv);
 extern "C" int mondrian_selftest_main(int argc, char** argv);
@@ -95,6 +98,60 @@ private slots:
     {
         QCOMPARE(run(&mondrian_selftest_main, ModelPaths::mondrianLiteBin(),
                      NEREUS_VOICE_TEST_DATA "/mondrian/testdata_lite"), 0);
+    }
+
+    // A carrier with four times the power of the whole signal: the receiver of
+    // 2026-12-26 finds no signal under it.
+    void mondrianWithCarrier()
+    {
+        const std::vector<float> speech = someSpeech(8.0);
+        QVERIFY(!speech.empty());
+        const QByteArray model = ModelPaths::fopenPath(ModelPaths::mondrianBin());
+        using Modem = std::unique_ptr<mondrian_t, void (*)(mondrian_t*)>;
+        const Modem sender(mondrian_open(model.constData()), &mondrian_close);
+        QVERIFY(sender != nullptr);
+        QCOMPARE(mondrian_tx_set_id(sender.get(), "W1AW", ""), 0);
+        mondrian_tx_reset(sender.get());
+
+        std::vector<float> air(kAirRate / 2, 0.0f);
+        std::vector<float> piece(std::max(kSpeechStep / 2 + 1024, 2048));
+        for (size_t i = 0; i < speech.size(); i += kSpeechStep) {
+            const int got = mondrian_tx(sender.get(), speech.data() + i, kSpeechStep, piece.data());
+            air.insert(air.end(), piece.begin(), piece.begin() + got);
+        }
+        const int last = mondrian_tx_end(sender.get(), piece.data());
+        air.insert(air.end(), piece.begin(), piece.begin() + last);
+
+        double power = 0.0;
+        for (const float v : air) {
+            power += double(v) * double(v);
+        }
+        power /= double(air.size() - size_t(kAirRate / 2));
+        const double peak = 2.0 * std::sqrt(2.0 * power);
+        constexpr double kCarrierHz = 1000.0;
+        for (size_t i = 0; i < air.size(); ++i) {
+            air[i] += float(peak * std::cos(2.0 * std::numbers::pi * kCarrierHz * double(i) / kAirRate));
+        }
+
+        const Modem receiver(mondrian_open(model.constData()), &mondrian_close);
+        QVERIFY(receiver != nullptr);
+        mondrian_rx_reset(receiver.get());
+        std::vector<float> out(MONDRIAN_RX_MAX_OUT(kAirStep));
+        // The receiver may know of the end half a second before the last sample.
+        const size_t end = air.size() - size_t(kAirRate / 2);
+        bool locked = false;
+        mondrian_status_t status{};
+        for (size_t i = 0; i + kAirStep <= end; i += kAirStep) {
+            mondrian_rx(receiver.get(), air.data() + i, kAirStep, out.data());
+            mondrian_rx_status(receiver.get(), &status);
+            locked = locked || status.sync;
+            if (locked) {
+                QVERIFY2(status.sync, qPrintable(QStringLiteral("lock lost at %1 s")
+                    .arg(double(i) / kAirRate)));
+            }
+        }
+        QVERIFY2(locked, "no lock under the carrier");
+        QCOMPARE(QString::fromLatin1(status.callsign), QStringLiteral("W1AW"));
     }
 
     void pace()

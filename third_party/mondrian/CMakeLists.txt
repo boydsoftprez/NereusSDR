@@ -1,8 +1,9 @@
 # MONDRIAN by Pieter Ibelings (N4IP), https://github.com/ibelinp/mondrian-vocoder
-# at e99a1733c37514b0490075fb9c2635296c80bce5. License: MIT (see LICENSE).
+# at c3c62eeb885149a9dfc23cc3eafc27180d6a678c. License: MIT (see LICENSE).
 # What was copied, and any change of ours: PROVENANCE.md.
 #
-# Only the files listed here are compiled: mondrian.c includes rx.inc.
+# Only the files listed here are compiled: mondrian.c includes rx.inc,
+# and rx.inc includes notch.inc.
 
 add_library(mondrian_static STATIC mondrian.c)
 target_include_directories(mondrian_static PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

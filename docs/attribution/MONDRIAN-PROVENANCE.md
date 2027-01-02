@@ -10,7 +10,7 @@ into a radio signal and back with a neural network. It is vendored in
 - **Project:** MONDRIAN
 - **Repository:** https://github.com/ibelinp/mondrian-vocoder
 - **Author:** Pieter Ibelings (N4IP)
-- **Pinned commit:** `e99a1733c37514b0490075fb9c2635296c80bce5` (2026-12-26)
+- **Pinned commit:** `c3c62eeb885149a9dfc23cc3eafc27180d6a678c` (2027-01-01)
 - **Vendored:** 2026-12-31
 
 ## License
@@ -33,3 +33,4 @@ The model files (`mondrian.bin`, `mondrian_lite.bin`) ship in every package, in 
 | Date | Author | Note |
 | --- | --- | --- |
 | 2026-12-31 | J.J. Boyd (KG4VCF), with AI-assisted implementation via Anthropic Claude Code | First copy |
+| 2027-01-01 | J.J. Boyd (KG4VCF), with AI-assisted implementation via Anthropic Claude Code | The receiver of 2027-01-01 (`c3c62eeb`): `rx.inc` with our one change kept, and the new `notch.inc` |

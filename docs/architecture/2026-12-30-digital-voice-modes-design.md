@@ -72,7 +72,7 @@ Then show each station's exact digital voice mode in Roundtable (RADE V1, RADE V
 | Sends the callsign | in pauses of the voice and at the end | at both ends of an over, and in pauses | all through the over |
 | End of an over | 4904 samples, 613 ms | 9600 to 11520 samples measured, 1.2 to 1.44 s; 14400 (1.8 s) at most | 1610 samples, 201 ms |
 | Name on the HamDV map | `NORAV2` | `PACEV1` | `MONDRIAN1` |
-| Source | [nora-vocoder](https://github.com/ibelinp/nora-vocoder) `7b4b3d1b`, folder `v2` | [pace-vocoder](https://github.com/ibelinp/pace-vocoder) `1564ab75` (1.0.4) | [mondrian-vocoder](https://github.com/ibelinp/mondrian-vocoder) `e99a1733` |
+| Source | [nora-vocoder](https://github.com/ibelinp/nora-vocoder) `7b4b3d1b`, folder `v2` | [pace-vocoder](https://github.com/ibelinp/pace-vocoder) `1564ab75` (1.0.4) | [mondrian-vocoder](https://github.com/ibelinp/mondrian-vocoder) `c3c62eeb` |
 | Model files | `nora2.bin`, 6.9 MB | `pace.bin`, 6.9 MB | `mondrian.bin`, 15.5 MB, and `mondrian_lite.bin`, 3.2 MB |
 
 Mode numbers are only ever added at the end (`src/core/WdspTypes.h:185-215`), because they are saved and sent between devices. Each mode hears only its own signal: none hears another, NORA V1 or RADE.
@@ -144,7 +144,7 @@ Not measured: PACE on any Pi, a Pi 4, a Rock 5C, memory use, several slices at o
   - `pace.bin`: `e0d55215878d84804e43a9c984a0eeec13f6f1acd302c83b6b6980dfecbfdbae`
   - `mondrian.bin`: `0ed4159a40a8af90926457c9a92584faaeaee7702bd1ce63cf22bf018a75a9aa`
   - `mondrian_lite.bin`: `95e4e54751f27fcf18aa503e65290fa2214d3f05c44efb21058c925de6a4fefc`
-- **One change to MONDRIAN's code.** Its receivers share one work table, so the author allows only one receiver at a time in a program (`c/rx.inc:172`, `static int8_t back`). NereusSDR can have several slices in MONDRIAN, so our copy gives each call its own table (about 10 kB). `PROVENANCE.md` records it, and the change is offered to the author once JJ has approved the message. NORA V2 and PACE V1 already allow several at once.
+- **One change to MONDRIAN's code.** Its receivers share one work table, so the author allows only one receiver at a time in a program (`c/rx.inc:196`, `static int8_t back`). NereusSDR can have several slices in MONDRIAN, so our copy gives each call its own table (about 10 kB). `PROVENANCE.md` records it, and the change is offered to the author once JJ has approved the message. NORA V2 and PACE V1 already allow several at once.
 
 ### 6.2 One channel for each slice
 

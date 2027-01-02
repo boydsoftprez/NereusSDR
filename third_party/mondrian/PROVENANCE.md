@@ -3,8 +3,8 @@
 MONDRIAN by Pieter Ibelings (N4IP), MIT license (`LICENSE`).
 
 - Repository: https://github.com/ibelinp/mondrian-vocoder
-- Commit: `e99a1733c37514b0490075fb9c2635296c80bce5` (2026-12-26)
-- Copied: 2026-12-31 by J.J. Boyd (KG4VCF), with AI-assisted implementation via Anthropic Claude Code
+- Commit: `c3c62eeb885149a9dfc23cc3eafc27180d6a678c` (2027-01-01)
+- Copied: 2027-01-01 by J.J. Boyd (KG4VCF), with AI-assisted implementation via Anthropic Claude Code
 
 Only the files the library needs are here. They are the bytes of the commit
 itself, with its LF line endings; `.gitattributes` keeps Git from converting
@@ -15,14 +15,15 @@ them. `CMakeLists.txt` and this file are NereusSDR's own.
 | `LICENSE` | `LICENSE` | `279afb6dd540d68f8d7d99f8b1a898431d00f8dfe9b649f6bc101c3f0bd86472` |
 | `mondrian.c` | `c/mondrian.c` | `b1f5e149a5d4ec3ede598264ca35651106df94db7fd1c68760537325ac18873b` |
 | `mondrian.h` | `c/mondrian.h` | `d0e7cfca7c125566efe90daf9852e6d175f48403e0623fe3aeda6c291dc13f3d` |
-| `rx.inc` (upstream) | `c/rx.inc` | `b9764e5c74c965bafd7d96094ba20cddc3c0613e3806d6ee46a04b4646b175ef` |
-| `rx.inc` (with our change) | `c/rx.inc` | `267a92953587ef86a259ac4f24dc3fa22401f027e281ee5d9850ee812db4ebf5` |
+| `rx.inc` (upstream) | `c/rx.inc` | `b9d1f8da6056b9170d6a6bd16a61a11e7dd422cab89febbd8168216fcb9c943f` |
+| `rx.inc` (with our change) | `c/rx.inc` | `cec582dbef6407fcedd3a6b90453fba4bb97dfb22906e98a2586f1d63f7cbf4b` |
+| `notch.inc` | `c/notch.inc` | `92df504f55f4e2f3dec46927f0fcf1891c05ec0b153b0da7c295c9cebb371f29` |
 | `models/mondrian.bin` | `weights/mondrian.bin` | `0ed4159a40a8af90926457c9a92584faaeaee7702bd1ce63cf22bf018a75a9aa` |
 | `models/mondrian_lite.bin` | `weights/mondrian_lite.bin` | `95e4e54751f27fcf18aa503e65290fa2214d3f05c44efb21058c925de6a4fefc` |
 
 ## Our one change
 
-`rx.inc:172`, in `id_viterbi()`:
+`rx.inc:196`, in `id_viterbi()`:
 
 ```diff
 -    static int8_t back[WRAPS * N][NS];
@@ -40,7 +41,7 @@ Drop it when upstream has the same.
 
 `CMakeLists.txt` makes the static library `mondrian_static` with full optimization and
 fast math in every build type. The author asks for `-O3 -ffast-math`, in debug builds too (`docs/using_mondrian.md:10`).
-The flags are private to that target. Upstream allows one receiver at a time in a program (`docs/using_mondrian.md:27`); our change above lifts that.
+The flags are private to that target. Upstream allows one receiver at a time in a program (`docs/using_mondrian.md:39`); our change above lifts that.
 
 ## Test data
 

@@ -39,7 +39,7 @@ inventory and per-component provenance docs.
 
 # Compliance Inventory
 
-Total tracked files: **7462**
+Total tracked files: **7463**
 
 ## aethersdr-port (86)
 
@@ -794,7 +794,7 @@ Total tracked files: **7462**
 - `third_party/fftw3/lib/libfftw3f-3.a`
 - `third_party/fftw3/lib/libfftw3f-3.def`
 
-## nereussdr-original (4143)
+## nereussdr-original (4144)
 
 - `.claude/commands/triage.md`
 - `.gitattributes`
@@ -4670,6 +4670,7 @@ Total tracked files: **7462**
 - `third_party/mondrian/models/mondrian_lite.bin`
 - `third_party/mondrian/mondrian.c`
 - `third_party/mondrian/mondrian.h`
+- `third_party/mondrian/notch.inc`
 - `third_party/mondrian/rx.inc`
 - `third_party/nora/CMakeLists.txt`
 - `third_party/nora/LICENSE`

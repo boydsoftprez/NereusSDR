@@ -2,6 +2,24 @@
  * Included by mondrian.c. */
 
 #define RX_TAPS 65
+#ifndef CR_PILOT
+#define CR_PILOT 1
+#endif
+#ifndef CR_SYM
+#define CR_SYM 1
+#endif
+#ifndef CR_BLANK
+#define CR_BLANK 1
+#endif
+#ifndef CR_HIT
+#define CR_HIT 4.0f
+#endif
+#ifndef CR_MARGIN
+#define CR_MARGIN 0.3f
+#endif
+#ifndef CR_CLIP
+#define CR_CLIP 6.0f
+#endif
 #define RX_CAP (40 * FRAME)       /* complex sample buffer */
 #define DF_HZ 50.0
 #ifndef RETUNE_ON
@@ -43,7 +61,10 @@
 #define KAPPA ((NFFT / (float)NC) / 50.0f)
 #define ESN0_PER_SNR (3000.0f * NFFT / FS / NC)
 
+#include "notch.inc"
+
 typedef struct {
+    notch_t notch;                /* takes steady carriers out of the input */
     cpx fir[RX_TAPS];
     float hist[RX_TAPS];
     cpx *buf;                     /* band-passed analytic signal */
@@ -54,6 +75,9 @@ typedef struct {
 
     int sync, lost, frame, have_prev;
     float pilot;                  /* latest pilot alone: signal over noise, linear */
+    int hit, hits, prev_hit;      /* static crash on the latest pilot, how many running, and on the one before */
+    float last_now, lvl, blk, blks[15];
+    int blk_n;
     float usual, vol, avg;        /* see rx_gate() */
     long watch_at, w_fstart;      /* the long window while locked, see rx_watch() */
     double w_fo;
@@ -119,7 +143,7 @@ static void rx_close(mondrian_t *m) {
 
 void mondrian_rx_reset(mondrian_t *m) {
     rx_t *r = m->rx;
-    memset(r->hist, 0, sizeof r->hist);
+    memset(r->hist, 0, sizeof r->hist); memset(&r->notch, 0, sizeof r->notch); r->lvl = 1e9f; r->blk = 0; r->blk_n = 0; memset(r->blks, 0, sizeof r->blks);
     r->base = 0; r->len = 0;
     r->sync = 0; r->lost = 0; r->last_search = 0; r->fresh = 0; r->searches = 0; r->last_probe = 0; r->probe_n = 0; r->verify_left = 0;
     r->id_n = 0; memset(r->id_acc, 0, sizeof r->id_acc);
@@ -228,6 +252,7 @@ static void rx_commit(rx_t *r, long fstart, double fo) {
     r->nco_n = r->fstart; r->nco_ph = 0;
     r->frame = 0; r->have_prev = 0; r->lost = 0; r->slip_votes = 0; r->ended = 0; r->bad = 0; r->cp_re = r->cp_im = 0; r->cp_n = 0; r->far = 0;
     r->s2 = 0; r->sig = 0;
+    r->hit = r->hits = r->prev_hit = 0; r->last_now = 1;
     r->usual = 0; r->vol = 1; r->avg = 0.3f; r->gone = r->silent = r->mute = 0;
     memset(r->prof, 0, sizeof r->prof);
     memset(r->prof2, 0, sizeof r->prof2); r->bad_n = 0;
@@ -360,8 +385,13 @@ static void rx_pilot(mondrian_t *m, rx_t *r, long s, int root, cpx *H, cpx *Hls)
     float s2 = res / NC / (1.0f - tr / NC);
     sig /= NC;
     r->pilot = (sig - s2) / (s2 + 1e-20f);
+    /* A static crash: far more noise than usual on this one pilot, and more power, not less. It is not
+     * the noise level, and the channel it shows is not to be used. Five running: the noise has risen. */
+    r->hit = CR_PILOT && r->s2 > 0 && s2 > CR_HIT * r->s2 && sig > r->sig && s2 > 0.05f * sig && (sig - s2) * r->s2 < (r->sig - r->s2) * s2 / CR_HIT;
+    r->hits = r->hit ? r->hits + 1 : 0;
+    if (r->hits > 5) r->hit = 0;
     if (r->s2 <= 0) { r->s2 = s2; r->sig = sig; }
-    else { r->s2 += 0.15f * (s2 - r->s2); r->sig += 0.15f * (sig - r->sig); }
+    else if (!r->hit) { r->s2 += 0.15f * (s2 - r->s2); r->sig += 0.15f * (sig - r->sig); }
     float snr_db = 10.0f * log10f(fmaxf((r->sig - r->s2) / r->s2, 1e-3f));
     int idx = snr_db < 4 ? 0 : snr_db < 12 ? 1 : snr_db < 21 ? 2 : 3;
     const float *Wb = m->bank + (size_t)idx * NC * NC * 2;
@@ -496,21 +526,33 @@ static int rx_frame(mondrian_t *m, rx_t *r, float *out) {
     }
     if (marks == 2) { r->sync = 0; r->last_search = r->fstart + 3 * NSYM; r->fresh = r->fstart + 4 * NSYM; r->ended = 1; dec_reset(m); return 0; }
     rx_pilot(m, r, r->fstart + FRAME, root ^ 1, Hn, Hb);
-    const float now = r->pilot;
+    const int hitn = r->hit, hitp = r->prev_hit;
+    const float now = hitn ? fmaxf(r->pilot, r->last_now) : r->pilot;     /* a crash is not the signal going away */
+    r->last_now = now; r->prev_hit = hitn;
     float rr = 0, ri = 0;
     for (int k = 0; k < NC; k++) {                 /* common rotation between the pilots */
         rr += Hn[k].re * r->Hprev[k].re + Hn[k].im * r->Hprev[k].im;
         ri += Hn[k].im * r->Hprev[k].re - Hn[k].re * r->Hprev[k].im;
     }
-    float phi = atan2f(ri, rr), llr[NSLOT] = {0}, s2 = fmaxf(r->s2, 1e-6f);
+    float phi = hitn || hitp ? 0 : atan2f(ri, rr), llr[NSLOT] = {0}, s0 = fmaxf(r->s2, 1e-6f);
     for (int j = 0; j < ND; j++) {
         float w = (j + 1) / (float)NF, sym[2 * NV], csi[NV];
+        if (hitn != hitp) w = hitn ? 0 : 1;             /* one pilot under a crash: the other one alone */
         float ca = cosf(phi * w), sa = sinf(phi * w), cb = cosf(phi * (1 - w)), sb = -sinf(phi * (1 - w));
+        cpx Hd[NC]; float py = 0, ph = 0;
         rx_symbol(m, r, r->fstart + (long)(j + 1) * NSYM, Y);
+        for (int k = 0; k < NC; k++) {
+            cpx a = r->Hprev[k], b = Hn[k];
+            Hd[k].re = (a.re * ca - a.im * sa) * (1 - w) + (b.re * cb - b.im * sb) * w;
+            Hd[k].im = (a.re * sa + a.im * ca) * (1 - w) + (b.re * sb + b.im * cb) * w;
+            py += Y[k].re * Y[k].re + Y[k].im * Y[k].im; ph += Hd[k].re * Hd[k].re + Hd[k].im * Hd[k].im;
+        }
+        /* Noise of this symbol alone. A crash shows as more power than signal and usual noise explain;
+         * the decoder is told, as it is of a fade. The margin is for the ups and downs of signal and noise. */
+        float s2 = s0;
+        if (CR_SYM) s2 += fmaxf(0.0f, py / NC - (1 + CR_MARGIN) * (ph / NC + s0));
         for (int k = 0, i = 0; k < NC; k++) {
-            cpx a = r->Hprev[k], b = Hn[k], H;
-            H.re = (a.re * ca - a.im * sa) * (1 - w) + (b.re * cb - b.im * sb) * w;
-            H.im = (a.re * sa + a.im * ca) * (1 - w) + (b.re * sb + b.im * cb) * w;
+            cpx H = Hd[k];
             float p = H.re * H.re + H.im * H.im;
             float zr = Y[k].re * H.re + Y[k].im * H.im, zi = Y[k].im * H.re - Y[k].re * H.im;
             int slot = -1;
@@ -525,7 +567,8 @@ static int rx_frame(mondrian_t *m, rx_t *r, float *out) {
         nout += mondrian_decode_frame(m, sym, csi, out + nout);
     }
     const int over = rx_gate(r, now, out, nout);
-    for (int k = 0; k < NC; k++)
+    const float s2 = s0;
+    if (!hitn) for (int k = 0; k < NC; k++)
         r->car_snr[k] = 10.0f * log10f((Hn[k].re * Hn[k].re + Hn[k].im * Hn[k].im) / s2 + 1e-6f);
     for (int b = 0; b < NSLOT; b++) r->id_acc[(r->id_n + b) % ID_BLOCK] += llr[b];
     for (int b = 0; b < NSLOT; b++) r->data_hist[(r->id_n + b) % MONDRIAN_DATA_HIST] = llr[b];
@@ -551,7 +594,7 @@ static int rx_frame(mondrian_t *m, rx_t *r, float *out) {
     /* In a fade the noise looks like a change of tuning. So frequency and timing
      * only follow what this frame says while there is a signal to go by; for a
      * weak one the long window keeps watch instead, see rx_watch(). */
-    const int clear = snr_db > CLEAR_DB && now > PILOT_SURE;
+    const int clear = snr_db > CLEAR_DB && now > PILOT_SURE && !hitn && !hitp;
     double fphi = phi / (2 * M_PI * FRAME / FS);
     double rep = FS / (double)FRAME;                       /* the pilot phase repeats every 8.33 Hz */
     double agree = fabs(remainder(fphi - cp1, rep));       /* does it fit the prefix estimate? */
@@ -565,6 +608,7 @@ static int rx_frame(mondrian_t *m, rx_t *r, float *out) {
     } else r->fo += 0.15 * fphi * fminf(1.0f, fmaxf(0.0f, now));
     r->cp_last = cp1;
     float dly = rx_delay(r, Hn, (r->frame + 1) & 1);
+    if (hitn) dly = ADV;
     r->slip_votes += dly > ADV + 2.5f ? 1 : dly < ADV - 2.5f ? -1 : -(r->slip_votes > 0) + (r->slip_votes < 0);
     memcpy(r->Hprev, Hn, sizeof Hn);
     r->fstart = next;
@@ -577,7 +621,7 @@ static int rx_frame(mondrian_t *m, rx_t *r, float *out) {
         r->slip_votes = 0;
         rx_pilot(m, r, r->fstart, r->frame & 1, r->Hprev, 0);   /* same pilot, new timing */
     }
-    int back = rx_early(r, Hb);
+    int back = hitn ? 0 : rx_early(r, Hb);
     if (back && r->fstart - back + NCP - ADV >= r->base) {     /* locked on a late path: go to the first one */
         r->fstart -= back;
         memset(r->prof, 0, sizeof r->prof); memset(r->prof2, 0, sizeof r->prof2); memset(r->early, 0, sizeof r->early);
@@ -642,7 +686,16 @@ int mondrian_rx(mondrian_t *m, const float *modem, int n, float *out) {
         }
         for (int i = 0; i < chunk; i++) {
             memmove(r->hist, r->hist + 1, sizeof(float) * (RX_TAPS - 1));
-            r->hist[RX_TAPS - 1] = modem[i];
+            float e = notch(&r->notch, modem[i]), a = fabsf(e);
+            /* Limiter: the signal has low peaks, so what stands far above the usual level is a crash. */
+            r->blk += a;
+            if (++r->blk_n == 80) {                     /* usual level: the median of the last 15 pieces of 10 ms */
+                float s[15]; memmove(r->blks, r->blks + 1, sizeof(float) * 14); r->blks[14] = r->blk / 80; r->blk = 0; r->blk_n = 0;
+                memcpy(s, r->blks, sizeof s); qsort(s, 15, sizeof *s, nt_cmp); r->lvl = s[7];
+                if (r->blks[0] == 0) r->lvl = 1e9f;       /* not known yet */
+            }
+            if (CR_BLANK && r->sync && a > CR_CLIP * r->lvl) e *= CR_CLIP * r->lvl / a;
+            r->hist[RX_TAPS - 1] = e;
             float sr = 0, si = 0;
             for (int k = 0; k < RX_TAPS; k++) {       /* convolution: newest sample meets tap 0 */
                 sr += r->fir[RX_TAPS - 1 - k].re * r->hist[k]; si += r->fir[RX_TAPS - 1 - k].im * r->hist[k];
