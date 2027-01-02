@@ -20,6 +20,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01 - showDigitalVoiceHeard: each slice's digital voice detector
+//                follows the slices, the receive worker and the setting, and
+//                takes the place of the RADE decoder's own search for the
+//                other version (R-DV-18, R-DV-19). J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2027-01-01 - hamDvSlice: the HamDV map follows the slice last used.
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-31 - wireHamDvReporter: what the HamDV map is told
@@ -2388,6 +2393,7 @@ mw0lge@grange-lane.co.uk
 #include "models/SpotModel.h"
 #include "models/SpotTableModel.h"  // for SpotTableModel::extractMode (mode guess)
 #include "models/FreeDVStationModel.h"
+#include "models/DigitalVoiceHeard.h"
 #include "models/RxDecodeModel.h"
 // TNF (design sections 5, 6.3): the notch store RadioModel owns and fans
 // out from.
@@ -2489,6 +2495,12 @@ mw0lge@grange-lane.co.uk
 namespace NereusSDR {
 
 namespace {
+
+// R-DV-19: "Show Digital Voice Modes Heard", the Core's own. SettingsScope has
+// no rule for it on purpose: as a station setting, every window would be sent
+// it, those from before radeStatus 5 too. Windows use showDigitalVoiceHeard.
+const QString kShowDigitalVoiceHeardKey = QStringLiteral("ShowDigitalVoiceHeard");
+
 const QString kLinkLostStopText =
     QStringLiteral("The link to the radio was lost, so transmitting stopped.");
 
@@ -4148,6 +4160,14 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
                     applyLimitFiltersToSidebands(limitFiltersToSidebandsSetting());
                 }
             });
+    // R-DV-18, R-DV-19: the Core names the digital voice mode it hears.
+    if (m_role == Role::Local) {
+        m_showDigitalVoiceHeard =
+            AppSettings::instance()
+                .value(kShowDigitalVoiceHeardKey, QStringLiteral("True")).toString()
+            == QLatin1String("True");
+        m_voiceListener = std::make_unique<DigitalVoiceListener>(this);
+    }
     // Level Cal: a remote window follows the Core's meter and display
     // calibration (an empty key is a snapshot), so its TCI and Setup read
     // the Core's values.
@@ -6341,6 +6361,8 @@ RadioModel::~RadioModel()
         std::this_thread::yield();
     }
     m_recordingService.reset();
+    // No slice's detector outlives the slices.
+    m_voiceListener.reset();
     // The band stack writes its last change while the model is whole.
     m_bandStackController.reset();
     // A retained ingress handle stays alive, inhibited, after this model.
@@ -12437,6 +12459,7 @@ void RadioModel::applyStationCapabilities(const NereusSDR::StationCapabilities& 
     // Pulsed TUNE.
     setStationPulsedTuneVersion(caps.pulsedTuneVersion);
     setStationRadeAutoEnabled(caps.radeStatusVersion >= 3);
+    setStationHearsDigitalVoice(caps.radeStatusVersion >= 5);
     // Parity Task 30: whether the Core applies TX Display's settings.
     setStationTxDisplayVersion(caps.txDisplayVersion);
     // Parity Task 33: whether the Core sends its transmit readings.
@@ -12482,6 +12505,36 @@ void RadioModel::setStationRadeAutoEnabled(bool enabled)
         m_stationRadeAutoEnabled = enabled;
         emit radeV2AvailabilityChanged();
     }
+}
+
+bool RadioModel::digitalVoiceHeardAvailable() const
+{
+    return m_role != Role::Remote || m_stationHearsDigitalVoice;
+}
+
+void RadioModel::setStationHearsDigitalVoice(bool hears)
+{
+    if (m_role == Role::Remote && m_stationHearsDigitalVoice != hears) {
+        m_stationHearsDigitalVoice = hears;
+        emit digitalVoiceHeardAvailabilityChanged();
+    }
+}
+
+void RadioModel::setShowDigitalVoiceHeard(bool on)
+{
+    if (on == m_showDigitalVoiceHeard || !digitalVoiceHeardAvailable()) {
+        return;
+    }
+    m_showDigitalVoiceHeard = on;
+    if (m_role != Role::Remote) {
+        AppSettings::instance().setValue(kShowDigitalVoiceHeardKey,
+                                         on ? QStringLiteral("True") : QStringLiteral("False"));
+        requestSettingsSave();
+    }
+    if (m_voiceListener) {
+        m_voiceListener->refresh();
+    }
+    emit showDigitalVoiceHeardChanged(on);
 }
 
 void RadioModel::setStationRadeV2Enabled(bool enabled)
@@ -19351,6 +19404,11 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
     });
     connect(slice, &SliceModel::dspModeChanged, this,
             [this](DSPMode) { publishRadeModeSlices(); });
+    if (m_voiceListener) {
+        m_voiceListener->follow(slice);
+        m_voiceListener->refresh();
+        if (!currentAdded()) { return -1; }
+    }
     // Receive leveler: a new mode or filter is a new passband, so the
     // station check learns its quiet level again; the mode also decides
     // whether the leveler runs at all.
@@ -19631,6 +19689,7 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
             }
         }
         m_slices.removeAll(slice);
+        if (m_voiceListener) { m_voiceListener->refresh(); }
         publishSliceAudioView();
         if (!self || !added) { return -1; }
         if (m_txSliceArbiter) {
@@ -20360,6 +20419,10 @@ void RadioModel::removeSliceImpl(int sliceId, bool persist, bool mayCloseLast, b
     // deleted; it never held a pointer to it.
     publishSliceAudioView();
     if (!currentVictim()) { return; }
+    if (m_voiceListener) {
+        m_voiceListener->refresh();
+        if (!currentVictim()) { return; }
+    }
     // Receive plugins: the channel outlives the slice, so the plugin's
     // window and the plugin go now, while the window still exists.
     if (m_rxPlugins != nullptr) {
@@ -20713,6 +20776,9 @@ void RadioModel::attachRadeRxWorker(RxDspWorker* worker)
             old, [old]() { old->clearRadeRxRoutes(); }, Qt::QueuedConnection);
     }
     m_dspWorker = worker;
+    if (m_voiceListener) {
+        m_voiceListener->setWorker(worker);
+    }
     if (worker == nullptr) {
         return;
     }
@@ -21154,7 +21220,9 @@ void RadioModel::wireRadeChannel(int sliceId, RadeChannel* channel,
         }
         channel->setReceivePolicy(policy, policy != 0);
         receiver->setRadeDetectedMode({});
-        channel->resetVersionSearch(!policy && !isTransmitting() && radeV2Enabled());
+        // The slice's detector names the other version (DigitalVoiceListener),
+        // which also fills the hint. The channel's own search costs a decoder.
+        channel->resetVersionSearch(false);
         receiver->setRadeVersionHint({});
     };
     connect(slice, &SliceModel::radeReceivePolicyChanged, channel, resetSearch);

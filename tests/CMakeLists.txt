@@ -12864,6 +12864,11 @@ if(TEST tst_voice_mode_detector)
     set_tests_properties(tst_voice_mode_detector PROPERTIES TIMEOUT 300)
 endif()
 
+# R-DV-18, R-DV-19: what is heard, on the slice; the setting; a click's target.
+nereus_add_test(tst_voice_mode_heard)
+target_compile_definitions(tst_voice_mode_heard PRIVATE NEREUS_BUILD_TESTS
+    NEREUS_VOICE_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data/voice")
+
 # R-DV-17: the full or the small MONDRIAN model, by what this computer can run.
 nereus_add_test(tst_mondrian_model_choice CORE_ONLY)
 

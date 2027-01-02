@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01: radeStatus 5: the digital voice mode heard on a slice, and the
+//               Core's choice to listen for them (R-DV-18, R-DV-19).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-31: radeStatus 4: the grid square, notice and model of a slice in
 //               NORA V2, PACE V1 or MONDRIAN, and the modes the Core's
 //               catalogue lists (R-DV-10, R-DV-17).
@@ -1189,7 +1192,7 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     // Version 3 carries receive selection and the detected receive mode.
     // Version 4 carries the grid square, the callsign notice and which
     // MONDRIAN model runs, for NORA V2, PACE V1 and MONDRIAN.
-    m_declaredFeatures.insert(QByteArrayLiteral("radeStatus"), 4);
+    m_declaredFeatures.insert(QByteArrayLiteral("radeStatus"), 5);
     // RADE reason: the VFO flag's RADE row says why the Core's RADE slice
     // has no working decoder (radeReasonVersion 1), as a local window's does.
     m_declaredFeatures.insert(QByteArrayLiteral("radeReason"), 1);
@@ -2611,6 +2614,7 @@ void StationClient::attachTransport(SessionTransport* transport, const QString& 
     m_capabilities.outputPinsVersion = 0;
     if (m_radioModel) {
         m_radioModel->setStationRadeAutoEnabled(false);
+        m_radioModel->setStationHearsDigitalVoice(false);
         m_radioModel->setStationRadeV2Enabled(false);
         m_radioModel->setStationModes(std::nullopt);
     }
@@ -2857,6 +2861,7 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
     m_capabilities.outputPinsVersion = 0;
     if (m_radioModel) {
         m_radioModel->setStationRadeAutoEnabled(false);
+        m_radioModel->setStationHearsDigitalVoice(false);
         m_radioModel->setStationRadeV2Enabled(false);
         m_radioModel->setStationModes(std::nullopt);
     }
@@ -5329,6 +5334,11 @@ void StationClient::handleObjectCreate(const SessionMessage& message)
         slice->setDigitalVoiceNotice({});
         slice->setMondrianLite(false);
     }
+    if (auto* slice = qobject_cast<SliceModel*>(target);
+        slice && m_capabilities.radeStatusVersion < 5) {
+        InboundGuard guard(m_applyingInbound);
+        slice->setDigitalVoiceHeard({});
+    }
     // Likewise the automatic notch's tuning: an older Core runs the values
     // WDSP starts with, so a reused slice shows those.
     if (auto* slice = qobject_cast<SliceModel*>(target);
@@ -6270,6 +6280,11 @@ bool StationClient::applyClientOnlyProperty(QObject* target, const QByteArray& c
     }
     if (propertyName == "mondrianLite") {
         slice->setMondrianLite(native.toBool());
+        return true;
+    }
+    // Version 5.
+    if (propertyName == "digitalVoiceHeard") {
+        slice->setDigitalVoiceHeard(native.toString());
         return true;
     }
     // radeReasonVersion 1: why the Core's RADE slice has no working decoder.

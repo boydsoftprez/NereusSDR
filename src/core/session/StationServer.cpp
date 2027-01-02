@@ -1,6 +1,9 @@
 // 2026-09-27: validate transmit-region writes and shared confirmations.
 // J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // Modification history (NereusSDR):
+//   2027-01-01 - radeStatusVersion 5: the digital voice mode heard on a slice,
+//                and the Core's choice to listen for them (R-DV-18, R-DV-19).
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-31 - radeStatusVersion 4: the grid square, notice and model of a
 //                slice in NORA V2, PACE V1 or MONDRIAN; a RADE receive choice
 //                is refused for them (R-DV-10, R-DV-17). J.J. Boyd (KG4VCF),
@@ -1980,6 +1983,9 @@ constexpr PeerOnlyProperty kPeerOnlyProperties[] = {
     {"SliceModel", "slice:", true, "lastDigitalVoiceGrid", "radeStatus", false, 4},
     {"SliceModel", "slice:", true, "digitalVoiceNotice", "radeStatus", false, 4},
     {"SliceModel", "slice:", true, "mondrianLite", "radeStatus", false, 4},
+    // The digital voice mode heard, and whether the Core listens for them.
+    {"SliceModel", "slice:", true, "digitalVoiceHeard", "radeStatus", false, 5},
+    {"RadioModel", "radio", false, "showDigitalVoiceHeard", "radeStatus", false, 5},
     // Why a RADE slice has no working decoder (radeReasonVersion 1).
     {"SliceModel", "slice:", true, "radeReason", "radeReason"},
     // When each slice's RX meter readings were measured (rxMeterStampsVersion 1).
@@ -2323,6 +2329,13 @@ bool isRadioSpeakerProperty(const QByteArray& name)
         || name == "speakerAmplifierAvailable";
 }
 
+// R-DV-19: the Core's choice to listen for digital voice modes, and why a
+// write of it is refused from a peer that is not sent it.
+constexpr const char* kShowDigitalVoiceHeard = "showDigitalVoiceHeard";
+constexpr int kDigitalVoiceHeardVersion = 5;
+constexpr const char* kShowDigitalVoiceHeardWriteReason =
+    "Update this app to change Show Digital Voice Modes Heard on this Core.";
+
 // Two-tone plan Task 3: an accepted write whose model keeps it in the
 // in-memory AppSettings only (TransmitModel::persistOne,
 // NotchModel::persist, RadioModel::saveRadioSpeaker), with no save of its
@@ -2338,7 +2351,7 @@ bool acceptedWriteAsksForSave(const QByteArray& objectKey, const QByteArray& nam
         return true;
     }
     if (objectKey == QByteArray(kRadioKey)) {
-        return isRadioSpeakerProperty(name);
+        return isRadioSpeakerProperty(name) || name == kShowDigitalVoiceHeard;
     }
     return false;
 }
@@ -9900,6 +9913,13 @@ QList<SessionPropertyResult> StationServer::applyPropertyWrite(
             refusals.insert(update.name, QString::fromLatin1(kRadioSpeakerWriteReason));
             continue;
         }
+        if (radioWrite && update.name == kShowDigitalVoiceHeard
+            && !(peerGetsFeatureProperties(transport, QByteArrayLiteral("radeStatus"))
+                 && peerDeclares(transport, QByteArrayLiteral("radeStatus"),
+                                 kDigitalVoiceHeardVersion))) {
+            refusals.insert(update.name, QString::fromLatin1(kShowDigitalVoiceHeardWriteReason));
+            continue;
+        }
         if (transmitObjectWrite && isPropertyOfFeature(update.name, kCwSettingsFeature)
             && !peerGetsFeatureProperties(transport, QByteArray(kCwSettingsFeature))) {
             refusals.insert(update.name, QString::fromLatin1(kCwSettingsWriteReason));
@@ -16760,7 +16780,7 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
             // RADE status: each slice's radeSynced and radeFreqOffsetHz,
             // for a peer that declared radeStatus 1.
             if (peerGetsFeatureProperties(transport, QByteArrayLiteral("radeStatus"))) {
-                caps.radeStatusVersion = 4;
+                caps.radeStatusVersion = kDigitalVoiceHeardVersion;
                 while (caps.radeStatusVersion > 1
                        && !peerDeclares(transport, QByteArrayLiteral("radeStatus"),
                                         caps.radeStatusVersion)) {

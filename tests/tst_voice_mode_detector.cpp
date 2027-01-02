@@ -332,7 +332,13 @@ private slots:
         QVERIFY(m_audio.size() > 90 * 8000);
         QCOMPARE(m_expected.size(), size_t(6));
     }
-    void init() { AppSettings::instance().clear(); }
+    void init()
+    {
+        AppSettings::instance().clear();
+        // The Rig's detector is the only one: the model makes none of its own.
+        AppSettings::instance().setValue(QStringLiteral("ShowDigitalVoiceHeard"),
+                                         QStringLiteral("False"));
+    }
 
     // All six, and nothing in the SSB voice and FT8 at the end.
     void everyModeIsNamed_data()

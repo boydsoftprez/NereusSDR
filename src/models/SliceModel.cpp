@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01 - digitalVoiceHeard (R-DV-18). J.J. Boyd (KG4VCF), AI-assisted
+//                via Anthropic Claude Code.
 //   2026-12-25 - RIT and XIT stop at 10000 Hz whoever sets them. J.J. Boyd
 //                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The automatic notch's tuning: saved, restored and copied
@@ -5249,6 +5251,15 @@ void SliceModel::setMondrianLite(bool lite)
     }
     m_mondrianLite = lite;
     emit mondrianLiteChanged(lite);
+}
+
+void SliceModel::setDigitalVoiceHeard(const QString& heard)
+{
+    if (m_digitalVoiceHeard == heard) {
+        return;
+    }
+    m_digitalVoiceHeard = heard;
+    emit digitalVoiceHeardChanged(heard);
 }
 
 void SliceModel::loadFromSettings()

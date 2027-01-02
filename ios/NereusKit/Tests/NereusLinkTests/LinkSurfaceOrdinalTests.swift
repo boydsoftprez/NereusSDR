@@ -494,17 +494,17 @@ import Testing
             #expect(entry["kind"] as? String == "i64", "\(name)")
             #expect(entry["direction"] as? String == "bidirectional", "\(name)")
         }
-        // `radeStatus` 4: the Core's alone, after the peak filter's.
+        // `radeStatus` 4 and 5: the Core's alone, after the peak filter's.
         for (name, ordinal, kind) in [("lastDigitalVoiceGrid", 176, "utf8"), ("digitalVoiceNotice", 177, "utf8"),
-                                      ("mondrianLite", 178, "bool")] {
+                                      ("mondrianLite", 178, "bool"), ("digitalVoiceHeard", 179, "utf8")] {
             let entry = try #require(properties.first { $0["name"] as? String == name }, "\(name)")
             #expect((entry["ordinal"] as? NSNumber)?.intValue == ordinal, "\(name)")
             #expect(entry["kind"] as? String == kind, "\(name)")
             #expect(entry["direction"] as? String == "outbound", "\(name)")
         }
         let ordinals = properties.compactMap { ($0["ordinal"] as? NSNumber)?.intValue }
-        #expect(properties.count == 179)
-        #expect(ordinals.sorted() == Array(0...178))
+        #expect(properties.count == 180)
+        #expect(ordinals.sorted() == Array(0...179))
     }
 
     /// The CFC profile the band editor reads (`cfcProfile` 1): the Core's

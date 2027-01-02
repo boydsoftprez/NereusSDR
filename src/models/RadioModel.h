@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01 - showDigitalVoiceHeard, and the listener that names the digital
+//                voice mode on each slice (R-DV-18, R-DV-19). J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2027-01-01 - hamDvSlice: the HamDV map follows the slice last used.
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-31 - what the HamDV map is told
@@ -1343,6 +1346,7 @@ struct FreeDVStation;
 // signals into the slot graph.
 class RadeWaveformModel;
 class RadeChannel;
+class DigitalVoiceListener;
 class DigitalVoiceChannel;
 class NeuralVoiceChannel;
 class VoiceEncodeWorker;
@@ -1544,6 +1548,11 @@ class NEREUS_CORE_EXPORT RadioModel : public QObject, public RotorCommandSink {
     // property keeps its wire ordinal.
     Q_PROPERTY(bool outputAmpInUse READ outputAmpInUse NOTIFY outputAmpChanged)
     Q_PROPERTY(bool outputAmpOn READ outputAmpOn NOTIFY outputAmpChanged)
+    // R-DV-19: "Show Digital Voice Modes Heard", the Core's own setting,
+    // saved there. Off, no slice listens for them. Sent only to a peer that
+    // declared radeStatus 5. Declared last so every earlier property keeps
+    // its wire ordinal.
+    Q_PROPERTY(bool showDigitalVoiceHeard READ showDigitalVoiceHeard WRITE setShowDigitalVoiceHeard NOTIFY showDigitalVoiceHeardChanged)
 
 
 public:
@@ -1607,6 +1616,14 @@ public:
     bool coreOffersMode(DSPMode mode) const;
     /// The `dspMode` numbers of the Core's catalogue; none without one.
     void setStationModes(const std::optional<QSet<int>>& modes);
+    /// See the showDigitalVoiceHeard Q_PROPERTY. A remote window's write goes
+    /// to its Core; with digitalVoiceHeardAvailable() false it does nothing.
+    bool showDigitalVoiceHeard() const { return m_showDigitalVoiceHeard; }
+    void setShowDigitalVoiceHeard(bool on);
+    /// Whether the Core names the digital voice mode it hears. Local: always.
+    /// Remote: radeStatusVersion 5.
+    bool digitalVoiceHeardAvailable() const;
+    void setStationHearsDigitalVoice(bool hears);
 
     void setReceiveOnlyStationPolicy(bool receiveOnly);
     bool receiveOnlyStationPolicy() const { return m_receiveOnlyStationPolicy; }
@@ -6068,6 +6085,7 @@ public:
     // FIRST, worker constructed second) and assert the bindings still reach
     // it. Non-owning, exactly like the production m_dspWorker.
     void attachDspWorkerForTest(RxDspWorker* w);
+    DigitalVoiceListener* voiceListenerForTest() const { return m_voiceListener.get(); }
     // As if the slice's digital voice signal had gone `ms` earlier than it did.
     void ageRadeSyncDropForTest(int sliceId, int ms)
     {
@@ -7671,6 +7689,9 @@ signals:
     void radeV2AvailabilityChanged();
     // coreOffersMode() may have changed. Remote only.
     void coreModesChanged();
+    void showDigitalVoiceHeardChanged(bool on);
+    // digitalVoiceHeardAvailable() changed. Remote only.
+    void digitalVoiceHeardAvailabilityChanged();
     // Remote-window parity Task 16: dspOptionsLastApplyMs() changed.
     void dspOptionsLastApplyMsChanged(qint64 elapsedMs);
     // Fix wave (M2): stationRadioWaiting() changed.
@@ -9769,6 +9790,7 @@ private:
     NereusSDR::IStationLink* m_station{nullptr};
     bool m_stationRadeV2Enabled{false};
     bool m_stationRadeAutoEnabled{false};
+    bool m_stationHearsDigitalVoice{false};
     std::optional<QSet<int>> m_stationModes;
     // iPhone app plan Task 78.
     bool m_stationMayCloseLastSlice{false};
@@ -9911,6 +9933,9 @@ private:
     // open beginRadeStart brackets.
     QHash<int, RadeStartFault> m_radeStartFaults;
     int m_radeStartHolds{0};
+    // R-DV-18: names the digital voice mode heard on each slice. Local only.
+    std::unique_ptr<DigitalVoiceListener> m_voiceListener;
+    bool m_showDigitalVoiceHeard{true};
     // Which MONDRIAN model this computer can run; made when first needed.
     std::unique_ptr<MondrianModelChoice> m_mondrianChoice;
     // The one encoder thread of NORA V2, PACE V1 and MONDRIAN.

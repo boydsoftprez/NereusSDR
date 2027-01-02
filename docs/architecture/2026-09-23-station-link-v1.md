@@ -850,7 +850,7 @@ remote window declares it too: its Manage Radios model choice is the
 record's `models`, and on a Core that sends none the choice is disabled
 with its reason.
 
-**`radeStatus` 1 to 4** (per-slice digital voice reception): the client shows the
+**`radeStatus` 1 to 5** (per-slice digital voice reception): the client shows the
 RADE decoder's sync and frequency offset as the desktop's VFO flag does
 (section 7.1, "The RADE status"). A peer that declares it at minor 11 is
 sent `radeStatusVersion` (section 6.3) and each slice's `radeSynced` and
@@ -862,7 +862,9 @@ last offset for each fresh SNR, since the Core sends the offset only when
 it moves. Version 3 adds alternate waveform hints, the detected mode and
 the choice of a receive policy. Version 4 adds the last station's grid
 square, the callsign notice and which MONDRIAN model runs, for NORA V2,
-PACE V1 and MONDRIAN. The desktop and the phone declare version 4. The phone
+PACE V1 and MONDRIAN. Version 5 adds the digital voice mode heard on a slice
+that is not in it, and the Core's choice to listen for them. The desktop
+declares version 5 and the phone version 4. The phone
 shows the callsign notice; it does not show the alternate waveform hints, the
 receive policy, the grid square or which MONDRIAN model runs.
 
@@ -1417,7 +1419,7 @@ table.
 | `stationTciSettingsVersion` | 1 |
 | `adcAttenuatorVersion` | 1 |
 | `paProfileVersion` | 1 |
-| `radeStatusVersion` | 4 |
+| `radeStatusVersion` | 5 |
 | `txInhibitReasonVersion` | 1 |
 | `paTransmitBandVersion` | 1 |
 | `sliceAccessVersion` | 3 |
@@ -1815,7 +1817,8 @@ When a feature is off, its version is 0:
   declaring version 2 or higher. Version 3 adds `radeReceivePolicy` and
   `radeDetectedMode` for peers declaring version 3 or higher. Version 4 adds
   `lastDigitalVoiceGrid`, `digitalVoiceNotice` and `mondrianLite` for peers
-  declaring version 4 or higher.
+  declaring version 4 or higher. Version 5 adds `digitalVoiceHeard`, and
+  `radio`'s `showDigitalVoiceHeard`, for peers declaring version 5 or higher.
   A peer that did not declare the feature is sent
   neither this entry nor the properties. An app on a Core that sends no
   entry shows the RADE row from `snrDb` alone, as it did before.
@@ -3387,7 +3390,7 @@ resume below 250 ms remains independent of warning presentation.
 | 8 | `hardwarePeakOverride` | `f64` | bidirectional |  |
 | 9 | `lastLoadError` | `utf8` | outbound |  |
 
-**RadioModel** (53 properties)
+**RadioModel** (54 properties)
 
 | Ordinal | Property | Wire kind | Direction | Enum values |
 | --- | --- | --- | --- | --- |
@@ -3444,6 +3447,7 @@ resume below 250 ms remains independent of warning presentation.
 | 50 | `dxOutputsByte` | `i64` | outbound |  |
 | 51 | `outputAmpInUse` | `bool` | outbound |  |
 | 52 | `outputAmpOn` | `bool` | outbound |  |
+| 53 | `showDigitalVoiceHeard` | `bool` | bidirectional |  |
 
 **RecordingsFacade** (2 properties)
 
@@ -3587,7 +3591,7 @@ resume below 250 ms remains independent of warning presentation.
 | 12 | `streamIndex` | `i64` | outbound |  |
 | 13 | `psPaused` | `bool` | outbound |  |
 
-**SliceModel** (179 properties)
+**SliceModel** (180 properties)
 
 | Ordinal | Property | Wire kind | Direction | Enum values |
 | --- | --- | --- | --- | --- |
@@ -3770,6 +3774,7 @@ resume below 250 ms remains independent of warning presentation.
 | 176 | `lastDigitalVoiceGrid` | `utf8` | outbound |  |
 | 177 | `digitalVoiceNotice` | `utf8` | outbound |  |
 | 178 | `mondrianLite` | `bool` | outbound |  |
+| 179 | `digitalVoiceHeard` | `utf8` | outbound |  |
 
 **SpotSourceHost** (18 properties)
 
@@ -4412,7 +4417,8 @@ Notes on the keys:
   alternate waveform suggestion `radeVersionHint`. Version 3 adds the
   writable `radeReceivePolicy` and read-only `radeDetectedMode`. Version 4
   adds the read-only `lastDigitalVoiceGrid`, `digitalVoiceNotice` and
-  `mondrianLite`, declared last in `SliceModel`.
+  `mondrianLite`. Version 5 adds the read-only `digitalVoiceHeard`, declared
+  last in `SliceModel`.
 - **`slice:<id>` RADE reason.** `radeReason` (utf8, outbound, no WRITE,
   declared after `radeFreqOffsetHz` in `SliceModel`; `radeReasonVersion` 1) is why the slice is
   in RADE with no working RADE decoder, empty when it has one or is not in
@@ -5177,6 +5183,16 @@ Notes on the keys:
   phone follow. A raw write of the two reports is refused. All six are sent
   only to a peer that declared `coreSpeaker` 1 (section 6.2), and declared
   after every other `radio` property so no earlier ordinal moves.
+- **Listening for digital voice modes (`radio`).** `showDigitalVoiceHeard`
+  (bool, bidirectional) is the setting **Show Digital Voice Modes Heard**,
+  one for the Core and every app on it, on when it was never changed. Off,
+  no slice listens and every `digitalVoiceHeard` is empty. A write is saved
+  on the Core (`ShowDigitalVoiceHeard`) and sent to every other peer that
+  has the property. It is never in the settings snapshot, so an older peer
+  is not sent it in any form. Sent only to a peer that declared `radeStatus`
+  5 or higher, and declared last. A raw write from any other peer is
+  refused: "Update this app to change Show Digital Voice Modes Heard on this
+  Core."
 
 #### The TX EQ curve (`txEqCurve`)
 
@@ -5759,7 +5775,11 @@ desktop's flag reads (`RadeChannel::syncChanged` and
   frequency in integer Hz and estimated SNR in integer dB, separated by
   vertical bars, for example `RADE2-U|7177000|8`. The suggestion does
   not change the dial, mode or primary decoder telemetry. Discard any
-  suggestion that no longer matches the slice.
+  suggestion that no longer matches the slice. A Core that sends
+  `radeStatusVersion` 5 fills it from the same detector as
+  `digitalVoiceHeard`, which estimates no SNR: the third field is then 0. It
+  is empty while the slice's own decoder holds sync, and while
+  `showDigitalVoiceHeard` is off.
 - **`radeReceivePolicy`** (i64, version 3). Zero follows `dspMode`.
   Values 1–3 select either waveform, 4–6 select V1 and 7–9 select V2.
   Within each group the sideband choices are automatic, USB and LSB in
@@ -5782,6 +5802,17 @@ desktop's flag reads (`RadeChannel::syncChanged` and
 - **`mondrianLite`** (bool, version 4). True while the slice is in MONDRIAN
   and the Core runs its small model there. The signal on the air is the
   same. False until a model is open and in every other mode.
+- **`digitalVoiceHeard`** (utf8, version 5). The digital voice mode heard on
+  the slice's frequency and sideband that the slice is not receiving: empty,
+  or the mode's name and a state separated by a vertical bar, for example
+  `NORA V2|on`. The name is `RADE V1`, `RADE V2`, `NORA V1`, `NORA V2`,
+  `PACE V1` or `MONDRIAN`. The state is `on` while it is heard and `ended`
+  after; 30 seconds later the field empties. A change of frequency, RIT or
+  mode and a transmission empty it at once. Only a slice in USB, LSB or a
+  digital voice mode has one. While `radeReceivePolicy` is not 0 neither RADE
+  version is named. Nothing switches by itself: an app that lets the operator
+  choose the mode writes `dspMode`. NereusSDR has no NORA V1, and receives
+  NORA V2, PACE V1 and MONDRIAN on USB only.
 - **Read-only telemetry.** A write to any field above except
   `radeReceivePolicy` is refused as any outbound property is
   ("The Core sets this itself; it cannot be changed from here.").
@@ -5791,7 +5822,8 @@ desktop's flag reads (`RadeChannel::syncChanged` and
 - **Who gets them.** Only a peer at agreed minor 11 whose hello declared
   `radeStatus` 1 or higher, with hints restricted to version 2 or higher,
   receive selection and detection to version 3 or higher, and the grid
-  square, notice and MONDRIAN model to version 4 or higher.
+  square, notice and MONDRIAN model to version 4 or higher, and the mode
+  heard to version 5 or higher.
   Its `SliceModel` schema, its slice snapshots and its
   deltas carry the fields. Every other peer's carry none of them, and a
   delta that would carry only these is not sent to them.

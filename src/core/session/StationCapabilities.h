@@ -554,6 +554,8 @@ struct StationCapabilities {
     /// `radeFreqOffsetHz`, the RADE decoder's sync and frequency offset the
     /// VFO flag shows. Version 2 adds the read-only radeVersionHint.
     /// Version 3 adds the receive policy and read-only detected mode.
+    /// Version 4 adds what NORA V2, PACE V1 and MONDRIAN report. Version 5
+    /// adds each slice's digitalVoiceHeard and radio's showDigitalVoiceHeard.
     /// Sent after radioModelsVersion, only to a peer at
     /// minor 11 whose hello declared radeStatus 1, on a Core with a radio
     /// model; any other peer's capabilities and slices are today's.

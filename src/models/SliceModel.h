@@ -13,6 +13,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01 - digitalVoiceHeard, last on the wire (R-DV-18, R-DV-19).
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-31 - mondrianLite; lastDigitalVoiceGrid and digitalVoiceNotice
 //                go to remote apps (R-DV-10, R-DV-17). J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
@@ -916,6 +918,12 @@ private:
                NOTIFY lastDigitalVoiceGridChanged)
     Q_PROPERTY(QString digitalVoiceNotice READ digitalVoiceNotice NOTIFY digitalVoiceNoticeChanged)
     Q_PROPERTY(bool mondrianLite READ mondrianLite NOTIFY mondrianLiteChanged)
+    // R-DV-18: the digital voice mode heard here that the slice is not in:
+    // empty, or "NORA V2|on" and, for 30 seconds after it ends,
+    // "NORA V2|ended" (models/DigitalVoiceHeard.h). RADE status 5: outbound,
+    // no WRITE, only to a peer that declared radeStatus 5. Appended after
+    // every earlier property so each keeps its wire ordinal.
+    Q_PROPERTY(QString digitalVoiceHeard READ digitalVoiceHeard NOTIFY digitalVoiceHeardChanged)
 
 public:
     // Receive-layout admission bounds: general receive defaults, not a
@@ -1978,6 +1986,11 @@ public:
     bool mondrianLite() const { return m_mondrianLite; }
     void setMondrianLite(bool lite);
 
+    // See the digitalVoiceHeard Q_PROPERTY. Change-only; the Core's
+    // DigitalVoiceListener is the writer, the mirror in a remote window.
+    QString digitalVoiceHeard() const { return m_digitalVoiceHeard; }
+    void setDigitalVoiceHeard(const QString& heard);
+
 public slots:
     // Phase 3P-I-a T13 — refresh cached antenna values from AlexController
     // for the given band. Called by RadioModel on
@@ -2210,6 +2223,7 @@ signals:
     void lastDigitalVoiceGridChanged(const QString& grid);
     void digitalVoiceNoticeChanged(const QString& notice);
     void mondrianLiteChanged(bool lite);
+    void digitalVoiceHeardChanged(const QString& heard);
 
 private:
     friend class RadioModel;
@@ -2526,6 +2540,7 @@ private:
     QString m_lastDigitalVoiceGrid;
     QString m_digitalVoiceNotice;
     bool m_mondrianLite{false};
+    QString m_digitalVoiceHeard;
 
     // ── 2026-05-12 bench: RADE idle-clear timer ──────────────────────
     //

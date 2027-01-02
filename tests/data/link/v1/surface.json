@@ -497,7 +497,7 @@
         {
             "kind": "i64",
             "name": "radeStatusVersion",
-            "value": 4
+            "value": 5
         },
         {
             "kind": "i64",
@@ -7606,6 +7606,12 @@
                     "kind": "bool",
                     "name": "outputAmpOn",
                     "ordinal": 52
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "bool",
+                    "name": "showDigitalVoiceHeard",
+                    "ordinal": 53
                 }
             ]
         },
@@ -9566,6 +9572,12 @@
                     "kind": "bool",
                     "name": "mondrianLite",
                     "ordinal": 178
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "digitalVoiceHeard",
+                    "ordinal": 179
                 }
             ]
         },

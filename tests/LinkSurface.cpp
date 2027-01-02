@@ -807,8 +807,10 @@ std::optional<QList<QByteArray>> liveSessionWire(
                                   // RADE status: each slice's radeSynced
                                   // and radeFreqOffsetHz; at 4 also the
                                   // grid square, notice and model of the
-                                  // newer digital voice modes.
-                                  {"radeStatus", 4},
+                                  // newer digital voice modes; at 5 the
+                                  // mode heard and the Core's choice to
+                                  // listen for them.
+                                  {"radeStatus", 5},
                                   // Native waveform observation media.
                                   {"waveform", 1},
                                   // The Alex-1 low-pass in use: radio's
@@ -987,7 +989,7 @@ QJsonArray captureCapabilities()
     // Receive plugins phase 2: sent to a peer that declared rxPlugins.
     caps.rxPluginsVersion = 1;
     // RADE status: sent to a peer that declared radeStatus.
-    caps.radeStatusVersion = 4;
+    caps.radeStatusVersion = 5;
     // HL2 port part 2: sent to a peer that declared txInhibitReason.
     caps.txInhibitReasonVersion = 1;
     // PA on-air gate re-review: sent to a peer that declared paTransmitBand.

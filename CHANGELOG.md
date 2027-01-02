@@ -12,6 +12,8 @@
 - **Put your station on the public HamDV map** while you use one of the three
   new modes.
 - **The logbook** logs contacts in the three new modes.
+- **The Core names the digital voice mode it hears,** so you know which mode a
+  station is using before you switch.
 
 ### NORA V2, PACE V1 and MONDRIAN
 
@@ -25,6 +27,13 @@
   and the end of the transmission are out, for at most two seconds in PACE V1
   and one second in the others. A key pressed before the mode is ready is
   refused and says why.
+- **The mode heard:** on a slice in USB, LSB or a digital voice mode, the Core
+  recognizes RADE V1, RADE V2, NORA V1, NORA V2, PACE V1 and MONDRIAN. The name
+  stays for 30 seconds after the signal ends, and goes at once when you tune,
+  change mode or transmit. Nothing switches by itself. One setting on the Core,
+  **Show Digital Voice Modes Heard**, turns it off for every window. The
+  suggestion to try the other RADE version now comes from the same detector, so
+  it is off with the setting and no longer gives a signal level of its own.
 - **On the desktop,** choose them from the **Mode** menu, the flag's mode list
   and the RX panel's list, right after RADE V2. New-slice defaults and the next
   and previous mode keys offer them too. The flag shows the station's callsign,

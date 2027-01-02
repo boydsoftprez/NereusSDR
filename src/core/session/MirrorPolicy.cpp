@@ -6,6 +6,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01: slice digitalVoiceHeard and radio showDigitalVoiceHeard, gated
+//               on radeStatus 5 (R-DV-18, R-DV-19).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-31: slice lastDigitalVoiceGrid, digitalVoiceNotice and
 //               mondrianLite, gated on radeStatus 4 (R-DV-10, R-DV-17).
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -567,6 +570,8 @@ const MirrorPolicy::Entry kEntries[] = {
     { "SliceModel", "lastDigitalVoiceGrid", MirrorDirection::Outbound },
     { "SliceModel", "digitalVoiceNotice", MirrorDirection::Outbound },
     { "SliceModel", "mondrianLite", MirrorDirection::Outbound },
+    // Version 5: the digital voice mode heard on the slice, read-only.
+    { "SliceModel", "digitalVoiceHeard", MirrorDirection::Outbound },
     // RADE reason (radeReasonVersion 1): why the slice is in RADE with no
     // working decoder, read-only; only to a peer that declared radeReason
     // (StationServer::fitPeerOnlyProperties).
@@ -1461,6 +1466,9 @@ const MirrorPolicy::Entry kEntries[] = {
     { "RadioModel", "coreSpeakerDevices", MirrorDirection::Outbound },
     { "RadioModel", "coreSpeakerState", MirrorDirection::Outbound },
     { "RadioModel", "coreSpeakerDetails", MirrorDirection::Bidirectional },
+    // radeStatusVersion 5: whether the Core listens for digital voice modes,
+    // its own saved setting, changed from any window or phone.
+    { "RadioModel", "showDigitalVoiceHeard", MirrorDirection::Bidirectional },
 
     // ---- PanadapterModel (4 entries) ----
     { "PanadapterModel", "centerFrequency", MirrorDirection::Bidirectional },
@@ -1561,6 +1569,8 @@ const QList<MirrorPolicy::FeatureGate>& MirrorPolicy::featureGates()
         {"SliceModel", "lastDigitalVoiceGrid", "radeStatus", 4},
         {"SliceModel", "digitalVoiceNotice", "radeStatus", 4},
         {"SliceModel", "mondrianLite", "radeStatus", 4},
+        {"SliceModel", "digitalVoiceHeard", "radeStatus", 5},
+        {"RadioModel", "showDigitalVoiceHeard", "radeStatus", 5},
         // RADE reason (radeReasonVersion 1): why each RADE slice has no
         // working decoder, to a peer that declared radeReason 1
         // (StationServer::fitPeerOnlyProperties).
