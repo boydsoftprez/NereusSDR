@@ -377,6 +377,16 @@ void TestModeMenuRade::mainWindowOffersTheNewModes()
     QVERIFY(slice);
     QStringList labels;
     for (QAction* action : modeMenu->actions()) { labels.append(action->text()); }
+    // The Core's setting is the last entry. A local window is its own Core.
+    auto* heard = window.findChild<QAction*>("showDigitalVoiceHeardAction");
+    QVERIFY(heard);
+    QCOMPARE(modeMenu->actions().constLast(), heard);
+    QCOMPARE(heard->text(), QStringLiteral("Show Digital Voice Modes Heard"));
+    QVERIFY(heard->isEnabled() && heard->isCheckable() && heard->isChecked());
+    heard->trigger();
+    QVERIFY(!radio->showDigitalVoiceHeard() && !heard->isChecked());
+    radio->setShowDigitalVoiceHeard(true);
+    QVERIFY(heard->isChecked());
     const int first = labels.indexOf(QStringLiteral("RADE V2 (USB)")) + 1;
     QVERIFY(first > 0);
     const auto item = [modeMenu](const QString& text) {

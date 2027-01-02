@@ -29,6 +29,7 @@
 #include "AppletWidget.h"
 
 #include <QPointer>
+#include <QTimer>
 #include <limits>
 
 class QComboBox;
@@ -93,6 +94,12 @@ public:
     QLabel*      syncIndicatorForTest()      const { return m_syncIndicator; }
     QPushButton* resetVocoderButtonForTest() const { return m_resetButton; }
 
+    // The Heard row works in USB and LSB too, where the other rows are grayed.
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
+protected:
+    void setContentAvailable(bool available) override;
+
 signals:
     void analogMonitorRequested();
 
@@ -143,6 +150,15 @@ private:
     QPushButton* m_analogButton{nullptr};
     QString m_matchTarget;
     void acceptVersionHint();
+    // The digital voice mode heard (R-DV-19).
+    void refreshHeard();
+    QWidget* m_rowsAbove{nullptr};
+    QWidget* m_rowsBelow{nullptr};
+    QWidget* m_heardRow{nullptr};
+    QLabel* m_heardValue{nullptr};
+    QPushButton* m_heardSwitch{nullptr};
+    QTimer m_heardClock; // counts "12 s ago"
+    QString m_heardShown;
     QList<QMetaObject::Connection> m_receiverConnections;
     QPointer<SliceModel> m_boundReceiver;
     QString m_visibleHint;

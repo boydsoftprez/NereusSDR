@@ -34,6 +34,11 @@
   **Show Digital Voice Modes Heard**, turns it off for every window. The
   suggestion to try the other RADE version now comes from the same detector, so
   it is off with the setting and no longer gives a signal level of its own.
+- **On the desktop, the mode heard lights up on the flag,** left of TX. Click it
+  to switch the slice to that mode on the same dial. The Digital Voice panel has
+  a **Heard** row with a **Switch** button in every mode, in place of the "Try
+  RADE V2" suggestion. A mode that cannot be chosen is gray and says why. The
+  setting is at the end of the **Mode** menu.
 - **On the desktop,** choose them from the **Mode** menu, the flag's mode list
   and the RX panel's list, right after RADE V2. New-slice defaults and the next
   and previous mode keys offer them too. The flag shows the station's callsign,

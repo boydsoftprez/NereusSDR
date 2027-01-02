@@ -13,6 +13,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01 - digitalVoiceHeardAgeMs, for the panel's "12 s ago". J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2027-01-01 - digitalVoiceHeard, last on the wire (R-DV-18, R-DV-19).
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-31 - mondrianLite; lastDigitalVoiceGrid and digitalVoiceNotice
@@ -386,6 +388,7 @@
 #include "core/dsp/RxLeveler.h"
 
 #include <QByteArray>
+#include <QElapsedTimer>
 #include <QList>
 #include <QObject>
 #include <QPointer>
@@ -1990,6 +1993,10 @@ public:
     // DigitalVoiceListener is the writer, the mirror in a remote window.
     QString digitalVoiceHeard() const { return m_digitalVoiceHeard; }
     void setDigitalVoiceHeard(const QString& heard);
+    // How long ago the value last changed, by this computer's clock: for an ended
+    // name, how long ago it was heard.
+    qint64 digitalVoiceHeardAgeMs() const
+    { return m_digitalVoiceHeardSince.isValid() ? m_digitalVoiceHeardSince.elapsed() : 0; }
 
 public slots:
     // Phase 3P-I-a T13 — refresh cached antenna values from AlexController
@@ -2541,6 +2548,7 @@ private:
     QString m_digitalVoiceNotice;
     bool m_mondrianLite{false};
     QString m_digitalVoiceHeard;
+    QElapsedTimer m_digitalVoiceHeardSince;
 
     // ── 2026-05-12 bench: RADE idle-clear timer ──────────────────────
     //

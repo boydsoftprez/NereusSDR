@@ -97,6 +97,10 @@ public:
     QString unavailableReason() const { return m_unavailableReason; }
 
 protected:
+    // Grays the applet while setUnavailableReason has a reason. An applet with a
+    // row that still works grays its other rows instead.
+    virtual void setContentAvailable(bool available) { setEnabled(available); }
+
     // Call from subclass constructor to add the gradient title bar
     QWidget* appletTitleBar(const QString& text);
 

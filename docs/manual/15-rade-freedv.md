@@ -77,9 +77,38 @@ the saved NNR choice without leaving RADE. You can also use **DSP > NR > Off**.
 If you leave the choice saved, it resumes when you leave RADE. Other slices
 and the shared NB1 and NB2 blankers keep their settings.
 
-### Check for the other RADE version
+### See which digital voice mode is on the air
 
-In manual mode, if your decoder cannot lock, an updated Core checks short samples of the
+On a slice in USB, LSB or a digital voice mode, the Core names the digital
+voice mode it hears: RADE V1, RADE V2, NORA V1, NORA V2, PACE V1 or MONDRIAN.
+Nothing switches by itself.
+
+- **On the flag,** the name lights up in purple on the top line, to the left of
+  **TX**, when it is not the mode the slice is in. Click it to switch the slice
+  to that mode on the same dial and sideband. Where the top line is full, the
+  name is shortened or left out.
+- **On the Digital Voice panel,** the **Heard** row shows the name in every
+  mode, USB and LSB included, with a **Switch** button. It reads `--` when
+  nothing is heard.
+
+After the signal ends, the name stays in gray for 30 seconds, and the panel
+counts how long ago it was heard. Tuning, changing the mode or transmitting
+clears it at once. You can still switch while it is gray.
+
+A name you cannot choose is gray, and its tip says why. NereusSDR does not have
+NORA V1 yet. NORA V2, PACE V1 and MONDRIAN are on USB only, so they cannot be
+chosen from LSB. In RADE Auto, neither RADE version is named.
+
+**Mode > Show Digital Voice Modes Heard** turns this on or off. It is the Core's
+setting, so it counts for every window on that Core. While it is off, **Heard**
+reads `Off`. On a Core without this, the menu entry and the row are grayed and
+say to update it.
+
+### Check for the other RADE version on an older Core
+
+A Core that names the mode it hears shows the other RADE version in **Heard**
+instead. On an older one, if your decoder cannot lock in manual mode, the Core
+checks short samples of the
 selected sideband for the other RADE version. The **Digital Voice**
 panel can offer **Try RADE V1** or **Try RADE V2** with an estimated SNR.
 Choose **Dismiss** to keep listening as you are. Choosing **Try** changes

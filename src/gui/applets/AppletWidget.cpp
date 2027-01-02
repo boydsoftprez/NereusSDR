@@ -25,6 +25,8 @@
 //                 (Cat/Cwx/Dvk/Tuner/Eq/Fm/Tx/Rx/PhoneCw/Diversity/Digital/
 //                 PureSignal) inherits identical visuals without
 //                 duplicating the code.
+//   2027-01-01 - setContentAvailable: an applet says what is grayed. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-16 - setUnavailableReason (NereusSDR-original): grays the
 //                 applet with its reason instead of hiding it. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -100,11 +102,11 @@ void AppletWidget::setUnavailableReason(const QString& reason)
     m_reasonToolTip = reason;
     // Gray only what this grayed: an applet its owner disabled stays so.
     if (unavailable && !m_grayedUnavailable && !testAttribute(Qt::WA_ForceDisabled)) {
-        setEnabled(false);
+        setContentAvailable(false);
         m_grayedUnavailable = true;
     } else if (!unavailable && m_grayedUnavailable) {
         m_grayedUnavailable = false;
-        setEnabled(true);
+        setContentAvailable(true);
     }
 }
 

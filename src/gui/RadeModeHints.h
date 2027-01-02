@@ -2,11 +2,16 @@
 
 // no-port-check: NereusSDR-original guidance for the desktop mode pickers.
 // Modification history (NereusSDR):
+//   2027-01-01 - HeardVoiceView: the digital voice mode heard, for the flag and
+//                the panel (R-DV-19). J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-12-31 - One table of the digital voice modes for every mode picker, with
 //                NORA V2, PACE V1 and MONDRIAN. J.J. Boyd (KG4VCF), AI-assisted
 //                via Anthropic Claude Code.
 //   2026-12-17 - J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 
+#include "core/session/IStationLink.h"
+#include "models/DigitalVoiceHeard.h"
 #include "models/SliceModel.h"
 #include "models/RadioModel.h"
 #include <QPointer>
@@ -167,6 +172,60 @@ inline void selectManualMode(SliceModel* slice, DSPMode mode)
         slice->setRadeReceivePolicy(0);
     } else {
         slice->setDspMode(mode);
+    }
+}
+
+// Why this window cannot show the digital voice mode heard; empty when it can.
+inline QString voiceHeardUnavailableReason(const RadioModel* model)
+{
+    if (!model || model->digitalVoiceHeardAvailable()) { return {}; }
+    const IStationLink* const link = model->stationLink();
+    return model->isConnected() || (link && link->stationLinkReady())
+        ? QObject::tr("Update the Core to use this.") : QObject::tr("Connect to the Core to use this.");
+}
+
+// The digital voice mode heard on a slice, as the flag and the panel show it.
+struct HeardVoiceView {
+    QString name;               // empty: nothing to show
+    bool ended{false};
+    bool ownMode{false};        // the slice is in it already
+    std::optional<DSPMode> mode;
+    QString reason;             // why it cannot be chosen
+
+    bool canChoose() const { return mode.has_value() && reason.isEmpty(); }
+    bool dimmed() const { return ended || !canChoose(); }
+    QString toolTip() const
+    {
+        if (!canChoose()) { return reason.isEmpty() ? name : reason; }
+        return QObject::tr("Heard here. Click to switch this receiver to %1.").arg(name);
+    }
+
+    static HeardVoiceView of(const RadioModel* model, const SliceModel* slice)
+    {
+        HeardVoiceView view;
+        if (!slice || (model && (!model->digitalVoiceHeardAvailable() || !model->showDigitalVoiceHeard()))) {
+            return view;
+        }
+        const HeardVoice heard = parseHeardVoice(slice->digitalVoiceHeard());
+        if (heard.name.isEmpty()) { return view; }
+        const HeardVoiceTarget target = heardVoiceTarget(heard.name, model, slice);
+        view.name = heard.name;
+        view.ended = heard.ended;
+        view.ownMode = digitalVoiceDisplayName(slice->dspMode()) == heard.name;
+        view.mode = target.mode;
+        view.reason = target.reason;
+        return view;
+    }
+};
+
+// A click on the name: as choosing the mode from the list. `shown` is what the
+// operator clicked; a name that changed meanwhile is not chosen.
+inline void chooseHeardVoice(const RadioModel* model, SliceModel* slice, const QString& shown)
+{
+    const HeardVoiceView view = HeardVoiceView::of(model, slice);
+    if (view.canChoose() && view.name == shown && !view.ownMode
+        && (!radeAutoActive(slice) || canChangeRade(model, slice))) {
+        selectManualMode(slice, *view.mode);
     }
 }
 

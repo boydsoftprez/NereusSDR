@@ -11,6 +11,9 @@
 // transmit scene refuses to run if one exists).
 //
 // Modification history (NereusSDR):
+//   2027-01-01: The digital voice mode heard, on the flag, the panel and the
+//               Mode menu (voice-heard--*). J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 //   2026-12-31: Spot Hub's HamDV tab in every state (dialog-spot-hub-hamdv).
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-31: The roundtable-voice-* scenes: the talker's mode on the card,
@@ -17558,6 +17561,56 @@ void sceneDigitalVoice(SceneContext& ctx, const VoicePose& pose)
     }
 }
 
+// The digital voice mode heard (R-DV-19).
+struct HeardPose {
+    const char* name;
+    DSPMode mode;
+    const char* heard;
+    int agoSeconds{0};
+    enum Kind { Plain, LongNames, SettingOff } kind{Plain};
+};
+
+void sceneVoiceHeard(SceneContext& ctx, const HeardPose& pose)
+{
+    const QString name = QString::fromLatin1(pose.name);
+    QVector<PanPose> poses = defaultPoses();
+    poses[0].mode = pose.mode;
+    if (isNeuralVoiceDspMode(pose.mode)) {
+        std::tie(poses[0].filterLo, poses[0].filterHi) = digitalVoiceAudioPassband(pose.mode);
+    }
+    const auto putBack = qScopeGuard([&] { ctx.model->setShowDigitalVoiceHeard(true); });
+    runWindowScene(ctx, poses, 0, {}, [&](SceneContext& c) {
+        SliceModel* const slice = c.model->sliceById(0);
+        if (DigitalVoiceChannel* channel = c.model->wdspEngine()->voiceChannel(slice->sliceIndex())) {
+            channel->blockSignals(true);
+        }
+        pump(kFinalSettleMs);
+        slice->setRadeReason({});
+        slice->setRadeSynced(false);
+        c.model->setShowDigitalVoiceHeard(pose.kind != HeardPose::SettingOff);
+        VfoWidget* const flag = flagA(c);
+        if (pose.kind == HeardPose::LongNames) {
+            flag->setRxAntenna(QStringLiteral("XVTR"));
+            flag->findChild<QPushButton*>(QStringLiteral("m_rxBypassBtn"))->show();
+        }
+        flag->showTab(VfoWidget::Tab::Mode);
+        dropOldButtons();
+        slice->setDigitalVoiceHeard(QString::fromLatin1(pose.heard));
+        pump(pose.agoSeconds * 1000 + kFinalSettleMs);
+        voicePanelInView(c);
+    });
+    if (!ctx.failure.isEmpty()) { return; }
+    captureWindow(ctx, name);
+    addDetail(ctx, name + QStringLiteral("--flag"), flagA(ctx));
+    RadeApplet* const panel = voicePanelInView(ctx);
+    if (panel == nullptr) { return; }
+    addDetail(ctx, name + QStringLiteral("--panel"), panel);
+    auto* const button = flagA(ctx)->findChild<QPushButton*>(QStringLiteral("VfoHeardVoice"));
+    if (button != nullptr && button->isVisible()) {
+        shootWidgetTip(ctx, name + QStringLiteral("--tip"), button);
+    }
+}
+
 // `combo`'s list, and the tip of its NORA V2 row.
 void shootVoiceList(SceneContext& ctx, const QString& name, QWidget* window, QComboBox* combo, const QString& row)
 {
@@ -17899,6 +17952,22 @@ void appendDigitalVoiceScenes(QVector<Scene>& scenes)
         scenes.append({name, QStringLiteral("1"), false,
                        [name, older](SceneContext& ctx) { sceneDigitalVoicePickers(ctx, name, older); }, true});
     }
+    static const HeardPose heard[] = {
+        {"voice-heard--usb-idle", DSPMode::USB, ""},
+        {"voice-heard--usb-heard", DSPMode::USB, "NORA V2|on"},
+        {"voice-heard--usb-ended", DSPMode::USB, "NORA V2|ended", 12},
+        {"voice-heard--usb-nora1", DSPMode::USB, "NORA V1|on"},
+        {"voice-heard--nora2-mondrian", DSPMode::NORA2, "MONDRIAN|on"},
+        {"voice-heard--long-names", DSPMode::USB, "MONDRIAN|on", 0, HeardPose::LongNames},
+        {"voice-heard--off", DSPMode::USB, "", 0, HeardPose::SettingOff},
+    };
+    for (const HeardPose& pose : heard) {
+        scenes.append({QString::fromLatin1(pose.name), QStringLiteral("1"), false,
+                       [&pose](SceneContext& ctx) { sceneVoiceHeard(ctx, pose); }, true});
+    }
+    scenes.append({QStringLiteral("voice-heard--menu"), QStringLiteral("2v"), false, [](SceneContext& ctx) {
+        sceneMenuBar(ctx, QStringLiteral("voice-heard--menu"), QStringLiteral("Mode"), DSPMode::USB);
+    }, true});
     scenes.append({QStringLiteral("digital-voice-menu"), QStringLiteral("2v"), false, [](SceneContext& ctx) {
         sceneMenuBar(ctx, QStringLiteral("digital-voice-menu"), QStringLiteral("Mode"), DSPMode::NORA2);
     }, true});

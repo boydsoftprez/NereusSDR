@@ -5259,6 +5259,7 @@ void SliceModel::setDigitalVoiceHeard(const QString& heard)
         return;
     }
     m_digitalVoiceHeard = heard;
+    m_digitalVoiceHeardSince.start();
     emit digitalVoiceHeardChanged(heard);
 }
 

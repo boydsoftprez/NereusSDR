@@ -8135,6 +8135,7 @@ nereus_add_test(tst_rade_applet)
 #   vfoModeTabChipPurpleInRadeLower      - tab #2 stylesheet contains
 #                                          the RADE purple accent when
 #                                          RADE-L active.
+nereus_add_test(tst_digital_voice_heard_ui EXTRA_LABELS gui)
 nereus_add_test(tst_mode_menu_rade)
 if(TEST tst_mode_menu_rade)
     set_property(TEST tst_mode_menu_rade APPEND PROPERTY ENVIRONMENT "NEREUS_ENABLE_RADE_V2=1")

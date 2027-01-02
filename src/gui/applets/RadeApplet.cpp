@@ -5,6 +5,9 @@
 // NereusSDR-native applet; see RadeApplet.h for full design notes.
 //
 // Modification history (NereusSDR):
+//   2027-01-01 - The Heard row: the digital voice mode heard, with its Switch
+//                button (R-DV-19). J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-12-31 - The Digital Voice panel: NORA V2, PACE V1 and MONDRIAN
 //                (R-DV-11). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                Claude Code.
@@ -45,6 +48,7 @@
 #include "models/SliceModel.h"
 
 #include <QComboBox>
+#include <QEvent>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
@@ -66,6 +70,10 @@ constexpr const char* kRadePurple = "#a78bfa";
 // Threshold above which the codec is considered "good copy" (green).
 // Below this, marginal (yellow). Same threshold as VfoWidget L1.
 constexpr double kGoodSnrDb = 5.0;
+
+// The Heard row keeps its height with and without the button.
+constexpr int kHeardRowHeightPx = 22;
+constexpr int kHeardClockMs = 1000;
 
 // Format a numeric SNR as "+N dB" / "-N dB" (integer-rounded, single sign).
 // NaN -> placeholder dashes.
@@ -139,6 +147,19 @@ void RadeApplet::buildUI()
     auto* bodyLayout = new QVBoxLayout(body);
     bodyLayout->setContentsMargins(8, 8, 8, 8);
     bodyLayout->setSpacing(6);
+
+    // The rows over and under Heard: gray while the slice is in another mode.
+    const auto addRows = [body](QVBoxLayout* into) {
+        auto* group = new QWidget(body);
+        auto* rows = new QVBoxLayout(group);
+        rows->setContentsMargins(0, 0, 0, 0);
+        rows->setSpacing(6);
+        into->addWidget(group);
+        return group;
+    };
+    m_rowsAbove = addRows(bodyLayout);
+    auto* const panelLayout = bodyLayout;
+    bodyLayout = static_cast<QVBoxLayout*>(m_rowsAbove->layout());
 
     // Row 1: profile combo
     {
@@ -225,6 +246,49 @@ void RadeApplet::buildUI()
         row->addWidget(m_lastDecodedLabel);
         bodyLayout->addLayout(row);
     }
+
+    // Heard: the digital voice mode heard on this slice, in every mode.
+    {
+        m_heardRow = new QWidget(body);
+        m_heardRow->setObjectName(QStringLiteral("digitalVoiceHeardRow"));
+        m_heardRow->setFixedHeight(kHeardRowHeightPx);
+        m_heardRow->installEventFilter(this);
+        auto* row = new QHBoxLayout(m_heardRow);
+        row->setContentsMargins(0, 0, 0, 0);
+        row->setSpacing(8);
+        auto* lbl = new QLabel(tr("Heard"), m_heardRow);
+        lbl->setStyleSheet(QStringLiteral("QLabel { color: #8aa8c0; font-size: 11px; }"
+                                          "QLabel:disabled { color: #556070; }"));
+        m_heardValue = new QLabel(QStringLiteral("--"), m_heardRow);
+        m_heardValue->setObjectName(QStringLiteral("digitalVoiceHeard"));
+        m_heardValue->setTextFormat(Qt::PlainText);
+        m_heardValue->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        m_heardSwitch = new QPushButton(tr("Switch"), m_heardRow);
+        m_heardSwitch->setObjectName(QStringLiteral("digitalVoiceHeardSwitch"));
+        m_heardSwitch->setAutoDefault(false);
+        m_heardSwitch->setStyleSheet(QStringLiteral(
+            "QPushButton { background: #1a2a3a; color: #c8d8e8; "
+            "border: 1px solid #304050; border-radius: 2px; "
+            "padding: 2px 9px; font-size: 11px; font-weight: bold; }"
+            "QPushButton:hover { border: 1px solid %1; }"
+            "QPushButton:pressed { background: #2a3a4a; }"
+            "QPushButton:disabled { background: #1a1a2a; "
+            "color: #556070; border: 1px solid #2a3040; }")
+                .arg(QString::fromLatin1(kRadePurple)));
+        m_heardSwitch->hide();
+        row->addWidget(lbl);
+        row->addStretch(1);
+        row->addWidget(m_heardValue);
+        row->addWidget(m_heardSwitch);
+        panelLayout->addWidget(m_heardRow);
+        connect(m_heardSwitch, &QPushButton::clicked, this, [this] {
+            chooseHeardVoice(m_model, m_boundReceiver, m_heardShown);
+        });
+        m_heardClock.setInterval(kHeardClockMs);
+        connect(&m_heardClock, &QTimer::timeout, this, &RadeApplet::refreshHeard);
+    }
+    m_rowsBelow = addRows(panelLayout);
+    bodyLayout = static_cast<QVBoxLayout*>(m_rowsBelow->layout());
 
     // Row 5: reset vocoder button
     {
@@ -467,6 +531,9 @@ void RadeApplet::wireSignals()
     connect(m_model, &RadioModel::connectionStateChanged, this, &RadeApplet::refreshVersionHint);
     connect(m_model, &RadioModel::radeV2AvailabilityChanged, this, &RadeApplet::refreshVersionHint);
     connect(m_model, &RadioModel::coreModesChanged, this, &RadeApplet::refreshVersionHint);
+    connect(m_model, &RadioModel::digitalVoiceHeardAvailabilityChanged, this, &RadeApplet::refreshVersionHint);
+    connect(m_model, &RadioModel::showDigitalVoiceHeardChanged, this, &RadeApplet::refreshHeard);
+    connect(m_model, &RadioModel::stationLinkStateChanged, this, &RadeApplet::refreshHeard);
     bindReceiver();
 
     // Profile combo: populate from MicProfileManager and wire activated.
@@ -525,6 +592,7 @@ void RadeApplet::bindReceiver()
             connect(slice, &SliceModel::radeReasonChanged, this, &RadeApplet::refreshRadeControls),
             connect(slice, &SliceModel::mondrianLiteChanged, this, &RadeApplet::refreshRadeControls),
             connect(slice, &SliceModel::dspModeChanged, this, &RadeApplet::refreshReceiver),
+            connect(slice, &SliceModel::digitalVoiceHeardChanged, this, &RadeApplet::refreshHeard),
             connect(slice, &SliceModel::radeReceivePolicyChanged, this, &RadeApplet::refreshLastCallsign),
             connect(slice, &SliceModel::radeDetectedModeChanged, this, &RadeApplet::refreshLastCallsign),
             connect(slice, &SliceModel::radeReceivePolicyChanged, this, &RadeApplet::refreshVersionHint),
@@ -539,9 +607,64 @@ void RadeApplet::bindReceiver()
     refreshReceiver();
 }
 
+void RadeApplet::setContentAvailable(bool available)
+{
+    m_rowsAbove->setEnabled(available);
+    m_rowsBelow->setEnabled(available);
+}
+
+// The applet's tooltip says what the grayed rows need. Heard needs nothing.
+bool RadeApplet::eventFilter(QObject* watched, QEvent* event)
+{
+    if (watched == m_heardRow && event->type() == QEvent::ToolTip && m_heardRow->toolTip().isEmpty()) {
+        event->accept();
+        return true;
+    }
+    return AppletWidget::eventFilter(watched, event);
+}
+
+void RadeApplet::refreshHeard()
+{
+    const SliceModel* const slice = m_boundReceiver.data();
+    const QString unavailable = voiceHeardUnavailableReason(m_model);
+    const HeardVoiceView view = HeardVoiceView::of(m_model, slice);
+    QString text = view.name;
+    if (!unavailable.isEmpty()) {
+        text = QStringLiteral("--");
+    } else if (!m_model->showDigitalVoiceHeard()) {
+        text = tr("Off");
+    } else if (text.isEmpty()) {
+        text = QStringLiteral("--");
+    } else if (view.ended) {
+        text = tr("%1, %2 s ago").arg(view.name).arg(slice->digitalVoiceHeardAgeMs() / 1000);
+    }
+    m_heardShown = view.name;
+    m_heardValue->setText(text);
+    const QString color = !unavailable.isEmpty() ? QStringLiteral("#556070")
+        : view.name.isEmpty() ? QStringLiteral("#c8d8e8")
+        : view.dimmed() ? QStringLiteral("#7e7e85") : QString::fromLatin1(kRadePurple);
+    m_heardValue->setStyleSheet(QStringLiteral(
+        "QLabel { color: %1; font-size: 11px; font-weight: bold; background: transparent; }").arg(color));
+    m_heardRow->setEnabled(unavailable.isEmpty());
+    m_heardRow->setToolTip(unavailable);
+    m_heardRow->setAccessibleDescription(unavailable);
+
+    const bool offer = !view.name.isEmpty() && !view.ownMode;
+    m_heardSwitch->setVisible(offer);
+    m_heardSwitch->setEnabled(offer && view.canChoose());
+    m_heardSwitch->setToolTip(offer ? view.toolTip() : QString());
+    m_heardSwitch->setAccessibleDescription(m_heardSwitch->toolTip());
+    if (!view.name.isEmpty() && view.ended) {
+        if (!m_heardClock.isActive()) { m_heardClock.start(); }
+    } else {
+        m_heardClock.stop();
+    }
+}
+
 void RadeApplet::refreshVersionHint()
 {
     refreshRadeControls();
+    refreshHeard();
     SliceModel* slice = m_boundReceiver.data();
     const QStringList fields = slice ? slice->radeVersionHint().split(QLatin1Char('|')) : QStringList{};
     // A changing SNR is still the same suggestion. A cleared hint ends it.
@@ -554,7 +677,8 @@ void RadeApplet::refreshVersionHint()
     const qint64 dial = fields.value(1).toLongLong(&dialOk);
     const int snr = fields.value(2).toInt(&snrOk);
     const DSPMode target = SliceModel::modeFromName(fields.value(0));
-    const bool show = slice && !radeAutoActive(slice) && slice == m_model->activeSlice() && dialOk && dial > 0 && snrOk
+    // Heard takes its place on a Core that names every mode it hears.
+    const bool show = slice && !m_model->digitalVoiceHeardAvailable() && !radeAutoActive(slice) && slice == m_model->activeSlice() && dialOk && dial > 0 && snrOk
         && key != m_dismissedHint && qRound64(slice->frequency()) == dial
         && !m_model->isTransmitting() && !slice->isReadOnlyListener() && !slice->locked()
         && (!isRemoteModel() || m_model->isConnected()) && m_model->radeV2Enabled()

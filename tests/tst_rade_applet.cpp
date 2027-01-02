@@ -86,6 +86,9 @@ private slots:
     void theStatusLineSaysWhatNeedsAttention();
     void theReasonLinesUpWithTheRows();
     void anOlderCoreGraysTheNewTransmitEntries();
+    void heardNamesTheModeInEveryMode();
+    void heardOnAnOlderCoreAndWithTheSettingOff();
+    void heardTakesTheHintsPlace();
 };
 
 void TestRadeApplet::initTestCase()
@@ -547,6 +550,100 @@ void TestRadeApplet::anOlderCoreGraysTheNewTransmitEntries()
         emit p.transmit->activated(row);
         QCOMPARE(p.slice->dspMode(), DSPMode::RADE_U);
     }
+}
+
+namespace {
+
+struct HeardRow {
+    QLabel* value;
+    QPushButton* button;
+    QWidget* row;
+
+    explicit HeardRow(const RadeApplet& applet)
+        : value(applet.findChild<QLabel*>("digitalVoiceHeard"))
+        , button(applet.findChild<QPushButton*>("digitalVoiceHeardSwitch"))
+        , row(applet.findChild<QWidget*>("digitalVoiceHeardRow"))
+    {
+    }
+};
+
+}  // namespace
+
+void TestRadeApplet::heardNamesTheModeInEveryMode()
+{
+    RemotePanel p(DSPMode::USB, kAllNewModes);
+    p.radio.setStationHearsDigitalVoice(true);
+    p.applet->setUnavailableReason(
+        QStringLiteral("Choose a RADE, NORA V2, PACE V1 or MONDRIAN mode to use this panel."));
+    HeardRow heard(*p.applet);
+    QVERIFY(heard.value && heard.button && heard.row);
+    QCOMPARE(heard.value->text(), QStringLiteral("--"));
+    QVERIFY(heard.button->isHidden());
+    p.applet->resize(312, p.applet->sizeHint().height());
+    p.applet->show();
+    const QRect place = heard.row->geometry();
+
+    // The rest of the panel is gray in USB; this row is not.
+    p.slice->setDigitalVoiceHeard(QStringLiteral("NORA V2|on"));
+    QCOMPARE(heard.value->text(), QStringLiteral("NORA V2"));
+    QVERIFY(heard.value->styleSheet().contains(QStringLiteral("#a78bfa")));
+    QVERIFY(!p.applet->profileComboForTest()->isEnabled());
+    QVERIFY(heard.button->isVisible() && heard.button->isEnabled());
+    QCOMPARE(heard.button->toolTip(),
+             QStringLiteral("Heard here. Click to switch this receiver to NORA V2."));
+    QCoreApplication::processEvents();
+    QCOMPARE(heard.row->geometry(), place);
+
+    p.slice->setDigitalVoiceHeard(QStringLiteral("NORA V2|ended"));
+    QCOMPARE(heard.value->text(), QStringLiteral("NORA V2, 0 s ago"));
+    QVERIFY(heard.value->styleSheet().contains(QStringLiteral("#7e7e85")));
+    QTRY_COMPARE(heard.value->text(), QStringLiteral("NORA V2, 1 s ago"));
+    QVERIFY(heard.button->isEnabled());
+
+    p.slice->setDigitalVoiceHeard(QStringLiteral("NORA V1|on"));
+    QCOMPARE(heard.value->text(), QStringLiteral("NORA V1"));
+    QVERIFY(heard.button->isVisible() && !heard.button->isEnabled());
+    QCOMPARE(heard.button->toolTip(), QStringLiteral("NereusSDR does not have NORA V1 yet."));
+
+    p.slice->setDigitalVoiceHeard(QStringLiteral("MONDRIAN|on"));
+    const double dial = p.slice->frequency();
+    heard.button->click();
+    QCOMPARE(p.slice->dspMode(), DSPMode::MONDRIAN);
+    QCOMPARE(p.slice->frequency(), dial);
+    // The name is the slice's own mode now: nothing to switch to.
+    QVERIFY(heard.button->isHidden());
+}
+
+void TestRadeApplet::heardOnAnOlderCoreAndWithTheSettingOff()
+{
+    RemotePanel p(DSPMode::USB, kAllNewModes);
+    HeardRow heard(*p.applet);
+    QCOMPARE(heard.value->text(), QStringLiteral("--"));
+    QVERIFY(!heard.row->isEnabled());
+    QCOMPARE(heard.row->toolTip(), QStringLiteral("Update the Core to use this."));
+    p.radio.setStationHearsDigitalVoice(true);
+    QVERIFY(heard.row->isEnabled());
+    QCOMPARE(heard.row->toolTip(), QString());
+    p.slice->setDigitalVoiceHeard(QStringLiteral("NORA V2|on"));
+    p.radio.setShowDigitalVoiceHeard(false);
+    QCOMPARE(heard.value->text(), QStringLiteral("Off"));
+    QVERIFY(heard.button->isHidden());
+}
+
+// The detector has no signal level, so the old hint would say 0 dB.
+void TestRadeApplet::heardTakesTheHintsPlace()
+{
+    RemotePanel p(DSPMode::RADE_U, kAllNewModes);
+    p.slice->setFrequency(14'236'000);
+    auto* hint = p.applet->findChild<QPushButton*>("radeSwitchVersion");
+    QVERIFY(hint);
+    p.slice->setRadeVersionHint(QStringLiteral("RADE2-U|14236000|0"));
+    QVERIFY(!hint->isHidden());
+    p.radio.setStationHearsDigitalVoice(true);
+    QVERIFY(hint->isHidden());
+    p.slice->setDigitalVoiceHeard(QStringLiteral("RADE V2|on"));
+    HeardRow(*p.applet).button->click();
+    QCOMPARE(p.slice->dspMode(), DSPMode::RADE2_U);
 }
 
 void TestRadeApplet::resetButtonClickInvokesResetTx()

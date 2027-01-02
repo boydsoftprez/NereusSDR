@@ -15,6 +15,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01 - The digital voice mode heard, on the top line (R-DV-19). J.J.
+//                 Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-31 - roundtableLineText, the Roundtable line's short form. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The wheel over a digit of the frequency tunes that digit
@@ -1205,6 +1207,16 @@ private:
     QPushButton* m_rxBypassBtn{nullptr};  // Phase 3P-I-b T9 — grey BYPS toggle
     QPushButton* m_txAntBtn{nullptr};
     QLabel*      m_filterWidthLbl{nullptr};
+    // The digital voice mode heard (R-DV-19), in the empty space before the TX
+    // badge. Not in the row's layout, so it never moves anything.
+    QPushButton* m_heardVoiceBtn{nullptr};
+    QRect   m_heardVoiceRoom;
+    QString m_heardVoiceName;
+    QString m_heardVoiceTip;
+    QList<QMetaObject::Connection> m_heardVoiceSliceConns;
+    QList<QMetaObject::Connection> m_heardVoiceModelConns;
+    void refreshHeardVoice();
+    void placeHeardVoice();
     QPushButton* m_txBadge{nullptr};
     bool m_inUseByRadio{false};
     // TX badge take: the TX mark setTxSlice last showed, and the offer.

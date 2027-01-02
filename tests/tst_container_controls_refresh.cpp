@@ -25,8 +25,10 @@
 
 #include <QtTest/QtTest>
 #include <QCoreApplication>
+#include <QComboBox>
 #include <QFile>
 #include <QJsonObject>
+#include <QPushButton>
 
 #include "core/AppSettings.h"
 #include "core/BuildIdentity.h"
@@ -309,17 +311,21 @@ private slots:
 
         slice->setDspMode(DSPMode::USB);
         QTRY_VERIFY(!rade->unavailableReason().isEmpty());
-        QVERIFY(!rade->isEnabled());
+        // Every row but Heard, which works in every mode.
+        auto* profile = rade->profileComboForTest();
+        QVERIFY(!profile->isEnabled());
+        QVERIFY(!rade->resetVocoderButtonForTest()->isEnabled());
+        QVERIFY(rade->findChild<QLabel*>(QStringLiteral("digitalVoiceHeard"))->isEnabled());
 
         slice->setDspMode(DSPMode::RADE_U);
         QTRY_VERIFY(rade->unavailableReason().isEmpty());
-        QVERIFY2(rade->isEnabled(), "in a RADE mode the RADE applet is enabled");
+        QVERIFY2(rade->isEnabled() && profile->isEnabled(), "in a RADE mode the RADE applet is enabled");
         if (auto* label = rade->findChild<QLabel*>(QStringLiteral("appletUnavailableReason"))) {
             QVERIFY(!label->isVisibleTo(rade));
         }
 
         slice->setDspMode(DSPMode::USB);
-        QTRY_VERIFY(!rade->isEnabled());
+        QTRY_VERIFY(!profile->isEnabled());
         QVERIFY(sessions.replace({}, false));
     }
 };

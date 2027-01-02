@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01 - Show Digital Voice Modes Heard at the end of the Mode menu
+//                 (R-DV-19). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-12-31 - Spot Hub's HamDV tab follows what the Core can do. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-31 - Roundtable's inspector offers the talker's digital voice mode
@@ -17342,6 +17345,27 @@ void MainWindow::buildMenuBar()
     if (m_radeApplet) {
         connect(m_radeApplet, &RadeApplet::analogMonitorRequested, this, toggleMonitor);
     }
+
+    // The Core's setting, last in the menu: whether its slices name the digital
+    // voice mode they hear.
+    modeMenu->addSeparator();
+    QAction* const heard = modeMenu->addAction(tr("Show Digital Voice Modes Heard"));
+    heard->setObjectName(QStringLiteral("showDigitalVoiceHeardAction"));
+    heard->setCheckable(true);
+    const auto refreshHeard = [this, heard] {
+        const QString reason = voiceHeardUnavailableReason(m_radioModel);
+        heard->setEnabled(reason.isEmpty());
+        heard->setChecked(reason.isEmpty() && m_radioModel->showDigitalVoiceHeard());
+        heard->setToolTip(reason);
+    };
+    connect(heard, &QAction::triggered, this, [this, refreshHeard](bool on) {
+        m_radioModel->setShowDigitalVoiceHeard(on);
+        refreshHeard();
+    });
+    connect(modeMenu, &QMenu::aboutToShow, this, refreshHeard);
+    connect(m_radioModel, &RadioModel::showDigitalVoiceHeardChanged, this, refreshHeard);
+    connect(m_radioModel, &RadioModel::digitalVoiceHeardAvailabilityChanged, this, refreshHeard);
+    refreshHeard();
 
     if (auto* stations = m_radioModel->freeDvStationModel()) {
         connect(stations, &FreeDVStationModel::qsyRequestReceived, this,
