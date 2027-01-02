@@ -15,6 +15,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31: voiceModeStarting and voiceModeNotReady (R-DV-10). J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-09-25: original implementation for NereusSDR by J.J. Boyd
 //               (KG4VCF), iPhone app plan Task 34 (R-IOS-13), with
 //               AI-assisted implementation via Anthropic Claude Code.
@@ -93,6 +95,10 @@ inline constexpr char kNoTransmitSlice[] = "noTransmitSlice";
 /// transmit, with no other slice it may transmit on.
 inline constexpr char kChooseTransmitSlice[] = "chooseTransmitSlice";
 
+/// Inside the Core only (MoxCheckResult::refusalCode): the link's code for it
+/// is notReady.
+inline constexpr char kVoiceModeNotReady[] = "voiceModeNotReady";
+
 // ---- Fixes ----------------------------------------------------------------
 inline constexpr char kFixTakeTransmit[] = "takeTransmit";
 inline constexpr char kFixOperateAmp[] = "operateAmp";
@@ -103,6 +109,11 @@ inline constexpr char kFixOperateAmp[] = "operateAmp";
 TxRefusal notReady();
 // Receive plugins: one is starting, which holds the Core.
 TxRefusal pluginStarting();
+/// A key in NORA V2, PACE V1 or MONDRIAN before its model is open (code
+/// notReady): "NORA V2 is still starting."
+TxRefusal voiceModeStarting(const QString& modeName);
+/// A key in one of them that has no encoder, for `reason` (code notReady).
+TxRefusal voiceModeNotReady(const QString& reason);
 /// The app does not declare remote transmit (code notReady).
 TxRefusal appCannotTransmit();
 /// The device signed in without a paired device key (code notReady).

@@ -1,0 +1,32 @@
+{
+  "from": "server",
+  "to": "live",
+  "wire": {
+    "type": "delta",
+    "room": "fdvu-14236000",
+    "gen": 2,
+    "members": [
+      {
+        "ref": "k3m7q2xa",
+        "callsign": "K4ABC",
+        "nth": 1,
+        "grid": "EM73",
+        "km": null,
+        "offsetHz": 0,
+        "joining": false,
+        "away": false,
+        "keyed": false,
+        "software": "NereusSDR",
+        "softwareVersion": "26.10.3",
+        "reading": null,
+        "you": false,
+        "voice": "PACEV1"
+      }
+    ],
+    "left": [],
+    "turns": [],
+    "messages": [],
+    "closed": false
+  },
+  "decodes": true
+}

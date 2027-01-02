@@ -771,6 +771,10 @@ are preserved in source files and the [provenance record](docs/attribution/THETI
 - **[AetherSDR](https://github.com/ten9876/AetherSDR)** - Native FlexRadio client (C++20 / Qt6). NereusSDR's architectural template.
 - **[WDSP](https://github.com/TAPR/OpenHPSDR-wdsp)** - Warren Pratt NR0V's DSP library. The signal processing engine.
 - **[OpenHPSDR](https://openhpsdr.org/)** - The open-source high-performance SDR project and protocol specifications.
+- **[NORA](https://github.com/ibelinp/nora-vocoder)** by Pieter Ibelings (N4IP) - Digital voice library.
+- **[PACE](https://github.com/ibelinp/pace-vocoder)** by Pieter Ibelings (N4IP) - Digital voice library.
+- **[MONDRIAN](https://github.com/ibelinp/mondrian-vocoder)** by Pieter Ibelings (N4IP) - Digital voice library.
+- **[Ham Digital Voice Detector](https://github.com/ibelinp/ham-digitalvoice-detector)** by Pieter Ibelings (N4IP) - Names the digital voice mode on a frequency.
 
 ---
 

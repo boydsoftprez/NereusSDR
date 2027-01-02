@@ -100,6 +100,8 @@ struct TabBar: View {
                     VStack(spacing: 3) {
                         glyph(tab).frame(width: 32, height: 26)
                         Text(tab.title).font(.system(size: 10, weight: .semibold))
+                            // Six tabs on a 320 point wide phone.
+                            .minimumScaleFactor(0.8)
                     }
                 }
             }

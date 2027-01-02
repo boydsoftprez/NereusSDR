@@ -25,12 +25,16 @@
 //                 (Cat/Cwx/Dvk/Tuner/Eq/Fm/Tx/Rx/PhoneCw/Diversity/Digital/
 //                 PureSignal) inherits identical visuals without
 //                 duplicating the code.
+//   2027-01-01 - setContentAvailable: an applet says what is grayed. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-16 - setUnavailableReason (NereusSDR-original): grays the
 //                 applet with its reason instead of hiding it. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-27 - The size of a panel's text has a name, for a panel that
 //                 must match another's. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-12-31 - The unavailable reason lines up with the rows under it.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "AppletWidget.h"
@@ -98,11 +102,11 @@ void AppletWidget::setUnavailableReason(const QString& reason)
     m_reasonToolTip = reason;
     // Gray only what this grayed: an applet its owner disabled stays so.
     if (unavailable && !m_grayedUnavailable && !testAttribute(Qt::WA_ForceDisabled)) {
-        setEnabled(false);
+        setContentAvailable(false);
         m_grayedUnavailable = true;
     } else if (!unavailable && m_grayedUnavailable) {
         m_grayedUnavailable = false;
-        setEnabled(true);
+        setContentAvailable(true);
     }
 }
 
@@ -115,6 +119,15 @@ void AppletWidget::placeUnavailableLabel()
     if (auto* box = qobject_cast<QBoxLayout*>(own)) {
         // Under the title bar when the applet has one in its layout.
         const int bar = m_titleBar ? box->indexOf(m_titleBar) : -1;
+        // Lined up with the rows under it, which most applets keep in a body
+        // with margins of its own.
+        const QLayoutItem* const next = box->itemAt(bar + 1);
+        const QWidget* const rows = next ? next->widget() : nullptr;
+        if (rows && rows->layout()) {
+            QMargins margins = rows->layout()->contentsMargins();
+            margins.setBottom(0);
+            m_unavailableLabel->setContentsMargins(margins);
+        }
         box->insertWidget(bar + 1, m_unavailableLabel);
     } else if (own) {
         // Any other layout places it where it adds a widget (a grid's next

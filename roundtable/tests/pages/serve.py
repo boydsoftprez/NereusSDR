@@ -92,6 +92,10 @@ PHRASES = [
     "Back in 10, *73*",
 ]
 
+# 2026-12-31: one digital voice room, a station in each mode and one whose
+# mode is not known. J.J. Boyd / KG4VCF, AI-assisted via Claude Code.
+VOICES = ["NORAV2", "PACEV1", "MONDRIAN1", "RADEV2", "RADEV1", None]
+
 GRIDS = ["EM73", "FN31", "DM79", "EN52", "FM18", "CN87", "EL96", "IO91", "JO62", "PM95", "QF56", "FN20", "EM12", "DN70", "EM48"]
 PREFIXES = ["K", "W", "N", "KD", "KG", "KE", "AA", "AB", "VE", "G", "M", "DL", "F", "EA", "JA", "VK", "ZL", "PY", "OH", "SM", "ON", "PA", "OK", "SP", "HA"]
 
@@ -128,6 +132,7 @@ class Sim:
         self.room = room
         self.role = role  # talker, reader, hearer, quiet, mute, desk
         self.keyed = False
+        self.voice: Optional[str] = None
         self.away = False
         self.period = 5000
         self.next = 0
@@ -145,6 +150,8 @@ class Sim:
 
     def presence(self) -> None:
         slices = [] if self.room is None else [protocol_slice(0, self.hz, self.room.mode, self.keyed)]
+        if slices and self.voice is not None:
+            slices[0]["voice"] = self.voice
         self.st.send({"type": "presence", "callsign": self.call, "grid": self.grid, "atRadio": not self.away, "slices": slices})
 
     def key(self, keyed: bool) -> None:
@@ -188,7 +195,7 @@ class RoomPlan:
         self.hz = hz
         self.mode = mode
         self.kind = kind
-        family = {"LSB": "lsb", "USB": "usb", "CWU": "cw", "DIGU": "digu"}[mode]
+        family = {"LSB": "lsb", "USB": "usb", "CWU": "cw", "DIGU": "digu", "FDVU": "fdvu"}[mode]
         self.id = f"{family}-{hz}"
         self.members: List[Sim] = []
         self.rotate_at: Optional[int] = None
@@ -330,6 +337,9 @@ class World:
                 else:
                     kind = "quiet"
                 self.rooms.append(RoomPlan(band, hz, mode, kind))
+        # In place of the first quiet voice room on 15 m, so no other room changes.
+        i = next(i for i, r in enumerate(self.rooms) if r.band == "15m" and r.kind == "quiet" and r.mode == "USB")
+        self.rooms[i] = RoomPlan("15m", self.rooms[i].hz, "FDVU", "special-voice")
 
     def populate(self) -> None:
         rng = self.rng
@@ -344,6 +354,8 @@ class World:
                 self.special_stale(room)
             elif room.kind == "special-corpus":
                 self.special_corpus(room)
+            elif room.kind == "special-voice":
+                self.special_voice(room)
             elif room.kind == "talking":
                 n = rng.choice((1, 1, 1, 2, 2, 2, 3, 3, 4, 6, 9, 14))
                 talker = self.add_sim(room, "reader")
@@ -458,6 +470,15 @@ class World:
 
         self.at(60000, reports)
         self.facts["talkRoom"] = {"id": room.id, "talker": "K4ABC", "reader": "N4RDR", "stale": "W5STL", "poster": "N4RDR"}
+
+    def special_voice(self, room: RoomPlan) -> None:
+        """W1TLK talks in NORA V2; the others listen on the same frequency."""
+        for voice, call in zip(VOICES, ("W1TLK", "K4PAC", "VE3MON", "N7RTW", "KD9RON", "G4OLD")):
+            sim = self.add_sim(room, "reader", call, "EM73")
+            sim.offset = 0
+            sim.voice = voice
+        self.at(20000, lambda: room.members[0].key(True))
+        self.facts["voice"] = {"room": room.id, "hz": room.hz}
 
     def special_stale(self, room: RoomPlan) -> None:
         """Talking, but nothing new in the room for over a minute."""
@@ -709,6 +730,13 @@ class World:
         name = path[len("/__test/") :]
         if name == "facts":
             return 200, self.facts
+        if name == "voice":
+            # The talker of the digital voice room changes mode, and nothing else.
+            talker = next(sim for sim in self.sims if sim.call == "W1TLK")
+            talker.voice = q.get("name")
+            with self.service.event():
+                talker.presence()
+            return 200, {"voice": talker.voice}
         if name == "overlap":
             # Disposable scripted stations exercise real key/turn/read paths.
             actors = {sim.call: sim for sim in self.sims if sim.call in ("K4ABC", "N4RDR", "W9ABC", "AA4QQ", "KD8LMN", "K2OTH", "W5STL")}

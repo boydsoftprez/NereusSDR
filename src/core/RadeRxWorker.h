@@ -33,6 +33,10 @@
 //                                    bridge is made. AI-assisted via
 //                                    Anthropic Claude Code.
 //                 AI-assisted implementation via Anthropic Claude Code.
+//   2026-12-31  J.J. Boyd (KG4VCF)  A late limit per bridge: RADE's 140 ms
+//                 by default, 240 ms for NORA V2, PACE V1 and MONDRIAN.
+//                 requestStop(), and a stack size for the thread.
+//                 AI-assisted implementation via Anthropic Claude Code.
 // =================================================================
 
 #pragma once
@@ -75,12 +79,20 @@ constexpr int kRadeMixerRate = 48000;
 // smaller bound would silence a decoder that is keeping up; anything larger
 // only adds delay. Counted in the mixer's own blocks, never wall time:
 // 1120 modem samples = 6720 frames at 48 kHz = 105 blocks of 64.
-inline int radeLateBoundBlocks(int blockFrames48k)
+//
+// `lateLimit8k` is the bound in samples at 8 kHz: RADE's here, and
+// kNeuralVoiceLateLimit8k for the modes that work in longer steps.
+inline int radeLateBoundBlocks(int blockFrames48k, int lateLimit8k = kRadeNinMax8k)
 {
-    const int frames = kRadeNinMax8k * (kRadeMixerRate / kRadeModemRate);
+    const int frames = lateLimit8k * (kRadeMixerRate / kRadeModemRate);
     const int block = blockFrames48k > 0 ? blockFrames48k : 64;
     return (frames + block - 1) / block;
 }
+
+// NORA V2, PACE V1 and MONDRIAN work in steps of 120 ms (960 samples at
+// 8 kHz), and a small computer can need most of a step's time for one step.
+// Two steps, 240 ms: one to work in, and one for a step that takes longer.
+constexpr int kNeuralVoiceLateLimit8k = 1920;
 
 // The two lock-free rings between the DSP thread and one decoder thread,
 // shared (std::shared_ptr) by both so neither side can outlive the memory.
@@ -97,16 +109,29 @@ public:
         quint32 revision{0};
     };
 
-    // About 120 input blocks (one rade_nin_max of 24 kHz audio is 105 of
-    // them); a decoder further behind than this loses input, not time.
-    static constexpr size_t kInputRingBytes = 32768;
-    // The output waits here for its slot, up to radeLateBoundBlocks().
+    // The input a decoder can be behind by before it loses input, not time.
+    // RADE: about 120 blocks (one rade_nin_max of 24 kHz audio is 105 of
+    // them). A bridge with a longer late limit has the whole ring, about 240
+    // blocks (240 ms is 180 of them).
+    static constexpr size_t kInputRingBytes = 65536;
+    static constexpr size_t kRadeInputBytes = 32768;
+    // The output waits here for its slot, up to lateBoundBlocks().
     static constexpr size_t kOutputRingBytes = 65536;
     static constexpr int kMaxRecordFrames = 2048;
     // One record: its header and kMaxRecordFrames stereo frames, in floats.
     static constexpr size_t kMaxRecordFloats =
         (sizeof(Header) + size_t(kMaxRecordFrames) * 2 * sizeof(float) + sizeof(float) - 1)
         / sizeof(float);
+
+    // `lateLimit8k`: how late this decoder's speech may come back, in samples
+    // at 8 kHz (see radeLateBoundBlocks).
+    explicit RadeRxBridge(int lateLimit8k = kRadeNinMax8k)
+        : m_lateLimit8k(lateLimit8k)
+        , m_inputLimitBytes(lateLimit8k > kRadeNinMax8k ? kInputRingBytes : kRadeInputBytes) {}
+    int lateBoundBlocks(int blockFrames48k) const
+    {
+        return radeLateBoundBlocks(blockFrames48k, m_lateLimit8k);
+    }
 
     // ── DSP thread (the only producer of input, only consumer of output) ──
     //
@@ -151,6 +176,8 @@ private:
     bool readRecord(AudioRingSpsc<kOutputRingBytes>& ring, Header& header,
                     std::vector<float>& data);
 
+    const int m_lateLimit8k;
+    const size_t m_inputLimitBytes;
     AudioRingSpsc<kInputRingBytes> m_input;
     AudioRingSpsc<kOutputRingBytes> m_output;
     // Never-waiting single-owner guards: a second DSP worker that still has
@@ -185,7 +212,7 @@ public:
 
     using DecodeRecordFn = std::function<QByteArray(const QByteArray&, const RadeRxBridge::Header&)>;
     explicit RadeRxWorker(DecodeFn decode);
-    explicit RadeRxWorker(DecodeRecordFn decode);
+    explicit RadeRxWorker(DecodeRecordFn decode, int lateLimit8k = kRadeNinMax8k);
     ~RadeRxWorker();
 
     RadeRxWorker(const RadeRxWorker&) = delete;
@@ -196,7 +223,11 @@ public:
     // Start the thread (idempotent). `name` is the thread's name as the OS
     // shows it (top -H), for example "RadeRx1". `placementChannel` is the
     // channel it registers under with ThreadPlacement (RadeDecoder role).
-    void start(const QString& name, int placementChannel = -1);
+    // `stackBytes` is the thread's stack; 0 takes the platform's default.
+    void start(const QString& name, int placementChannel = -1, unsigned stackBytes = 0);
+    // Tell the thread to end after the block it is decoding, without waiting.
+    // stop() must still follow, on any thread.
+    void requestStop();
     // Stop and join. Waits for the block being decoded, if any.
     void stop();
     bool isRunning() const;

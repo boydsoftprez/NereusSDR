@@ -116,6 +116,12 @@ contact is logged, when you clear the form, or when the radio changes mode. In
 DIGU and DIGL you have to choose the mode, such as FT8, because the radio does
 not know which one it is. That choice stays for the next contact.
 
+NORA V2, PACE V1 and MONDRIAN are logged as **Digital voice**, because log files
+have no name of their own for them. If you leave **Comment** empty, it is filled
+with **NORA V2**, **PACE V1** or **MONDRIAN 1**, and you can change or delete it
+before you log the contact. It follows the radio when you change mode. A comment
+you typed is never changed.
+
 **Esc** or **Clear** empties the form without saving. If a spot replaces what
 you had typed, **Go back to** that callsign brings it back.
 
@@ -494,7 +500,9 @@ returns. With no signal when you open the app, tap **Open its logbook** under
 
 Frequency and mode follow the radio. Choose **Another radio** to type them. In a
 split, the frequency you listen on is saved too, when it is on the same band.
-RIT is not counted. In DIGU and DIGL, choose FT8, FT4, RTTY or PSK31.
+RIT is not counted. In DIGU and DIGL, choose FT8, FT4, RTTY or PSK31. In NORA V2,
+PACE V1 and MONDRIAN the contact is logged as digital voice, and **Note** is
+filled with the mode's name until you type your own.
 
 **PTT** beside **Log contact** works like the PTT **Hold** button elsewhere: it
 transmits.

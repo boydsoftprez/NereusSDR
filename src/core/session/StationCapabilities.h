@@ -554,6 +554,8 @@ struct StationCapabilities {
     /// `radeFreqOffsetHz`, the RADE decoder's sync and frequency offset the
     /// VFO flag shows. Version 2 adds the read-only radeVersionHint.
     /// Version 3 adds the receive policy and read-only detected mode.
+    /// Version 4 adds what NORA V2, PACE V1 and MONDRIAN report. Version 5
+    /// adds each slice's digitalVoiceHeard and radio's showDigitalVoiceHeard.
     /// Sent after radioModelsVersion, only to a peer at
     /// minor 11 whose hello declared radeStatus 1, on a Core with a radio
     /// model; any other peer's capabilities and slices are today's.
@@ -1068,6 +1070,12 @@ struct StationCapabilities {
     /// `logbook` 2. 0 (absent): the log is shared through logbook.exchange.v1,
     /// which only adds contacts.
     int logbookVersion = 0;
+    /// R-DV-14: 1 means the Core reports to the HamDV map: spotSources' five
+    /// hamdv properties and the hamdv.* verbs. Sent after logbookVersion and
+    /// before coreBuildInfo, only to a peer at minor 11 whose hello declared
+    /// `hamdv` 1. Version 2, for a peer that declared `hamdv` 2, adds
+    /// hamdvReceiveOnly and hamdv.setReceiveOnly (R-DV-20).
+    int stationHamdvVersion = 0;
     /// Band stack plan Task 4: 1 means the Core mirrors its band stack document
     /// as the read-only `bandStack` object and takes the bandStack.* verbs. Sent
     /// after nnrLoadWarningVersion and before coreBuildInfo, only to a peer at

@@ -119,6 +119,20 @@ private slots:
         }
     }
 
+    // R-DV-15
+    void creditsTheDigitalVoiceLibraries()
+    {
+        AboutDialog dlg;
+        QString text;
+        for (const auto* lbl : dlg.findChildren<QLabel*>()) {
+            text += lbl->text() + QLatin1Char('\n');
+        }
+        for (const char* credit : {"NORA by Pieter Ibelings (N4IP)", "PACE by Pieter Ibelings (N4IP)",
+                                   "MONDRIAN by Pieter Ibelings (N4IP)"}) {
+            QVERIFY2(text.contains(QLatin1String(credit)), credit);
+        }
+    }
+
     void okButtonCloses()
     {
         AboutDialog dlg;

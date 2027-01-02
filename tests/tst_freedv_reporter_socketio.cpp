@@ -31,6 +31,9 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
+#include <QPointer>
+#include <QWebSocket>
+#include <QWebSocketServer>
 
 #include "core/FreeDVReporterClient.h"
 #include "core/FreeDVStation.h"
@@ -64,6 +67,8 @@ private slots:
     void rxReportUsesOnlyTheTransmittersSideband();
     void rxReportEmitsSpotForTransmitter();
     void removeConnectionEmitsStationRemoved();
+    void theMessagesAreByteForByteTheSame();
+    void aViewerSignsOnWithoutAnIdentity();
 };
 
 void TestFreeDVReporterSocketIo::initTestCase() {
@@ -437,6 +442,138 @@ void TestFreeDVReporterSocketIo::removeConnectionEmitsStationRemoved() {
     QCOMPARE(remSpy.count(), 1);
     QCOMPARE(remSpy.first().first().toString(), QStringLiteral("sid-ccc"));
     QCOMPARE(c.stations().size(), 0);
+}
+
+namespace {
+
+// A reporter server on 127.0.0.1 that keeps every text the client sends.
+class Server : public QObject {
+public:
+    explicit Server(int pingIntervalMs)
+        : m_server(QStringLiteral("freedv-baseline"), QWebSocketServer::NonSecureMode)
+    {
+        connect(&m_server, &QWebSocketServer::newConnection, this, [this, pingIntervalMs]() {
+            socket = m_server.nextPendingConnection();
+            socket->setParent(this);
+            connect(socket, &QWebSocket::textMessageReceived, this, [this](const QString& text) {
+                if (text == QStringLiteral("2")) {
+                    ++clientPings;
+                    return;
+                }
+                texts.append(text);
+                if (text.startsWith(QStringLiteral("40"))) {
+                    socket->sendTextMessage(QStringLiteral("40{\"sid\":\"session\"}"));
+                    socket->sendTextMessage(QStringLiteral("42[\"connection_successful\",{}]"));
+                }
+            });
+            socket->sendTextMessage(
+                QStringLiteral("0{\"sid\":\"eio\",\"pingInterval\":%1}").arg(pingIntervalMs));
+        });
+    }
+    bool listen() { return m_server.listen(QHostAddress::LocalHost, 0); }
+    QString url() const
+    {
+        return QStringLiteral("ws://127.0.0.1:%1/socket.io/?EIO=4&transport=websocket")
+            .arg(m_server.serverPort());
+    }
+
+    QPointer<QWebSocket> socket;
+    QStringList texts;
+    int clientPings{0};
+
+private:
+    QWebSocketServer m_server;
+};
+
+QString hostOs()
+{
+#if defined(Q_OS_MACOS)
+    return QStringLiteral("macOS");
+#elif defined(Q_OS_WIN)
+    return QStringLiteral("Windows");
+#elif defined(Q_OS_LINUX)
+    return QStringLiteral("Linux");
+#else
+    return QStringLiteral("Unknown");
+#endif
+}
+
+} // namespace
+
+// Everything a reporting station sends, as it was before its connection code
+// was shared with the HamDV map.
+void TestFreeDVReporterSocketIo::theMessagesAreByteForByteTheSame()
+{
+    Server server(300);
+    QVERIFY(server.listen());
+    FreeDVReporterClient c;
+    c.setServerUrl(server.url());
+    c.setIdentity(QStringLiteral("KG4VCF"), QStringLiteral("EM73"), QStringLiteral("QRV"),
+                  QStringLiteral("NereusSDR test"));
+    c.setFrequency(14236000, QStringLiteral("USB"));
+    c.setTransmitting(false, QStringLiteral("RADEV1"));
+    QSignalSpy lost(&c, &FreeDVReporterClient::connectionLost);
+    c.startConnection();
+
+    const QString freq =
+        QStringLiteral("42[\"freq_change\",{\"freq\":14236000,\"sideband\":\"USB\"}]");
+    const QString receiving =
+        QStringLiteral("42[\"tx_report\",{\"mode\":\"RADEV1\",\"transmitting\":false}]");
+    const QString qrv = QStringLiteral("42[\"message_update\",{\"message\":\"QRV\"}]");
+    const QStringList signOn{
+        QStringLiteral("40{\"callsign\":\"KG4VCF\",\"grid_square\":\"EM73\",\"os\":\"%1\","
+                       "\"protocol_version\":2,\"role\":\"report\",\"rx_only\":false,"
+                       "\"version\":\"NereusSDR test\"}").arg(hostOs()),
+        qrv, freq, receiving, qrv};
+    QTRY_COMPARE(server.texts, signOn);
+    server.texts.clear();
+
+    server.socket->sendTextMessage(QStringLiteral("2"));
+    QTRY_COMPARE(server.texts.size(), 1);
+    c.setFrequency(7177000, QStringLiteral("LSB"));
+    c.setTransmitting(true, QStringLiteral("RADEV1"));
+    c.sendRxReport(QString(), QStringLiteral("RADEV1"), -3);
+    c.sendRxReport(QStringLiteral("W1AW"), QStringLiteral("RADEV2"), 7);
+    c.updateMessage(QStringLiteral("CQ 40 m"));
+    c.requestQSY(QStringLiteral("sid-1"), 14240000, QStringLiteral("Up 4"));
+    c.setHiddenFromView(true);
+    c.setHiddenFromView(false);
+    const QString lsb =
+        QStringLiteral("42[\"freq_change\",{\"freq\":7177000,\"sideband\":\"LSB\"}]");
+    const QString sending =
+        QStringLiteral("42[\"tx_report\",{\"mode\":\"RADEV1\",\"transmitting\":true}]");
+    const QString cq = QStringLiteral("42[\"message_update\",{\"message\":\"CQ 40 m\"}]");
+    const QStringList all{
+        QStringLiteral("3"), lsb, sending,
+        QStringLiteral("42[\"rx_report\",{\"callsign\":\"\",\"mode\":\"RADEV1\",\"snr\":-3}]"),
+        QStringLiteral("42[\"rx_report\",{\"callsign\":\"W1AW\",\"mode\":\"RADEV2\",\"snr\":7}]"),
+        cq,
+        QStringLiteral("42[\"qsy_request\",{\"dest_sid\":\"sid-1\",\"frequency\":14240000,"
+                       "\"message\":\"Up 4\",\"sideband\":\"LSB\"}]"),
+        QStringLiteral("42[\"hide_self\"]"), QStringLiteral("42[\"show_self\"]"),
+        lsb, sending, cq};
+    QTRY_COMPARE(server.texts, all);
+    // Its own keepalive, at the interval the server gave.
+    QTRY_VERIFY(server.clientPings >= 2);
+
+    // A dropped connection is retried after 5 s and says all of it again.
+    server.texts.clear();
+    server.socket->close();
+    QTRY_COMPARE(lost.count(), 1);
+    QCOMPARE(lost.first().first().toInt(), 5000);
+    const QStringList again{signOn.first(), cq, lsb, sending, cq};
+    QTRY_COMPARE_WITH_TIMEOUT(server.texts, again, 9000);
+}
+
+void TestFreeDVReporterSocketIo::aViewerSignsOnWithoutAnIdentity()
+{
+    Server server(60000);
+    QVERIFY(server.listen());
+    FreeDVReporterClient c;
+    c.setServerUrl(server.url());
+    c.startConnection();
+    QTRY_COMPARE(server.texts,
+                 QStringList{QStringLiteral("40{\"protocol_version\":2,\"role\":\"view\"}")});
 }
 
 QTEST_MAIN(TestFreeDVReporterSocketIo)

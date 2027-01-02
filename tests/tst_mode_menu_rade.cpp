@@ -30,11 +30,25 @@
 #include "gui/RadeAnalogMonitor.h"
 #include "fakes/MainWindowTestSettings.h"
 
+#include "gui/containers/ContainerContentRegistry.h"
+#include "gui/containers/ContainerManager.h"
+#include "gui/setup/NewSliceDefaultsPage.h"
 #include "gui/widgets/VfoWidget.h"
 #include "core/WdspTypes.h"
+#include "core/session/RemoteStationOptions.h"
+#include "gui/applets/RadeApplet.h"
+#include "models/NewSliceDefaults.h"
 #include "models/SliceModel.h"
 
 using namespace NereusSDR;
+
+// The modes a Core says it offers: the first `count` numbers.
+static QSet<int> coreModes(int count)
+{
+    QSet<int> modes;
+    for (int mode = 0; mode < count; ++mode) { modes.insert(mode); }
+    return modes;
+}
 
 class TestModeMenuRade : public QObject {
     Q_OBJECT
@@ -94,6 +108,35 @@ private slots:
         QVERIFY(!monitor.monitoring(&slice));
         QVERIFY(!monitor.toggle(&slice).isEmpty());
     }
+
+    // NORA V2, PACE V1 and MONDRIAN: USB on the same dial on every band.
+    void analogKeepsTheDialInTheUsbModes()
+    {
+        RadioModel radio(RadioModel::Role::Remote);
+        radio.setStationModes(coreModes(kDspModeCount));
+        SliceModel slice(0, &radio);
+        RadeAnalogMonitor monitor;
+        for (const DSPMode mode : {DSPMode::NORA2, DSPMode::PACE, DSPMode::MONDRIAN}) {
+            for (const double dial : {3630000.0, 7177000.0, 14236000.0, 5354000.0}) {
+                slice.setFrequency(dial);
+                slice.setDspMode(mode);
+                QCOMPARE(slice.dspMode(), mode);
+                QCOMPARE(monitor.label(&slice),
+                         QStringLiteral("Monitor %1 in analog").arg(digitalVoiceDisplayName(mode)));
+                QCOMPARE(monitor.toggle(&slice), QString());
+                QCOMPARE(slice.dspMode(), DSPMode::USB);
+                QCOMPARE(slice.frequency(), dial);
+                QCOMPARE(monitor.toggle(&slice), QString());
+                QCOMPARE(slice.dspMode(), mode);
+                QCOMPARE(slice.frequency(), dial);
+            }
+        }
+    }
+
+    void everyPickerListsTheNewModesAfterRadeV2();
+    void anOlderCoreGraysTheNewModes();
+    void mainWindowOffersTheNewModes();
+    void anOlderCoreGraysTheVoiceHeardEntry();
 
     // VFO flag mode combo includes both RADE sidebands.
     void vfoModeComboHasRadeUpperEntry();
@@ -168,6 +211,262 @@ QPushButton* findModeTabButton(VfoWidget* vfo)
 }
 
 }  // namespace
+
+namespace {
+
+struct NewMode {
+    DSPMode mode;
+    const char* name;
+    const char* key;
+    const char* label;
+    const char* tip;
+};
+const NewMode kNewModes[] = {
+    {DSPMode::NORA2, "NORA V2", "NORA2", "NORA V2 (USB)",
+     "Experimental narrow digital voice by N4IP. Made for weak signals. USB on all bands."},
+    {DSPMode::PACE, "PACE V1", "PACE", "PACE V1 (USB)",
+     "Experimental digital voice by N4IP for the weakest signals. Your voice arrives a little later. "
+     "USB on all bands."},
+    {DSPMode::MONDRIAN, "MONDRIAN", "MONDRIAN", "MONDRIAN (USB)",
+     "Experimental wide digital voice by N4IP. Sounds best on good signals. USB on all bands."},
+};
+
+QComboBox* comboListing(QWidget& panel, const QString& label)
+{
+    for (QComboBox* combo : panel.findChildren<QComboBox*>()) {
+        if (combo->findText(label) >= 0) { return combo; }
+    }
+    return nullptr;
+}
+
+// The filter buttons of the flag's mode page or of the RX panel.
+QList<QPushButton*> filterButtons(const QWidget& panel)
+{
+    QList<QPushButton*> found;
+    for (QPushButton* button : panel.findChildren<QPushButton*>()) {
+        if (button->isCheckable() && button->toolTip().contains(QStringLiteral(" Hz to "))) { found.append(button); }
+    }
+    return found;
+}
+
+bool rowEnabled(const QComboBox* combo, int row)
+{
+    return combo->model()->flags(combo->model()->index(row, 0)).testFlag(Qt::ItemIsEnabled);
+}
+
+}  // namespace
+
+void TestModeMenuRade::everyPickerListsTheNewModesAfterRadeV2()
+{
+    RadioModel radio(RadioModel::Role::Remote);
+    radio.setStationConnectionState(ConnectionState::Connected);
+    radio.setStationRadeV2Enabled(true);
+    radio.setStationModes(coreModes(kDspModeCount));
+    QVERIFY(radio.addSliceWithStationId(0) >= 0);
+    SliceModel* slice = radio.activeSlice();
+    QVERIFY(slice);
+    slice->setDspMode(DSPMode::USB);
+    VfoWidget vfo;
+    vfo.setRadioModel(&radio);
+    vfo.setSlice(slice);
+    vfo.setMode(slice->dspMode());
+    connect(slice, &SliceModel::dspModeChanged, &vfo, &VfoWidget::setMode);
+    connect(&vfo, &VfoWidget::modeChanged, slice, &SliceModel::setDspMode);
+    connect(&vfo, &VfoWidget::filterChanged, slice, &SliceModel::setFilter);
+    connect(slice, &SliceModel::filterChanged, &vfo, &VfoWidget::setFilter);
+    RxApplet rx(slice, &radio);
+    QWidget container;
+    // The mode list as a container's own copy.
+    QWidget* copy = rx.createModeSection(&container);
+    NewSliceDefaultsPage defaults(&radio);
+    const auto putBack = qScopeGuard([] { NewSliceDefaults::reset(); });
+    for (QWidget* panel : QList<QWidget*>{&vfo, &rx, copy, &defaults}) {
+        QComboBox* combo = comboListing(*panel, QStringLiteral("NORA V2 (USB)"));
+        QVERIFY(combo);
+        int row = combo->findText(QStringLiteral("RADE V2 (USB)"));
+        QVERIFY(row >= 0);
+        for (const NewMode& entry : kNewModes) {
+            ++row;
+            QCOMPARE(combo->itemText(row), QString::fromLatin1(entry.label));
+            QCOMPARE(combo->itemData(row, Qt::ToolTipRole).toString().simplified(), QString::fromLatin1(entry.tip));
+            QVERIFY(rowEnabled(combo, row));
+            if (panel == &defaults) {
+                QCOMPARE(combo->itemData(row).toInt(), static_cast<int>(entry.mode));
+                combo->setCurrentIndex(row);
+                QCOMPARE(NewSliceDefaults::modeChoice(), static_cast<int>(entry.mode));
+                continue;
+            }
+            combo->setCurrentIndex(row);
+            QVERIFY(slice->dspMode() == entry.mode);
+            if (panel != copy) {
+                // The mode's one filter, pressed after the filter was changed.
+                QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+                const QList<QPushButton*> filters = filterButtons(*panel);
+                QCOMPARE(filters.size(), 1);
+                const auto [low, high] = digitalVoiceAudioPassband(entry.mode);
+                slice->setFilter(300, 2700);
+                QVERIFY(!filters.first()->isChecked());
+                filters.first()->click();
+                QCOMPARE(slice->filterLow(), low);
+                QCOMPARE(slice->filterHigh(), high);
+                QVERIFY(filters.first()->isChecked());
+            }
+            QPushButton* tab = nullptr;
+            for (QPushButton* button : vfo.findChildren<QPushButton*>()) {
+                if (button->text() == QLatin1String(entry.key)) { tab = button; }
+            }
+            QVERIFY(tab);
+            QVERIFY(tab->styleSheet().contains(QStringLiteral("#a78bfa")));
+        }
+        QCOMPARE(combo->itemText(row + 1), QStringLiteral("RADE V1 (LSB)"));
+    }
+}
+
+void TestModeMenuRade::anOlderCoreGraysTheNewModes()
+{
+    RadioModel radio(RadioModel::Role::Remote);
+    radio.setStationConnectionState(ConnectionState::Connected);
+    radio.setStationRadeV2Enabled(true);
+    radio.setStationModes(coreModes(16));
+    QVERIFY(radio.addSliceWithStationId(0) >= 0);
+    SliceModel* slice = radio.activeSlice();
+    QVERIFY(slice);
+    slice->setDspMode(DSPMode::USB);
+    VfoWidget vfo;
+    vfo.setRadioModel(&radio);
+    vfo.setSlice(slice);
+    RxApplet rx(slice, &radio);
+    NewSliceDefaultsPage defaults(&radio);
+    for (QWidget* panel : QList<QWidget*>{&vfo, &rx, &defaults}) {
+        QComboBox* combo = comboListing(*panel, QStringLiteral("NORA V2 (USB)"));
+        QVERIFY(combo);
+        for (const NewMode& entry : kNewModes) {
+            const int row = combo->findText(QString::fromLatin1(entry.label));
+            QVERIFY(row >= 0);
+            QVERIFY(!rowEnabled(combo, row));
+            QCOMPARE(combo->itemData(row, Qt::ToolTipRole).toString(),
+                     QStringLiteral("Update the Core to use %1.").arg(QString::fromLatin1(entry.name)));
+        }
+    }
+    // The Core is updated: the rows come back with their own tips.
+    radio.setStationModes(coreModes(kDspModeCount));
+    for (QWidget* panel : QList<QWidget*>{&vfo, &rx, &defaults}) {
+        QComboBox* combo = comboListing(*panel, QStringLiteral("NORA V2 (USB)"));
+        QVERIFY(combo);
+        for (const NewMode& entry : kNewModes) {
+            const int row = combo->findText(QString::fromLatin1(entry.label));
+            QVERIFY(rowEnabled(combo, row));
+            QCOMPARE(combo->itemData(row, Qt::ToolTipRole).toString().simplified(), QString::fromLatin1(entry.tip));
+        }
+    }
+}
+
+void TestModeMenuRade::mainWindowOffersTheNewModes()
+{
+    Test::markAudioFirstRunDone();
+    MainWindow window({}, nullptr, MainWindow::ConnectionStartup::Deferred);
+    auto* automatic = window.findChild<QAction*>("radeAutoMode");
+    auto* analog = window.findChild<QAction*>("radeAnalogAction");
+    QVERIFY(automatic && analog);
+    QMenu* modeMenu = nullptr;
+    for (QMenu* menu : window.findChildren<QMenu*>()) {
+        if (menu->actions().contains(automatic)) { modeMenu = menu; }
+    }
+    QVERIFY(modeMenu);
+    RadioModel* radio = window.radioModel();
+    if (!radio->activeSlice()) { radio->addSlice(); }
+    SliceModel* slice = radio->activeSlice();
+    QVERIFY(slice);
+    QStringList labels;
+    for (QAction* action : modeMenu->actions()) { labels.append(action->text()); }
+    // The Core's setting is the last entry. A local window is its own Core.
+    auto* heard = window.findChild<QAction*>("showDigitalVoiceHeardAction");
+    QVERIFY(heard);
+    QCOMPARE(modeMenu->actions().constLast(), heard);
+    QCOMPARE(heard->text(), QStringLiteral("Show Digital Voice Modes Heard"));
+    QVERIFY(heard->isEnabled() && heard->isCheckable() && heard->isChecked());
+    heard->trigger();
+    QVERIFY(!radio->showDigitalVoiceHeard() && !heard->isChecked());
+    radio->setShowDigitalVoiceHeard(true);
+    QVERIFY(heard->isChecked());
+    const int first = labels.indexOf(QStringLiteral("RADE V2 (USB)")) + 1;
+    QVERIFY(first > 0);
+    const auto item = [modeMenu](const QString& text) {
+        for (QAction* action : modeMenu->actions()) {
+            if (action->text() == text) { return action; }
+        }
+        return static_cast<QAction*>(nullptr);
+    };
+    int at = first;
+    for (const NewMode& entry : kNewModes) {
+        QCOMPARE(labels.value(at++), QString::fromLatin1(entry.label));
+        QAction* action = item(QString::fromLatin1(entry.label));
+        QVERIFY(action);
+        QCOMPARE(action->toolTip().simplified(), QString::fromLatin1(entry.tip));
+        QVERIFY(action->isEnabled());
+        action->trigger();
+        QCOMPARE(slice->dspMode(), entry.mode);
+        QVERIFY(action->isChecked());
+        emit modeMenu->aboutToShow();
+        QVERIFY(action->isChecked());
+        QVERIFY(!item(QStringLiteral("RADE sideband"))->isEnabled());
+        QVERIFY(analog->isEnabled());
+        QCOMPARE(analog->text(),
+                 QStringLiteral("Monitor %1 in analog").arg(QString::fromLatin1(entry.name)));
+        // To USB on the same frequency and back, from the menu and from the panel.
+        const double dial = slice->frequency();
+        auto* panelButton = window.findChild<RadeApplet*>()->findChild<QPushButton*>(
+            QStringLiteral("radeAnalogMonitor"));
+        QVERIFY(panelButton);
+        analog->trigger();
+        QCOMPARE(slice->dspMode(), DSPMode::USB);
+        QCOMPARE(slice->frequency(), dial);
+        analog->trigger();
+        QCOMPARE(slice->dspMode(), entry.mode);
+        QTRY_VERIFY(panelButton->isEnabled());
+        panelButton->click();
+        QCOMPARE(slice->dspMode(), DSPMode::USB);
+        QCOMPARE(slice->frequency(), dial);
+        // The panel is gray in USB, so the way back is the Mode menu.
+        analog->trigger();
+        QCOMPARE(slice->dspMode(), entry.mode);
+    }
+    // Outside the digital voice modes the panel says what it needs, from the start.
+    MainWindow fresh({}, nullptr, MainWindow::ConnectionStartup::Deferred);
+    QCOMPARE(fresh.findChild<ContainerManager*>()->contentRegistry()->unavailableReason(
+                 QStringLiteral("applet:RADE")),
+             QStringLiteral("Choose a RADE, NORA V2, PACE V1 or MONDRIAN mode to use this panel."));
+    slice->setDspMode(DSPMode::LSB);
+    QVERIFY(item(QStringLiteral("LSB"))->isChecked());
+    QVERIFY(!item(QStringLiteral("MONDRIAN (USB)"))->isChecked());
+}
+
+// A window of a Core that does not listen for the digital voice modes.
+void TestModeMenuRade::anOlderCoreGraysTheVoiceHeardEntry()
+{
+    RemoteStationOptions station;
+    station.url = QStringLiteral("wss://127.0.0.1:1");  // deferred: never opened
+    MainWindow window(station, nullptr, MainWindow::ConnectionStartup::Deferred);
+    RadioModel* const radio = window.radioModel();
+    QCOMPARE(radio->role(), RadioModel::Role::Remote);
+    auto* const heard = window.findChild<QAction*>("showDigitalVoiceHeardAction");
+    QVERIFY(heard);
+    QVERIFY(heard->isVisible() && !heard->isEnabled() && !heard->isChecked());
+    QCOMPARE(heard->toolTip(), QStringLiteral("Connect to the Core to use this."));
+    radio->setStationConnectionState(ConnectionState::Connected);
+    QMenu* modeMenu = nullptr;
+    for (QMenu* menu : window.findChildren<QMenu*>()) {
+        if (menu->actions().contains(heard)) { modeMenu = menu; }
+    }
+    QVERIFY(modeMenu);
+    emit modeMenu->aboutToShow();
+    QVERIFY(heard->isVisible() && !heard->isEnabled() && !heard->isChecked());
+    QCOMPARE(heard->toolTip(), QStringLiteral("Update the Core to use this."));
+    // The Core is updated.
+    radio->setStationHearsDigitalVoice(true);
+    QVERIFY(heard->isEnabled() && heard->isChecked());
+    QCOMPARE(heard->toolTip(), heard->text());  // no reason any more
+}
 
 void TestModeMenuRade::vfoModeComboHasRadeUpperEntry()
 {

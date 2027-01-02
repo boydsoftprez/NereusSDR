@@ -1,0 +1,413 @@
+{
+  "runs": [
+    "service"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "connect": "station"
+    },
+    {
+      "from": "server",
+      "to": "station",
+      "message": {
+        "type": "challenge",
+        "nonce": "$b64:32:challenge"
+      }
+    },
+    {
+      "from": "station",
+      "role": "behaviour",
+      "message": {
+        "type": "hello",
+        "v": 1,
+        "software": "$string:software",
+        "softwareVersion": "$string:softwareVersion",
+        "spki": "$key:a:spki",
+        "sig": "$hello:a:challenge:signed"
+      }
+    },
+    {
+      "from": "server",
+      "to": "station",
+      "message": {
+        "type": "welcome",
+        "station": "$key:a:id",
+        "kind": "core",
+        "callsign": null,
+        "grid": null,
+        "time": 1800000000000,
+        "limits": {
+          "readingsPerSecond": 2,
+          "presencePerSecond": 1,
+          "messagesPerMinute": 6,
+          "messagesPerHour": 60,
+          "messageCodePoints": 500,
+          "messageLines": 10,
+          "namesPerMinute": 10,
+          "reportsPerHour": 10,
+          "slices": 4,
+          "reads": 4
+        },
+        "mentions": []
+      }
+    },
+    {
+      "from": "server",
+      "to": "station",
+      "message": {
+        "type": "rooms",
+        "gen": 1,
+        "rooms": []
+      }
+    },
+    {
+      "from": "station",
+      "role": "behaviour",
+      "message": {
+        "type": "presence",
+        "callsign": "K4ABC",
+        "grid": "EM73",
+        "atRadio": true,
+        "slices": [
+          {
+            "id": 0,
+            "hz": 14236000,
+            "mode": "FDVU",
+            "voice": "NORAV2",
+            "filterHz": 1500,
+            "keyed": false
+          }
+        ]
+      }
+    },
+    {
+      "advanceMs": 10000
+    },
+    {
+      "from": "server",
+      "to": "station",
+      "message": {
+        "type": "roomsDelta",
+        "gen": 2,
+        "add": [
+          {
+            "id": "fdvu-14236000",
+            "band": "20m",
+            "family": "fdvu",
+            "hz": 14236000,
+            "state": "quiet",
+            "talkers": [],
+            "members": 1,
+            "messages": 0,
+            "last": 1800000010000,
+            "folded": false,
+            "start": null,
+            "heard": 0,
+            "readings": [],
+            "lastMessage": null,
+            "ended": null
+          }
+        ],
+        "change": [],
+        "remove": []
+      }
+    },
+    {
+      "from": "server",
+      "to": "station",
+      "message": {
+        "type": "room",
+        "gen": 1,
+        "id": "fdvu-14236000",
+        "opening": "$int:opening",
+        "band": "20m",
+        "family": "fdvu",
+        "hz": 14236000,
+        "members": [
+          {
+            "ref": "$rowRef:a",
+            "callsign": "K4ABC",
+            "nth": 1,
+            "grid": "EM73",
+            "km": null,
+            "offsetHz": 0,
+            "joining": false,
+            "away": false,
+            "keyed": false,
+            "software": "$ref:software",
+            "softwareVersion": "$ref:softwareVersion",
+            "reading": null,
+            "you": true,
+            "voice": "NORAV2"
+          }
+        ],
+        "now": [],
+        "earlier": [],
+        "messages": []
+      }
+    },
+    {
+      "from": "station",
+      "role": "behaviour",
+      "message": {
+        "type": "presence",
+        "callsign": "K4ABC",
+        "grid": "EM73",
+        "atRadio": true,
+        "slices": [
+          {
+            "id": 0,
+            "hz": 14236000,
+            "mode": "FDVU",
+            "voice": "PACEV1",
+            "filterHz": 1500,
+            "keyed": false
+          }
+        ]
+      }
+    },
+    {
+      "from": "server",
+      "to": "station",
+      "message": {
+        "type": "delta",
+        "room": "fdvu-14236000",
+        "gen": 2,
+        "members": [
+          {
+            "ref": "$ref:a",
+            "callsign": "K4ABC",
+            "nth": 1,
+            "grid": "EM73",
+            "km": null,
+            "offsetHz": 0,
+            "joining": false,
+            "away": false,
+            "keyed": false,
+            "software": "$ref:software",
+            "softwareVersion": "$ref:softwareVersion",
+            "reading": null,
+            "you": true,
+            "voice": "PACEV1"
+          }
+        ],
+        "left": [],
+        "turns": [],
+        "messages": [],
+        "closed": false
+      }
+    },
+    {
+      "advanceMs": 1000
+    },
+    {
+      "from": "station",
+      "role": "scripted",
+      "message": {
+        "type": "presence",
+        "callsign": "K4ABC",
+        "grid": "EM73",
+        "atRadio": true,
+        "slices": [
+          {
+            "id": 0,
+            "hz": 14236000,
+            "mode": "FDVU",
+            "voice": "norav2",
+            "filterHz": 1500,
+            "keyed": false
+          }
+        ]
+      }
+    },
+    {
+      "from": "server",
+      "to": "station",
+      "message": {
+        "type": "delta",
+        "room": "fdvu-14236000",
+        "gen": 3,
+        "members": [
+          {
+            "ref": "$ref:a",
+            "callsign": "K4ABC",
+            "nth": 1,
+            "grid": "EM73",
+            "km": null,
+            "offsetHz": 0,
+            "joining": false,
+            "away": false,
+            "keyed": false,
+            "software": "$ref:software",
+            "softwareVersion": "$ref:softwareVersion",
+            "reading": null,
+            "you": true
+          }
+        ],
+        "left": [],
+        "turns": [],
+        "messages": [],
+        "closed": false
+      }
+    },
+    {
+      "advanceMs": 1000
+    },
+    {
+      "from": "station",
+      "role": "behaviour",
+      "message": {
+        "type": "presence",
+        "callsign": "K4ABC",
+        "grid": "EM73",
+        "atRadio": true,
+        "slices": [
+          {
+            "id": 0,
+            "hz": 14236000,
+            "mode": "FDVU",
+            "voice": "RADEV2",
+            "filterHz": 1500,
+            "keyed": false
+          }
+        ]
+      }
+    },
+    {
+      "from": "server",
+      "to": "station",
+      "message": {
+        "type": "delta",
+        "room": "fdvu-14236000",
+        "gen": 4,
+        "members": [
+          {
+            "ref": "$ref:a",
+            "callsign": "K4ABC",
+            "nth": 1,
+            "grid": "EM73",
+            "km": null,
+            "offsetHz": 0,
+            "joining": false,
+            "away": false,
+            "keyed": false,
+            "software": "$ref:software",
+            "softwareVersion": "$ref:softwareVersion",
+            "reading": null,
+            "you": true,
+            "voice": "RADEV2"
+          }
+        ],
+        "left": [],
+        "turns": [],
+        "messages": [],
+        "closed": false
+      }
+    },
+    {
+      "advanceMs": 1000
+    },
+    {
+      "from": "station",
+      "role": "behaviour",
+      "message": {
+        "type": "presence",
+        "callsign": "K4ABC",
+        "grid": "EM73",
+        "atRadio": true,
+        "slices": [
+          {
+            "id": 0,
+            "hz": 14236000,
+            "mode": "FDVU",
+            "voice": "MONDRIAN1",
+            "filterHz": 1500,
+            "keyed": true
+          }
+        ]
+      }
+    },
+    {
+      "from": "server",
+      "to": "station",
+      "message": {
+        "type": "roomsDelta",
+        "gen": 3,
+        "add": [],
+        "change": [
+          {
+            "id": "fdvu-14236000",
+            "band": "20m",
+            "family": "fdvu",
+            "hz": 14236000,
+            "state": "talking",
+            "talkers": [
+              "K4ABC"
+            ],
+            "members": 1,
+            "messages": 0,
+            "last": 1800000013000,
+            "folded": false,
+            "start": 1800000013000,
+            "heard": 0,
+            "readings": [],
+            "lastMessage": null,
+            "ended": null
+          }
+        ],
+        "remove": []
+      }
+    },
+    {
+      "from": "server",
+      "to": "station",
+      "message": {
+        "type": "delta",
+        "room": "fdvu-14236000",
+        "gen": 5,
+        "members": [
+          {
+            "ref": "$ref:a",
+            "callsign": "K4ABC",
+            "nth": 1,
+            "grid": "EM73",
+            "km": null,
+            "offsetHz": 0,
+            "joining": false,
+            "away": false,
+            "keyed": true,
+            "software": "$ref:software",
+            "softwareVersion": "$ref:softwareVersion",
+            "reading": null,
+            "you": true,
+            "voice": "MONDRIAN1"
+          }
+        ],
+        "left": [],
+        "turns": [
+          {
+            "id": "$int:turn",
+            "kind": "talking",
+            "talkers": [
+              {
+                "ref": "$ref:a",
+                "callsign": "K4ABC",
+                "nth": 1,
+                "voice": "MONDRIAN1"
+              }
+            ],
+            "start": 1800000013000,
+            "end": null,
+            "ending": false,
+            "names": [],
+            "heard": 0,
+            "mine": null
+          }
+        ],
+        "messages": [],
+        "closed": false
+      }
+    }
+  ]
+}

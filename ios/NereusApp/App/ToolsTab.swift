@@ -424,6 +424,8 @@ struct ToolsTab: View {
             SpotDisplayPage(spots: spots)
         case .spotHubPage(.source(.freeDv))?:
             FreeDVSourcePage(freedv: freedv, spots: spots)
+        case .spotHubPage(.source(.hamDv))?:
+            HamDVSourcePage(hamdv: app.hamdv, spots: spots) { route.append(.spotHubPage(.identity)) }
         case .spotHubPage(.source(let source))?:
             SpotSourcePage(spots: spots, source: source)
         case .spotHubPage(.identity)?:
@@ -539,7 +541,9 @@ struct ToolsTab: View {
             .accessibilityLabel("Clear all spots")
             .accessibilityIdentifier("spotList.clear")
         case .spotHubPage(.source), .spotHubPage(.identity):
+            // The bar's words keep one size, so the tag grows only so far.
             SetupTagBadge(tag: .core)
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         case .freedvReporter:
             // The desktop's Open Website, in Safari.
             Link("Website", destination: FreeDVReporterModel.website)

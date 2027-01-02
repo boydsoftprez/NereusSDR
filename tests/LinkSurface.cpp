@@ -805,8 +805,12 @@ std::optional<QList<QByteArray>> liveSessionWire(
                                   // Receive plugins phase 2: the `rxPlugins` object.
                                   {"rxPlugins", 1},
                                   // RADE status: each slice's radeSynced
-                                  // and radeFreqOffsetHz.
-                                  {"radeStatus", 3},
+                                  // and radeFreqOffsetHz; at 4 also the
+                                  // grid square, notice and model of the
+                                  // newer digital voice modes; at 5 the
+                                  // mode heard and the Core's choice to
+                                  // listen for them.
+                                  {"radeStatus", 5},
                                   // Native waveform observation media.
                                   {"waveform", 1},
                                   // The Alex-1 low-pass in use: radio's
@@ -898,7 +902,10 @@ std::optional<QList<QByteArray>> liveSessionWire(
                                   // Roundtable plan Task 11:
                                   // stationRoundtableVersion and
                                   // `roundtable`.
-                                  {"roundtable", 2}})));
+                                  {"roundtable", 2},
+                                  // R-DV-14: stationHamdvVersion and
+                                  // spotSources' hamdv properties.
+                                  {"hamdv", 2}})));
     clientEnd->sendText(SessionMessages::encode(SessionMessages::authRequest({}, block)));
 
     // The loopback delivers on later event-loop turns, as a socket would.
@@ -982,7 +989,7 @@ QJsonArray captureCapabilities()
     // Receive plugins phase 2: sent to a peer that declared rxPlugins.
     caps.rxPluginsVersion = 1;
     // RADE status: sent to a peer that declared radeStatus.
-    caps.radeStatusVersion = 3;
+    caps.radeStatusVersion = 5;
     // HL2 port part 2: sent to a peer that declared txInhibitReason.
     caps.txInhibitReasonVersion = 1;
     // PA on-air gate re-review: sent to a peer that declared paTransmitBand.
@@ -1041,6 +1048,8 @@ QJsonArray captureCapabilities()
     caps.outputPinsVersion = 1;
     // Sent to a paired device that declared logbook 2.
     caps.logbookVersion = 2;
+    // Sent to a peer that declared hamdv 2.
+    caps.stationHamdvVersion = 2;
     caps.nnrLoadWarningVersion = 1;
     // NSDC v2: sent to a peer that declared displayCodec 2.
     caps.displayCodecVersion = 2;

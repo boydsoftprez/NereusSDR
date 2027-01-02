@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31 - The title says Digital voice for every digital voice mode.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-16 - Integrate Roundtable chat, zoom and unread alerts with Live Desk.
 //                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 
@@ -59,7 +61,7 @@ QString chatTitle(const QString& roomId)
     const qint64 hz = roomId.mid(dash + 1).toLongLong();
     QString family = roomId.left(dash).section(QLatin1Char(':'), -1);
     if (family == QLatin1String("fdvl") || family == QLatin1String("fdvu")) {
-        family = QStringLiteral("FreeDV");
+        family = QStringLiteral("Digital voice");
     } else {
         family = family.toUpper();
     }

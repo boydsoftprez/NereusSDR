@@ -144,6 +144,11 @@
 //   2026-12-13  J.J. Boyd / KG4VCF with OpenAI Codex. Adapted fixed-size
 //                 decoder messages from ldpc_decode.cpp [@da56fe3] and
 //                 numerical guards from ldpc_code.h [@dd3fe1a] to QPSK.
+//   2027-01-01  J.J. Boyd / KG4VCF  RADE V2 callsigns: ldpc_decode_bpsk, the
+//                 decoder of ldpc_code.h [@0612054] (same header) for one
+//                 real symbol a bit, on the same graph. ldpc_decode, which
+//                 RADE V1 uses, is unchanged. AI tooling: Anthropic Claude
+//                 Code.
 // =================================================================
 
 #include "core/RadeLdpc.h"
@@ -463,6 +468,180 @@ void ldpc_linear_log_map(const LdpcComp* syms,
         llr_out[2*k]     = -std::clamp(llr_bit0, -LLR_MAX, LLR_MAX);
         llr_out[2*k + 1] = -std::clamp(llr_bit1, -LLR_MAX, LLR_MAX);
     }
+}
+
+// From freedv-backend src/pipeline/ldpc_code.h:251-291 [@0612054]
+// Compute N channel LLRs from N received BPSK symbols.
+//
+// For BPSK the MAP log-likelihood ratio has a closed form since each bit
+// value corresponds to exactly one constellation point (no log-sum-exp over
+// multiple candidates is needed, unlike higher-order constellations):
+//
+//   LLR = log( exp(-(r-a)²/(2σ²)) ) - log( exp(-(r+a)²/(2σ²)) )
+//       = 2·a·r / σ²
+//
+// Constellation (amplitude a): s = +a -> bit 0, s = -a -> bit 1.
+// Sign convention: positive LLR => bit more likely 0.
+//
+// The amplitude used above is weighted relative to the mean amplitude across
+// all symbols so that per-symbol fading confidence scales the LLR.
+static void linear_log_map_bpsk(const float* syms, const float* amplitudes, float noise_var, float* llr_out)
+{
+    constexpr int N = 112;
+    float mean_amp = 0;
+    for (int k = 0; k < N; k++)
+    {
+        mean_amp += amplitudes[k];
+    }
+    mean_amp /= N;
+
+    // No signal (every amplitude 0) or no usable noise estimate: no
+    // information, rather than the NaN that dividing by them would give.
+    // (The negated comparisons also catch NaN.)
+    if (!(mean_amp > 0.0f) || !(noise_var > 0.0f))
+    {
+        for (int k = 0; k < N; k++) llr_out[k] = 0.0f;
+        return;
+    }
+
+    for (int k = 0; k < N; k++) {
+        const float rel_amp = amplitudes[k] / mean_amp;
+        const float llr = 2.0f * rel_amp * rel_amp * syms[k] / noise_var;
+        // A NaN symbol or amplitude carries no information either;
+        // std::clamp would pass the NaN through.
+        llr_out[k] = std::isnan(llr) ? 0.0f : std::clamp(llr, -LLR_MAX, LLR_MAX);
+    }
+}
+
+// From freedv-backend src/pipeline/ldpc_code.h:125-250 [@0612054]
+// Soft-decision decode using sum-product belief propagation.
+//
+// BPSK bit mapping (one real symbol per bit):
+//   s = +a  ->  bit 0
+//   s = -a  ->  bit 1
+//
+// Parameters:
+//   syms       - N received BPSK symbols
+//   amplitudes - per-symbol channel fading amplitude (use 1.0 for flat/unfaded channel)
+//   noise_var  - noise variance per symbol (sigma^2 of the AWGN)
+//   max_iter   - maximum belief-propagation iterations
+LDPCDecodeResult ldpc_decode_bpsk(const float* syms, const float* amplitudes, float noise_var, int max_iter)
+{
+    constexpr int N = 112;
+    constexpr int M = 56;
+    // NereusSDR: on the stack, so a receiver on any thread has its own.
+    float m_vc[E], m_cv[E];
+
+    if (noise_var < 1e-10f) noise_var = 1e-10f;
+
+    // Compute channel LLRs.
+    float llr_ch[N];
+    linear_log_map_bpsk(syms, amplitudes, noise_var, llr_ch);
+
+    // A window with no information at all (every LLR 0: all-zero
+    // amplitudes, say) would decide every bit as 0 -- the all-zero
+    // codeword, which passes every parity check. Report it as not
+    // converged instead of as a decode of nothing.
+    bool anyInformation = false;
+    for (int k = 0; k < N && !anyInformation; k++)
+    {
+        anyInformation = llr_ch[k] != 0.0f;
+    }
+    if (!anyInformation)
+    {
+        LDPCDecodeResult none{};
+        none.converged = false;
+        none.iterations = 0;
+        return none;
+    }
+
+    // m_vc[e]: variable-to-check message on edge e
+    // m_cv[e]: check-to-variable message on edge e
+    for (int e = 0; e < E; e++)
+    {
+        m_vc[e] = llr_ch[graph.edges[e].var];
+        m_cv[e] = 0.0f;
+    }
+
+    LDPCDecodeResult result{};
+    result.converged  = false;
+    result.iterations = 0;
+
+    for (int iter = 0; iter < max_iter; iter++) {
+
+        // ---- Check-to-variable update (tanh / sum-product rule) ----
+        //
+        // For check i and its neighbor set N(i), the outgoing message to
+        // variable j is:
+        //
+        //   r_{i→j} = ∏_{j'≠j}(sign(q_j'i)) * phi(sum_{i'!=i}(phi(abs(q_ji')))
+        //
+        for (int i = 0; i < M; i++) {
+            const auto& ce = graph.check_edges[i];
+            const int   nd = (int)ce.size();
+
+            // phi(|v|) is needed once per edge to build the sum below, and
+            // again per edge afterward as part of phi(sum - phi(|v|)) --
+            // cache it here instead of recomputing the same exp/log twice.
+            float phi_v[N];
+            int sign = 1;
+            float sum = 0;
+            for (int k = 0; k < nd; k++) {
+                const float v = m_vc[ce[k]];
+                sign *= (v >= 0.0f) ? 1 : -1;
+                phi_v[k] = std::max(0.0f, phi(std::abs(v)));
+                sum += phi_v[k];
+            }
+
+            for (int k = 0; k < nd; k++) {
+                const float v = m_vc[ce[k]];
+                int inv_sign = (v >= 0.0f) ? 1 : -1;
+                m_cv[ce[k]] = std::clamp(inv_sign * sign * std::max(0.0f, phi(sum - phi_v[k])), -LLR_MAX, LLR_MAX);
+            }
+        }
+
+        // ---- Variable-to-check update ----
+        //
+        //   q_{j→i} = λ_j + Σ_{i'≠i} r_{i'→j}
+        //
+        // Computed as (sum of all incoming check messages + channel LLR) minus
+        // the one edge being excluded.
+        for (int j = 0; j < N; j++) {
+            const auto& ve = graph.var_edges[j];
+            float total = llr_ch[j];
+            for (int e : ve) total += m_cv[e];
+            for (int e : ve)
+                m_vc[e] = std::clamp(total - m_cv[e], -LLR_MAX, LLR_MAX);
+        }
+
+        // ---- Posterior LLR, hard decision, syndrome check ----
+        for (int j = 0; j < N; j++) {
+            float L = llr_ch[j];
+            for (int e : graph.var_edges[j]) L += m_cv[e];
+            result.message[j] = (L < 0.0f) ? 1 : 0;
+        }
+
+        // bits * H' must equal 0. Walk the sparse edge list instead of
+        // scanning the dense matrix -- same result, but touches far
+        // fewer entries for a sparse code.
+        bool ok = true;
+        for (int i = 0; i < M && ok; i++) {
+            int ctr = 0;
+            for (int e : graph.check_edges[i]) {
+                ctr += result.message[graph.edges[e].var];
+            }
+            ok = (ctr % 2) == 0; // non-zero check
+        }
+
+        result.iterations = iter + 1;
+        if (ok) {
+            result.converged = true;
+            break;
+        }
+    }
+
+    // Return result, even if not converged.
+    return result;
 }
 
 }  // namespace NereusSDR::radeldpc

@@ -287,12 +287,13 @@ private slots:
         // Negative, and one past the last declared enumerator, are the
         // two ways to walk off either end.
         QVERIFY(!MirrorSchema::decode(*dsp, QVariant(qlonglong(-1))).isValid());
-        QVERIFY(!MirrorSchema::decode(*dsp, QVariant(qlonglong(16))).isValid());
+        QVERIFY(!MirrorSchema::decode(*dsp, QVariant(qlonglong(kDspModeCount))).isValid());
 
         // Representative enabled enumerators still round-trip through the
         // live model.
         for (const DSPMode mode : { DSPMode::LSB, DSPMode::AM, DSPMode::DRM,
-                                    DSPMode::RADE_U, DSPMode::RADE_L }) {
+                                    DSPMode::RADE_U, DSPMode::RADE_L,
+                                    DSPMode::NORA2, DSPMode::PACE, DSPMode::MONDRIAN }) {
             const QVariant wire(static_cast<qlonglong>(mode));
             QVERIFY2(MirrorSchema::decode(*dsp, wire).isValid(),
                      qPrintable(QString::number(static_cast<int>(mode))));

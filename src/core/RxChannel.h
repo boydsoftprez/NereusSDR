@@ -462,7 +462,7 @@ public:
 
     DSPMode mode() const { return static_cast<DSPMode>(m_mode.load()); }
     void setMode(DSPMode mode);
-    bool modemNoiseBypass() const { return isRadeDspMode(mode()); }
+    bool modemNoiseBypass() const { return isDigitalVoiceDspMode(mode()); }
 
     // Translate a slice-facing DSPMode to the value that WDSP's SetRXAMode
     // should receive. RADE_U / RADE_L are NereusSDR-native (WdspTypes.h

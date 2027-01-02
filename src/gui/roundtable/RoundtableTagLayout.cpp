@@ -7,6 +7,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01: An unknown turn this station's own radio decoded shows the
+//               callsign and the mode (`decoded`). J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
+//   2026-12-31: The digital voice mode of each station: beside the talker on
+//               the line, the card and the flag, and the others listed by mode.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-18: Keep explicit member flags for doubles. J.J. Boyd (KG4VCF),
 //               AI-assisted via OpenAI Codex.
 //   2026-12-17: The card's rows mark the talkers of a live turn that is not
@@ -90,6 +96,7 @@
 #include "core/roundtable/RoundtableWire.h"
 #include "gui/styles/WorkspacePreview.h"
 #include "models/RoundtableModel.h"
+#include "models/roundtable/VoiceSwitch.h"
 
 #include <QDateTime>
 #include <QFontDatabase>
@@ -355,6 +362,13 @@ QString labelOf(RoundtableGlyph glyph, const QJsonArray& talkers)
     }
 }
 
+// An unknown turn's tag: the station this radio decoded there, else Unknown.
+void setUnknownLabel(RoundtableTag& tag, const RoundtableDecodedName& decoded)
+{
+    tag.label = decoded.isEmpty() ? labelOf(RoundtableGlyph::Unknown, {}) : decoded.callsign;
+    tag.decodedMode = decoded.isEmpty() ? QString() : decoded.mode;
+}
+
 QString familyOfContext(const QString& context)
 {
     return RoundtableModel::isFrequencyContext(context) ? context.mid(10).section(QLatin1Char('-'), 0, 0) : QString();
@@ -454,6 +468,7 @@ struct TurnPeople {
     QList<qint64> hz;  // each participant's own frequency, where the turn names it
     bool complete = true;
     QString you;
+    QString voice;  // of the first talker the turn names a known mode for
 };
 
 TurnPeople peopleOf(const QJsonObject& view, const QJsonObject& turn, bool scoped)
@@ -471,6 +486,10 @@ TurnPeople peopleOf(const QJsonObject& view, const QJsonObject& turn, bool scope
         if (!people.ids.contains(id)) {
             people.ids.insert(id);
             if (!name.isEmpty()) { people.names.append(name); }
+            if (people.voice.isEmpty()) {
+                people.voice = knownVoiceName(talker.value(QStringLiteral("voice")).toString(),
+                                              view.value(QStringLiteral("family")).toString());
+            }
             if (talker.value(QStringLiteral("hz")).isDouble()) { people.hz.append(talker.value(QStringLiteral("hz")).toInteger()); }
             // The wire marks you on a member, never on a talker.
             for (const QJsonValue& memberValue : view.value(QStringLiteral("members")).toArray()) {
@@ -568,6 +587,8 @@ QList<QJsonObject> keyedNear(const QJsonArray& stations, qint64 hz, const QStrin
 struct FrequencyTruth {
     QString state = QStringLiteral("quiet");
     QStringList keyed;
+    QString voice{};  // the digital voice mode of the one keyed station named
+    RoundtableDecodedName decoded{};  // who this radio decoded, while unknown
 };
 
 // Who a doubled room's summary is about: who is keyed there now, with their slice
@@ -627,6 +648,7 @@ FrequencyTruth directoryTruth(const QJsonArray& rooms, const QJsonArray& station
         if (names.size() >= 2) { return {QStringLiteral("doubled"), names}; }
     }
     bool unknown = false;
+    RoundtableDecodedName decoded;
     for (const QJsonValue& value : rooms) {
         const QJsonObject summary = value.toObject();
         const QString id = summary.value(QStringLiteral("id")).toString();
@@ -639,9 +661,11 @@ FrequencyTruth directoryTruth(const QJsonArray& rooms, const QJsonArray& station
             return {QStringLiteral("doubled"), doubledRoomNames(summary, stations, keyedBySource.value(id))};
         }
         unknown = unknown || state == QLatin1String("unknown");
+        if (decoded.isEmpty()) { decoded = roundtableDecodedName(summary); }
     }
     if (!keyedHere.isEmpty()) { return {QStringLiteral("talking"), keyedHere}; }
-    return {unknown ? QStringLiteral("unknown") : QStringLiteral("quiet"), {}};
+    if (unknown) { return {QStringLiteral("unknown"), {}, {}, decoded}; }
+    return {};
 }
 
 // D3: the turn the stream will bring, for a frequency with no word of its own. A
@@ -670,7 +694,8 @@ FrequencyTruth nearestKeyedTruth(const QJsonArray& rooms, const QJsonArray& stat
         }
         if (inSource.size() >= 2) { return {QStringLiteral("doubled"), inSource}; }
     }
-    return {QStringLiteral("talking"), QStringList{personName(keyed.first())}};
+    return {QStringLiteral("talking"), QStringList{personName(keyed.first())},
+            knownVoiceName(keyed.first().value(QStringLiteral("voice")).toString(), family)};
 }
 
 // A read whose stream has not arrived has an empty view of its own: it knows
@@ -726,7 +751,9 @@ FrequencyTruth frequencyTruth(const QJsonObject& view, const QJsonArray& rooms, 
     }
     if (chosen.turn.isEmpty() || chosen.historical) { return {}; }
     const QString kind = chosen.turn.value(QStringLiteral("kind")).toString();
-    if (kind == QLatin1String("unknown")) { return {QStringLiteral("unknown"), {}}; }
+    if (kind == QLatin1String("unknown")) {
+        return {QStringLiteral("unknown"), {}, {}, roundtableDecodedName(chosen.turn)};
+    }
     return {kind == QLatin1String("doubled") ? QStringLiteral("doubled") : QStringLiteral("talking"),
             peopleOf(known, chosen.turn, true).names};
 }
@@ -783,6 +810,32 @@ void stationPlaces(RoundtableCardModel& card)
 }
 
 } // namespace
+
+RoundtableDecodedName roundtableDecodedName(const QJsonObject& turnOrSummary)
+{
+    const QLatin1String unknown("unknown");
+    if (turnOrSummary.value(QStringLiteral("kind")).toString() != unknown
+        && turnOrSummary.value(QStringLiteral("state")).toString() != unknown) {
+        return {};
+    }
+    const QJsonObject decoded = turnOrSummary.value(QStringLiteral("decoded")).toObject();
+    const QString callsign = decoded.value(QStringLiteral("callsign")).toString();
+    if (callsign.isEmpty()) { return {}; }
+    return {callsign, decoded.value(QStringLiteral("mode")).toString()};
+}
+
+QString roundtableDecodedNoteText()
+{
+    return QStringLiteral("Decoded by your radio \u00b7 not on Roundtable");
+}
+
+QString roundtableDecodedSpokenText(const RoundtableDecodedName& name)
+{
+    QStringList parts{name.callsign};
+    if (!name.mode.isEmpty()) { parts.append(name.mode); }
+    parts.append(QStringLiteral("decoded by your radio"));
+    return parts.join(QStringLiteral(", "));
+}
 
 double roundtableMeterFraction(double dbm)
 {
@@ -867,6 +920,7 @@ RoundtableCardModel roundtableCardModelFor(const RoundtableModel* model, const Q
     QJsonObject view = model->room(context);
     const QString family = scoped ? familyOfContext(context) : view.value(QStringLiteral("family")).toString();
     view = viewForFamily(view, family);
+    card.digital = isDigitalVoiceFamily(family);
     const QJsonArray stations = scoped ? directoryStations(model) : QJsonArray();
 
     QSet<QString> seenPeople;
@@ -900,7 +954,8 @@ RoundtableCardModel roundtableCardModelFor(const RoundtableModel* model, const Q
         if (!seenListed.contains(id)) {
             seenListed.insert(id);
             card.onFrequency.append(RoundtableCardPerson{personName(person), person.value(QStringLiteral("keyed")).toBool(),
-                                                         person.value(QStringLiteral("you")).toBool(), personHz - dial, id});
+                                                         person.value(QStringLiteral("you")).toBool(), personHz - dial, id,
+                                                         knownVoiceName(person.value(QStringLiteral("voice")).toString(), family)});
         }
     }
     std::stable_sort(card.onFrequency.begin(), card.onFrequency.end(), stationBefore);
@@ -916,6 +971,7 @@ RoundtableCardModel roundtableCardModelFor(const RoundtableModel* model, const Q
                 card.keyed = truth.keyed;
             } else if (truth.state == QLatin1String("unknown")) {
                 card.kind = Kind::Unknown;
+                card.decoded = truth.decoded;
             } else {
                 const FrequencyTruth nearest = nearestKeyedTruth(model->rooms(), stations, dial, family);
                 if (nearest.state == QLatin1String("doubled")) {
@@ -924,6 +980,7 @@ RoundtableCardModel roundtableCardModelFor(const RoundtableModel* model, const Q
                 } else if (nearest.state == QLatin1String("talking")) {
                     card.kind = Kind::Talking;
                     card.keyed = nearest.keyed;
+                    card.voice = nearest.voice;
                 }
             }
         }
@@ -936,6 +993,7 @@ RoundtableCardModel roundtableCardModelFor(const RoundtableModel* model, const Q
     const TurnPeople people = peopleOf(view, turn, scoped);
     card.keyed = people.names;
     card.keyedYou = people.you;
+    card.decoded = roundtableDecodedName(turn);
     // A single talker's member flag can lag the turn (logs of 2026-12-17).
     // On unkey the server marks the turn ending until a VOX rekey or timeout.
     // Doubles retain departed talkers, so only the member flags say who is
@@ -944,6 +1002,13 @@ RoundtableCardModel roundtableCardModelFor(const RoundtableModel* model, const Q
         && !turn.value(QStringLiteral("ending")).toBool()) {
         for (RoundtableCardPerson& person : card.onFrequency) {
             if (people.ids.contains(person.id)) { person.keyed = true; }
+        }
+    }
+    // The one talker's mode: as its turn says, else as the station itself does.
+    if (!doubled && turn.value(QStringLiteral("kind")).toString() != QLatin1String("unknown")) {
+        card.voice = people.voice;
+        for (const RoundtableCardPerson& person : std::as_const(card.onFrequency)) {
+            if (card.voice.isEmpty() && people.ids.contains(person.id)) { card.voice = person.voice; }
         }
     }
     const qint64 start = turn.value(QStringLiteral("start")).toInteger();
@@ -1283,6 +1348,9 @@ QStringList roundtableTagReportLines(const RoundtableTag& tag, const QJsonObject
     const QSet<QString>& talkerIds = people.ids;
     const QStringList& names = people.names;
     QString heading = historical ? QStringLiteral("Last unknown signal") : QStringLiteral("Unknown signal");
+    if (const RoundtableDecodedName decoded = roundtableDecodedName(chosen); !decoded.isEmpty()) {
+        heading = (historical ? QStringLiteral("Last talker: ") : QStringLiteral("Talking: ")) + decoded.callsign;
+    }
     if (doubled) {
         const QString label = historical ? QStringLiteral("Last double") : QStringLiteral("Double");
         if (!historical && !identitiesComplete) {
@@ -1408,7 +1476,7 @@ QList<RoundtableTag> roundtableTagsFor(const RoundtableModel* model, const QList
             } else if (truth.state == QLatin1String("unknown")) {
                 // D15: amber on every frequency, not only the active one.
                 tag.state = static_cast<int>(RoundtableGlyph::Unknown);
-                tag.label = labelOf(RoundtableGlyph::Unknown, {});
+                setUnknownLabel(tag, truth.decoded);
                 tag.keyed.clear();
             }
             QJsonObject view = model->room(tag.roomId);
@@ -1433,7 +1501,7 @@ QList<RoundtableTag> roundtableTagsFor(const RoundtableModel* model, const QList
                     tag.keyed = card.keyed;
                 } else if (card.kind == RoundtableCardModel::Kind::Unknown && !ownQuiet) {
                     tag.state = static_cast<int>(RoundtableGlyph::Unknown);
-                    tag.label = labelOf(RoundtableGlyph::Unknown, {});
+                    setUnknownLabel(tag, card.decoded);
                 } else if ((card.kind == RoundtableCardModel::Kind::Talking || card.kind == RoundtableCardModel::Kind::You)
                            && !ownQuiet) {
                     tag.state = static_cast<int>(RoundtableGlyph::Talking);
@@ -1469,6 +1537,7 @@ QList<RoundtableTag> roundtableTagsFor(const RoundtableModel* model, const QList
         }
         tag.state = static_cast<int>(glyph);
         tag.label = labelOf(glyph, summary.value(QStringLiteral("talkers")).toArray());
+        if (glyph == RoundtableGlyph::Unknown) { setUnknownLabel(tag, roundtableDecodedName(summary)); }
         tag.members = summary.value(QStringLiteral("members")).toInt();
         tag.mentionsMe = model->mentionCount(tag.roomId) > 0;
         out.append(tag);
@@ -1561,6 +1630,8 @@ RoundtableFlagLine roundtableFlagLineFor(const RoundtableModel* model, int slice
         const ChosenTurn chosen = view.isEmpty() ? ChosenTurn() : chooseTurn(view, hz, true);
         QJsonArray talkers;
         QString state = QStringLiteral("quiet");
+        QString voice;
+        RoundtableDecodedName decoded;
         const QJsonArray summaries = model->rooms();
         const FrequencyTruth truth = frequencyTruth(view, summaries, stationsOfRooms(summaries), hz, family);
         if (truth.state == QLatin1String("doubled")) {
@@ -1571,8 +1642,17 @@ RoundtableFlagLine roundtableFlagLineFor(const RoundtableModel* model, int slice
                 if (!unknown) { talkers.append(value.toObject().value(QStringLiteral("callsign"))); }
             }
             state = talkers.isEmpty() ? QStringLiteral("unknown") : QStringLiteral("talking");
+            decoded = roundtableDecodedName(chosen.turn);
+            const TurnPeople people = peopleOf(view, chosen.turn, true);
+            voice = people.voice;
+            for (const QJsonValue& value : view.value(QStringLiteral("members")).toArray()) {
+                if (voice.isEmpty() && people.ids.contains(stationId(value.toObject()))) {
+                    voice = value.toObject().value(QStringLiteral("voice")).toString();
+                }
+            }
         } else if (truth.state == QLatin1String("unknown")) {
             state = QStringLiteral("unknown");
+            decoded = truth.decoded;
         } else if (viewIsPending(view)
                    && nearestKeyedTruth(summaries, stationsOfRooms(summaries), hz, family).state
                        == QLatin1String("doubled")) {
@@ -1580,12 +1660,17 @@ RoundtableFlagLine roundtableFlagLineFor(const RoundtableModel* model, int slice
             state = QStringLiteral("doubled");
         } else {
             for (const QJsonObject& station : keyedNear(stations, hz, family)) {
+                if (talkers.isEmpty()) { voice = station.value(QStringLiteral("voice")).toString(); }
                 talkers.append(station.value(QStringLiteral("callsign")));
             }
             if (!talkers.isEmpty()) { state = QStringLiteral("talking"); }
         }
         summary = QJsonObject{{QStringLiteral("members"), count}, {QStringLiteral("talkers"), talkers},
-            {QStringLiteral("state"), state}};
+            {QStringLiteral("state"), state}, {QStringLiteral("voice"), voice}};
+        if (!decoded.isEmpty()) {
+            summary.insert(QStringLiteral("decoded"), QJsonObject{{QStringLiteral("callsign"), decoded.callsign},
+                                                                  {QStringLiteral("mode"), decoded.mode}});
+        }
     } else if (!roomId.isEmpty()) {
         for (const QJsonValue& value : model->rooms()) {
             if (value.toObject().value(QStringLiteral("id")).toString() == roomId) {
@@ -1632,9 +1717,21 @@ RoundtableFlagLine roundtableFlagLineFor(const RoundtableModel* model, int slice
 
     const RoundtableGlyph glyph = glyphOfState(summary.value(QStringLiteral("state")).toString());
     line.glyph = static_cast<int>(glyph);
-    line.text = prefix + QStringLiteral("%1 \u00b7 %2")
-                             .arg(members)
-                             .arg(labelOf(glyph, summary.value(QStringLiteral("talkers")).toArray()));
+    const RoundtableDecodedName decoded = roundtableDecodedName(summary);
+    line.decoded = !decoded.isEmpty();
+    const QString who = line.decoded ? decoded.callsign
+                                     : labelOf(glyph, summary.value(QStringLiteral("talkers")).toArray());
+    line.text = prefix + QStringLiteral("%1 \u00b7 %2").arg(members).arg(who);
+    if (line.decoded || (frequency && glyph == RoundtableGlyph::Talking)) {
+        const QString mode = line.decoded ? decoded.mode : roundtableVoiceText(summary, family);
+        if (!mode.isEmpty()) {
+            line.text += QStringLiteral(" \u00b7 ") + mode;
+            // Hidden stays said while it fits; otherwise the glyph alone stands for Roundtable.
+            line.shortText = (line.dimmed ? prefix : QStringLiteral("%1 \u00b7 ").arg(members)) + who
+                + QStringLiteral(" \u00b7 ") + mode;
+            if (line.dimmed) { line.shortestText = who + QStringLiteral(" \u00b7 ") + mode; }
+        }
+    }
     return line;
 }
 
@@ -1825,6 +1922,7 @@ const QColor kColorOldBar(0x60, 0x60, 0x66);
 const QColor kColorMeterTrack(0x26, 0x26, 0x2a);
 const QColor kColorPeak(0xf4, 0xf4, 0xf6, 217);  // opacity 0.85
 const QColor kColorFrequency(0x79, 0xa8, 0xd2);
+const QColor kColorVoice(0xa7, 0x8b, 0xfa);  // the Digital Voice panel's purple
 
 int cardLine(int base, const QFontMetrics& fm)
 {
@@ -1869,18 +1967,27 @@ QString cardHeadText(const RoundtableCardModel& card)
         return card.keyed.size() > 2 ? QStringLiteral("Double · %1").arg(card.keyed.size())
                                      : QStringLiteral("Double");
     case Kind::You:
-        return QStringLiteral("You · on the air");
+        // In digital voice your mode stands there; the cyan dot says you are on the air.
+        return card.digital ? QStringLiteral("You") : QStringLiteral("You · on the air");
     case Kind::LastDouble:
         return QStringLiteral("Last double");
     case Kind::Talking:
     case Kind::LastTalker:
         if (!card.keyed.isEmpty()) { return card.keyed.first(); }
-        return QStringLiteral("Unknown");
+        break;
     case Kind::Unknown:
     case Kind::Quiet:
         break;
     }
-    return QStringLiteral("Unknown");
+    return card.decoded.isEmpty() ? QStringLiteral("Unknown") : card.decoded.callsign;
+}
+
+// The widest digital voice mode name.
+int widestVoice(const QFontMetrics& metrics)
+{
+    int widest = 0;
+    for (const QString& mode : voiceDisplayOrder()) { widest = std::max(widest, metrics.horizontalAdvance(mode)); }
+    return widest;
 }
 
 // A last talker's ended note, "Last heard 12s ago".
@@ -1929,7 +2036,8 @@ QColor cardWhoColor(const RoundtableCardModel& card)
     if (card.frozen || cardIsLast(card)) { return kColorLastText; }
     if (card.kind == Kind::Double) { return kColorDoubleText; }
     if (card.kind == Kind::You) { return kColorYou; }
-    if (card.kind == Kind::Unknown) { return kColorUnknown; }
+    // A name this radio decoded reads as any talker's; the glyph stays amber.
+    if (card.kind == Kind::Unknown && card.decoded.isEmpty()) { return kColorUnknown; }
     return kColorText;
 }
 
@@ -2120,7 +2228,9 @@ bool roundtableCardSameStructure(const RoundtableCardModel& a, const RoundtableC
     // The note's words size the line ("Reconnecting", then "Offline since ..."):
     // new words are structure, so the line is placed again.
     if (a.kind != b.kind || a.hz != b.hz || a.keyed != b.keyed || a.keyedYou != b.keyedYou || a.people != b.people
-        || a.frozen != b.frozen || a.note != b.note || a.rows.size() != b.rows.size()
+        || a.digital != b.digital || a.voice != b.voice || a.decoded.callsign != b.decoded.callsign
+        || a.decoded.mode != b.decoded.mode || a.frozen != b.frozen || a.note != b.note
+        || a.rows.size() != b.rows.size()
         || a.onFrequency.size() != b.onFrequency.size()) {
         return false;
     }
@@ -2130,7 +2240,10 @@ bool roundtableCardSameStructure(const RoundtableCardModel& a, const RoundtableC
     for (qsizetype i = 0; i < a.onFrequency.size(); ++i) {
         const RoundtableCardPerson& x = a.onFrequency.at(i);
         const RoundtableCardPerson& y = b.onFrequency.at(i);
-        if (x.name != y.name || x.keyed != y.keyed || x.you != y.you || x.offsetHz != y.offsetHz) { return false; }
+        if (x.name != y.name || x.keyed != y.keyed || x.you != y.you || x.offsetHz != y.offsetHz
+            || x.voice != y.voice) {
+            return false;
+        }
     }
     return true;
 }
@@ -2225,6 +2338,9 @@ struct StripLineFonts {
     QFontMetrics smallMetrics;
     CardRowFonts rows;
     QFontMetrics callMetrics;
+    QFont voice;
+    QFontMetrics voiceMetrics;
+    int voiceColumn = 0;  // the widest mode name, with the gap before it
     // Widths that do not follow live values, so a new reading, age or clock
     // moves nothing: the widest two-digit age, the widest two-digit clock, and
     // the widest age in the note's words.
@@ -2241,6 +2357,9 @@ struct StripLineFonts {
         , smallMetrics(small, device)
         , rows(device)
         , callMetrics(rows.call, device)
+        , voice(cardFont(device, 11, QFont::DemiBold))
+        , voiceMetrics(voice, device)
+        , voiceColumn(kCardTextGap + widestVoice(voiceMetrics))
     {
         int noteAgeWidth = -1;
         for (QChar digit = QLatin1Char('0'); digit <= QLatin1Char('9'); digit = QChar(digit.unicode() + 1)) {
@@ -2330,16 +2449,20 @@ int stripLineStatusWidth(const StripLineFonts& fonts)
 // moves nothing after it.
 int stripLineHeadWidth(const RoundtableCardModel& card, const StripLineFonts& fonts)
 {
-    int widest = fonts.whoMetrics.horizontalAdvance(stripLineHeadText(card));
+    // A digital voice talker also needs room for the longest mode name, so a
+    // change of talker or of mode moves nothing either.
+    const int mode = card.digital ? fonts.voiceColumn : 0;
+    int widest = fonts.whoMetrics.horizontalAdvance(stripLineHeadText(card))
+        + (roundtableCardVoiceText(card).isEmpty() ? 0 : mode);
     for (const QString& text : {QStringLiteral("Unknown"), QStringLiteral("You · on the air"), QStringLiteral("Double"),
                                 QStringLiteral("Last double"), QStringLiteral("Nobody talking")}) {
         widest = std::max(widest, fonts.whoMetrics.horizontalAdvance(text));
     }
     for (const RoundtableCardPerson& person : card.onFrequency) {
-        if (!person.you) { widest = std::max(widest, fonts.whoMetrics.horizontalAdvance(person.name)); }
+        if (!person.you) { widest = std::max(widest, fonts.whoMetrics.horizontalAdvance(person.name) + mode); }
     }
     for (const RoundtableCardRow& row : card.rows) {
-        if (!row.you) { widest = std::max(widest, fonts.whoMetrics.horizontalAdvance(row.call)); }
+        if (!row.you) { widest = std::max(widest, fonts.whoMetrics.horizontalAdvance(row.call) + mode); }
     }
     return static_cast<int>(kCardGlyphSize) + kCardTextGap + widest + 1;
 }
@@ -2425,6 +2548,11 @@ int layoutStripLine(const RoundtableCardModel& card, int readings, const QString
     const auto piece = [&](int x, int width) { return QRect(x, innerTop, width, innerHeight); };
     int x = line.left() + kCardBorder + kCardRail + kStripLinePadLeft;
     parts->head = piece(x, headWidth);
+    if (const QString mode = roundtableCardVoiceText(card); !mode.isEmpty()) {
+        const int left = x + static_cast<int>(kCardGlyphSize) + kCardTextGap
+            + fonts.whoMetrics.horizontalAdvance(stripLineHeadText(card)) + kCardTextGap;
+        parts->voice = piece(left, fonts.voiceMetrics.horizontalAdvance(mode) + 1);
+    }
     x += headWidth;
     for (int width : std::as_const(nameWidths)) {
         x += kStripLineNameGap;
@@ -2595,6 +2723,9 @@ void paintRoundtableStripLine(QPainter& p, const RoundtableCardModel& card, cons
         const int textLeft = head.left() + static_cast<int>(kCardGlyphSize) + kCardTextGap;
         drawIn(QRect(textLeft, head.top(), head.right() + 1 - textLeft, head.height()), fonts.who, cardWhoColor(card),
                stripLineHeadText(card));
+        if (!parts.voice.isNull()) {
+            drawIn(parts.voice, fonts.voice, grey ? kColorDim : kColorVoice, roundtableCardVoiceText(card));
+        }
     }
 
     // A double's names side by side, you in cyan (D10).
@@ -2652,12 +2783,31 @@ constexpr int kViewFade = 22;        // .ins-scroll.has-more
 constexpr int kViewFadeSlack = 2;
 constexpr int kViewPersonLine = 14;  // .pk-p
 constexpr int kViewPersonGap = 2;    // .pk-people
+constexpr int kViewFoldMinNames = 40;  // a list by mode with less room than this for its callsigns is left out
+constexpr int kViewVoiceGap = 8;     // after the longest mode name, in the lists by mode
 constexpr int kViewPersonGlyph = 11;
 constexpr int kViewOffsetMinWidth = 46;  // .pk-o
 constexpr int kViewHeadButtons = 60;  // .rc-insp .rc__f's margin, then ⋯ and close with their gaps
 const QColor kColorViewSub(0x79, 0xa8, 0xd2);  // .pk-sub, .ins-view
 const QColor kColorViewFade(10, 10, 12);       // the card's fill, solid at the cut
 const QColor kColorKeyedText = kColorTalking;
+
+// A group's names under each other in as many lines as they need, broken only
+// between names.
+QStringList wrapNames(const QStringList& names, const QFontMetrics& metrics, int width)
+{
+    QStringList lines;
+    for (qsizetype i = 0; i < names.size(); ++i) {
+        const QString name = i + 1 < names.size() ? names.at(i) + QLatin1Char(',') : names.at(i);
+        const QString longer = lines.isEmpty() ? name : lines.last() + QLatin1Char(' ') + name;
+        if (lines.isEmpty() || metrics.horizontalAdvance(longer) > width) {
+            lines.append(name);
+        } else {
+            lines.last() = longer;
+        }
+    }
+    return lines;
+}
 
 QString viewCaptionText(const RoundtableCardModel& card)
 {
@@ -2709,21 +2859,52 @@ RoundtableViewLayout runRoundtableView(QPainter* p, const RoundtableViewModel& v
             // A dropped link has no live clock (D7).
             const bool live = !frozen && !cardIsLast(card) && card.kind != Kind::Quiet && card.clockMs > 0;
             const QString clock = live ? clockText(card.clockMs) : QString();
-            const int clockWidth = live ? clockMetrics.horizontalAdvance(clock) + kCardTextGap : 0;
-            const int room = std::max(0, frequencyRight - textLeft - frequencyWidth - clockWidth - kCardTextGap);
-            const QString who = whoMetrics.elidedText(roundtableViewHeadText(view), Qt::ElideRight, room);
+            int clockWidth = live ? clockMetrics.horizontalAdvance(clock) + kCardTextGap : 0;
+            const int space = std::max(0, frequencyRight - textLeft - frequencyWidth - kCardTextGap);
+            // The talker's mode. A long callsign beside a long mode takes the
+            // clock's room, then the mode's: it stands under On frequency too.
+            const QString headText = roundtableViewHeadText(view);
+            const int headWidth = whoMetrics.horizontalAdvance(headText);
+            QString mode = card.kind == Kind::LastTalker && !view.mine ? QString() : roundtableCardVoiceText(card);
+            int modeWidth = mode.isEmpty() ? 0 : personMetrics.horizontalAdvance(mode) + 1 + kCardTextGap;
+            if (modeWidth > 0 && headWidth + modeWidth + clockWidth > space) { clockWidth = 0; }
+            if (headWidth + modeWidth > space) {
+                mode.clear();
+                modeWidth = 0;
+            }
+            const int room = std::max(0, space - clockWidth - modeWidth);
+            const QString who = whoMetrics.elidedText(headText, Qt::ElideRight, room);
+            const int whoWidth = whoMetrics.horizontalAdvance(who);
             p->setFont(whoFont);
             p->setPen(card.kind == Kind::LastTalker ? kColorLastText : cardWhoColor(card));
             p->drawText(QRect(textLeft, y, room, h), Qt::AlignVCenter | Qt::AlignLeft | Qt::TextSingleLine, who);
+            if (!mode.isEmpty()) {
+                p->setFont(personFont);
+                p->setPen(frozen || cardIsLast(card) ? kColorDim : kColorVoice);
+                p->drawText(QRect(textLeft + whoWidth + kCardTextGap, y, modeWidth, h),
+                            Qt::AlignVCenter | Qt::AlignLeft | Qt::TextSingleLine, mode);
+            }
             p->setFont(clockFont);
-            if (live) {
+            if (clockWidth > 0) {
                 p->setPen(kColorDim);
-                p->drawText(QRect(textLeft + whoMetrics.horizontalAdvance(who) + kCardTextGap, y, clockWidth, h),
+                p->drawText(QRect(textLeft + whoWidth + modeWidth + kCardTextGap, y, clockWidth, h),
                             Qt::AlignVCenter | Qt::AlignLeft | Qt::TextSingleLine, clock);
             }
             p->setPen(frozen ? kColorDim : kColorFrequency);
             p->drawText(QRect(frequencyRight - frequencyWidth, y, frequencyWidth, h),
                         Qt::AlignVCenter | Qt::AlignRight | Qt::TextSingleLine, frequency);
+        }
+        y += h;
+    }
+
+    // Under the name this radio decoded: where it comes from.
+    if (!card.decoded.isEmpty() && (card.kind == Kind::Unknown || (card.kind == Kind::LastTalker && view.mine))) {
+        const int h = line(kCardSmallLine);
+        if (p != nullptr) {
+            p->setFont(smallFont);
+            p->setPen(kColorDim);
+            p->drawText(QRect(bodyLeft, y, bodyWidth, h), Qt::AlignVCenter | Qt::AlignLeft | Qt::TextSingleLine,
+                        smallMetrics.elidedText(roundtableDecodedNoteText(), Qt::ElideRight, bodyWidth));
         }
         y += h;
     }
@@ -2818,8 +2999,16 @@ RoundtableViewLayout runRoundtableView(QPainter* p, const RoundtableViewModel& v
     // A short pan keeps the readings in view: everyone not keyed folds to one line (D19).
     QStringList alsoHere;
     int peopleDrawn = 0;
+    // On a digital voice frequency whoever is not talking is listed by mode.
+    const bool byMode = card.digital && !foldPeople;
+    QVector<RoundtableCardPerson> listening;
+    const int peopleTop = y;
     for (qsizetype i = 0; i < card.onFrequency.size(); ++i) {
         const RoundtableCardPerson& person = card.onFrequency.at(i);
+        if (card.digital && !person.keyed) {
+            listening.append(person);
+            continue;
+        }
         if (foldPeople && !person.keyed) {
             alsoHere.append(person.you ? QStringLiteral("You") : person.name);
             continue;
@@ -2851,6 +3040,17 @@ RoundtableViewLayout runRoundtableView(QPainter* p, const RoundtableViewModel& v
             }
             const int nameLeft = bodyLeft + kViewPersonGlyph + kCardTextGap;
             p->setFont(personFont);
+            if (card.digital) {
+                // The mode right after the callsign, which gives way when both cannot fit.
+                const QString mode = voiceDisplayName(person.voice);
+                const int modeWidth = personMetrics.horizontalAdvance(mode) + 1;
+                const int nameWidth = personMetrics.horizontalAdvance(person.you ? QStringLiteral("You") : person.name);
+                const int modeLeft = std::min(nameLeft + nameWidth + kCardTextGap, nameRight - modeWidth);
+                p->setPen(frozen ? kColorDim : kColorVoice);
+                p->drawText(QRect(modeLeft, y, modeWidth, personLine),
+                            Qt::AlignVCenter | Qt::AlignLeft | Qt::TextSingleLine, mode);
+                nameRight = modeLeft - kCardTextGap;
+            }
             p->setPen(person.keyed && !frozen ? kColorText : kColorLastText);
             // A callsign that does not fit is cut, never overlapped.
             p->drawText(QRect(nameLeft, y, std::max(0, nameRight - nameLeft), personLine),
@@ -2858,6 +3058,80 @@ RoundtableViewLayout runRoundtableView(QPainter* p, const RoundtableViewModel& v
                         person.you ? QStringLiteral("You") : person.name);
         }
         y += personLine;
+    }
+    if (byMode && !card.onFrequency.isEmpty()) {
+        const int modeColumn = widestVoice(personMetrics) + kViewVoiceGap;
+        const int namesWidth = bodyWidth - modeColumn;
+        const auto linesOf = [&](const RoundtableVoiceGroup& group) {
+            return wrapNames(group.names, viewingMetrics, namesWidth);
+        };
+        for (const RoundtableVoiceGroup& group : roundtableVoiceGroups(listening)) {
+            y += peopleDrawn == 0 ? kViewSectionGap : kViewPersonGap;
+            ++peopleDrawn;
+            const QStringList lines = linesOf(group);
+            if (p != nullptr) {
+                p->setFont(personFont);
+                p->setPen(frozen ? kColorDim : kColorVoice);
+                p->drawText(QRect(bodyLeft, y, modeColumn, personLine),
+                            Qt::AlignVCenter | Qt::AlignLeft | Qt::TextSingleLine, group.mode);
+                p->setFont(viewingFont);
+                p->setPen(kColorLastText);
+                for (qsizetype i = 0; i < lines.size(); ++i) {
+                    p->drawText(QRect(bodyLeft + modeColumn, y + static_cast<int>(i) * personLine, namesWidth, personLine),
+                                Qt::AlignVCenter | Qt::AlignLeft | Qt::TextSingleLine,
+                                viewingMetrics.elidedText(lines.at(i), Qt::ElideRight, namesWidth));
+                }
+            }
+            y += static_cast<int>(lines.size()) * personLine;
+        }
+        // A station leaves its mode's list to talk and comes back after: room for
+        // one talker and for everyone in a list keeps the card the same height.
+        int reserve = kViewSectionGap + personLine;
+        for (const RoundtableVoiceGroup& group : roundtableVoiceGroups(card.onFrequency)) {
+            reserve += kViewPersonGap + static_cast<int>(linesOf(group).size()) * personLine;
+        }
+        y = std::max(y, peopleTop + reserve);
+    }
+    if (card.digital && foldPeople && !card.onFrequency.isEmpty()) {
+        // The same lists run together on at most three lines, "NORA V2 W1TLK  PACE V1
+        // K4ABC", with their room kept whoever talks.
+        const int linesTop = std::max(y, peopleTop + kViewSectionGap + personLine) + kViewPersonGap;
+        const auto flow = [&](const QVector<RoundtableVoiceGroup>& groups, bool draw) {
+            int x = 0;
+            int lineAt = 0;
+            constexpr int kLastLine = 2;
+            for (const RoundtableVoiceGroup& group : groups) {
+                const QString names = group.names.join(QStringLiteral(", "));
+                const int modeWidth = personMetrics.horizontalAdvance(group.mode) + kCardTextGap;
+                const int width = modeWidth + viewingMetrics.horizontalAdvance(names) + 1;
+                if (x > 0 && x + width > bodyWidth && lineAt < kLastLine) {
+                    x = 0;
+                    ++lineAt;
+                }
+                const int room = bodyWidth - x;
+                if (room < std::min(width, modeWidth + kViewFoldMinNames)) {
+                    break;
+                }
+                if (draw) {
+                    const int top = linesTop + lineAt * personLine;
+                    p->setFont(personFont);
+                    p->setPen(frozen ? kColorDim : kColorVoice);
+                    p->drawText(QRect(bodyLeft + x, top, modeWidth, personLine),
+                                Qt::AlignVCenter | Qt::AlignLeft | Qt::TextSingleLine, group.mode);
+                    p->setFont(viewingFont);
+                    p->setPen(kColorDim);
+                    p->drawText(QRect(bodyLeft + x + modeWidth, top, room - modeWidth, personLine),
+                                Qt::AlignVCenter | Qt::AlignLeft | Qt::TextSingleLine,
+                                viewingMetrics.elidedText(names, Qt::ElideRight, room - modeWidth));
+                }
+                x += width + kViewVoiceGap;
+            }
+            return lineAt + 1;
+        };
+        if (p != nullptr) {
+            flow(roundtableVoiceGroups(listening), true);
+        }
+        y = linesTop + flow(roundtableVoiceGroups(card.onFrequency), false) * personLine;
     }
     if (!alsoHere.isEmpty()) {
         y += peopleDrawn == 0 ? kViewSectionGap : kViewPersonGap;
@@ -2920,6 +3194,45 @@ int roundtableViewFadeHeight(int bodyHeight)
     return std::min(kViewFade, bodyHeight / 2);
 }
 
+QString roundtableCardVoiceText(const RoundtableCardModel& card)
+{
+    using Kind = RoundtableCardModel::Kind;
+    if ((card.kind == Kind::Unknown || card.kind == Kind::LastTalker) && !card.decoded.isEmpty()) {
+        return card.decoded.mode;
+    }
+    const bool named = card.kind == Kind::You
+        || ((card.kind == Kind::Talking || card.kind == Kind::LastTalker) && !card.keyed.isEmpty());
+    return card.digital && named ? voiceDisplayName(card.voice) : QString();
+}
+
+QString roundtableVoiceText(const QJsonObject& station, const QString& family)
+{
+    return isDigitalVoiceFamily(family)
+        ? voiceDisplayName(knownVoiceName(station.value(QStringLiteral("voice")).toString(), family)) : QString();
+}
+
+QColor roundtableVoiceColor()
+{
+    return kColorVoice;
+}
+
+QVector<RoundtableVoiceGroup> roundtableVoiceGroups(const QVector<RoundtableCardPerson>& people)
+{
+    QVector<RoundtableVoiceGroup> groups;
+    for (const QString& mode : voiceDisplayOrder()) {
+        RoundtableVoiceGroup group{mode, {}};
+        for (const RoundtableCardPerson& person : people) {
+            if (voiceDisplayName(person.voice) != mode) { continue; }
+            QString name = person.you ? QStringLiteral("You") : person.name;
+            // On this exact frequency goes without saying; anywhere else is said.
+            if (person.offsetHz != 0) { name += QLatin1Char(' ') + roundtableViewOffsetText(person.offsetHz); }
+            group.names.append(name);
+        }
+        if (!group.names.isEmpty()) { groups.append(group); }
+    }
+    return groups;
+}
+
 QString roundtableViewHeadText(const RoundtableCardModel& card)
 {
     using Kind = RoundtableCardModel::Kind;
@@ -2928,7 +3241,7 @@ QString roundtableViewHeadText(const RoundtableCardModel& card)
     case Kind::LastTalker:
         return QStringLiteral("Nobody talking");
     case Kind::Unknown:
-        return QStringLiteral("Unknown signal");
+        return card.decoded.isEmpty() ? QStringLiteral("Unknown signal") : card.decoded.callsign;
     default:
         return cardHeadText(card);
     }

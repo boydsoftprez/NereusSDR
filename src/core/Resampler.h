@@ -24,6 +24,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31  J.J. Boyd / KG4VCF  The constructor takes the width of the
+//                 band edge (R-DV-09). AI-assisted via Anthropic Claude Code.
 //   2026-05-11  J.J. Boyd / KG4VCF  Phase 3R Task I2a. Full port of
 //                 AetherSDR src/core/Resampler.{h,cpp} [@0cd4559].
 //                 Replaces the 17-line I1 stub. Namespace renamed
@@ -61,8 +63,18 @@ namespace NereusSDR {
 
 class Resampler {
 public:
+    static constexpr double kTransitionPercent = 2.0;
+    // For a signal that ends well below the edge of the band, such as a
+    // digital voice modem's (2.9 kHz of 4). 8 to 24 kHz holds back 17 ms with
+    // it and 297 ms without, 24 to 48 kHz 9 and 71 ms.
+    static constexpr double kWideTransitionPercent = 20.0;
+
     // maxBlockSamples: max mono samples per process() call
-    Resampler(double srcRate, double dstRate, int maxBlockSamples = 4096);
+    // transitionPercent: the part of the band given up at its upper edge,
+    // r8brain's ReqTransBand; 2 is r8brain's own. A wider one holds back less
+    // audio (kWideTransitionPercent).
+    Resampler(double srcRate, double dstRate, int maxBlockSamples = 4096,
+              double transitionPercent = kTransitionPercent);
     ~Resampler();
 
     // Resample mono float32 PCM. Returns resampled mono float32.

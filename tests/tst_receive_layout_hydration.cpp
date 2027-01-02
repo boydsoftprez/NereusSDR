@@ -302,6 +302,9 @@ private slots:
         QTest::newRow("RADE_L") << DSPMode::RADE_L << 650 << 2350;
         QTest::newRow("RADE2_U") << DSPMode::RADE2_U << 1000 << 2000;
         QTest::newRow("RADE2_L") << DSPMode::RADE2_L << 1000 << 2000;
+        QTest::newRow("NORA2") << DSPMode::NORA2 << 900 << 2100;
+        QTest::newRow("PACE") << DSPMode::PACE << 1000 << 2000;
+        QTest::newRow("MONDRIAN") << DSPMode::MONDRIAN << 150 << 2850;
     }
 
     void radeRestoredSliceAppliesRadeTransmitFilter()

@@ -730,6 +730,10 @@ QString modeWords(DSPMode mode)
     case DSPMode::RADE2_U: return QStringLiteral("RADE2-U");
     case DSPMode::RADE_L: return QStringLiteral("RADE-L");
     case DSPMode::RADE2_L: return QStringLiteral("RADE2-L");
+    case DSPMode::NORA2:
+    case DSPMode::PACE:
+    case DSPMode::MONDRIAN:
+        return digitalVoiceDisplayName(mode);
     default:              return QStringLiteral("This mode");
     }
 }
@@ -858,11 +862,14 @@ bool BandPlanGuard::isValidTxPassband(Region region, std::int64_t freqHz, DSPMod
     case DSPMode::SAM:
     case DSPMode::FM:
     case DSPMode::SPEC:
-    // NereusSDR-native RADE modes use the TX chain's USB/LSB geometry.
+    // NereusSDR-native digital voice modes use the TX chain's USB/LSB geometry.
     case DSPMode::RADE2_U:
     case DSPMode::RADE_U:
     case DSPMode::RADE2_L:
     case DSPMode::RADE_L:
+    case DSPMode::NORA2:
+    case DSPMode::PACE:
+    case DSPMode::MONDRIAN:
         return low <= high && inRange(low) && inRange(high);
     case DSPMode::DRM:
         return low <= high && inRange(low - 12000) && inRange(high - 12000);
@@ -904,6 +911,10 @@ bool BandPlanGuard::isModeAllowedForTx(DSPMode mode) const noexcept
         case DSPMode::RADE_U:
         case DSPMode::RADE2_L:
         case DSPMode::RADE_L:
+        // On the upper sideband, by the same rules as RADE_U.
+        case DSPMode::NORA2:
+        case DSPMode::PACE:
+        case DSPMode::MONDRIAN:
         // AM / SAM / DSB TX: WDSP TXA ammod stage, run-gated by SetTXAMode
         // (TXA.c:753-789 [v2.10.3.13]).  TxChannel::applyTxFilterForMode
         // already maps these to a symmetric IQ bandpass and

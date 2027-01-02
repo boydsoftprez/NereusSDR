@@ -16,8 +16,13 @@
 // J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-11-03: Widen's rows, as overlay design D29 words them.
 // J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-31: Digital voice frequencies list their stations by mode, and the room offers the
+// switch to the talker's mode. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2027-01-01: An unknown turn the Core's radio decoded says its callsign and mode.
+// J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 import NereusBand
+import NereusModels
 import SwiftUI
 
 /// The Roundtable page's words and rows, apart from any view (spec 11.3,
@@ -47,7 +52,32 @@ enum RoundtableToolsList {
         var letters: [String]
         var mentions: Int
         var quiet: Bool
+        /// On a digital voice frequency, its stations by mode, listed in `who`'s place.
+        var voices: [VoiceGroup] = []
+        /// The one talker's mode there.
+        var voice: String? = nil
+        /// Who the Core's radio decoded, on an unknown signal.
+        var decoded: RoundtableModel.Decoded? = nil
         var mine: Bool { !letters.isEmpty }
+    }
+
+    /// The stations in one digital voice mode.
+    struct VoiceGroup: Equatable {
+        var mode: String
+        var names: [String]
+    }
+
+    /// A digital voice frequency's stations by mode, in the lists' order; none elsewhere.
+    static func voiceGroups(_ room: RoundtableModel.RoomSummary) -> [VoiceGroup] {
+        guard VoiceModeNames.isDigital(family: room.family) else { return [] }
+        let modes = room.stations.map {
+            VoiceModeNames.display(wireName: VoiceModeNames.known(wireName: $0.voice, family: room.family))
+        }
+        return VoiceModeNames.displayOrder.compactMap { mode in
+            let names = zip(room.stations, modes).filter { $1 == mode }
+                .map { RoundtableText.withNth($0.0.callsign, $0.0.nth) }
+            return names.isEmpty ? nil : VoiceGroup(mode: mode, names: names)
+        }
     }
 
     /// The note under the list, with the active slice's letter.
@@ -118,14 +148,21 @@ enum RoundtableToolsList {
                      letters: [Int64: String], mentionCounts: [String: Int], now: Int64) -> [Row] {
         rooms.map { room in
                 let glyph = RoundtableFlagLine.glyph(ofState: room.state)
+                let decoded = glyph == .unknown ? room.decoded : nil
                 let mine = sliceRooms.filter { $0.value == room.id }.keys.sorted().compactMap { letters[$0] }
                 return Row(id: room.id, hz: room.hz, frequency: room.stations.isEmpty ? RoundtableText.shortFrequency(room.hz) : RoundtableTagLayout.frequencyText(room.hz),
                            glyph: glyph, who: glyph == .doubled
                                ? who(glyph, talkers: room.keyedNames.isEmpty ? room.talkers : room.keyedNames)
+                               : decoded != nil ? decoded?.callsign ?? ""
                                : room.stations.isEmpty ? who(glyph, talkers: room.talkers)
                                : room.stations.map { RoundtableText.withNth($0.callsign, $0.nth) }.joined(separator: ", "),
                            sub: sub(room, glyph: glyph, now: now), letters: mine,
-                           mentions: mentionCounts[room.id] ?? 0, quiet: glyph == .quiet)
+                           mentions: mentionCounts[room.id] ?? 0, quiet: glyph == .quiet,
+                           // A double and an unknown signal name no one mode.
+                           voices: glyph == .doubled || glyph == .unknown ? [] : voiceGroups(room),
+                           voice: glyph == .talking && !room.stations.isEmpty && VoiceModeNames.isDigital(family: room.family)
+                               ? VoiceModeNames.display(wireName: RoundtableTagLayout.talkerVoice(of: room)) : decoded?.mode,
+                           decoded: decoded)
             }
     }
 
@@ -135,6 +172,8 @@ enum RoundtableToolsList {
         var base: Row
         var who: String
         var sub: String
+        /// The talker's digital voice mode, or the modes on a quiet frequency.
+        var voice: String? = nil
     }
 
     static func wideRow(_ row: Row, keyedNames: [String]) -> WideRow {
@@ -145,11 +184,12 @@ enum RoundtableToolsList {
             return WideRow(base: row, who: "Double",
                            sub: (names.isEmpty ? row.sub : names.joined(separator: " + ")) + mine)
         case .talking:
-            return WideRow(base: row, who: names.first ?? "Unknown talker", sub: row.sub + mine)
+            return WideRow(base: row, who: names.first ?? "Unknown talker", sub: row.sub + mine, voice: row.voice)
         case .unknown:
-            return WideRow(base: row, who: "Unknown talker", sub: row.sub + mine)
+            return WideRow(base: row, who: row.decoded?.callsign ?? "Unknown talker", sub: row.sub + mine, voice: row.decoded?.mode)
         case .quiet, .waiting, .offline, .you:
-            return WideRow(base: row, who: "Quiet", sub: row.sub + mine)
+            return WideRow(base: row, who: "Quiet", sub: row.sub + mine,
+                           voice: row.voices.isEmpty ? nil : row.voices.map(\.mode).joined(separator: ", "))
         }
     }
 
@@ -372,7 +412,7 @@ struct RoundtableToolsPage: View {
                 .accessibilityIdentifier("roundtableTools.connection")
                 Spacer(minLength: 0)
                 Button { pathSettingsOpen = true } label: {
-                    Image(systemName: "gearshape").frame(minWidth: 44, minHeight: 44)
+                    Image(systemName: "gearshape").font(.system(size: 17)).frame(minWidth: 44, minHeight: 44)
                 }
                 .accessibilityLabel("Roundtable path settings")
                 .accessibilityIdentifier("roundtableTools.pathSettings")
@@ -438,8 +478,15 @@ struct RoundtableRoomRow: View {
                     .foregroundStyle(row.quiet ? RoundtableColours.dim : RoundtableColours.bright)
                     .frame(width: frequencyWidth, alignment: .leading)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(row.who).font(.system(size: 13))
-                        .foregroundStyle(row.quiet ? RoundtableColours.dim : RoundtableColours.text)
+                    if let decoded = row.decoded {
+                        RoundtableDecodedName(decoded: decoded, font: .system(size: 13),
+                                              modeFont: .system(size: 13, weight: .semibold), colour: RoundtableColours.text)
+                    } else if row.voices.isEmpty {
+                        Text(row.who).font(.system(size: 13))
+                            .foregroundStyle(row.quiet ? RoundtableColours.dim : RoundtableColours.text)
+                    } else {
+                        voices.font(.system(size: 13)).lineLimit(3)
+                    }
                     Text(row.sub).font(.system(size: 11.5)).foregroundStyle(RoundtableColours.dim)
                 }
                 .lineLimit(1)
@@ -479,6 +526,16 @@ struct RoundtableRoomRow: View {
         .accessibilityHint("Reads this frequency. Your slices stay where they are.")
         .accessibilityIdentifier(identifier ?? "roundtableTools.row.\(row.id)")
     }
+
+    /// "NORA V2 W1TLK, KG4VCF  RADE V1 K4ABC", each mode in its color and never split over two lines.
+    private var voices: Text {
+        let names = row.quiet ? RoundtableColours.dim : RoundtableColours.text
+        return row.voices.enumerated().reduce(Text(verbatim: "")) { line, group in
+            line + Text(verbatim: (group.offset > 0 ? "   " : "") + group.element.mode.replacing(" ", with: "\u{00A0}") + " ")
+                .fontWeight(.semibold).foregroundColor(RoundtableColours.voice)
+                + Text(verbatim: group.element.names.joined(separator: ", ")).foregroundColor(names)
+        }
+    }
 }
 
 /// One room read from the Tools tab: the connection line and the room,
@@ -499,7 +556,33 @@ struct RoundtableToolsRoomPage: View {
         roundtable.frequencyAvailable ? roundtable.activeContext?.id == roomId : roundtable.sliceRooms.values.contains(roomId)
     }
 
+    /// The talker is in a digital voice mode this phone's slice does not hear.
+    private var voiceSwitch: RoundtableVoiceSwitch {
+        guard room != nil, roundtable.frequencyAvailable, roundtable.coreReason == nil else { return RoundtableVoiceSwitch() }
+        return RoundtableVoiceSwitch.offer(roundtable.cardData(context: roomId), slices: slices,
+                                           transmitting: transmit.onAirAnywhere, linkUp: roundtable.connected)
+    }
+
     var body: some View {
+        let offer = voiceSwitch
+        VStack(spacing: 0) {
+            page(switching: offer.shown)
+            if offer.shown {
+                RoundtableVoiceSwitchButton(offer: offer) {
+                    slices.switchVoice(offer, transmitting: transmit.onAirAnywhere) {
+                        Task { await roundtable.backToSlice() }
+                    }
+                }
+                .padding(.horizontal, 12)
+                .background(RoundtableColours.ground.ignoresSafeArea(edges: .horizontal))
+                .overlay(alignment: .top) {
+                    Rectangle().fill(RoundtableTagLayer.listRule).frame(height: 1)
+                }
+            }
+        }
+    }
+
+    private func page(switching: Bool) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
                 if let reason = roundtable.coreReason {
@@ -512,7 +595,8 @@ struct RoundtableToolsRoomPage: View {
                                            stationCallsign: stationCallsign,
                                            ownDbm: slices.active.flatMap { readings[$0.id].signalDbm },
                                            sliceLetter: slices.active?.slice.letter ?? "A",
-                                           tuneHere: roomId == roundtable.sliceRoomId ? nil : { tune(room) })
+                                           tuneHere: roomId == roundtable.sliceRoomId || switching ? nil : { tune(room) },
+                                           onAir: transmit.onAirAnywhere)
                     }
                 } else {
                     Text("Reading this frequency.").font(.system(size: 13)).foregroundStyle(RoundtableColours.dim)
@@ -537,6 +621,7 @@ struct RoundtableToolsRoomPage: View {
     }
 
     private func tune(_ room: RoundtableModel.Room) {
+        guard !transmit.onAirAnywhere else { return }
         slices.tune(toHz: room.hz, family: room.family)
         Task { await roundtable.backToSlice() }
     }

@@ -1,0 +1,43 @@
+{
+  "from": "station",
+  "wire": {
+    "type": "presence",
+    "callsign": "KG4VCF",
+    "grid": "EM73",
+    "atRadio": true,
+    "slices": [
+      {
+        "id": 0,
+        "hz": 14236000,
+        "mode": "FDVU",
+        "voice": "NORAV2",
+        "filterHz": 1500,
+        "keyed": false
+      },
+      {
+        "id": 1,
+        "hz": 14236000,
+        "mode": "FDVU",
+        "voice": "PACEV1",
+        "filterHz": 1500,
+        "keyed": false
+      },
+      {
+        "id": 2,
+        "hz": 14236000,
+        "mode": "FDVU",
+        "voice": "MONDRIAN1",
+        "filterHz": 1500,
+        "keyed": false
+      },
+      {
+        "id": 3,
+        "hz": 14236000,
+        "mode": "USB",
+        "filterHz": 1500,
+        "keyed": false
+      }
+    ]
+  },
+  "decodes": true
+}

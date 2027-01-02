@@ -184,6 +184,15 @@
 //   2026-12-17  J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //                 Use rade_c 2.5 speech handles for both versions and the
 //                 standard V2 PI clock loop. Reject invalid input pairs.
+//   2026-12-31  J.J. Boyd / KG4VCF  The decoder thread's lifecycle and the
+//                 state every digital voice channel has are in the base class
+//                 DigitalVoiceChannel. No change to how RADE decodes or
+//                 encodes. AI tooling: Anthropic Claude Code.
+//   2027-01-01  J.J. Boyd / KG4VCF  RADE V2 callsigns: the data symbol of each
+//                 modem frame is set before rade_tx and read after rade_rx,
+//                 as freedv-backend's RADETransmitStep.cpp:237-242 and
+//                 RADEReceiveStep.cpp:253-267,313-323 do [@0612054]. RADE V1
+//                 is unchanged. AI tooling: Anthropic Claude Code.
 // =================================================================
 
 #include "core/RadeChannel.h"
@@ -195,6 +204,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 // Pull in the NereusSDR-native helper definitions so the
@@ -330,7 +340,7 @@ constexpr int kRadeMetricsRefreshTicks = 100;
 //   std::unique_ptr<Resampler>/<RadeText> members can resolve
 //   their destructors.
 RadeChannel::RadeChannel(QObject* parent)
-    : QObject(parent)
+    : DigitalVoiceChannel(parent)
     , m_textChannel(std::make_unique<RadeText>())
 {
     // RADE end-of-over callsigns: FreeDV's end-of-over frame carries a
@@ -483,6 +493,9 @@ bool RadeChannel::start(const QString& modelPath)
     m_radeTxCallCount = 0;
     m_endOfOverQueued = false;
     m_metricsSent = false;  // RADE threads review
+    m_textChannel->resetRxStream();
+    m_rxTextFed = false;
+    m_textChannel->restartTxStream();
 
     // From AetherSDR src/core/RADEEngine.cpp:68-72 [@0cd4559]
     const int n_features = rade_n_features_in_out(m_rade);
@@ -535,6 +548,7 @@ void RadeChannel::stop()
     m_rxOutAccum.clear();
 
     m_txHeld.clear();  // RADE threads review
+    ++m_rxTextEpoch;   // a callsign still on its way is not shown
     m_metricsSent = false;
     m_active = false;
     m_synced = false;
@@ -547,16 +561,12 @@ void RadeChannel::stop()
     qCInfo(lcRade) << "RadeChannel: stopped";
 }
 
-// From AetherSDR src/core/RADEEngine.cpp:108-115 [@0cd4559]
-bool RadeChannel::isActive() const
+DSPMode RadeChannel::dspMode() const
 {
-    return m_active;
-}
-
-// From AetherSDR src/core/RADEEngine.cpp:117-124 [@0cd4559]
-bool RadeChannel::isSynced() const
-{
-    return m_synced;
+    if (version() == Version::V2) {
+        return sidebandUpper() ? DSPMode::RADE2_U : DSPMode::RADE2_L;
+    }
+    return sidebandUpper() ? DSPMode::RADE_U : DSPMode::RADE_L;
 }
 
 // NereusSDR-native hook: sideband selection for RADE_U / RADE_L.
@@ -604,24 +614,6 @@ void RadeChannel::startRxWorker()
     m_rxWorker->bridge()->setReceiveRevision(receiveRevision());
     m_rxWorker->setGated(m_rxGated.load(std::memory_order_acquire));
     m_rxWorker->start(QStringLiteral("RadeRx%1").arg(channelId()), channelId());
-}
-
-void RadeChannel::stopRxWorker()
-{
-    if (m_rxWorker) {
-        m_rxWorker->stop();
-        m_rxWorker.reset();
-    }
-}
-
-bool RadeChannel::rxWorkerRunning() const
-{
-    return m_rxWorker && m_rxWorker->isRunning();
-}
-
-std::shared_ptr<RadeRxBridge> RadeChannel::rxBridge() const
-{
-    return rxWorkerRunning() ? m_rxWorker->bridge() : nullptr;
 }
 
 void RadeChannel::setReceivePolicy(int policy, bool reset)
@@ -684,39 +676,38 @@ void RadeChannel::setRxGated(bool gated)
 {
     if (m_rxGated.exchange(gated) != gated) {
         ++m_searchEpoch;
+        // FreeDV's step resets its text when its stream pauses for a
+        // transmission (freedv-backend src/pipeline/rade_text.h:88-96
+        // [@0612054]).
+        resetRxText();
     }
     if (m_rxWorker) {
         m_rxWorker->setGated(gated);
     }
 }
 
+void RadeChannel::resetRxText()
+{
+    ++m_rxTextEpoch;
+}
+
+void RadeChannel::setTxStreamCallsign(const QString& callsign)
+{
+    // No lock: the send side is used only on the main thread, where txEncode
+    // and queueEndOfOver encode.
+    m_textChannel->setStreamCallsign(callsign);
+}
+
+QString RadeChannel::txStreamCallsign() const
+{
+    return m_textChannel->streamCallsign();
+}
+
 #ifdef NEREUS_BUILD_TESTS
-bool RadeChannel::waitRxIdleForTest(int timeoutMs)
-{
-    return m_rxWorker ? m_rxWorker->waitIdleForTest(timeoutMs) : true;
-}
-
-void RadeChannel::setRxStallHookForTest(std::function<void()> hook)
-{
-    if (m_rxWorker) {
-        m_rxWorker->setBeforeDecodeHookForTest(std::move(hook));
-    }
-}
-
 void RadeChannel::setRxDecodeLockedHookForTest(std::function<void()> hook)
 {
     std::lock_guard<std::mutex> lock(m_rxLockedHookMutex);
     m_rxLockedHook = std::move(hook);
-}
-
-Qt::HANDLE RadeChannel::rxThreadIdForTest() const
-{
-    return m_rxWorker ? m_rxWorker->threadIdForTest() : nullptr;
-}
-
-QString RadeChannel::rxThreadNameForTest() const
-{
-    return m_rxWorker ? m_rxWorker->threadName() : QString();
 }
 #endif
 
@@ -790,6 +781,9 @@ QByteArray RadeChannel::decodeRecord(const QByteArray& iqSamples, quint32 revisi
     bool haveMetrics = false;
     float snrOut = 0.0f;
     float foffOut = 0.0f;
+    // RADE V2: callsigns completed in this block, and the text they are of.
+    QStringList callsignsOut;
+    const quint32 textEpoch = m_rxTextEpoch.load();
     {
     std::lock_guard<std::mutex> lock(m_codecMutex);
 
@@ -838,6 +832,11 @@ QByteArray RadeChannel::decodeRecord(const QByteArray& iqSamples, quint32 revisi
         m_up16to24->clear();
         m_metricsSent = false;
         m_decoderRevision = revision;
+        dropRxTextLocked();
+    }
+    if (m_decoderTextEpoch != textEpoch) {
+        m_decoderTextEpoch = textEpoch;
+        dropRxTextLocked();
     }
 
     // Step 1: deinterleave 24 kHz interleaved I/Q float input.
@@ -898,10 +897,11 @@ QByteArray RadeChannel::decodeRecord(const QByteArray& iqSamples, quint32 revisi
         // Receive selection never changes the primary codec, the radio
         // tuning, or the TX sideband. Only a winner feeds the vocoder.
         QByteArray text;
+        std::vector<float> symbols;
         const int previous = m_autoReceiver->version();
         m_autoReceiver->process(reinterpret_cast<const float*>(iOut8k.constData()),
                                 reinterpret_cast<const float*>(qOut8k.constData()), nComp,
-                                m_rxFeatAccum, text);
+                                m_rxFeatAccum, text, symbols);
         if (previous == 1 && !text.isEmpty()) {
             // Deliver before the unlock notification, only on the dial
             // where the V1 end-of-over was received. TX may still be V2.
@@ -912,7 +912,13 @@ QByteArray RadeChannel::decodeRecord(const QByteArray& iqSamples, quint32 revisi
                 }
             }, Qt::QueuedConnection);
         }
+        for (const float symbol : symbols) {
+            feedRxTextLocked(symbol, callsignsOut);
+        }
         detectedVersion = m_autoReceiver->version();
+        if (detectedVersion != 2) {
+            dropRxTextLocked();  // its sync went, and the place in the text with it
+        }
         detectedUpper = m_autoReceiver->upper();
         detectionChanged = detectionChanged || previous != detectedVersion;
     } else {
@@ -957,13 +963,30 @@ QByteArray RadeChannel::decodeRecord(const QByteArray& iqSamples, quint32 revisi
         // Remove consumed samples.
         m_rxAccum.remove(0, nin * sizeof(RADE_COMP));
 
+        // From freedv-backend src/pipeline/RADEReceiveStep.cpp:253-267
+        // [@0612054]:
+        // The streamed data symbol is V2 only: with a V1 handle
+        // rade_rx_get_data_symbol() returns 0.0f, so feeding it would push a
+        // symbol stream of nothing into the text decoder.
+        if (n_out > 0 && m_version == Version::V2) {
+            // Feed the streamed data symbol (~25 bits/s) into the text decoder.
+            feedRxTextLocked(rade_rx_get_data_symbol(m_rade), callsignsOut);
+        }
+        // From freedv-backend src/pipeline/RADEReceiveStep.cpp:313-323
+        // [@0612054]. NereusSDR looks after every modem frame:
+        // Position within the text transmitter's cycle is lost along with sync,
+        // so previously received symbols can no longer be combined with new ones.
+        if (!rade_sync(m_rade)) {
+            dropRxTextLocked();
+        }
+
         // From freedv-backend src/pipeline/RADEReceiveStep.cpp:233-242
         // [@f02e7e9]: an EOO frame carries no speech features; its data
         // goes to the text channel (rade_text_rx there, RadeText here).
         if (has_eoo) {
             // Handle RX of bits from EOO.  [original inline comment from RADEReceiveStep.cpp:238]
             // From rade_c src/rade_api.h:138-159 [@aae32b9]: V2 EOO
-            // has no V1 callsign bits; streaming text is not integrated.
+            // has no callsign bits; its callsign came beside the voice.
             if (m_version == Version::V1 && n_eoo_bits > 0) {
                 m_textChannel->processRxEooBits(eoo_out.data(), n_eoo_bits);
             }
@@ -1113,6 +1136,15 @@ QByteArray RadeChannel::decodeRecord(const QByteArray& iqSamples, quint32 revisi
     }  // RADE threads: m_codecMutex released
 
     if (revision != receiveRevision()) { return {}; }
+    // Ahead of the notices below, which may say the signal has ended, and only
+    // to the dial and mode it was heard on.
+    for (const QString& callsign : std::as_const(callsignsOut)) {
+        QMetaObject::invokeMethod(this, [this, callsign, revision, textEpoch] {
+            if (m_rxTextEpoch.load() == textEpoch && receiveRevision() == revision && !rxGated()) {
+                emit rxTextDecoded(callsign, QString());
+            }
+        }, Qt::QueuedConnection);
+    }
     if (!observedSpeech.isEmpty()) {
         m_speechWaveform.appendFloat(observationToken,
             reinterpret_cast<const float*>(observedSpeech.constData()),
@@ -1131,6 +1163,24 @@ QByteArray RadeChannel::decodeRecord(const QByteArray& iqSamples, quint32 revisi
         emit freqOffsetChanged(foffOut);
     }
     return speechOut;
+}
+
+// One received V2 data symbol. m_codecMutex is held by the caller.
+void RadeChannel::feedRxTextLocked(float symbol, QStringList& callsigns)
+{
+    m_rxTextFed = true;
+    const QString callsign = m_textChannel->processRxDataSymbol(symbol);
+    if (!callsign.isEmpty()) {
+        callsigns.append(callsign);
+    }
+}
+
+void RadeChannel::dropRxTextLocked()
+{
+    if (m_rxTextFed) {
+        m_textChannel->resetRxStream();
+        m_rxTextFed = false;
+    }
 }
 
 // From AetherSDR src/core/RADEEngine.cpp:134-198 (feedTxAudio body)
@@ -1267,6 +1317,13 @@ void RadeChannel::encodeSpeechLocked(std::vector<QByteArray>& modemOut)
                qsizetype(n_features_in)) {
             std::vector<RADE_COMP> tx_out(n_tx_out);
 
+            // From freedv-backend src/pipeline/RADETransmitStep.cpp:237-242
+            // [@0612054]:
+            // Stream one bit of the (continuously repeating) text
+            // payload per modem frame (~25 bits/s).
+            if (m_version == Version::V2) {
+                m_textChannel->pushTxDataSymbol(m_rade);
+            }
             rade_tx(m_rade,
                     tx_out.data(),
                     reinterpret_cast<float*>(m_txFeatAccum.data()));
@@ -1328,6 +1385,7 @@ void RadeChannel::dropTxAudio()
     m_txHeld.clear();  // RADE threads review: same thread as txEncode
     m_txFeatAccum.clear();
     m_radeTxCallCount = 0;
+    m_textChannel->restartTxStream();  // RADE V2: a new over
     m_endOfOverQueued = false;  // RADE end-of-over callsigns: a new over
     // Fix wave (RADE EOO): a deferred end-of-over goes with the over.
     m_endOfOverPending = false;

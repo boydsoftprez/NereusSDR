@@ -11,6 +11,9 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-31 - The RADE profile's comment says where its values act now
+//                 (R-DV-08). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-10-13 - Notify profile consumers when the MAC scope changes to
 //                 an existing bank, preserving same-scope load idempotence.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
@@ -770,17 +773,19 @@ const std::vector<FactoryProfile>& factoryProfiles()
     // ── Phase 3R Task K1: "RADE" NereusSDR-native preset ──────────────
     // RADE is the NereusSDR-native digital voice mode driven by the
     // vendored RADE neural codec (third_party/rade, wired up across
-    // Phase 3R Tasks I1-J4).  Because RADE bypasses the WDSP USB/LSB
-    // modulator, most of the TXA chain (CFC / CESSB / Phase Rotator /
-    // ALC) is inactive on the wire.  This preset encodes that bypass
-    // philosophy:
+    // Phase 3R Tasks I1-J4).  In a digital voice mode the profile's mic
+    // gain, EQ and leveler act on the voice before the encoder, and
+    // TxChannel holds every processor in the transmitter off (R-DV-08),
+    // so the encoded signal is the same whatever the profile says.  What
+    // this preset sets for the voice:
     //   * EQ off, all 10 bands flat at 0 dB.
-    //   * Leveler ON at the same Lev_MaxGain=15 dB / Lev_Decay=100 ms
-    //     defaultProfileValues() ships (closest NereusSDR equivalent
-    //     to freedv-gui's WebRTC AGC -9 dBFS / 5 ms attack / 100 ms
-    //     release; see Phase 3R K1 plan for the rationale).
-    //   * ALC OFF (ALC_MaximumGain=0): RADE skips the USB/LSB
-    //     modulator so the ALC envelope follower has nothing to ride.
+    //   * Leveler ON with gentler values than defaultProfileValues()
+    //     ships (closest NereusSDR equivalent to freedv-gui's WebRTC AGC
+    //     -9 dBFS / 5 ms attack / 100 ms release; see Phase 3R K1 plan
+    //     for the rationale).
+    // Without effect in RADE, and kept for the profile's use in another
+    // mode:
+    //   * ALC_MaximumGain=0: the ALC only limits.
     //   * CFC / CESSB / Phase Rotator: all off (already off by
     //     defaultProfileValues, listed here for documentation).
     //

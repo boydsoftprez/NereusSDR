@@ -13,6 +13,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31 - A recording on the air in RADE. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-11-15 - Created. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code. Recording plan Task 10.
 //   2026-11-16 - A recording goes on the air at the fixed playback level
@@ -199,6 +201,12 @@ private:
     // A 48 kHz ramp recording of `frames` frames; its id.
     static QString addRamp(RecordingService& svc, int frames)
     {
+        return addAudio(svc, ramp(frames));
+    }
+
+    static QString addAudio(RecordingService& svc, const std::vector<float>& v)
+    {
+        const int frames = static_cast<int>(v.size());
         RecordingStore* store = svc.store();
         if (store == nullptr || store->folder().isEmpty()) {
             return {};
@@ -209,7 +217,6 @@ private:
         QString error;
         std::unique_ptr<AudioFileWriter> w = AudioFileWriter::open(
             QDir(store->folder()).filePath(fileName), AudioFileSpec{AudioFileFormat::Wav, kRate, 1, 0}, &error);
-        const std::vector<float> v = ramp(frames);
         if (!w || !w->write(v.data(), frames) || !w->finish()) {
             return {};
         }
@@ -885,6 +892,81 @@ private slots:
         // TransmitModel was never written.
         QCOMPARE(gainChanged.count(), 0);
         QCOMPARE(tm.micGainDb(), 20);
+        model.injectTxChannelForTest(nullptr);
+    }
+
+    // R-DV-08: the same in RADE, where the gain and the switches are the
+    // voice's ahead of the encoder (VoiceTxChain). A muted microphone does not mute it.
+    void aRecordingInRadeReachesTheEncoderAtTheFixedLevel_data()
+    {
+        QTest::addColumn<bool>("muted");
+        QTest::newRow("microphone on") << false;
+        QTest::newRow("microphone muted") << true;
+    }
+
+    void aRecordingInRadeReachesTheEncoderAtTheFixedLevel()
+    {
+        QFETCH(bool, muted);
+        Test::QuietRadioConnection connection;
+        TxChannel ch(kTxChannelId, kBlock, kBlock);
+        ch.setConnection(&connection);
+        ch.setRunning(true);
+        RadioModel model;
+        RecordingService* svc = model.recordingService();
+        QVERIFY(svc != nullptr);
+        useDisk(*svc);
+        TransmitModel& tm = model.transmitModel();
+        tm.setMicMute(!muted);   // Thetis name: true = mic in use
+        tm.setMicGainDb(10);
+        for (int band = 0; band < 10; ++band) {
+            tm.setTxEqBand(band, 12);
+        }
+        setAllProcessing(tm, true);
+        model.wireTransmitChainForTest(&ch);
+        ch.setTxMode(DSPMode::RADE_U);
+        TxWorkerThread worker;
+        worker.setTxChannel(&ch);
+        worker.setOnAirSource(svc->onAirSource());
+        worker.setCurrentTxPath(TxWorkerThread::TxPath::Rade);
+        worker.setRadeMicKeyed(true);
+        QSignalSpy toEncoder(&worker, &TxWorkerThread::radeMicBlockReady);
+
+        // 1 kHz at 0.3: far below what the leveler would leave alone.
+        std::vector<float> tone(static_cast<size_t>(2 * kRate));
+        for (size_t i = 0; i < tone.size(); ++i) {
+            tone[i] = 0.3f * static_cast<float>(std::sin(2.0 * 3.14159265358979 * 1000.0 * double(i) / kRate));
+        }
+        svc->play(kLocal, addAudio(*svc, tone));
+        svc->pumpForTest();
+        svc->keyChanged(true, kLocal);
+        QCOMPARE(svc->onAirSource()->active(), OnAirSource::Kind::Playback);
+        const std::vector<float> mic(kBlock, 0.0f);
+        const auto rmsSent = [&](int blocks) {
+            toEncoder.clear();
+            for (int b = 0; b < blocks; ++b) {
+                worker.dispatchBlockForTest(mic.data());
+                if (b % 100 == 0) {
+                    svc->pumpForTest();
+                }
+            }
+            double sum = 0.0;
+            int count = 0;
+            for (const auto& call : std::as_const(toEncoder)) {
+                const QByteArray pcm = call.first().toByteArray();
+                const auto* v = reinterpret_cast<const qint16*>(pcm.constData());
+                for (int i = 0; i < pcm.size() / 2; ++i, ++count) {
+                    sum += double(v[i]) * double(v[i]) / (32767.0 * 32767.0);
+                }
+            }
+            return count > 0 ? std::sqrt(sum / count) : -1.0;
+        };
+        rmsSent(300);   // the high-pass and the rate converter fill
+        const double level = rmsSent(750);
+        const double errorDb = 20.0 * std::log10(level / (0.3 / std::sqrt(2.0)));
+        QVERIFY2(std::abs(errorDb) < 0.2, qPrintable(QString::number(errorDb)));
+
+        svc->keyChanged(false, kLocal);
+        QCOMPARE(ch.isMicMuted(), muted);
         model.injectTxChannelForTest(nullptr);
     }
 

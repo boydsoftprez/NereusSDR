@@ -297,6 +297,7 @@ private slots:
     void afterTheAnswerPresenceThenReadingsOnceASecond();
     void noReadingWhileKeyed();
     void noReadingWhilePlayingThePast();
+    void aChangeOfVoiceAloneIsSent();
     void aClearedSlicesNoReadingSendsNothingAndLeavesTheFloor();
     void hiddenIsTheLastFrameBeforeTheClose();
     void archiveWhileUnansweredSendsOnlyHelloAndWeblink();
@@ -601,6 +602,38 @@ void TstRoundtableClient::noReadingWhilePlayingThePast()
     QCOMPARE(c->types().count(QStringLiteral("reading")), 5);
     QCOMPARE(c->frames.last().value(QStringLiteral("dbm")).toDouble(), -90.0);
     QCOMPARE(c->frames.last().value(QStringLiteral("present")).toBool(), false);
+    QVERIFY(c->allFramesValid);
+}
+
+// R-DV-12: from one digital voice mode to another on one frequency only
+// `voice` differs, and the presence goes at the next chance, not at the 10 s
+// repeat.
+void TstRoundtableClient::aChangeOfVoiceAloneIsSent()
+{
+    makeClient(true);
+    RoundtableSliceState slice = usbSlice();
+    slice.mode = QStringLiteral("FDVU");
+    slice.voice = QStringLiteral("NORAV2");
+    m_client->setSlices({slice});
+    m_client->start();
+    FakeConnection* c = waitConnection(QStringLiteral("/v1/station"), 1);
+    QVERIFY(c != nullptr);
+    QVERIFY(waitFrames(c, 2));
+    const auto voice = [c] {
+        return c->frames.last().value(QStringLiteral("slices")).toArray().first().toObject()
+            .value(QStringLiteral("voice"));
+    };
+    QCOMPARE(voice().toString(), QStringLiteral("NORAV2"));
+    slice.voice = QStringLiteral("PACEV1");
+    m_client->setSlices({slice});
+    tick(1100);
+    QVERIFY(waitFrames(c, 3));
+    QCOMPARE(voice().toString(), QStringLiteral("PACEV1"));
+    slice.voice.clear();
+    m_client->setSlices({slice});
+    tick(1100);
+    QVERIFY(waitFrames(c, 4));
+    QVERIFY(voice().isUndefined());
     QVERIFY(c->allFramesValid);
 }
 

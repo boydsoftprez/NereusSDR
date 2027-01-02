@@ -861,6 +861,7 @@ private:
     // R-IOS-26 (iPhone plan Task 22, parity Task 20): freedv.setMessage,
     // freedv.sendQsy and freedv.setHidden.
     void handleFreedv(const NereusSDR::SessionMessage& invoke);
+    void handleHamdv(const NereusSDR::SessionMessage& invoke);
     // Roundtable plan Task 11: the roundtable.* verbs.
     void handleRoundtable(const NereusSDR::SessionMessage& invoke);
     /// Refuses (and answers) a verb whose sliceId names another device's

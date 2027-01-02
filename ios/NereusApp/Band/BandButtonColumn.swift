@@ -662,7 +662,7 @@ struct BandButtonColumn: View {
         return BandColumnLayout.notePlace(bandSize: bandSize, trailingInset: trailingInset, height: noteHeight,
                                           maxWidth: leadingInset > 0 ? Self.noteMaxWidthSideways
                                               : Self.noteMaxWidth,
-                                          avoid: avoid + flags + [ptt])
+                                          avoid: avoid + flags + slices.heardLineRects + [ptt])
     }
 
     private func show(_ note: String?) {

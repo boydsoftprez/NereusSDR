@@ -1036,10 +1036,11 @@ const QList<ReasonSource>& reasonSources()
          {QStringLiteral("named(noFilter)"), QStringLiteral("named(lna)"),
           QStringLiteral("named(low)")}},
         // RADE reason: a slice's radeReason, why a RADE slice has no
-        // working decoder. The slices are named by letter.
+        // working decoder. The slices are named by letter, the modes RADE,
+        // NORA V2, PACE V1 or MONDRIAN (voiceModeName).
         {"src/models/RadioModel.cpp", {QStringLiteral("radeStartReason")}, {}, 6,
-         {QStringLiteral("letter"),
-          QStringLiteral("letter, receiverLetter(*m_restoredRadeReceiveOwner)")}},
+         {QStringLiteral("letter"), QStringLiteral("mode"), QStringLiteral("mode, letter"),
+          QStringLiteral("mode, letter, receiverLetter(*m_restoredRadeReceiveOwner)")}},
         // session.end, auth.result, property.result, settings.reject and
         // the refusals of a verb an older app sends.
         {"src/core/session/StationServer.cpp", {},
@@ -1077,6 +1078,8 @@ const QList<ReasonSource>& reasonSources()
           // Slice control plan Task 17: sliceHolderWords' kind word for a
           // device with no name (DeviceSessionRegistry::kindWord, lowercase).
           QStringLiteral("kind"),
+          // A digital voice mode's name: NORA V2, PACE V1 or MONDRIAN.
+          QStringLiteral("digitalVoiceDisplayName(slice->dspMode())"),
           // PA gain calibration: the name of the device, or the Core's own
           // window, that took the transmitter from a run.
           QStringLiteral("holder->name.isEmpty() ? deviceNameForStop(holder->deviceId) "
@@ -1548,7 +1551,9 @@ const QList<ReasonSource>& reasonSources()
           "True", "False"},
          6},
         {"src/core/safety/TxRefusal.cpp", {}, {}, 16,
-         {QStringLiteral("holderName"), QStringLiteral("holderShortName")},
+         // modeName: NORA V2, PACE V1 or MONDRIAN.
+         {QStringLiteral("holderName"), QStringLiteral("holderShortName"),
+          QStringLiteral("modeName")},
          {QStringLiteral("reason"), QStringLiteral("std::move(text)"),
           QStringLiteral("bandPlanReasonIsPlain(reason) ? reason : QStringLiteral(\"The band plan does not allow transmitting here.\")")}},
         // iPhone app plan Task 34: MoxController records and reports a
@@ -2066,7 +2071,11 @@ const QList<ReasonSource>& reasonSources()
           QStringLiteral("startFreedvWith"), QStringLiteral("setFreedvHidden"),
           // Roundtable plan Task 12: Roundtable's start (the reason it did
           // not start: no Roundtable, or a callsign it can't use).
-          QStringLiteral("startRoundtableWith")},
+          QStringLiteral("startRoundtableWith"),
+          // The HamDV map's start and its three settings (R-DV-14, R-DV-20).
+          QStringLiteral("startHamdv"), QStringLiteral("stopHamdv"),
+          QStringLiteral("setHamdvAutoStart"), QStringLiteral("setHamdvMessage"),
+          QStringLiteral("setHamdvReceiveOnly")},
          {}, 16,
          {QStringLiteral("wanted"),
           // The operator's own callsign, as entered.
@@ -2241,6 +2250,8 @@ const QList<ReasonSource>& reasonSources()
          // (parity Task 3): name, the transmit profile's own name.
          {QStringLiteral("radioLabel, slices"), QStringLiteral("slices"), QStringLiteral("cap"),
           QStringLiteral("name"),
+          // Reset vocoder's mode: NORA V2, PACE V1 or MONDRIAN.
+          QStringLiteral("digitalVoiceDisplayName(slice->dspMode())"),
           // R-R3-49 / R-IOS-18: a PA profile's own name.
           QStringLiteral("request.name"),
           // onBandButtonClicked: the band's own label ("40m").
@@ -2706,6 +2717,9 @@ const QList<AppSideReason>& appSideReasons()
         // R-IOS-26 (iPhone plan Task 22): the Core's FreeDV Reporter.
         {"src/core/session/IStationLink.h", "stationFreedvUnavailableReason",
          "a remote window's own reason when its Core cannot take the request"},
+        // R-DV-14: the Core's reports to the HamDV map.
+        {"src/core/session/IStationLink.h", "stationHamdvUnavailableReason",
+         "a remote window's own reason when its Core cannot take the request"},
         {"src/core/session/IStationLink.h", "stationTciServerUnavailableReason",
          "a remote window's own reason when its Core cannot manage its TCI apps"},
         {"src/core/SpotSourceHost.cpp", "reportStationRefusal",
@@ -2841,14 +2855,14 @@ const QList<ReasonSource>& propertyTextSources()
           QStringLiteral("completeReceiveLayoutStartup"),
           QStringLiteral("plainReceiveLayoutProblem"), QStringLiteral("withKeptLayout"),
           QStringLiteral("captureReceiveLayout"),
-          QStringLiteral("activateRestoredRadeReceiveOwner"),
+          QStringLiteral("startRestoredVoiceReceiver"),
           QStringLiteral("radeAudioAwaitsReceiver"),
           // The notice for slices a smaller board cannot host.
           QStringLiteral("closedSliceSentence"),
           QStringLiteral("closeSlicesPastChannelLimit")},
          {}, 6,
-         // activateRestoredRadeReceiveOwner's refusal, scanned here.
-         {QStringLiteral("error")},
+         // startRestoredVoiceReceiver's refusals, scanned here, one or several.
+         {QStringLiteral("error"), QStringLiteral("problems.join(QLatin1Char(' '))")},
          // Sentences these functions word, joined by withKeptLayout; and
          // captureReceiveLayout's refusal, both scanned here. The closure
          // notice is closedSliceSentence's sentences (and the refusals

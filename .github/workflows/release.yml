@@ -293,6 +293,12 @@ jobs:
           mkdir -p AppDir/usr/share/NereusSDR/models/rnnoise
           cp third_party/rnnoise/models/Default_large.bin  AppDir/usr/share/NereusSDR/models/rnnoise/
           cp third_party/rnnoise/models/Default_small.bin  AppDir/usr/share/NereusSDR/models/rnnoise/
+          # Digital voice models: NORA V2, PACE V1 and MONDRIAN
+          mkdir -p AppDir/usr/share/NereusSDR/models/{nora,pace,mondrian}
+          cp third_party/nora/models/nora2.bin             AppDir/usr/share/NereusSDR/models/nora/
+          cp third_party/pace/models/pace.bin              AppDir/usr/share/NereusSDR/models/pace/
+          cp third_party/mondrian/models/mondrian.bin      AppDir/usr/share/NereusSDR/models/mondrian/
+          cp third_party/mondrian/models/mondrian_lite.bin AppDir/usr/share/NereusSDR/models/mondrian/
           # DeepFilterNet3 ONNX tarball
           mkdir -p AppDir/usr/share/NereusSDR/models/dfnet3
           cp third_party/deepfilter/models/DeepFilterNet3_onnx.tar.gz AppDir/usr/share/NereusSDR/models/dfnet3/
@@ -304,6 +310,10 @@ jobs:
           cp third_party/deepfilter/COMMIT        AppDir/usr/share/doc/NereusSDR/deepfilter/
           mkdir -p AppDir/usr/share/doc/NereusSDR/rnnoise
           cp third_party/rnnoise/LICENSE          AppDir/usr/share/doc/NereusSDR/rnnoise/
+          # NORA, PACE, MONDRIAN and the digital voice mode detector (MIT)
+          for lib in nora pace mondrian dvdetect; do
+            install -Dm644 "third_party/$lib/LICENSE" "AppDir/usr/share/doc/NereusSDR/$lib/LICENSE"
+          done
 
       - name: Build AppImage
         env:
@@ -449,6 +459,10 @@ jobs:
           test -s squashfs-root/usr/lib/libftdi1.so.2
           test -s squashfs-root/usr/lib/libusb-1.0.so.0
           test -s squashfs-root/usr/share/doc/nereussdr/licenses/ftdi.txt
+          for model in nora/nora2.bin pace/pace.bin mondrian/mondrian.bin mondrian/mondrian_lite.bin; do
+            cmp "third_party/${model%/*}/models/${model#*/}" "squashfs-root/usr/share/NereusSDR/models/$model"
+            test -s "squashfs-root/usr/share/doc/nereussdr/licenses/${model%/*}.txt"
+          done
           readelf -d squashfs-root/usr/lib/libNereusCore.so | grep -F 'libftdi1.so.2'
           cmp packaging/linux/AppRun squashfs-root/AppRun
           # Exercise the package through AppRun without SDK/build-tree paths.
@@ -583,6 +597,10 @@ jobs:
           grep -q 'usr/share/nereusd/nereusd.conf.sample$' package-contents.txt
           grep -q 'usr/lib/sysctl.d/10-nereusd.conf$' package-contents.txt
           grep -q 'usr/libexec/nereusd/raise-receive-buffer-limit$' package-contents.txt
+          for model in nora/nora2.bin pace/pace.bin mondrian/mondrian.bin mondrian/mondrian_lite.bin; do
+            grep -q "usr/share/NereusSDR/models/$model\$" package-contents.txt
+            grep -q "usr/share/doc/nereussdr/licenses/${model%/*}.txt\$" package-contents.txt
+          done
           dpkg-deb --info "nereusd_${VERSION}_${ARCH}.deb"
           bash packaging/deb/check-sql-driver.sh "nereusd_${VERSION}_${ARCH}.deb"
           test "$(dpkg-deb --field "nereusd_${VERSION}_${ARCH}.deb" Version)" = "$DEBIAN_VERSION"
@@ -1253,6 +1271,11 @@ jobs:
           cp third_party/deepfilter/COMMIT        build/NereusSDR.app/Contents/Resources/licenses/deepfilter/
           mkdir -p build/NereusSDR.app/Contents/Resources/licenses/rnnoise
           cp third_party/rnnoise/LICENSE          build/NereusSDR.app/Contents/Resources/licenses/rnnoise/
+          # NORA, PACE, MONDRIAN and the digital voice mode detector (MIT)
+          for lib in nora pace mondrian dvdetect; do
+            mkdir -p "build/NereusSDR.app/Contents/Resources/licenses/$lib"
+            cp "third_party/$lib/LICENSE" "build/NereusSDR.app/Contents/Resources/licenses/$lib/"
+          done
 
       - name: Bundle models into app bundle
         run: |
@@ -1263,6 +1286,16 @@ jobs:
           # DeepFilterNet3 ONNX tarball
           mkdir -p build/NereusSDR.app/Contents/Resources/models/dfnet3
           cp third_party/deepfilter/models/DeepFilterNet3_onnx.tar.gz build/NereusSDR.app/Contents/Resources/models/dfnet3/
+          # Digital voice models (NORA V2, PACE V1, MONDRIAN), for the app
+          # and for the nested background app
+          for models in build/NereusSDR.app/Contents/Resources/models \
+                        build/NereusSDR.app/Contents/Helpers/NereusStation.app/Contents/Resources/models; do
+            mkdir -p "$models/nora" "$models/pace" "$models/mondrian"
+            cp third_party/nora/models/nora2.bin             "$models/nora/"
+            cp third_party/pace/models/pace.bin              "$models/pace/"
+            cp third_party/mondrian/models/mondrian.bin      "$models/mondrian/"
+            cp third_party/mondrian/models/mondrian_lite.bin "$models/mondrian/"
+          done
           # The nested background app resolves models relative to its own
           # Contents/MacOS, so it needs its own Resources copy.
           mkdir -p build/NereusSDR.app/Contents/Helpers/NereusStation.app/Contents/Resources/models/dfnet3
@@ -1479,6 +1512,12 @@ jobs:
           trap 'hdiutil detach -quiet "$PWD/mounted-dmg"' EXIT
           test -x "mounted-dmg/$STATION_REL"
           test -f "mounted-dmg/NereusSDR.app/Contents/Helpers/NereusStation.app/Contents/Resources/models/rnnoise/Default_large.bin"
+          for model in nora/nora2.bin pace/pace.bin mondrian/mondrian.bin mondrian/mondrian_lite.bin; do
+            source="third_party/${model%/*}/models/${model#*/}"
+            cmp "$source" "mounted-dmg/NereusSDR.app/Contents/Resources/models/$model"
+            cmp "$source" "mounted-dmg/NereusSDR.app/Contents/Helpers/NereusStation.app/Contents/Resources/models/$model"
+            test -s "mounted-dmg/NereusSDR.app/Contents/Resources/licenses/${model%/*}.txt"
+          done
           codesign --verify --strict "mounted-dmg/NereusSDR.app/Contents/Helpers/NereusStation.app"
 
       - name: Upload .pkg artifact
@@ -1957,6 +1996,16 @@ jobs:
           Copy-Item third_party\deepfilter\COMMIT         deploy\licenses\deepfilter\
           New-Item -ItemType Directory -Force -Path deploy\licenses\rnnoise | Out-Null
           Copy-Item third_party\rnnoise\LICENSE           deploy\licenses\rnnoise\
+          # NORA, PACE and MONDRIAN (MIT): license files and models
+          foreach ($model in 'nora\nora2.bin', 'pace\pace.bin', 'mondrian\mondrian.bin', 'mondrian\mondrian_lite.bin') {
+            $lib, $file = $model -split '\\'
+            New-Item -ItemType Directory -Force -Path "deploy\licenses\$lib", "deploy\models\$lib" | Out-Null
+            Copy-Item "third_party\$lib\LICENSE" "deploy\licenses\$lib\" -ErrorAction Stop
+            Copy-Item "third_party\$lib\models\$file" "deploy\models\$lib\" -ErrorAction Stop
+          }
+          # The digital voice mode detector (MIT): license file, no model
+          New-Item -ItemType Directory -Force -Path deploy\licenses\dvdetect | Out-Null
+          Copy-Item third_party\dvdetect\LICENSE deploy\licenses\dvdetect\ -ErrorAction Stop
           # rnnoise models
           New-Item -ItemType Directory -Force -Path deploy\models\rnnoise | Out-Null
           Copy-Item third_party\rnnoise\models\Default_large.bin deploy\models\rnnoise\
@@ -1974,6 +2023,13 @@ jobs:
           try {
             if (-not ($archive.Entries | Where-Object { $_.FullName -eq 'nereusd.exe' })) {
               throw 'nereusd.exe missing from portable ZIP'
+            }
+            $names = $archive.Entries | ForEach-Object { $_.FullName -replace '\\', '/' }
+            foreach ($needed in 'models/nora/nora2.bin', 'models/pace/pace.bin',
+                                'models/mondrian/mondrian.bin', 'models/mondrian/mondrian_lite.bin',
+                                'licenses/nora.txt', 'licenses/pace.txt', 'licenses/mondrian.txt',
+                                'licenses/dvdetect.txt') {
+              if ($names -notcontains $needed) { throw "$needed missing from portable ZIP" }
             }
           } finally { $archive.Dispose() }
 
@@ -2004,6 +2060,11 @@ jobs:
           $entries = & "C:\Program Files\7-Zip\7z.exe" l $outfile
           if ($LASTEXITCODE -ne 0 -or -not ($entries | Select-String 'nereusd\.exe')) {
             throw 'nereusd.exe missing from NSIS installer payload'
+          }
+          foreach ($needed in 'nora2.bin', 'pace.bin', 'mondrian.bin', 'mondrian_lite.bin') {
+            if (-not ($entries | Select-String -SimpleMatch "\$needed")) {
+              throw "$needed missing from NSIS installer payload"
+            }
           }
 
       - name: Upload Windows artifacts

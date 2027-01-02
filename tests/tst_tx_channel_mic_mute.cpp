@@ -87,7 +87,7 @@ warren@wpratt.com
 // txa[].rsmpin.p == nullptr so recomputeTxAPanelGain1 is a documented no-op.
 // The tests confirm storage state changes correctly and no crash occurs.
 //
-// Total test cases: 8
+// Total test cases: 10
 //
 // Requires NEREUS_BUILD_TESTS (set by CMakeLists target tst_tx_channel_mic_mute).
 // Test-seam accessor (lastMicPreampForTest) is compiled into TxChannel only
@@ -95,6 +95,9 @@ warren@wpratt.com
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31 — The mute in the digital voice modes and through a rebuild
+//                 (R-DV-08). J.J. Boyd (KG4VCF), with AI-assisted
+//                 implementation via Anthropic Claude Code.
 //   2026-04-27 — New test for Phase 3M-1b Task D.6: TxChannel mic-mute path
 //                 (setMicPreamp / recomputeTxAPanelGain1).
 //                 J.J. Boyd (KG4VCF), with AI-assisted implementation via
@@ -107,9 +110,12 @@ warren@wpratt.com
 #define NEREUS_BUILD_TESTS 1
 
 #include <QtTest/QtTest>
+#include <algorithm>
+#include <array>
 #include <cmath>   // std::isnan
 
 #include "core/TxChannel.h"
+#include "core/dsp/VoiceTxChain.h"
 
 using namespace NereusSDR;
 
@@ -213,6 +219,61 @@ private slots:
         ch.recomputeTxAPanelGain1();
         // Value unchanged — recompute only pushes, doesn't alter storage.
         QCOMPARE(ch.lastMicPreampForTest(), 0.0);
+    }
+
+    // ── Digital voice modes (R-DV-08) ───────────────────────────────
+
+    // The voice ahead of the encoder is muted with the microphone in every
+    // mode, whichever came first, and the kept value is the operator's.
+    void mute_reachesTheVoiceAheadOfTheEncoder()
+    {
+        for (const DSPMode mode : {DSPMode::USB, DSPMode::RADE_U, DSPMode::RADE2_L}) {
+            for (const bool modeFirst : {false, true}) {
+                TxChannel ch(kChannelId);
+                QVERIFY(ch.voiceChain() != nullptr);
+                ch.setMicPreamp(0.5);
+                ch.setTxLevelerOn(false);
+                if (modeFirst) { ch.setTxMode(mode); }
+                std::array<float, 256> block{};  // the channel's own size
+                block.fill(0.25f);
+                ch.voiceChain()->process(block.data(), int(block.size()));
+                QCOMPARE(block.back(), 0.125f);
+                QVERIFY(!ch.isMicMuted());
+
+                ch.setMicPreamp(0.0);
+                if (!modeFirst) { ch.setTxMode(mode); }
+                QCOMPARE(ch.carriesEncodedSignal(), isDigitalVoiceDspMode(mode));
+                QVERIFY(ch.isMicMuted());
+                QCOMPARE(ch.lastMicPreampForTest(), 0.0);
+                block.fill(0.25f);
+                ch.voiceChain()->process(block.data(), int(block.size()));
+                QVERIFY(std::all_of(block.begin(), block.end(), [](float v) { return v == 0.0f; }));
+
+                // Leaving the mode does not unmute.
+                ch.setTxMode(DSPMode::USB);
+                QVERIFY(ch.isMicMuted());
+                QCOMPARE(ch.lastMicPreampForTest(), 0.0);
+            }
+        }
+    }
+
+    void mute_survivesARebuild()
+    {
+        TxChannel ch(kChannelId);
+        ch.setTxMode(DSPMode::RADE_U);
+        ch.setMicPreamp(0.0);
+        TxChannel rebuilt(kChannelId);
+        rebuilt.applyState(ch.captureState());
+        QVERIFY(rebuilt.carriesEncodedSignal());
+        QVERIFY(rebuilt.isMicMuted());
+        QCOMPARE(rebuilt.lastMicPreampForTest(), 0.0);
+
+        // A gain that was never set stays that way.
+        TxChannel fresh(kChannelId);
+        TxChannel copy(kChannelId);
+        copy.applyState(fresh.captureState());
+        QVERIFY(std::isnan(copy.lastMicPreampForTest()));
+        QVERIFY(!copy.isMicMuted());
     }
 };
 

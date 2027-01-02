@@ -22,6 +22,8 @@
 //   2026-09-28  J.J. Boyd / KG4VCF  RADE end-of-over callsigns: FreeDV's
 //                 format through RadeTextCodec. AI tooling: Anthropic
 //                 Claude Code.
+//   2027-01-01  J.J. Boyd / KG4VCF  RADE V2 callsigns. AI tooling: Anthropic
+//                 Claude Code.
 // =================================================================
 
 #include "core/RadeText.h"
@@ -95,6 +97,38 @@ void RadeText::processRxEooBits(const float* eooBits, int nBits)
     const QString callsign = QString::fromLatin1(text.data(), static_cast<int>(text.size()));
     qCInfo(lcRadeText) << "RADE end-of-over callsign decoded:" << callsign;
     emit textDecoded(callsign);
+}
+
+void RadeText::setStreamCallsign(const QString& callsign)
+{
+    if (callsign == m_streamCallsign) {
+        return;
+    }
+    m_streamCallsign = callsign;
+    const QByteArray ascii = callsign.toLatin1();
+    m_txStream.setText(ascii.constData(), static_cast<int>(ascii.size()));
+}
+
+void RadeText::pushTxDataSymbol(struct rade* rade)
+{
+    // One bit of the text just before each rade_tx, as FreeDV does
+    // (freedv-backend src/pipeline/RADETransmitStep.cpp:237-242 [@0612054]).
+    rade_tx_set_data_symbol(rade, m_streamCallsign.isEmpty() ? -1.0f : m_txStream.nextSymbol());
+}
+
+QString RadeText::processRxDataSymbol(float symbol)
+{
+    const char* const text = m_rxStream.rxSymbol(symbol);
+    if (text == nullptr || *text == '\0') {
+        return {};
+    }
+    const QString callsign = QString::fromLatin1(text);
+    if (!radetext::stream::isValidCallsign(callsign)) {
+        qCInfo(lcRadeText) << "RADE V2 text is not a callsign:" << callsign;
+        return {};
+    }
+    qCInfo(lcRadeText) << "RADE V2 callsign decoded:" << callsign;
+    return callsign;
 }
 
 }  // namespace NereusSDR

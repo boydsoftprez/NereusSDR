@@ -1,0 +1,44 @@
+{
+  "from": "station",
+  "wire": {
+    "type": "presence",
+    "callsign": "KG4VCF",
+    "grid": "EM73",
+    "atRadio": true,
+    "slices": [
+      {
+        "id": 0,
+        "hz": 14236000,
+        "mode": "FDVU",
+        "voice": "RADEV1",
+        "filterHz": 1500,
+        "keyed": false
+      },
+      {
+        "id": 1,
+        "hz": 7177000,
+        "mode": "FDVL",
+        "voice": "RADEV2",
+        "filterHz": 1500,
+        "keyed": false
+      },
+      {
+        "id": 2,
+        "hz": 14236000,
+        "mode": "FDVU",
+        "voice": "X",
+        "filterHz": 1500,
+        "keyed": false
+      },
+      {
+        "id": 3,
+        "hz": 14236000,
+        "mode": "FDVU",
+        "voice": "ABCDEFGHIJ12",
+        "filterHz": 1500,
+        "keyed": false
+      }
+    ]
+  },
+  "decodes": true
+}

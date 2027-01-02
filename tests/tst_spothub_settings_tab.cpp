@@ -99,12 +99,12 @@ private slots:
 
     // ── Tab layout ─────────────────────────────────────────────────────
 
-    void dialogNowHasTenTabs()
+    void dialogHasElevenTabs()
     {
         auto* dlg = makeDialog();
         auto* tabs = dlg->findChild<QTabWidget*>();
         QVERIFY(tabs != nullptr);
-        QCOMPARE(tabs->count(), 10);
+        QCOMPARE(tabs->count(), 11);
         delete dlg;
     }
 

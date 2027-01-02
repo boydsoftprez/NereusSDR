@@ -57,6 +57,11 @@ test -s "$unpack/usr/local/share/NereusSDR/models/dfnet3/DeepFilterNet3_onnx.tar
 for model in Default_large.bin Default_small.bin; do
     test -s "$unpack/usr/local/share/NereusSDR/models/rnnoise/$model"
 done
+# The digital voice models: NORA V2, PACE V1 and MONDRIAN.
+voice_models=(nora/nora2.bin pace/pace.bin mondrian/mondrian.bin mondrian/mondrian_lite.bin)
+for model in "${voice_models[@]}"; do
+    test -s "$unpack/usr/local/share/NereusSDR/models/$model"
+done
 for f in LICENSE LICENSE-APACHE LICENSE-MIT COMMIT; do
     test -s "$unpack/usr/local/share/doc/nereussdr/deepfilter/$f"
 done
@@ -124,6 +129,9 @@ install -D -m 644 "$unpack/usr/local/share/NereusSDR/models/dfnet3/DeepFilterNet
 for model in Default_large.bin Default_small.bin; do
     install -D -m 644 "$unpack/usr/local/share/NereusSDR/models/rnnoise/$model" "/usr/local/share/NereusSDR/models/rnnoise/$model"
 done
+for model in "${voice_models[@]}"; do
+    install -D -m 644 "$unpack/usr/local/share/NereusSDR/models/$model" "/usr/local/share/NereusSDR/models/$model"
+done
 if [[ ! -e /etc/nereusd.conf ]]; then
     install -m 644 "$keep/nereusd.conf" /etc/nereusd.conf
 else
@@ -156,7 +164,8 @@ install_receive_buffer_limit "$unpack"
 systemd-analyze verify /usr/lib/systemd/system/nereusd.service
 sha256sum /usr/local/bin/nereusd /usr/local/lib/libNereusCore.so /usr/local/lib/librade.so.0.1 \
     /usr/lib/systemd/system/nereusd.service /etc/nereusd.conf \
-    /usr/local/share/NereusSDR/models/dfnet3/DeepFilterNet3_onnx.tar.gz | tee "$keep/installed.sha256"
+    /usr/local/share/NereusSDR/models/dfnet3/DeepFilterNet3_onnx.tar.gz \
+    "${voice_models[@]/#//usr/local/share/NereusSDR/models/}" | tee "$keep/installed.sha256"
 sync
 
 echo '==== start'

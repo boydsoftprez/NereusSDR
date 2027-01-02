@@ -103,6 +103,8 @@ public enum SettingsScope: Sendable, Equatable {
         Rule(text: "Pota", scope: .station),
         Rule(text: "PskReporter", scope: .station),
         Rule(text: "FreeDv", scope: .station),
+        // The Core reports to the HamDV map.
+        Rule(text: "HamDv", scope: .station),
         // The Core runs Roundtable, so its answers are the Core's.
         Rule(text: "Roundtable/InspectorScale/", scope: .operatorLocal),
         Rule(text: "Roundtable/InspectorHeight/", scope: .operatorLocal),
@@ -210,7 +212,9 @@ public enum SettingsScope: Sendable, Equatable {
     /// without regard to case.
     static func ownedByCoreCode(_ key: String) -> Bool {
         let lower = key.lowercased()
-        if lower.hasPrefix("dspassets/") || lower == "nr3modelpath" {
+        // MondrianModel: which MONDRIAN model the Core's computer can run, measured there.
+        if lower.hasPrefix("dspassets/") || lower == "nr3modelpath"
+            || lower == "mondrianmodel" || lower == "mondrianmodelversion" {
             return true
         }
         // Exact keys from isCoreOwnedIdentitySettingsKey and

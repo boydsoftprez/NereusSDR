@@ -260,10 +260,13 @@ test -d "$s/usr/local/share/doc/nereussdr/licenses"
 test -s "$s/usr/lib/systemd/system/nereusd.service"
 test -s "$s/usr/local/share/nereusd/nereusd.conf.sample"
 test -s "$s/usr/local/share/NereusSDR/models/dfnet3/DeepFilterNet3_onnx.tar.gz"
+for model in nora/nora2.bin pace/pace.bin mondrian/mondrian.bin mondrian/mondrian_lite.bin; do
+    test -s "$s/usr/local/share/NereusSDR/models/$model"
+done
 for f in LICENSE LICENSE-APACHE LICENSE-MIT COMMIT; do
     test -s "$s/usr/local/share/doc/nereussdr/deepfilter/$f"
 done
-echo 'installer preconditions hold (DFNR model and licences included)'
+echo 'installer preconditions hold (DFNR and digital voice models and licences included)'
 systemd-analyze verify "$s/usr/lib/systemd/system/nereusd.service" < /dev/null
 echo 'systemd-analyze verify: passed'
 # stderr too: "version `GLIBC_2.xx' not found" goes there.

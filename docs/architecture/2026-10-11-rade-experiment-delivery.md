@@ -52,6 +52,8 @@ Propagation-damaged neural features, late decoded audio and remote Opus
 concealment remain distinct possible causes. Ideal-channel speech tests do not
 identify the reported on-air repetition. V2 streaming text/callsign reporting
 is not integrated in this first codec experiment.
+RADE V2 callsigns are sent and received since 2027-01-01 (R-DV-21,
+[plan](2027-01-01-digital-voice-detection-plan.md)).
 
 ## Historical experiment verification
 

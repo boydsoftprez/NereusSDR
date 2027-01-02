@@ -166,7 +166,7 @@ a plugin you chose is missing from the list.
    holds says how many more there are.
 
 A plugin that is slow or misbehaves is bypassed, and the panel says why. Turn FX
-off and on to try again. FX is bypassed during RADE. While a plugin is starting,
+off and on to try again. FX is bypassed in the digital voice modes. While a plugin is starting,
 NereusSDR may not respond for a moment and transmit is held. A key you were
 holding then needs a new press. If NereusSDR stops while a plugin is starting,
 that plugin is skipped the next time, until you choose it again.

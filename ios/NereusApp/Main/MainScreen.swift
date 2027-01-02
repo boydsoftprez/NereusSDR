@@ -499,7 +499,8 @@ struct MainScreen: View {
                 PanStack(stack: panStack) { pan in
                     stackedPan(pan, sideways: sideways, leadingInset: sideways ? leadingInset : 0,
                                trailingInset: sideways ? trailingInset : 0, foot: pan == footPan, sheetOver: sheetOver,
-                               log: logRow && pan == .first)
+                               log: logRow && pan == .first,
+                               ptt: pan == footPan ? pttAt.offsetBy(dx: 0, dy: -pttFlagsTop) : nil)
                 }
                 .hiddenUnderPanel(panelUp)
             } else {
@@ -507,7 +508,8 @@ struct MainScreen: View {
                            trailingInset: sideways ? trailingInset : 0, swipesHere: swipesOn,
                            buttonColumnFolded: column ? columnFolded : nil, savePanelHere: false, sheetOver: sheetOver,
                            roundtableEdge: roundtableEdge(sideways: sideways, leadingInset: sideways ? leadingInset : 0,
-                                                          trailingInset: sideways ? trailingInset : 0))
+                                                          trailingInset: sideways ? trailingInset : 0),
+                           ptt: pttAt)
                 .hiddenUnderPanel(panelUp)
             }
             GeometryReader { proxy in
@@ -708,8 +710,13 @@ struct MainScreen: View {
                                            firstRunNoteSeen: firstRunNoteSeenBinding,
                                            askFirstRun: { firstRunForm = true },
                                            onTune: { hz, family in
+                                               guard !transmit.onAirAnywhere else { return }
                                                main.slices.tune(toHz: hz, family: family)
                                                closeRoundtable()
+                                           }, onSwitch: { offer in
+                                               main.slices.switchVoice(offer, transmitting: transmit.onAirAnywhere) {
+                                                   if roundtable.isViewing { returnToOwn() }
+                                               }
                                            }, onBack: { toggleRoundtable(target: .own) }, onClose: closeRoundtable)
                     .padding(.vertical, Self.roundtablePopoverInset)
                     .padding(.trailing, Self.roundtablePopoverTrailing)
@@ -1089,7 +1096,8 @@ struct MainScreen: View {
     /// One pan in the stack: its band, its column with its menus and pill,
     /// and the band menu a hold on its empty band opens.
     private func stackedPan(_ pan: PanIdentity, sideways: Bool, leadingInset: CGFloat,
-                            trailingInset: CGFloat, foot: Bool, sheetOver: Bool, log: Bool) -> some View {
+                            trailingInset: CGFloat, foot: Bool, sheetOver: Bool, log: Bool,
+                            ptt: CGRect?) -> some View {
         let controls = main.controls(for: pan)
         let open = Binding<BandColumnMenu?>(get: { columnPan == pan ? columnMenu : nil }, set: { menu in
             if menu != nil {
@@ -1121,7 +1129,7 @@ struct MainScreen: View {
         return ZStack(alignment: .topLeading) {
             bandLayers(controls, sideways: sideways, leadingInset: leadingInset, trailingInset: trailingInset,
                        swipesHere: swipesOn, foot: foot, buttonColumnFolded: folded.wrappedValue, menuBinding: menu,
-                       sheetOver: sheetOver)
+                       sheetOver: sheetOver, ptt: ptt)
             ColumnGate(flags: controls.flagControls) {
             BandButtonColumn(pan: pan, open: open, folded: folded, main: main, displayTab: $displayTab,
                              leadingInset: leadingInset, trailingInset: trailingInset,
@@ -1495,7 +1503,8 @@ struct MainScreen: View {
     private func bandLayers(_ controls: PanControls, sideways: Bool, leadingInset: CGFloat, trailingInset: CGFloat,
                             swipesHere: Bool, foot: Bool = true, buttonColumnFolded: Bool? = nil,
                             menuBinding: Binding<BandMenuAnchor?>? = nil, savePanelHere: Bool = true,
-                            sheetOver: Bool = false, roundtableEdge: RoundtablePanelEdge? = nil) -> some View {
+                            sheetOver: Bool = false, roundtableEdge: RoundtablePanelEdge? = nil,
+                            ptt: CGRect? = nil) -> some View {
         let band = controls.band.band
         let slices = controls.band.slices
         let first = controls.pan == .first
@@ -1520,7 +1529,7 @@ struct MainScreen: View {
                              onAirSliceId: transmit.radioOnAirSliceId, txZeroLineSliceId: transmit.txZeroLineSliceId,
                              foreign: main.foreign, sideways: sideways,
                              trailingInset: trailingInset, leadingInset: leadingInset,
-                             buttonColumnFolded: buttonColumnFolded,
+                             buttonColumnFolded: buttonColumnFolded, pttBesideColumn: ptt,
                              zoomBesideStrip: sideways && !layoutNow.isIPad,
                              display: controls.display,
                              spots: app.spots,
@@ -1711,7 +1720,8 @@ struct SeveralDevicesLayers: View {
         GeometryReader { proxy in
             let layout = BandLayout(size: proxy.size, scale: 1, showsStrip: showsStrip, spectrumShare: spectrumShare)
             let place = Self.noticePlace(bandWidth: proxy.size.width, waterfallTop: layout.waterfall.minY,
-                                         sideways: sideways, leadingInset: leadingInset, avoid: slices.flagRects)
+                                         sideways: sideways, leadingInset: leadingInset,
+                                         avoid: slices.flagRects + slices.heardLineRects)
             ZStack(alignment: .top) {
                 if let taken {
                     ReceiverTakenOverlay(devices: devices, notice: taken)

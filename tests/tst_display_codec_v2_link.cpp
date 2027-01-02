@@ -28,6 +28,10 @@
 // NeedKeyframe asks once and recovers, as before.
 //
 // Modification history (NereusSDR):
+//   2026-12-31  J.J. Boyd / KG4VCF  HamDV: expectedAfterCodecField places
+//                                    stationHamdvVersion before
+//                                    coreBuildInfo. AI-assisted via
+//                                    Anthropic Claude Code.
 //   2026-12-12  J.J. Boyd / KG4VCF  Check the desktop audio tools offer
 //                                    in wire order. Assisted by OpenAI Codex.
 //   2026-12-07  Simo / IU3QEZ       Zero beat: expectedAfterCodecField
@@ -449,6 +453,10 @@ QStringList expectedAfterCodecField(const QStringList& names)
     }
     if (names.contains(QStringLiteral("rxPluginsVersion"))) {
         tail.insert(tail.indexOf(QStringLiteral("coreBuildInfo")), QStringLiteral("rxPluginsVersion"));
+    }
+    // R-DV-14: last before build info, and only for a peer that declared hamdv.
+    if (names.contains(QStringLiteral("stationHamdvVersion"))) {
+        tail.insert(tail.indexOf(QStringLiteral("coreBuildInfo")), QStringLiteral("stationHamdvVersion"));
     }
     return expected + tail;
 }

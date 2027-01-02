@@ -52,8 +52,13 @@ struct SpotHubPage: View {
                     if index > 0 {
                         Line()
                     }
-                    // FreeDV Reporter's page opens once the Core sends its state.
-                    let enabled = source == .freeDv ? spots.freeDvStatus != nil : source.runsAtCore && spots.available
+                    // FreeDV Reporter's page opens once the Core sends its state. HamDV's always
+                    // opens: on an older Core the page is there, disabled, with the reason.
+                    let enabled = switch source {
+                    case .freeDv: spots.freeDvStatus != nil
+                    case .hamDv: true
+                    default: source.runsAtCore && spots.available
+                    }
                     Row(title: source.title, detail: spots.sourceLine(source), dot: Self.dot(spots, source),
                         enabled: enabled, identifier: "spotHub.\(source.rawValue)") {
                         open(.source(source))
@@ -68,6 +73,8 @@ struct SpotHubPage: View {
             }
             ConnectChrome.Note(text: Self.note).padding(.top, 4)
         }
+        // The page's words keep one size, so its tags grow only so far.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     /// A source's dot: green connected, amber connecting (or FreeDV
@@ -79,6 +86,19 @@ struct SpotHubPage: View {
                 return status.text.isEmpty ? ConnectChrome.pillUnknown : ConnectChrome.pillStale
             }
             return stateDot(status.state)
+        }
+        if source == .hamDv {
+            guard spots.sourceReason(.hamDv) == nil, let station = spots.hamDv else {
+                return ConnectChrome.pillUnknown
+            }
+            switch station.state {
+            case .connected: return ConnectChrome.pillOn
+            case .waiting, .connecting: return ConnectChrome.pillStale
+            case .error: return ConnectChrome.pillOff
+            case .off:
+                // Amber when the Core says why it did not start.
+                return ["", "Stopped"].contains(station.text) ? ConnectChrome.pillUnknown : ConnectChrome.pillStale
+            }
         }
         guard source.runsAtCore, spots.available else {
             return ConnectChrome.pillUnknown
@@ -224,6 +244,8 @@ struct SpotHubPage: View {
         let isOn: Bool
         var enabled = true
         let identifier: String
+        /// How tall its touch is; the button itself stays 30.
+        var height: CGFloat = 30
         let toggle: () -> Void
 
         var body: some View {
@@ -236,6 +258,7 @@ struct SpotHubPage: View {
                                 in: RoundedRectangle(cornerRadius: WorkspacePalette.chipRadius))
                     .overlay(RoundedRectangle(cornerRadius: WorkspacePalette.chipRadius)
                         .strokeBorder(isOn ? ChromeColours.buttonOnGreenBorder : ChromeColours.buttonBorder, lineWidth: 1))
+                    .frame(height: height)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -256,7 +279,7 @@ struct SpotHubPage: View {
 
         var body: some View {
             HStack(spacing: 5) {
-                ForEach(SpotsModel.Source.allCases) { source in
+                ForEach(SpotsModel.Source.withSpots) { source in
                     let on = isOn(source) && enabled(source)
                     Button {
                         toggle(source)

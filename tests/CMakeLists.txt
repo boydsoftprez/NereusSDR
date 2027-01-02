@@ -329,11 +329,12 @@ function(nereus_add_test name)
     # FFTs the same way (SetAnalyzer's FFTW_PATIENT plans, TxAnalyzer.cpp):
     # tst_remote_tx_display_settings spent 4.8 s of its 9 s at rest there,
     # and passed its 120 s limit at load 342.
+    # R-DV-08: a test that runs the digital voice EQ plans its filter.
     if(TARGET nereus_test_fftw_wisdom AND NOT _nat_DEPENDENCY_ISOLATED)
         set(_wisdom_scan "${_extra_sources}")
         file(READ "${CMAKE_CURRENT_SOURCE_DIR}/${name}.cpp" _wisdom_text)
         string(APPEND _wisdom_scan "${_wisdom_text}")
-        if(_wisdom_scan MATCHES "setSynchronousInitForTest|m_synchronousWdspForTest|m_initialized = true|ConnectableRadioModel|OpenChannel\\(|TxAnalyzer")
+        if(_wisdom_scan MATCHES "setSynchronousInitForTest|m_synchronousWdspForTest|m_initialized = true|ConnectableRadioModel|OpenChannel\\(|TxAnalyzer|VoiceTxChain")
             target_sources(${name} PRIVATE $<TARGET_OBJECTS:nereus_test_fftw_wisdom>)
         endif()
     endif()
@@ -4277,6 +4278,25 @@ nereus_add_test(tst_tx_monitor_tap)
 # synthetic voice nets (tests/RxLevelerSynth.h); the measurement the Auto
 # values came from prints with NEREUS_RXL_MATRIX=1.
 nereus_add_test(tst_rx_leveler)
+# The voice ahead of a digital voice encoder (R-DV-08): gain, EQ and leveler
+# in order, the EQ against a real WDSP TX channel's, the leveler against
+# TxWorkerThread's on third_party/rade/voice.wav, EQ changes while audio runs.
+nereus_add_test(tst_voice_tx_chain)
+if(TEST tst_voice_tx_chain)
+    target_compile_definitions(tst_voice_tx_chain PRIVATE
+        NEREUS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+endif()
+# R-DV-08: in a digital voice mode the operator's settings act on the voice
+# before the encoder and never on the encoded signal, through the transmit
+# worker and a real WDSP TX channel, offline.
+nereus_add_test(tst_encoded_signal_untouched)
+target_compile_definitions(tst_encoded_signal_untouched PRIVATE
+    NEREUSSDR_VERSION="${PROJECT_VERSION}"
+    NEREUS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+# Five of its cases encode and transmit a minute of speech each.
+if(TEST tst_encoded_signal_untouched)
+    set_tests_properties(tst_encoded_signal_untouched PROPERTIES TIMEOUT 300)
+endif()
 # Leveler lane (2026-10-01): remote microphone audio (the phone's Opus, a
 # desktop remote window's Opus or L16, the local microphone) through the real
 # WDSP TX channel with the Leveler and PROC, offline; the measurement matrix
@@ -8055,6 +8075,8 @@ nereus_add_test(tst_slice_model_snr)
 # WDSP's RxChannel.  Like USB/LSB, RADE has upper/lower sideband
 # variants with mirrored 1700 Hz passbands.
 nereus_add_test(tst_dspmode_rade)
+# NORA2, PACE and MONDRIAN: numbers, names, passbands, and what is saved.
+nereus_add_test(tst_dspmode_digital_voice)
 
 # ── Phase 3R Task L1: VfoWidget SNR row ─────────────────────────────────────
 # Pins the contract that VfoWidget surfaces the active slice's snrDb
@@ -8113,6 +8135,7 @@ nereus_add_test(tst_rade_applet)
 #   vfoModeTabChipPurpleInRadeLower      - tab #2 stylesheet contains
 #                                          the RADE purple accent when
 #                                          RADE-L active.
+nereus_add_test(tst_digital_voice_heard_ui EXTRA_LABELS gui)
 nereus_add_test(tst_mode_menu_rade)
 if(TEST tst_mode_menu_rade)
     set_property(TEST tst_mode_menu_rade APPEND PROPERTY ENVIRONMENT "NEREUS_ENABLE_RADE_V2=1")
@@ -8145,12 +8168,12 @@ nereus_add_test(tst_spot_beam_turner)
 # Pins the contract that SpotHubDialog (the AetherSDR DxClusterDialog
 # port) constructs successfully when handed all 7 spot-ingest clients
 # + SpotModel + DxccColorProvider, that its top-level QTabWidget
-# exposes exactly 10 tabs (post-3J-2 NereusSDR-native Settings tab at
-# index 0 plus the 9 AetherSDR upstream tabs), that the tab labels
+# exposes exactly 11 tabs (post-3J-2 NereusSDR-native Settings tab at
+# index 0, the 9 AetherSDR upstream tabs and HamDV), that the tab labels
 # appear in the documented order, that each per-source tab carries the
 # uniform template (F2), and that the Spot List tab hosts the merged
 # 8-column table with band + source pill filters (F3). 21 tests total:
-#   F1 (3): dialogConstructs, hasTenTabs, tabOrderMatchesAetherSdr
+#   F1 (3): dialogConstructs, hasElevenTabs, tabOrderMatchesAetherSdr
 #   F2 (12): per-source tab content + everySourceTabHasUniformTemplate
 #   F3 (6): spotListTabHasTableView, spotListTabHasTwelveBandPills,
 #           spotListTabHasSevenSourcePills,
@@ -10723,6 +10746,14 @@ nereus_add_test(tst_rade_reason_link
     fakes/LoopbackTransport.cpp
     EXTRA_LABELS session)
 target_compile_definitions(tst_rade_reason_link PRIVATE NEREUS_BUILD_TESTS)
+# R-DV-10, R-DV-17: NORA V2, PACE V1 and MONDRIAN between a Core and its
+# apps, older ones on either end included.
+nereus_add_test(tst_digital_voice_link
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS session)
+target_compile_definitions(tst_digital_voice_link PRIVATE NEREUS_BUILD_TESTS
+    NEREUSSDR_VERSION="${PROJECT_VERSION}"
+    NEREUS_VOICE_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data/voice")
 # RX meter stamps: the Core stamps each slice's RX meter readings with its
 # lane's read time, only a peer that declared rxMeterStamps 1 is sent the
 # stamp, and a remote window holds the readings until their audio plays.
@@ -10874,6 +10905,9 @@ nereus_add_test(tst_roundtable_frequency_peek)
 # who talks, @N, "N hear you" while keyed, the link state when not live,
 # its fit at the flag's width, the fold, and a click asking for the panel.
 nereus_add_test(tst_roundtable_flag_line)
+# Digital voice design 8.2 and 8.3 (R-DV-12, R-DV-13): the names of the modes and
+# the rule behind the inspector's Switch button, every case.
+nereus_add_test(tst_roundtable_voice_switch)
 # Roundtable plan Task 15: one operator's whole Roundtable session in a real
 # MainWindow against a fake Roundtable server on 127.0.0.1: first run, Go
 # live, a tag, readings, a post, a mention read on two windows, the pop-out
@@ -10952,6 +10986,18 @@ nereus_add_test(tst_freedv_reporter_station
     fakes/RemoteWindowHarness.cpp
     EXTRA_LABELS session)
 target_compile_definitions(tst_freedv_reporter_station PRIVATE NEREUS_BUILD_TESTS)
+# R-DV-14: the HamDV map's reports, at the Core and from a remote window. A
+# stand-in server on 127.0.0.1 only.
+nereus_add_test(tst_hamdv_reporter
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS session)
+target_compile_definitions(tst_hamdv_reporter PRIVATE NEREUS_BUILD_TESTS)
+# R-DV-14: the Spot Hub's HamDV tab over a Core here and a Core elsewhere, with
+# the same stand-in server. "Open the map" is caught, never opened.
+nereus_add_test(tst_spothub_hamdv_tab
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS session)
+target_compile_definitions(tst_spothub_hamdv_tab PRIVATE NEREUS_BUILD_TESTS)
 # Remote-window parity Task 22 / iPhone plan Task 25 (R-R3-49, R-IOS-18,
 # B6.4): the support bundle's ZIP, its 2 MiB cap and its secrets scan, and a
 # window's bundle with the Core's under core/. Temporary files only.
@@ -12746,6 +12792,86 @@ endif()
 # the erase asking first, an SD card only Core with the switch off and the
 # red warning, an older Core dimmed (src/gui/setup/DsrSetupPage.cpp).
 nereus_add_test(tst_dsr_setup_page)
+
+# R-DV-02: NORA V2, PACE V1 and MONDRIAN, the digital voice libraries of
+# Pieter Ibelings (N4IP). Their models as the app finds them, the author's own
+# checks, and several receivers at once.
+#
+# The author's test programs (data/voice/*/test_*.c) are unchanged files with a
+# main() each, so main gets another name here.
+add_library(nereus_voice_selftests STATIC EXCLUDE_FROM_ALL
+    data/voice/nora/test_nora2.c
+    data/voice/mondrian/test_mondrian.c)
+set_source_files_properties(data/voice/nora/test_nora2.c PROPERTIES
+    COMPILE_DEFINITIONS "main=nora2_selftest_main")
+set_source_files_properties(data/voice/mondrian/test_mondrian.c PROPERTIES
+    COMPILE_DEFINITIONS "main=mondrian_selftest_main")
+target_link_libraries(nereus_voice_selftests PUBLIC nora_static mondrian_static)
+if(MSVC)
+    target_compile_definitions(nereus_voice_selftests PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
+
+nereus_add_test(tst_voice_models CORE_ONLY)
+target_link_libraries(tst_voice_models PRIVATE nora_static pace_static mondrian_static)
+target_compile_definitions(tst_voice_models PRIVATE
+    NEREUS_THIRD_PARTY_DIR="${CMAKE_SOURCE_DIR}/third_party")
+
+nereus_add_test(tst_voice_vocoder_selftests CORE_ONLY)
+target_link_libraries(tst_voice_vocoder_selftests PRIVATE nereus_voice_selftests pace_static)
+target_compile_definitions(tst_voice_vocoder_selftests PRIVATE
+    NEREUS_VOICE_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data/voice")
+
+nereus_add_test(tst_voice_two_receivers CORE_ONLY voice/two_receivers.cpp)
+target_link_libraries(tst_voice_two_receivers PRIVATE nora_static pace_static mondrian_static)
+target_compile_definitions(tst_voice_two_receivers PRIVATE
+    NEREUS_VOICE_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data/voice")
+
+# R-DV-04 to R-DV-07: the channel that runs one of the three for a slice.
+nereus_add_test(tst_neural_voice_channel CORE_ONLY)
+target_compile_definitions(tst_neural_voice_channel PRIVATE NEREUS_BUILD_TESTS
+    NEREUS_VOICE_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data/voice")
+# It encodes seven overs and decodes about twenty.
+if(TEST tst_neural_voice_channel)
+    set_tests_properties(tst_neural_voice_channel PROPERTIES TIMEOUT 300)
+endif()
+
+# R-DV-04, R-DV-06, R-DV-14, R-DV-16: the three on a slice, I/Q to mixer.
+nereus_add_test(tst_neural_voice_slice
+    fakes/P1FakeRadio.cpp fakes/ConnectableRadioModel.cpp)
+target_compile_definitions(tst_neural_voice_slice PRIVATE NEREUS_BUILD_TESTS
+    NEREUSSDR_VERSION="${PROJECT_VERSION}"
+    NEREUS_VOICE_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data/voice")
+# It encodes and decodes six overs.
+if(TEST tst_neural_voice_slice)
+    set_tests_properties(tst_neural_voice_slice PROPERTIES TIMEOUT 300)
+endif()
+
+# R-DV-05, R-DV-08 to R-DV-10: the three transmit, microphone to I/Q, offline.
+nereus_add_test(tst_neural_voice_transmit)
+target_compile_definitions(tst_neural_voice_transmit PRIVATE NEREUS_BUILD_TESTS
+    NEREUSSDR_VERSION="${PROJECT_VERSION}"
+    NEREUS_VOICE_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data/voice")
+# It encodes about four minutes of speech and decodes half of it.
+if(TEST tst_neural_voice_transmit)
+    set_tests_properties(tst_neural_voice_transmit PROPERTIES TIMEOUT 600)
+endif()
+
+# R-DV-18: names the digital voice mode heard on a slice, I/Q to name.
+nereus_add_test(tst_voice_mode_detector)
+target_compile_definitions(tst_voice_mode_detector PRIVATE NEREUS_BUILD_TESTS
+    NEREUS_VOICE_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data/voice")
+# It receives about ten minutes of audio.
+if(TEST tst_voice_mode_detector)
+    set_tests_properties(tst_voice_mode_detector PROPERTIES TIMEOUT 300)
+endif()
+
+# R-DV-18, R-DV-19: what is heard, on the slice; the setting; a click's target.
+nereus_add_test(tst_voice_mode_heard)
+target_compile_definitions(tst_voice_mode_heard PRIVATE NEREUS_BUILD_TESTS
+    NEREUS_VOICE_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data/voice")
+
+# R-DV-17: the full or the small MONDRIAN model, by what this computer can run.
+nereus_add_test(tst_mondrian_model_choice CORE_ONLY)
 
 # --------------------------------------------------------------------------
 # Aggregate "all_tests" target  (2026-05-26 KG4VCF dev-loop fix, from PR #291)

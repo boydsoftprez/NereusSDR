@@ -66,7 +66,7 @@ private slots:
 
     void olderRadeStatusPeersKeepTheirSchema()
     {
-        for (const int version : {1, 2}) {
+        for (const int version : {1, 2, 3}) {
             Core core;
             Device a;
             core.pair(a);
@@ -75,9 +75,12 @@ private slots:
             LoopbackTransport* app = core.signIn(a, asks);
             QVERIFY(admitted(app));
             QCOMPARE(capability(app->received(), QStringLiteral("radeStatusVersion")), version);
-            QCOMPARE(sawProperty(app, QStringLiteral("radeVersionHint")), version == 2);
-            QVERIFY(!sawProperty(app, QStringLiteral("radeReceivePolicy")));
-            QVERIFY(!sawProperty(app, QStringLiteral("radeDetectedMode")));
+            QCOMPARE(sawProperty(app, QStringLiteral("radeVersionHint")), version >= 2);
+            QCOMPARE(sawProperty(app, QStringLiteral("radeReceivePolicy")), version == 3);
+            QCOMPARE(sawProperty(app, QStringLiteral("radeDetectedMode")), version == 3);
+            QVERIFY(!sawProperty(app, QStringLiteral("lastDigitalVoiceGrid")));
+            QVERIFY(!sawProperty(app, QStringLiteral("digitalVoiceNotice")));
+            QVERIFY(!sawProperty(app, QStringLiteral("mondrianLite")));
         }
     }
 

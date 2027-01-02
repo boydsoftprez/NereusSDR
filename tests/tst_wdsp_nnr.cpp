@@ -65,9 +65,13 @@ private slots:
         m_a->setSnbEnabled(true);
         m_a->setAnfEnabled(true);
         QVERIFY(m_a->nnrDiagnostics().running);
-        for (DSPMode mode : {DSPMode::RADE_U, DSPMode::RADE_L, DSPMode::RADE2_U, DSPMode::RADE2_L}) {
+        const NbMode blanker = m_a->nbMode();
+        m_a->setNbMode(NbMode::NB2);
+        for (DSPMode mode : {DSPMode::RADE_U, DSPMode::RADE_L, DSPMode::RADE2_U, DSPMode::RADE2_L,
+                             DSPMode::NORA2, DSPMode::PACE, DSPMode::MONDRIAN}) {
             m_a->setMode(mode);
             QVERIFY(m_a->modemNoiseBypass());
+            QCOMPARE(m_a->nbMode(), NbMode::NB2);
             QVERIFY(!m_a->nnrDiagnostics().running);
             QVERIFY(m_b->nnrDiagnostics().running);
             QCOMPARE(m_a->activeNr(), NrSlot::NNR);
@@ -80,6 +84,7 @@ private slots:
         m_a->setMode(initial);
         QVERIFY(m_a->nnrDiagnostics().running);
         QVERIFY(m_a->snbEnabled());
+        m_a->setNbMode(blanker);
         m_a->setMode(DSPMode::RADE2_U);
         QVERIFY(m_a->setActiveNr(NrSlot::Off));
         QVERIFY(!m_a->nnrDiagnostics().running);

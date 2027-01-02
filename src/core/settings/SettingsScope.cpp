@@ -227,6 +227,9 @@
 //   2026-12-22 - Roundtable/InspectorHeight (how tall the inspector is) stays
 //                each computer's. Brian Sutton (W4KZO), AI-assisted via
 //                Claude Code / Opus 5.6.
+//   2026-12-31 - MondrianModel and MondrianModelVersion (R-DV-17) are the
+//                Core's own: what its computer can run. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 // =================================================================
 
 #include "core/settings/SettingsScope.h"
@@ -508,6 +511,9 @@ const Rule kPrefixes[] = {
     { "Pota", SettingsScope::Station },
     { "PskReporter", SettingsScope::Station },
     { "FreeDv", SettingsScope::Station }, // FreeDvReporter/* and FreeDvSpot*
+    // R-DV-14: the Core reports to the HamDV map (HamDvAutoStart,
+    // HamDvReporter/Message and HamDvReceiveOnly).
+    { "HamDv", SettingsScope::Station },
     // Roundtable plan Task 11 (design 10.1, 10.3): the Core runs Roundtable
     // and keeps its settings (Roundtable/AutoStart, AwayChoice,
     // HighlightMentions, Callsign, GridSquare, FirstRunAnswer, Hidden,
@@ -900,6 +906,12 @@ bool isModelOwnedDspSettingsKey(QStringView rawKey)
     // R-R3-21: the Core picks its NR3 model from its own asset store. An
     // older app's raw path would name a file on the app's computer.
     if (key == QStringLiteral("nr3modelpath")) {
+        return true;
+    }
+    // R-DV-17: which MONDRIAN model the Core's computer can run, measured
+    // there (MondrianModelChoice), and the version that measured it.
+    if (key == QStringLiteral("mondrianmodel")
+        || key == QStringLiteral("mondrianmodelversion")) {
         return true;
     }
     if (!key.startsWith(QStringLiteral("hardware/"))) {

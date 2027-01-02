@@ -327,6 +327,55 @@ struct RoundtableAppletTests {
         return detent
     }
 
+    /// A server that speaks in rooms: "Tune A here" stands in the read bar.
+    @Test("on the air by another key, an older server's Tune A here is gray and moves nothing", arguments: ["sheet", "applet"])
+    func olderServerTuneOnAir(_ place: String) async throws {
+        let accessibility = SetupTypedEntryTests.applicationAccessibility()
+        SetupTypedEntryTests.setApplicationAccessibility(true)
+        defer { SetupTypedEntryTests.setApplicationAccessibility(accessibility) }
+        let (model, station) = try await shotStation()
+        let transmit = model.main.transmit
+        try await station.deliverRoundtable()
+        #expect(await model.roundtable.read("cw-7030000") == nil)
+        #expect(await settle { model.roundtable.room?.id == "cw-7030000" })
+        #expect(!model.roundtable.frequencyAvailable)
+        let view: AnyView = place == "sheet"
+            ? AnyView(RoundtableSheet(roundtable: model.roundtable, transmit: transmit, slices: model.main.slices,
+                                      detent: .constant(.full), bandHeight: 700, dialOn: false, linkUp: true, fullHeight: 700,
+                                      stationCallsign: "KG4VCF", stationGrid: "", firstRunNoteSeen: .constant(true),
+                                      close: {}, back: {}))
+            : AnyView(RoundtableAppletRoom(roundtable: model.roundtable, transmit: transmit, slices: model.main.slices,
+                                           stationCallsign: "KG4VCF", narrow: false, firstRunNoteSeen: .constant(true), askFirstRun: {}))
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+        window.windowLevel = .alert + 1
+        let host = ShotHosting.host(view.preferredColorScheme(.dark))
+        host.view.frame = window.bounds
+        window.rootViewController = host
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        func enabled() -> Bool? {
+            SetupTypedEntryTests.element("roundtableTuneHere", in: window).map { !$0.accessibilityTraits.contains(.notEnabled) }
+        }
+        #expect(await settle { enabled() == true })
+        let before = station.messages.count
+        await station.deliver(.delta(.init(key: "radio", properties: [.init(name: "transmitting", value: .bool(true))])))
+        #expect(await settle { enabled() == false })
+        #expect(transmit.coreOnAir && !transmit.ptt.transmitting)
+        #expect(SetupTypedEntryTests.element("roundtableTuneHereReason", in: window)?.accessibilityLabel == "Not while you transmit")
+        _ = SetupTypedEntryTests.element("roundtableTuneHere", in: window)?.accessibilityActivate()
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(!station.messages.dropFirst(before).contains { if case .propertyWrite = $0 { true } else { false } })
+        #expect(model.roundtable.readingRoomId == "cw-7030000")
+        await station.deliver(.delta(.init(key: "radio", properties: [.init(name: "transmitting", value: .bool(false))])))
+        #expect(await settle { enabled() == true })
+        await model.disconnect()
+    }
+
     // MARK: Helpers
 
     private func shotStation() async throws -> (AppModel, FakeStation) {

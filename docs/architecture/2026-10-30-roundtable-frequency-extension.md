@@ -35,10 +35,12 @@ and retries retain their original slice/family/Hz context.
 
 Band summaries optionally contain `stations` for every public Placement, including
 joining slices: transient ref, sourceRoom, slice, exact hz, family, callsign, nth,
-grid, keyed, away and joining. No stable station identity is added to public data.
+grid, keyed, away and joining, and the slice's `voice` when it was sent (wire v1
+section 5.2). No stable station identity is added to public data.
 Cochannel stacks group exact Hz; layout overlap folding is a separate operation.
 
-Members add exact hz, sourceRoom, slice and nullable bearingDeg. Their existing
+In a frequency view `voice` in a member is the station's mode now, as `keyed` is,
+also where the rest of the row is the retained measurement. Members add exact hz, sourceRoom, slice and nullable bearingDeg. Their existing
 reading.turn identifies the globally unique turn being reported. Member km and
 bearingDeg belong to that reading's track; clients join the turn first. Talker
 snapshots retain hz/grid/sourceRoom, and turns retain hz/sourceRoom. Unknown and

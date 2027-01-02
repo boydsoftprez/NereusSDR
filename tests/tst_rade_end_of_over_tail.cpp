@@ -44,6 +44,9 @@
 //                                 tail; txEnding clears.
 //
 // Modification history (NereusSDR):
+//   2026-12-31  J.J. Boyd / KG4VCF  The rig's TX channel takes the worker's
+//                 block size, which its voice chain needs (R-DV-08). AI
+//                 tooling: Anthropic Claude Code.
 //   2026-09-28  J.J. Boyd / KG4VCF  RADE end-of-over callsigns. AI tooling:
 //                 Anthropic Claude Code.
 //   2026-12-17  J.J. Boyd / KG4VCF with OpenAI Codex. Verify mic boundaries
@@ -169,7 +172,8 @@ QByteArray speech16k(int nSamples)
 // 24 -> 48 kHz resampler, and a TX worker the test ticks.
 struct RealRig {
     MockConnection conn;
-    TxChannel tx{WdspEngine::kTxChannelId};
+    // Made for the worker's blocks, as RadioModel makes it.
+    TxChannel tx{WdspEngine::kTxChannelId, TxWorkerThread::kBlockFrames, TxWorkerThread::kBlockFrames};
     AudioEngine engine;
     TxMicSource src;
     RadioModel model;

@@ -15,6 +15,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01 - The digital voice mode heard, on the top line (R-DV-19). J.J.
+//                 Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-31 - roundtableLineText, the Roundtable line's short form. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The wheel over a digit of the frequency tunes that digit
 //                 (wheelTunesDigits, continueDigitTurn), off by default. Idea by
 //                 Joe Torrey (WD5Y). J.J. Boyd (KG4VCF), AI-assisted via
@@ -924,6 +928,9 @@ public slots:
     // The room the line's text has on a line lineWidth wide: after the
     // glyph, before the @N badge or chevron.
     static int roundtableLineTextRoom(const RoundtableFlagLine& line, int lineWidth);
+    // What the line says with that room: its text, or its short form when the
+    // text does not fit.
+    static QString roundtableLineText(const RoundtableFlagLine& line, int room);
     // The font the line draws text in with that room: 11 px semibold when
     // it fits at semibold, else Normal (then elided if it still does not).
     static QFont roundtableLineFont(const QString& text, int room);
@@ -1150,10 +1157,12 @@ private:
     // Receive plugins phase 2: whether FX can be used follows the Core.
     QMetaObject::Connection m_fxAvailabilityConn;
     QMetaObject::Connection m_radeV2AvailabilityConn;
+    QMetaObject::Connection m_coreModesConn;
     QMetaObject::Connection m_apfShapeConn;
     void refreshRadeV2Modes();
     void updateApfShapeAvailability();
     void refreshRadePolicy();
+    void refreshVoiceRowToolTip();
     QString radeStatusPrefix() const;
 
     // Internal helper — update m_locked + drive Close-strip lock button + emit lockChanged.
@@ -1198,6 +1207,18 @@ private:
     QPushButton* m_rxBypassBtn{nullptr};  // Phase 3P-I-b T9 — grey BYPS toggle
     QPushButton* m_txAntBtn{nullptr};
     QLabel*      m_filterWidthLbl{nullptr};
+    // The digital voice mode heard (R-DV-19), in the empty space before the TX
+    // badge. Not in the row's layout, so it never moves anything.
+    QPushButton* m_heardVoiceBtn{nullptr};
+    QRect   m_heardVoiceRoom;
+    QString m_heardVoiceName;
+    QString m_heardVoiceTip;
+    int     m_heardVoiceNarrow{100};   // percent
+    QList<QMetaObject::Connection> m_heardVoiceSliceConns;
+    QList<QMetaObject::Connection> m_heardVoiceModelConns;
+    void refreshHeardVoice();
+    void placeHeardVoice();
+    QFont narrowedHeardVoiceFont(QFont font, int percent) const;
     QPushButton* m_txBadge{nullptr};
     bool m_inUseByRadio{false};
     // TX badge take: the TX mark setTxSlice last showed, and the offer.
@@ -1252,6 +1273,8 @@ private:
     // RADE reason: why the slice's RADE decoder is not working (empty when
     // it is), from SliceModel::radeReasonChanged.
     QString m_radeReason;
+    // The digital voice mode the row's readings belong to.
+    DSPMode m_voiceRowMode{DSPMode::USB};
 
     // Slot wired to SliceModel::snrDbChanged. Updates m_snrValue text
     // + stylesheet color (grey/yellow/green) based on NaN-state and the

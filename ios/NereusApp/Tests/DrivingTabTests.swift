@@ -943,13 +943,14 @@ struct DrivingTabTests {
         try await Self.press("drivingMode", window)
         #expect(rig.page.page == .modes && window.element("drivingPtt") == nil)
         let modes = try #require(rig.station.slices.catalog?.offeredModes)
-        try #require(modes.count == 16)
+        try #require(modes.count == 19)
         let frames = try modes.map { try #require(window.element("drivingModePick.\($0.label)"), "\($0.label)").accessibilityFrame }
         for (one, next) in zip(frames, frames.dropFirst()) {
             #expect(next.minY > one.minY || (next.minY == one.minY && next.minX > one.minX), "out of the Core's order")
         }
         #expect(try modes.filter { try Self.lit("drivingModePick.\($0.label)", window) }.map(\.label) == ["LSB"])
         #expect(window.element("drivingModePick.RADE2-U")?.accessibilityLabel == "RADE2-U (Experimental)")
+        #expect(window.element("drivingModePick.NORA2")?.accessibilityLabel == "NORA V2, experimental")
         try await Self.press("drivingModePick.USB", window)
         #expect(rig.page.page == .road)
         #expect(await Self.modeWrites(rig) == [Self.wrote(0, 1)])
@@ -975,6 +976,28 @@ struct DrivingTabTests {
         rig.page.pickMode(1)
         #expect(await Self.modeWrites(rig).count == 2)
         #expect(await Self.asked(rig, BandSlicesModel.activateVerb).isEmpty)
+        #expect(rig.order.isEmpty, "a mode moved transmit or keyed")
+        await window.close()
+        await rig.end()
+    }
+
+    @Test("NORA V2, PACE V1 and MONDRIAN pressed on the mode page: one write each, and the button names the mode",
+          .timeLimit(.minutes(2)))
+    func voiceModesPressed() async throws {
+        let rig = try await Rig()
+        let window = try await DrivingWindow(rig, screen: Self.upright)
+        await window.drawn()
+        var wrote: [String] = []
+        for mode in VoiceModeNames.neural {
+            try await Self.press("drivingMode", window)
+            try await Self.press("drivingModePick.\(mode.label)", window)
+            wrote.append(Self.wrote(0, Int64(mode.id)))
+            #expect(rig.page.page == .road)
+            #expect(await Self.modeWrites(rig) == wrote)
+            await Self.accept(rig)
+            await window.drawn()
+            #expect(window.element("drivingMode")?.accessibilityLabel == "Mode, \(ModePicker.spokenLabel(mode.label))")
+        }
         #expect(rig.order.isEmpty, "a mode moved transmit or keyed")
         await window.close()
         await rig.end()

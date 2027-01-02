@@ -32,6 +32,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31: The inspector's Switch button, and which Roundtable group a slice
+//               in each digital voice mode is in. J.J. Boyd (KG4VCF), AI-assisted
+//               via Anthropic Claude Code.
 //   2026-12-16 - Integrate Roundtable chat, zoom and unread alerts with Live Desk.
 //                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-16: Someone's message lights the inspector's Messages with the
@@ -2537,6 +2540,116 @@ private slots:
 
     // A pan goes away under an open view: the view ends with it, the panel goes
     // back to the slice, and nothing is left running.
+    // Digital voice design 8.3 (R-DV-13): the talker is in a mode your slice does
+    // not hear. The button changes the mode, and the frequency if yours is another;
+    // it never keys or unkeys. Then your slice is in their group, in each mode.
+    void theInspectorSwitchesTheSliceToTheTalkersMode()
+    {
+        ReadingLink link;
+        RoundtableState state;
+        Everything p;
+        RadioModel* radio = p.model();
+        SliceModel* slice = radio->sliceById(p.sliceId());
+        QVERIFY(slice);
+        slice->setDspMode(DSPMode::USB);
+        slice->setFrequency(14225000);
+        RoundtableModel* model = radio->roundtableModel();
+        QVERIFY(model);
+        model->attachStation(&link, &state);
+        state.applyStationValue("linkState", static_cast<int>(RoundtableModel::LinkState::Live));
+        constexpr qint64 kTalkerHz = 14225000;
+        const auto talkerIn = [&](const QString& voice) {
+            QJsonObject talker{{"sourceRoom", "fdvu-14225000"}, {"ref", "t"}, {"callsign", "W1TLK"},
+                               {"hz", kTalkerHz}, {"family", "fdvu"}, {"keyed", true}};
+            if (!voice.isEmpty()) { talker.insert("voice", voice); }
+            model->applyRooms({{"frequencyVersion", 1}, {"rooms", QJsonArray{QJsonObject{{"id", "fdvu-14225000"},
+                {"family", "fdvu"}, {"state", "talking"}, {"stations", QJsonArray{talker}}}}}});
+        };
+        talkerIn(QStringLiteral("NORAV2"));
+        SpectrumWidget* pan = panOf(p.window());
+        RoundtableApplet* applet = appletOf(p.window());
+        QVERIFY(pan && applet);
+        settle();
+        const QString group = RoundtableModel::frequencyContextId(kTalkerHz, QStringLiteral("fdvu"));
+        emit pan->roundtableReadRequested(group);
+        QPointer<RoundtableFrequencyPeek> peek = pan->findChild<RoundtableFrequencyPeek*>();
+        QVERIFY(peek && peek->isOpen());
+        auto* button = peek->findChild<QPushButton*>(QStringLiteral("roundtablePeekTune"));
+        QVERIFY(button != nullptr);
+        MoxController* mox = radio->moxController();
+        QVERIFY(!radio->isTransmitting());
+
+        // Slice in USB on the same frequency.
+        QTRY_COMPARE_WITH_TIMEOUT(button->text(), QStringLiteral("Switch slice A to NORA V2"), kWaitMs);
+        QVERIFY(button->isEnabled());
+        QCOMPARE(button->toolTip(), QStringLiteral("W1TLK is on NORA V2. This keeps your frequency and changes the mode."));
+        // Not known: the usual button.
+        talkerIn({});
+        QTRY_COMPARE_WITH_TIMEOUT(button->text(), QStringLiteral("Tune slice A here"), kWaitMs);
+        talkerIn(QStringLiteral("NORAV2"));
+
+        // Locked, then transmitting: gray with why, and a press does nothing.
+        slice->setLocked(true);
+        QTRY_COMPARE_WITH_TIMEOUT(button->toolTip(), QStringLiteral("Slice A is locked"), kWaitMs);
+        QVERIFY(!button->isEnabled());
+        QVERIFY(!applet->switchToVoice(DSPMode::NORA2, kTalkerHz));
+        slice->setLocked(false);
+        p.server().setRemoteTransmitAllowed(true);
+        radio->transmitModel().setMicSource(MicSource::Radio);
+        mox->setMox(true);
+        QTRY_VERIFY_WITH_TIMEOUT(radio->isTransmitting(), kWaitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(button->toolTip(), QStringLiteral("Not while you transmit"), kWaitMs);
+        QVERIFY(!button->isEnabled());
+        button->click();
+        QVERIFY(!applet->switchToVoice(DSPMode::NORA2, kTalkerHz));
+        QVERIFY(radio->isTransmitting());
+        QCOMPARE(slice->dspMode(), DSPMode::USB);
+        mox->setMox(false);
+        QTRY_VERIFY_WITH_TIMEOUT(!radio->isTransmitting() && button->isEnabled(), kWaitMs);
+
+        // The press, from the same frequency and from another, into each mode.
+        QSignalSpy keyed(mox, &MoxController::moxStateChanged);
+        const std::tuple<QString, QString, DSPMode> modes[] = {
+            {QStringLiteral("NORAV2"), QStringLiteral("NORA V2"), DSPMode::NORA2},
+            {QStringLiteral("PACEV1"), QStringLiteral("PACE V1"), DSPMode::PACE},
+            {QStringLiteral("MONDRIAN1"), QStringLiteral("MONDRIAN"), DSPMode::MONDRIAN},
+            {QStringLiteral("RADEV1"), QStringLiteral("RADE V1"), DSPMode::RADE_U}};
+        for (const auto& [wire, words, mode] : modes) {
+            for (const double from : {14225000.0, 14210000.0}) {
+                slice->setDspMode(DSPMode::USB);
+                slice->setFrequency(from);
+                talkerIn(wire);
+                settle();
+                // Your own follows the slice to USB; look at the talker's again.
+                if (peek->showsOwn()) { emit pan->roundtableReadRequested(group); }
+                QVERIFY(peek && peek->isOpen() && !peek->showsOwn());
+                QTRY_COMPARE_WITH_TIMEOUT(button->text(), QStringLiteral("Switch slice A to ") + words, kWaitMs);
+                QTRY_VERIFY_WITH_TIMEOUT(button->isEnabled(), kWaitMs);
+                QVERIFY(!radio->isTransmitting());
+                button->click();
+                QCOMPARE(slice->dspMode(), mode);
+                QCOMPARE(std::llround(slice->frequency()), kTalkerHz);
+                QVERIFY(!radio->isTransmitting());
+                QVERIFY(!mox->isMox());
+                settle();
+                // Your slice is in the digital voice group now: the inspector shows
+                // your own frequency, the panel and the stream follow it, and the
+                // flag counts who is there.
+                QVERIFY(peek && peek->isOpen() && peek->showsOwn());
+                QCOMPARE(peek->family(), QStringLiteral("fdvu"));
+                QCOMPARE(applet->panel()->roomId(), group);
+                QTRY_COMPARE_WITH_TIMEOUT(model->activeFrequencyContext(), group, kWaitMs);
+                QTRY_COMPARE_WITH_TIMEOUT(button->text(), QStringLiteral("Tune slice A here"), kWaitMs);
+                VfoWidget* flag = flagFor(p.window(), p.sliceId());
+                QVERIFY(flag != nullptr);
+                QTRY_COMPARE_WITH_TIMEOUT(flag->roundtableLineButtonForTest()->accessibleName(),
+                                          QStringLiteral("Roundtable · 1 · W1TLK · ") + words, kWaitMs);
+            }
+        }
+        QCOMPARE(keyed.size(), 0);
+        model->detach();
+    }
+
     void removingAPanEndsItsView()
     {
         ReadingLink link;

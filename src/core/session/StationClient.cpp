@@ -9,6 +9,15 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01: hamdv 2: the map shows the station as receive only (R-DV-20).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2027-01-01: radeStatus 5: the digital voice mode heard on a slice, and the
+//               Core's choice to listen for them (R-DV-18, R-DV-19).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-31: radeStatus 4: the grid square, notice and model of a slice in
+//               NORA V2, PACE V1 or MONDRIAN, and the modes the Core's
+//               catalogue lists (R-DV-10, R-DV-17).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-27: A stop the Core made of this window's key is told in its
 //               words. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
 //               Code.
@@ -1157,6 +1166,9 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     // `roundtable` object, its room streams and the roundtable.* verbs;
     // stationRoundtableVersion 1).
     m_declaredFeatures.insert(QByteArrayLiteral("roundtable"), 2);
+    // R-DV-14: this window shows the Core's reports to the HamDV map
+    // (stationHamdvVersion 1). Version 2 carries "Show me as receive only".
+    m_declaredFeatures.insert(QByteArrayLiteral("hamdv"), 2);
     // Band stack plan Task 4: this window shows the Core's band stack (the
     // `bandStack` object and the bandStack.* verbs; bandStackVersion 1).
     m_declaredFeatures.insert(QByteArrayLiteral("bandStack"), 1);
@@ -1180,7 +1192,9 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     // offset (radeStatusVersion 1), as a local window's flag does.
     // Version 2 also takes the Core's per-slice alternate version suggestion.
     // Version 3 carries receive selection and the detected receive mode.
-    m_declaredFeatures.insert(QByteArrayLiteral("radeStatus"), 3);
+    // Version 4 carries the grid square, the callsign notice and which
+    // MONDRIAN model runs, for NORA V2, PACE V1 and MONDRIAN.
+    m_declaredFeatures.insert(QByteArrayLiteral("radeStatus"), 5);
     // RADE reason: the VFO flag's RADE row says why the Core's RADE slice
     // has no working decoder (radeReasonVersion 1), as a local window's does.
     m_declaredFeatures.insert(QByteArrayLiteral("radeReason"), 1);
@@ -2602,7 +2616,9 @@ void StationClient::attachTransport(SessionTransport* transport, const QString& 
     m_capabilities.outputPinsVersion = 0;
     if (m_radioModel) {
         m_radioModel->setStationRadeAutoEnabled(false);
+        m_radioModel->setStationHearsDigitalVoice(false);
         m_radioModel->setStationRadeV2Enabled(false);
+        m_radioModel->setStationModes(std::nullopt);
     }
     m_capabilities.radioSpeakerVersion = 0;
     m_capabilities.coreSpeakerVersion = 0;
@@ -2847,7 +2863,9 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
     m_capabilities.outputPinsVersion = 0;
     if (m_radioModel) {
         m_radioModel->setStationRadeAutoEnabled(false);
+        m_radioModel->setStationHearsDigitalVoice(false);
         m_radioModel->setStationRadeV2Enabled(false);
+        m_radioModel->setStationModes(std::nullopt);
     }
     m_capabilities.radioAntennaRowsVersion = 0;
     m_capabilities.band2mVersion = 0;
@@ -5212,7 +5230,23 @@ void StationClient::handleRadeCatalogue(const QList<MirrorUpdate>& updates)
         // Older catalogues can list IDs 14/15 without implementing this gate.
         // Only an explicit boolean true is authority to offer new V2 choices.
         m_radioModel->setStationRadeV2Enabled(enabled.isBool() && enabled.toBool());
+        // Looked up by id: a mode's place in the list is not its number.
+        const QJsonValue listed = document.object().value(QStringLiteral("modes"));
+        std::optional<QSet<int>> modes;
+        if (listed.isArray()) {
+            modes.emplace();
+            for (const QJsonValue& entry : listed.toArray()) {
+                const int id = entry.toObject().value(QStringLiteral("id")).toInt(-1);
+                if (id >= 0) { modes->insert(id); }
+            }
+        }
+        m_radioModel->setStationModes(modes);
     }
+}
+
+bool StationClient::coreOffersMode(DSPMode mode) const
+{
+    return !m_radioModel.isNull() && m_radioModel->coreOffersMode(mode);
 }
 
 void StationClient::handleAudioCatalogue(const QList<MirrorUpdate>& updates)
@@ -5294,6 +5328,18 @@ void StationClient::handleObjectCreate(const SessionMessage& message)
         if (m_capabilities.radeStatusVersion < 2) {
             slice->setRadeVersionHint({});
         }
+    }
+    if (auto* slice = qobject_cast<SliceModel*>(target);
+        slice && m_capabilities.radeStatusVersion < 4) {
+        InboundGuard guard(m_applyingInbound);
+        slice->setLastDigitalVoiceGrid({});
+        slice->setDigitalVoiceNotice({});
+        slice->setMondrianLite(false);
+    }
+    if (auto* slice = qobject_cast<SliceModel*>(target);
+        slice && m_capabilities.radeStatusVersion < 5) {
+        InboundGuard guard(m_applyingInbound);
+        slice->setDigitalVoiceHeard({});
     }
     // Likewise the automatic notch's tuning: an older Core runs the values
     // WDSP starts with, so a reused slice shows those.
@@ -6225,6 +6271,24 @@ bool StationClient::applyClientOnlyProperty(QObject* target, const QByteArray& c
         slice->setRadeDetectedMode(native.toString());
         return true;
     }
+    // Version 4.
+    if (propertyName == "lastDigitalVoiceGrid") {
+        slice->setLastDigitalVoiceGrid(native.toString());
+        return true;
+    }
+    if (propertyName == "digitalVoiceNotice") {
+        slice->setDigitalVoiceNotice(native.toString());
+        return true;
+    }
+    if (propertyName == "mondrianLite") {
+        slice->setMondrianLite(native.toBool());
+        return true;
+    }
+    // Version 5.
+    if (propertyName == "digitalVoiceHeard") {
+        slice->setDigitalVoiceHeard(native.toString());
+        return true;
+    }
     // radeReasonVersion 1: why the Core's RADE slice has no working decoder.
     // Read only on the wire, set here as the Core worded it.
     if (propertyName == "radeReason") {
@@ -6598,6 +6662,9 @@ StationClient::CommandOutcome StationClient::sendCommand(const QByteArray& verb,
     // where the FreeDV Reporter controls are, as a source's is.
     if (verb.startsWith("freedv.")) {
         pending.spotSource = SpotSourceHost::kFreedvReporter;
+    }
+    if (verb.startsWith("hamdv.")) {
+        pending.spotSource = SpotSourceHost::kHamdv;
     }
     if ((verb == "requestStreamCtunPinned" || verb == "requestStreamCentre")
         && !m_radioModel.isNull()) {
@@ -7481,6 +7548,37 @@ StationClient::CommandOutcome StationClient::requestFreedv(const QByteArray& ver
         return {false, QStringLiteral("This app does not know that FreeDV Reporter request.")};
     }
     return sendCommand(verb, -1, arguments, QStringLiteral("the FreeDV Reporter request"));
+}
+
+bool StationClient::stationHamdvAvailable() const
+{
+    return spotSourcesAvailable() && m_capabilities.stationHamdvVersion >= 1;
+}
+
+bool StationClient::stationHamdvReceiveOnlyAvailable() const
+{
+    return stationHamdvAvailable() && m_capabilities.stationHamdvVersion >= 2;
+}
+
+StationClient::CommandOutcome StationClient::requestHamdv(const QByteArray& verb,
+                                                          const QVariantMap& args)
+{
+    const bool available = verb == "hamdv.setReceiveOnly" ? stationHamdvReceiveOnlyAvailable()
+                                                          : stationHamdvAvailable();
+    if (!available) {
+        return {false, stationLinkReady() ? stationHamdvUnavailableReason()
+                                          : QStringLiteral("Not connected to the Core, so the "
+                                                           "HamDV request was not sent.")};
+    }
+    QList<MirrorUpdate> arguments;
+    if (verb == "hamdv.setAutoStart" || verb == "hamdv.setReceiveOnly") {
+        arguments.append(boolArgument("on", args.value(QStringLiteral("on")).toBool()));
+    } else if (verb == "hamdv.setMessage") {
+        arguments.append(stringArgument("text", args.value(QStringLiteral("text")).toString()));
+    } else if (verb != "hamdv.start" && verb != "hamdv.stop") {
+        return {false, QStringLiteral("This app does not know that HamDV request.")};
+    }
+    return sendCommand(verb, -1, arguments, QStringLiteral("the HamDV request"));
 }
 
 bool StationClient::txModMonitorAvailable() const
@@ -9715,7 +9813,7 @@ void StationClient::handleCommandResult(const SessionMessage& message)
     // Parity Task 19: a spot source's refusal is shown on its Spot Hub tab;
     // a record subscription's is only logged (the window asks by itself).
     const bool spotRequest = pending.verb.startsWith("spots.")
-        || pending.verb.startsWith("freedv.");
+        || pending.verb.startsWith("freedv.") || pending.verb.startsWith("hamdv.");
     // Parity Task 21: a radio request's refusal is shown on This Core.
     const bool radioRequest = pending.verb == "station.selectRadio"
         || pending.verb == "station.rescanRadios" || pending.verb == "station.setRadioModel"

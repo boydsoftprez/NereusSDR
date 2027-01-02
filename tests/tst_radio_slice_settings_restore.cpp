@@ -442,6 +442,13 @@ private slots:
         QCOMPARE(edges(), (std::pair{650, 2350}));
         radio.snapTransmitFilterForModeForTest(DSPMode::RADE2_L);
         QCOMPARE(edges(), (std::pair{1000, 2000}));
+        radio.snapTransmitFilterForModeForTest(DSPMode::NORA2);
+        QCOMPARE(edges(), (std::pair{900, 2100}));
+        radio.snapTransmitFilterForModeForTest(DSPMode::PACE);
+        QCOMPARE(edges(), (std::pair{1000, 2000}));
+        radio.snapTransmitFilterForModeForTest(DSPMode::MONDRIAN);
+        QCOMPARE(edges(), (std::pair{150, 2850}));
+        QCOMPARE(tx.filterBeforeRade(), (std::optional{std::pair{200, 2800}}));
         radio.snapTransmitFilterForModeForTest(DSPMode::USB);
         QCOMPARE(edges(), (std::pair{200, 2800}));
         QVERIFY(!tx.filterBeforeRade().has_value());

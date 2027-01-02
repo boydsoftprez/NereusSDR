@@ -6,9 +6,13 @@
 // the FreeDV RADE neural voice codec port (Phase 3R); the channel
 // itself lives in src/core/RadeChannel.{h,cpp} (Tasks I1-I3).  This
 // applet surfaces the RadeChannel control + status to the user when
-// the active slice is in RADE or RADE2.
+// the active slice is in RADE or RADE2, or in NORA V2, PACE V1 or MONDRIAN.
 //
 // Modification history (NereusSDR):
+//   2026-12-31 - The panel is titled Digital Voice and serves NORA V2, PACE V1
+//                and MONDRIAN too (R-DV-11). Its id stays RADE, so a saved layout
+//                keeps its place. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                Claude Code.
 //   2026-12-17 - RADE desktop and Reporter updates. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-05-11 - Created for Phase 3R Task L2 by J.J. Boyd (KG4VCF),
 //                with AI-assisted implementation via Anthropic Claude
@@ -25,6 +29,7 @@
 #include "AppletWidget.h"
 
 #include <QPointer>
+#include <QTimer>
 #include <limits>
 
 class QComboBox;
@@ -45,14 +50,13 @@ class SliceModel;
 //     ("+N dB" / " -   - " / colour by threshold).
 //   * Freq offset readout (Hz, drives off the new
 //     RadioModel::radeFreqOffsetChanged signal).
-//   * Last decoded callsign on the active V1 slice, including a remote Core.
-//   * "Reset vocoder" button - calls RadeChannel::resetTx on the
-//     active slice's RadeChannel.  Disabled if the slice has no
-//     RadeChannel (mode != RADE) at click time.
+//   * Last decoded callsign on the active slice, including a remote Core
+//     (RADE, and the N4IP modes, which add the grid square).
+//   * "Reset vocoder" button - calls DigitalVoiceChannel::resetTx on the
+//     active slice's channel.  Disabled if the slice has none.
 //
-// Visibility is gated on the active slice's DSPMode being either RADE
-// sideband (RADE_U or RADE_L): when the user switches the active slice
-// out of a RADE mode the applet should be hidden by the parent panel.
+// Availability is gated on the active slice's DSPMode being a digital
+// voice mode: in any other the parent panel grays it with the reason.
 // MainWindow tracks the mode-change in the same lambda that flips
 // PhoneCwApplet between Phone/CW/FM pages.
 class RadeApplet : public AppletWidget {
@@ -63,7 +67,7 @@ public:
     ~RadeApplet() override = default;
 
     QString appletId()    const override { return QStringLiteral("RADE"); }
-    QString appletTitle() const override { return QStringLiteral("RADE"); }
+    QString appletTitle() const override { return QStringLiteral("Digital Voice"); }
     void syncFromModel() override;
     // R-R3-21: the profile combo writes the TX microphone profile, so it
     // follows the negotiated transmit permission (a remote model starts
@@ -90,6 +94,12 @@ public:
     QLabel*      syncIndicatorForTest()      const { return m_syncIndicator; }
     QPushButton* resetVocoderButtonForTest() const { return m_resetButton; }
 
+    // The Heard row works in USB and LSB too, where the other rows are grayed.
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
+protected:
+    void setContentAvailable(bool available) override;
+
 signals:
     void analogMonitorRequested();
 
@@ -107,8 +117,8 @@ private slots:
     // updates m_freqOffsetLabel.
     void onFreqOffsetChanged(int sliceId, float hz);
 
-    // Reset vocoder button click.  Looks up the active slice's
-    // RadeChannel and calls resetTx() if present.
+    // Reset vocoder button click.  Looks up the active slice's voice
+    // channel and calls resetTx() if present.
     void onResetVocoderClicked();
 
     // Active-slice or active-profile changed -> resync the profile
@@ -128,6 +138,7 @@ private:
     void refreshVersionHint();
     void buildRadeControls(QWidget* parent);
     void refreshRadeControls();
+    void refreshNeuralControls(const SliceModel* slice);
     void applyReceiveChoice();
     void selectTransmitMode(const QString& key);
     QWidget* m_radeControls{nullptr};
@@ -136,8 +147,18 @@ private:
     QComboBox* m_receiveSideband{nullptr};
     QComboBox* m_transmitMode{nullptr};
     QPushButton* m_matchTransmit{nullptr};
+    QPushButton* m_analogButton{nullptr};
     QString m_matchTarget;
     void acceptVersionHint();
+    // The digital voice mode heard (R-DV-19).
+    void refreshHeard();
+    QWidget* m_rowsAbove{nullptr};
+    QWidget* m_rowsBelow{nullptr};
+    QWidget* m_heardRow{nullptr};
+    QLabel* m_heardValue{nullptr};
+    QPushButton* m_heardSwitch{nullptr};
+    QTimer m_heardClock; // counts "12 s ago"
+    QString m_heardShown;
     QList<QMetaObject::Connection> m_receiverConnections;
     QPointer<SliceModel> m_boundReceiver;
     QString m_visibleHint;

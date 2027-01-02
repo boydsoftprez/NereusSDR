@@ -69,29 +69,43 @@ struct LinkState: Equatable {
 struct LinkChip: View {
     let link: LinkState
     var showsPath = false
+    /// The path word over the time, where a phone is too narrow for both side by side.
+    var stacked = false
+    /// Smaller words and edges, for the narrowest phone's toolbar.
+    var tight = false
     /// The Core's name or address, for VoiceOver.
     let core: String?
 
     static let height: CGFloat = 26
 
     var body: some View {
-        HStack(spacing: 6) {
+        let small = tight || (stacked && showsPath && link.isUp)
+        HStack(spacing: tight ? 4 : 6) {
             LinkDot(colour: link.dot, pulses: link.pulses)
-            if showsPath && link.isUp {
-                Text(link.pathWord).foregroundStyle(ChromeColours.linkUpText)
-            }
-            if let text = link.text {
-                Text(text).foregroundStyle(link.textColour)
+            if stacked && showsPath && link.isUp {
+                VStack(alignment: .leading, spacing: 0) { words }
+            } else {
+                words
             }
         }
-        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+        .font(.system(size: small ? 9 : 10, weight: .semibold, design: .monospaced))
         .lineLimit(1)
-        .padding(.leading, 7)
-        .padding(.trailing, 8)
+        .padding(.leading, tight ? 5 : 7)
+        .padding(.trailing, tight ? 5 : 8)
         .frame(height: Self.height)
         .workspaceInset()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(link.spoken(core: core))
+    }
+
+    @ViewBuilder
+    private var words: some View {
+        if showsPath && link.isUp {
+            Text(link.pathWord).foregroundStyle(ChromeColours.linkUpText)
+        }
+        if let text = link.text {
+            Text(text).foregroundStyle(link.textColour)
+        }
     }
 }
 

@@ -689,7 +689,7 @@ void RxChannel::setMode(DSPMode mode)
         return;
     }
 
-    const bool bypassChanged = modemNoiseBypass() != isRadeDspMode(mode);
+    const bool bypassChanged = modemNoiseBypass() != isDigitalVoiceDspMode(mode);
     m_mode.store(val);
     if (bypassChanged) {
         // Only SNB is per channel. NB1/2 still serve the shared DDC stream.
@@ -710,7 +710,7 @@ void RxChannel::setMode(DSPMode mode)
         // enum and triggers undefined behavior (review finding
         // 2026-05-12, PR #238).
         // From Thetis wdsp-integration.md section 4.2
-        const bool bypass = isRadeDspMode(mode);
+        const bool bypass = isDigitalVoiceDspMode(mode);
         if (m_modemBypassOnLane != bypass) {
             // Restore the last accepted selection, never a pending model
             // change. Keyed mode updates can collapse rapid sideband changes.
@@ -739,7 +739,9 @@ DSPMode RxChannel::wdspModeFor(DSPMode mode)
     // as non-WDSP slice modes. The RX K-bench pipeline runs WDSP as
     // the SSB demod front-end in both, so the WDSP-facing equivalent
     // is USB for RADE_U and LSB for RADE_L.
-    if (isRadeUpperDspMode(mode)) { return DSPMode::USB; }
+    // NORA V2, PACE V1 and MONDRIAN are not WDSP modes either, and always
+    // use the upper sideband.
+    if (isRadeUpperDspMode(mode) || isNeuralVoiceDspMode(mode)) { return DSPMode::USB; }
     if (isRadeLowerDspMode(mode)) { return DSPMode::LSB; }
     return mode;
 }
@@ -4242,8 +4244,8 @@ qint64 RxChannel::onModeChanged(DSPMode newMode)
 // NereusSDR display design. Integrate the signed rectangular passband at
 // each tap time, then apply the standard four-term Blackman-Harris window.
 // Do not call fir_bandpass here. Its impulse LRU also serves the RX lane,
-// and the settings lock does not guard list edits (third_party/wdsp/src/
-// fir.c:239-241,310-312 and impulse_cache.c:127-183).
+// so drawing would push the lane's own filters out of it (third_party/
+// wdsp/src/fir.c, fir_bandpass, and impulse_cache.c).
 // Fallback:  returns empty QVector when HAVE_WDSP or HAVE_FFTW3 absent.
 
 QVector<float> RxChannel::filterResponseMagnitudes(int nPoints) const

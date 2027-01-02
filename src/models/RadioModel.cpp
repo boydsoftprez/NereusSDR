@@ -20,6 +20,34 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01 - showDigitalVoiceHeard: each slice's digital voice detector
+//                follows the slices, the receive worker and the setting, and
+//                takes the place of the RADE decoder's own search for the
+//                other version (R-DV-18, R-DV-19). J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
+//   2027-01-01 - hamDvSlice: the HamDV map follows the slice last used.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-31 - wireHamDvReporter: what the HamDV map is told
+//                (R-DV-14). J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
+//   2026-12-31 - coreOffersMode, and which MONDRIAN model a slice runs
+//                (R-DV-10, R-DV-17). J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
+//   2026-12-31 - NORA V2, PACE V1 and MONDRIAN transmit (R-DV-05, R-DV-08 to
+//                R-DV-10): they take RADE's way to the transmitter and its end
+//                of an over, with one encoder thread for the Core, and a key
+//                before the encoder is ready is refused. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
+//   2026-12-31 - NORA V2, PACE V1 and MONDRIAN receive on a slice (R-DV-04,
+//                R-DV-06, R-DV-10): RADE's receive route carries any digital
+//                voice decoder, and nothing they hear goes to the FreeDV
+//                Reporter or PSK Reporter. J.J. Boyd (KG4VCF), AI-assisted
+//                via Anthropic Claude Code.
+//   2026-12-31 - The digital voice modes (R-DV-08): the microphone gain and
+//                leveler reach the RADE encoder through TxChannel, and the
+//                encoder's signal goes into the transmitter at its
+//                encodedDrive level. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-12-28 - Closing a slice leaves the receive antenna alone while
 //                another open slice listens on it
 //                (settleReceiveAntennaAfterClose).
@@ -184,6 +212,11 @@
 //   2026-11-17 - txProfile.import (importTxProfileForStation) and the
 //                 window's import request to the Core. Brian Sutton
 //                 (W4KZO), AI-assisted via xAI Grok.
+//   2027-01-01 - RoundtableModel hears each slice's decoder (its signal and
+//                the callsigns it reads), so an unknown turn on this
+//                station's screens shows the station it decoded.
+//                NereusSDR-original. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-11-26 - New Slice's Band is used only when a receiver can be
 //                given to that band; otherwise the slice opens where it was
 //                copied to and newSliceBandNotUsed says why, also in a
@@ -2284,6 +2317,7 @@ mw0lge@grange-lane.co.uk
 #include "core/TxChannel.h"
 // 3M-1c TX pump architecture redesign — dedicated worker thread for
 // TX DSP pump (replaces D.1/E.1/L.4 chain).
+#include "core/EncodedDrive.h"
 #include "core/TxWorkerThread.h"
 #include "core/session/media/RemoteMicReceiver.h"
 // 3M-1b L.1: concrete mic-source strategy objects.
@@ -2339,6 +2373,8 @@ mw0lge@grange-lane.co.uk
 #include "core/SpotCollectorClient.h"
 #include "core/PotaClient.h"
 #include "core/FreeDVReporterClient.h"
+#include "core/HamDvReporterBridge.h"
+#include "core/HamDvReporterClient.h"
 #include "core/FreeDVRadeReporterBridge.h"
 #include "core/PskReporterClient.h"
 #include "core/SpotSourceHost.h"
@@ -2357,6 +2393,7 @@ mw0lge@grange-lane.co.uk
 #include "models/SpotModel.h"
 #include "models/SpotTableModel.h"  // for SpotTableModel::extractMode (mode guess)
 #include "models/FreeDVStationModel.h"
+#include "models/DigitalVoiceHeard.h"
 #include "models/RxDecodeModel.h"
 // TNF (design sections 5, 6.3): the notch store RadioModel owns and fans
 // out from.
@@ -2367,6 +2404,9 @@ mw0lge@grange-lane.co.uk
 // wireRadeChannel().
 #include "core/RadeChannel.h"
 #include "core/RadeV2Feature.h"
+#include "core/voice/MondrianModelChoice.h"
+#include "core/voice/NeuralVoiceChannel.h"
+#include "core/voice/VoiceEncodeWorker.h"
 #include "RadeWaveformModel.h"
 
 // Phase 3R K-bench: Resampler used to upsample RADE's 24 kHz baseband
@@ -2455,6 +2495,12 @@ mw0lge@grange-lane.co.uk
 namespace NereusSDR {
 
 namespace {
+
+// R-DV-19: "Show Digital Voice Modes Heard", the Core's own. SettingsScope has
+// no rule for it on purpose: as a station setting, every window would be sent
+// it, those from before radeStatus 5 too. Windows use showDigitalVoiceHeard.
+const QString kShowDigitalVoiceHeardKey = QStringLiteral("ShowDigitalVoiceHeard");
+
 const QString kLinkLostStopText =
     QStringLiteral("The link to the radio was lost, so transmitting stopped.");
 
@@ -3868,10 +3914,10 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
         if (newId >= 0) {
             pushTxFrequencyFromTxSlice();
         }
-        // The two RADE versions have different passbands, so the transmit
-        // filter follows the slice that now transmits, into and out of RADE.
+        // The digital voice modes have different passbands, so the transmit
+        // filter follows the slice that now transmits, into and out of them.
         if (const SliceModel* const bound = txBoundSlice();
-            bound && (isRadeDspMode(bound->dspMode()) || m_transmitModel.filterBeforeRade())) {
+            bound && (isDigitalVoiceDspMode(bound->dspMode()) || m_transmitModel.filterBeforeRade())) {
             snapTransmitFilterForMode(bound->dspMode());
         }
         pushTxModeAndBandpass();
@@ -3910,11 +3956,17 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     // Task 33: a new key lifts stopTransmitNow's hold. Direct, so the hold
     // is gone before this key's own hardwareFlipped(true) is queued.
     connect(m_moxController, &MoxController::txAboutToBegin,
-            this, [this]() { m_transmitStopHold = false; });
+            this, [this]() {
+                m_transmitStopHold = false;
+                const SliceModel* const slice = txBoundSlice();
+                m_moxController->setEndOfOverTailLimitMs(
+                    endOfOverLimitMs(slice != nullptr ? slice->dspMode() : DSPMode::USB));
+                refreshVoiceStation();
+            });
 
     // RADE end-of-over callsigns: an operator's release in RADE sends
     // FreeDV's end-of-over frame before the TX→RX walk (at most
-    // MoxController::kEndOfOverTailMaxMs). The Core's stops never wait for
+    // endOfOverLimitMs of its mode, set above). The Core's stops never wait for
     // it (stopTransmitNow aborts it).
     m_moxController->setEndOfOverTail([this]() { return startRadeEndOfOverTail(); });
 
@@ -4108,6 +4160,14 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
                     applyLimitFiltersToSidebands(limitFiltersToSidebandsSetting());
                 }
             });
+    // R-DV-18, R-DV-19: the Core names the digital voice mode it hears.
+    if (m_role == Role::Local) {
+        m_showDigitalVoiceHeard =
+            AppSettings::instance()
+                .value(kShowDigitalVoiceHeardKey, QStringLiteral("True")).toString()
+            == QLatin1String("True");
+        m_voiceListener = std::make_unique<DigitalVoiceListener>(this);
+    }
     // Level Cal: a remote window follows the Core's meter and display
     // calibration (an empty key is a snapshot), so its TCI and Setup read
     // the Core's values.
@@ -5640,6 +5700,22 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
             }
             return outcome.sent;
         });
+        // R-DV-14 (stationHamdvVersion 1): so are the HamDV map's.
+        m_spotSourceHost->setHamdvForwarder(
+            [this](const QByteArray& verb, const QVariantMap& args, QString* reason) {
+            if (m_station == nullptr) {
+                if (reason != nullptr) {
+                    *reason = QStringLiteral("Not connected to the Core, so the HamDV request "
+                                             "was not sent.");
+                }
+                return false;
+            }
+            const IStationLink::CommandOutcome outcome = m_station->requestHamdv(verb, args);
+            if (!outcome.sent && reason != nullptr) {
+                *reason = outcome.reason;
+            }
+            return outcome.sent;
+        });
         // The Core computes distance and heading from its own grid; a
         // remote window keeps what the Core's stream says (B7.3).
         m_freeDvStationModel->setComputesDistance(false);
@@ -5651,6 +5727,9 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     // "Hide my station" shows or hides the station at once.
     connect(m_spotSourceHost.get(), &SpotSourceHost::freedvHiddenChanged, this,
             [this]() { updateFreedvReporterVisibility(); });
+    // FreeDV Reporter turned on or off: RADE sends a callsign or none.
+    connect(m_spotSourceHost.get(), &SpotSourceHost::sourcesChanged, this,
+            &RadioModel::refreshRadeTxCallsign);
     // The list starts again on each connect and empties on a disconnect
     // (SpotSourceHost::setFreedvStationList, from freedv-gui).
     if (m_role == Role::Local) {
@@ -5663,6 +5742,7 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     // window; SpotSourceHost starts it from the Roundtable/* settings.
     if (m_role == Role::Local) {
         wireRoundtable();
+        wireHamDvReporter();
     }
 
     // ── Phase 3R-bridge: RADE Path B (sync-only) rx_report upload ─────────
@@ -5684,7 +5764,7 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     // dwell timer has published the new dial, it would identify the
     // previous frequency. A second receiver may share a dial but use
     // a different sideband or waveform.
-    const auto listedReceiver = [this]() -> FreeDVRadeReporterBridge::ListedReceiver {
+    const auto listedWaveform = [this]() -> FreeDVRadeReporterBridge::ListedReceiver {
         const SliceModel* listed = freedvReportedSlice();
         if (!listed || !isRadeDspMode(listed->dspMode()) || !m_freeDvReporter
             || m_freedvLastPublishedHz == 0
@@ -5699,9 +5779,21 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
                 return {};
             }
             return {listed->sliceIndex(), isRade2DspMode(detected)
-                ? QStringLiteral("RADEV2") : QStringLiteral("RADEV1")};
+                ? QStringLiteral("RADEV2") : QStringLiteral("RADEV1"), {}};
         }
-        return {listed->sliceIndex(), reporterWaveform(listed)};
+        return {listed->sliceIndex(), reporterWaveform(listed), {}};
+    };
+    const auto listedReceiver = [this, listedWaveform]() -> FreeDVRadeReporterBridge::ListedReceiver {
+        FreeDVRadeReporterBridge::ListedReceiver listed = listedWaveform();
+        if (listed.waveform == QStringLiteral("RADEV2")) {
+            // Never the station of the dial this slice was on before.
+            const RadeV2Heard heard = m_radeV2Heard.value(listed.sliceId);
+            const SliceModel* const slice = sliceById(listed.sliceId);
+            if (slice && heard.hz == qRound64(slice->frequency())) {
+                listed.callsign = heard.callsign;
+            }
+        }
+        return listed;
     };
     m_radeReporterBridge = std::make_unique<FreeDVRadeReporterBridge>(
         m_freeDvReporter.get(), m_pskReporter.get(), listedReceiver, this);
@@ -5714,7 +5806,7 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
                 [this](int id, bool synced) {
                     const SliceModel* slice = sliceById(id);
                     m_radeReporterBridge->onRadeSyncChanged(
-                        id, synced && slice);
+                        id, synced && slice && !isNeuralVoiceDspMode(slice->dspMode()));
                 });
         connect(this, &RadioModel::radeSnrChanged,
                 m_radeReporterBridge.get(),
@@ -5818,6 +5910,11 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
                 // (a RADE slice when there is one, else the station-level
                 // active slice; ruling 5.11), not always the active one.
                 const SliceModel* listed = freedvReportedSlice();
+                if (m_freeDvReporter && listed == nullptr && m_activeSlice) {
+                    // It is in NORA V2, PACE V1 or MONDRIAN.
+                    updateFreedvReporterVisibility();
+                    return;
+                }
                 if (!m_freeDvReporter || listed == nullptr) {
                     qCWarning(lcDsp)
                         << "FreeDVReporter connected but"
@@ -5849,8 +5946,7 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
                 if (m_freedvFreqDwellTimer) {
                     m_freedvFreqDwellTimer->stop();
                 }
-                m_freeDvReporter->setTransmitting(isTransmitting() && txBoundSlice() == listed,
-                                                    reporterWaveform(listed));
+                reportFreedvTransmit(isTransmitting() && txBoundSlice() == listed);
             });
 
     // 3M-1a (Codex review on PR #144): wire RF-Power-slider movements to
@@ -6280,6 +6376,8 @@ RadioModel::~RadioModel()
         std::this_thread::yield();
     }
     m_recordingService.reset();
+    // No slice's detector outlives the slices.
+    m_voiceListener.reset();
     // The band stack writes its last change while the model is whole.
     m_bandStackController.reset();
     // A retained ingress handle stays alive, inhibited, after this model.
@@ -7217,6 +7315,9 @@ static QString roundtableModeOf(DSPMode mode)
         return QStringLiteral("CWU");
     case DSPMode::RADE_U:
     case DSPMode::RADE2_U:
+    case DSPMode::NORA2:
+    case DSPMode::PACE:
+    case DSPMode::MONDRIAN:
         return QStringLiteral("FDVU");
     case DSPMode::RADE_L:
     case DSPMode::RADE2_L:
@@ -7227,6 +7328,119 @@ static QString roundtableModeOf(DSPMode mode)
         break;
     }
     return {};
+}
+
+// JJ 2027-01-01: the slice on the air, else the one last used by any device.
+SliceModel* RadioModel::hamDvSlice() const
+{
+    const auto inMode = [this](SliceModel* slice) {
+        return slice != nullptr && m_slices.contains(slice)
+            && isNeuralVoiceDspMode(slice->dspMode());
+    };
+    if (isTransmitting()) {
+        SliceModel* const keyed = txBoundSlice();
+        if (inMode(keyed)) {
+            return keyed;
+        }
+    }
+    for (const QPointer<SliceModel>& slice : m_hamDvUsed) {
+        if (inMode(slice.data())) {
+            return slice.data();
+        }
+    }
+    // None used yet: the first one made (m_slices is in creation order).
+    for (SliceModel* slice : m_slices) {
+        if (inMode(slice)) {
+            return slice;
+        }
+    }
+    return nullptr;
+}
+
+void RadioModel::noteHamDvUse(SliceModel* slice)
+{
+    // Saved values coming back are not the operator's doing.
+    if (slice == nullptr || m_loadingSliceState) {
+        return;
+    }
+    m_hamDvUsed.removeIf([slice](const QPointer<SliceModel>& used) {
+        return used.isNull() || used.data() == slice;
+    });
+    m_hamDvUsed.prepend(slice);
+}
+
+// R-DV-14: the HamDV map's reports. They only look at what the slices and the
+// key already announce; nothing here is asked before the station transmits.
+void RadioModel::wireHamDvReporter()
+{
+    m_hamDvReporter = std::make_unique<HamDvReporterClient>();
+    const auto look = [this]() {
+        HamDvReporterBridge::Station station;
+        station.radioConnected = isConnected();
+        station.transmitting = isTransmitting();
+        if (const SliceModel* const slice = hamDvSlice()) {
+            const int id = slice->sliceIndex();
+            // Playing the past, a slice is still where it was live.
+            const std::optional<qint64> liveHz = m_recordingService
+                ? m_recordingService->rewoundLiveFrequencyHz(id) : std::nullopt;
+            station.sliceId = id;
+            station.hz = static_cast<quint64>(liveHz.value_or(std::llround(slice->frequency())));
+            station.mode = digitalVoiceWireName(slice->dspMode());
+            station.sliceTransmitting = station.transmitting && slice == txBoundSlice();
+            station.live = !liveHz.has_value();
+            station.synced = m_radeSyncedSlices.value(id, false);
+            station.callsign = slice->lastRadeRxCallsign();
+        }
+        return station;
+    };
+    m_hamDvBridge = std::make_unique<HamDvReporterBridge>(m_hamDvReporter.get(), look);
+    m_spotSourceHost->setHamdv(m_hamDvReporter.get(), m_hamDvBridge.get());
+
+    HamDvReporterBridge* const bridge = m_hamDvBridge.get();
+    const auto watch = [this, bridge](SliceModel* slice) {
+        if (slice == nullptr) {
+            return;
+        }
+        // Playing a recording moves the dial there and back, which is not
+        // tuning: playedFrom is where the slice was live.
+        connect(slice, &SliceModel::frequencyChanged, bridge,
+                [this, bridge, slice, playedFrom = std::optional<qint64>()](double hz) mutable {
+            const std::optional<qint64> liveHz = m_recordingService
+                ? m_recordingService->rewoundLiveFrequencyHz(slice->sliceIndex()) : std::nullopt;
+            const bool backFromPlaying = playedFrom == std::llround(hz);
+            playedFrom = liveHz;
+            if (!liveHz && !backFromPlaying) {
+                noteHamDvUse(slice);
+            }
+            bridge->refreshSoon();
+        });
+        connect(slice, &SliceModel::dspModeChanged, bridge, [this, bridge, slice] {
+            noteHamDvUse(slice);
+            bridge->refreshSoon();
+        });
+    };
+    for (SliceModel* slice : slices()) {
+        watch(slice);
+    }
+    connect(this, &RadioModel::sliceAdded, bridge, [this, bridge, watch](int id) {
+        watch(sliceById(id));
+        bridge->refreshSoon();
+    });
+    connect(this, &RadioModel::sliceRemoved, bridge, &HamDvReporterBridge::refreshSoon);
+    connect(this, &RadioModel::connectionStateChanged, bridge, &HamDvReporterBridge::refreshSoon);
+    connect(this, &RadioModel::transmittingChanged, bridge, [this, bridge](bool transmitting) {
+        // Keying is use, and the keyed slice stays the one reported after it.
+        if (transmitting) {
+            SliceModel* const keyed = txBoundSlice();
+            m_hamDvKeyed = keyed != nullptr && isNeuralVoiceDspMode(keyed->dspMode())
+                ? keyed : nullptr;
+        }
+        noteHamDvUse(m_hamDvKeyed);
+        bridge->refreshSoon();
+    });
+    // Both edges, so a short gap between two signals is seen.
+    connect(this, &RadioModel::radeSyncChanged, bridge, [bridge](int, bool) { bridge->refresh(); });
+    connect(this, &RadioModel::radeSnrChanged, bridge, &HamDvReporterBridge::onSnr);
 }
 
 void RadioModel::wireRoundtable()
@@ -7299,6 +7513,10 @@ void RadioModel::pushRoundtableSlices()
         state.id = slice->sliceIndex();
         state.hz = std::llround(slice->frequency());
         state.mode = roundtableModeOf(slice->dspMode());
+        // The exact digital voice mode (R-DV-12). Under RADE Auto the slice
+        // keeps the mode it would transmit in as its own; what it hears is
+        // radeDetectedMode, which is not sent.
+        state.voice = digitalVoiceWireName(slice->dspMode());
         state.filterHz = qAbs(slice->filterHigh() - slice->filterLow());
         state.keyed = slice == keyedSlice;
         // Playing the past: paused, and still where it was live.
@@ -7319,6 +7537,8 @@ void RadioModel::pushRoundtableSlices()
         }
     }
     m_roundtable->setSlices(states);
+    // Which over a decoded callsign belongs to: shown here, never sent.
+    m_roundtableModel->setDecoderSlices(states);
     // Roundtable plan Task 11: and which room each is in (`sliceRooms`).
     // Roundtable plan Task 15: placed on the next turn of the event loop,
     // not inside this call. A window's tune reaches here while the Core
@@ -9627,12 +9847,17 @@ bool RadioModel::resetRadeVocoderForStation(QString* reason, bool takenOnAir)
     if (!takenOnAir && stationOnAirRefusal(reason)) {
         return false;
     }
-    // RadeApplet::onResetVocoderClicked: the active slice's RADE channel.
+    // RadeApplet::onResetVocoderClicked: the active slice's voice channel.
     SliceModel* const slice = activeSlice();
-    RadeChannel* const channel = (slice != nullptr && m_wdspEngine != nullptr)
-        ? m_wdspEngine->radeChannel(slice->sliceIndex()) : nullptr;
+    DigitalVoiceChannel* const channel = (slice != nullptr && m_wdspEngine != nullptr)
+        ? m_wdspEngine->voiceChannel(slice->sliceIndex()) : nullptr;
     if (channel == nullptr) {
-        if (reason) { *reason = QStringLiteral("RADE is not running on the Core's active slice."); }
+        if (reason) {
+            *reason = slice != nullptr && isNeuralVoiceDspMode(slice->dspMode())
+                ? QStringLiteral("%1 is not running on the Core's active slice.")
+                      .arg(digitalVoiceDisplayName(slice->dspMode()))
+                : QStringLiteral("RADE is not running on the Core's active slice.");
+        }
         return false;
     }
     channel->resetTx();
@@ -10957,9 +11182,13 @@ void RadioModel::wireTxWorkerRade(TxWorkerThread* worker)
                 }
                 const SliceModel* const txSlice = txBoundSlice();
                 const DSPMode mode = txSlice ? txSlice->dspMode() : DSPMode::USB;
-                const bool isRade = (isRadeDspMode(mode));
-                worker->setCurrentTxPath(isRade ? TxWorkerThread::TxPath::Rade
-                                                : TxWorkerThread::TxPath::Wdsp);
+                m_overEncoder = txSlice && m_wdspEngine
+                    ? m_wdspEngine->voiceChannel(txSlice->sliceIndex()) : nullptr;
+                // Every digital voice mode sends only what its encoder made,
+                // never the microphone.
+                const bool encoded = isDigitalVoiceDspMode(mode);
+                worker->setCurrentTxPath(encoded ? TxWorkerThread::TxPath::Rade
+                                                 : TxWorkerThread::TxPath::Wdsp);
             });
     // moxStateChanged(false) is *after* the hardware teardown. Close
     // capture on the actual release, before starting the bounded tail.
@@ -11053,8 +11282,14 @@ bool RadioModel::radeEndOfOverTailPermitted() const
     if (txSlice == nullptr) {
         return false;
     }
-    const DSPMode mode = txSlice->dspMode();
-    return isRadeDspMode(mode);
+    if (!isDigitalVoiceDspMode(txSlice->dspMode())) {
+        return false;
+    }
+    // Only the encoder that sent the over can end it. After a change to
+    // another digital voice mode or slice while keyed, its replacement has
+    // sent nothing, and its end may be longer than the limit set at the key.
+    return m_overEncoder && m_wdspEngine
+        && m_overEncoder == m_wdspEngine->voiceChannel(txSlice->sliceIndex());
 }
 
 bool RadioModel::startRadeEndOfOverTail()
@@ -11063,24 +11298,17 @@ bool RadioModel::startRadeEndOfOverTail()
         return false;
     }
     SliceModel* const txSlice = txBoundSlice();
-    RadeChannel* const channel = m_wdspEngine->radeChannel(txSlice->sliceIndex());
+    DigitalVoiceChannel* const channel = m_wdspEngine->voiceChannel(txSlice->sliceIndex());
     if (channel == nullptr || !channel->isActive()) {
         return false;
     }
     // With no admitted mic block the existing synchronous path still
-    // applies. Otherwise the same one-second watchdog covers both drains.
+    // applies. Otherwise the same watchdog covers both drains.
     return m_txWorker->radeMicDraining() || queueRadeEndOfOver();
 }
 
-bool RadioModel::queueRadeEndOfOver()
+QString RadioModel::radeTxCallsign() const
 {
-    if (!radeEndOfOverTailPermitted() || !m_wdspEngine) {
-        return false;
-    }
-    RadeChannel* const channel = m_wdspEngine->radeChannel(txBoundSlice()->sliceIndex());
-    if (!channel || channel != m_txWorker->radeMicTarget() || !channel->isActive()) {
-        return false;
-    }
     // The callsign FreeDV Reporter registers with at the Core, and only
     // while the operator's FreeDV reporting is on, as FreeDV does:
     // From freedv-gui src/main.cpp:2643-2653 [@a4ae053]
@@ -11101,9 +11329,40 @@ bool RadioModel::queueRadeEndOfOver()
     // the operator's start (or the launch auto-start) until the operator
     // stops it, which is every reporter state but Off. A connection error
     // or a lost connection leaves it on, as the client keeps retrying.
+    //
+    // RADE V2 follows the same rule for the callsign beside the voice, which
+    // has room for a compound one (freedv-gui src/main.cpp:3147-3165
+    // [v3.0.0]). With reporting off FreeDV sends librade's constant -1 there
+    // (RadeText::pushTxDataSymbol).
+    //
+    // NORA V2, PACE V1 and MONDRIAN do not use this: they send the station
+    // of refreshVoiceStation() during the over, reporting on or off.
     const bool reporting = m_spotSourceHost
         && m_spotSourceHost->freedvReporterState() != SpotSourceHost::kOff;
-    const QString callsign = reporting ? SpotSourceHost::freedvCallsign() : QString();
+    return reporting ? SpotSourceHost::freedvCallsign() : QString();
+}
+
+void RadioModel::refreshRadeTxCallsign()
+{
+    const QString callsign = radeTxCallsign();
+    for (const RadeRxRoute& route : std::as_const(m_radeRxRoutes)) {
+        if (auto* const channel = qobject_cast<RadeChannel*>(route.channel.data())) {
+            channel->setTxStreamCallsign(callsign);
+        }
+    }
+}
+
+bool RadioModel::queueRadeEndOfOver()
+{
+    if (!radeEndOfOverTailPermitted() || !m_wdspEngine) {
+        return false;
+    }
+    DigitalVoiceChannel* const channel =
+        m_wdspEngine->voiceChannel(txBoundSlice()->sliceIndex());
+    if (!channel || channel != m_txWorker->radeMicTarget() || !channel->isActive()) {
+        return false;
+    }
+    const QString callsign = radeTxCallsign();
     // queueEndOfOver emits txModemReady (the speech recorded before the
     // release, then the EOO) and runs the callback right after it, on this
     // thread; wireRadeChannel's lambda queues the samples to the worker, so
@@ -11156,7 +11415,8 @@ void RadioModel::dropRadeTxAudio()
     m_radeTxResamplerHwRate = 0;
     if (m_wdspEngine != nullptr) {
         if (SliceModel* const txSlice = txBoundSlice()) {
-            if (RadeChannel* const channel = m_wdspEngine->radeChannel(txSlice->sliceIndex())) {
+            if (DigitalVoiceChannel* const channel =
+                    m_wdspEngine->voiceChannel(txSlice->sliceIndex())) {
                 channel->dropTxAudio();
             }
         }
@@ -11211,9 +11471,11 @@ void RadioModel::onEndOfOverTailChanged(bool active)
         }
         if (m_wdspEngine != nullptr) {
             if (SliceModel* const txSlice = txBoundSlice()) {
-                if (RadeChannel* const channel =
-                        m_wdspEngine->radeChannel(txSlice->sliceIndex())) {
-                    if (channel->endOfOverQueued() || rekeyed) {
+                if (DigitalVoiceChannel* const channel =
+                        m_wdspEngine->voiceChannel(txSlice->sliceIndex())) {
+                    if (rekeyed) {
+                        channel->startNextOver();
+                    } else if (channel->endOfOverQueued()) {
                         channel->dropTxAudio();
                     }
                 }
@@ -12232,6 +12494,7 @@ void RadioModel::applyStationCapabilities(const NereusSDR::StationCapabilities& 
     // Pulsed TUNE.
     setStationPulsedTuneVersion(caps.pulsedTuneVersion);
     setStationRadeAutoEnabled(caps.radeStatusVersion >= 3);
+    setStationHearsDigitalVoice(caps.radeStatusVersion >= 5);
     // Parity Task 30: whether the Core applies TX Display's settings.
     setStationTxDisplayVersion(caps.txDisplayVersion);
     // Parity Task 33: whether the Core sends its transmit readings.
@@ -12279,11 +12542,56 @@ void RadioModel::setStationRadeAutoEnabled(bool enabled)
     }
 }
 
+bool RadioModel::digitalVoiceHeardAvailable() const
+{
+    return m_role != Role::Remote || m_stationHearsDigitalVoice;
+}
+
+void RadioModel::setStationHearsDigitalVoice(bool hears)
+{
+    if (m_role == Role::Remote && m_stationHearsDigitalVoice != hears) {
+        m_stationHearsDigitalVoice = hears;
+        emit digitalVoiceHeardAvailabilityChanged();
+    }
+}
+
+void RadioModel::setShowDigitalVoiceHeard(bool on)
+{
+    if (on == m_showDigitalVoiceHeard || !digitalVoiceHeardAvailable()) {
+        return;
+    }
+    m_showDigitalVoiceHeard = on;
+    if (m_role != Role::Remote) {
+        AppSettings::instance().setValue(kShowDigitalVoiceHeardKey,
+                                         on ? QStringLiteral("True") : QStringLiteral("False"));
+        requestSettingsSave();
+    }
+    if (m_voiceListener) {
+        m_voiceListener->refresh();
+    }
+    emit showDigitalVoiceHeardChanged(on);
+}
+
 void RadioModel::setStationRadeV2Enabled(bool enabled)
 {
     if (m_role != Role::Remote || m_stationRadeV2Enabled == enabled) { return; }
     m_stationRadeV2Enabled = enabled;
     emit radeV2AvailabilityChanged();
+}
+
+bool RadioModel::coreOffersMode(DSPMode mode) const
+{
+    if (isRade2DspMode(mode)) { return radeV2Enabled(); }
+    if (m_role != Role::Remote) { return true; }
+    return m_stationModes ? m_stationModes->contains(static_cast<int>(mode))
+                          : !isNeuralVoiceDspMode(mode);
+}
+
+void RadioModel::setStationModes(const std::optional<QSet<int>>& modes)
+{
+    if (m_role != Role::Remote || m_stationModes == modes) { return; }
+    m_stationModes = modes;
+    emit coreModesChanged();
 }
 
 void RadioModel::setStationConnectionState(ConnectionState s)
@@ -15446,10 +15754,16 @@ QString plainReceiveLayoutProblem(const QString& reason)
 }
 
 // Said once for the saved RADE receiver when that receiver is not restored.
-QString radeAudioAwaitsReceiver(int sliceId)
+QString radeAudioAwaitsReceiver(int sliceId, const QString& mode = QStringLiteral("RADE"))
 {
-    return RadioModel::tr("RADE audio from receiver %1 stays off until that receiver is back.")
-        .arg(receiverLetter(sliceId));
+    return RadioModel::tr("%1 audio from receiver %2 stays off until that receiver is back.")
+        .arg(mode, receiverLetter(sliceId));
+}
+
+// The mode's name in what the operator reads about its decoder.
+QString voiceModeName(DSPMode mode)
+{
+    return isNeuralVoiceDspMode(mode) ? digitalVoiceDisplayName(mode) : QStringLiteral("RADE");
 }
 
 } // namespace
@@ -15703,7 +16017,7 @@ void RadioModel::bindReceiveLayoutSlices()
                      "supports only %4.").arg(letter, mhz, mode, supportedReceivers(channelLimit)));
         }
         if (m_restoredRadeReceiveOwner == id) {
-            refusals.append(radeAudioAwaitsReceiver(id));
+            refusals.append(radeAudioAwaitsReceiver(id, voiceModeName(slice->dspMode())));
         }
     }
     if (refusedIds.isEmpty()) {
@@ -18175,8 +18489,8 @@ void RadioModel::updateRxLevelers()
     publishRxLevelers();
 }
 
-// RADE gaps (2026-09-30), NereusSDR-original. The slices in RADE mode, one
-// bit per slice id, for the DSP worker: a RADE slice with no route there
+// RADE gaps (2026-09-30), NereusSDR-original. The slices in a digital voice
+// mode, one bit per slice id, for the DSP worker: one with no route there
 // plays silence, never its sideband (RxDspWorker::setRadeModeSlices).
 quint32 RadioModel::radeModeSliceMask() const
 {
@@ -18189,7 +18503,7 @@ quint32 RadioModel::radeModeSliceMask() const
             continue;
         }
         const DSPMode mode = s->dspMode();
-        if (isRadeDspMode(mode)) {
+        if (isDigitalVoiceDspMode(mode)) {
             mask |= 1u << id;
         }
     }
@@ -18235,14 +18549,11 @@ void RadioModel::refreshRadeReasons()
     if (m_role != Role::Local || m_radeStartHolds > 0) {
         return;
     }
-    const auto isRade = [](DSPMode mode) {
-        return isRadeDspMode(mode);
-    };
-    // A fault lasts while its slice stays in RADE: leaving RADE, or the
-    // slice going, ends it.
+    // A fault lasts while its slice stays in a digital voice mode: leaving
+    // it, or the slice going, ends it.
     for (auto it = m_radeStartFaults.begin(); it != m_radeStartFaults.end();) {
         const SliceModel* const slice = sliceById(it.key());
-        if (slice == nullptr || !isRade(slice->dspMode())) {
+        if (slice == nullptr || !isDigitalVoiceDspMode(slice->dspMode())) {
             it = m_radeStartFaults.erase(it);
         } else {
             ++it;
@@ -18258,9 +18569,10 @@ void RadioModel::refreshRadeReasons()
 
 QString RadioModel::radeStartReason(const SliceModel* slice) const
 {
-    if (slice == nullptr || (!isRadeDspMode(slice->dspMode()))) {
+    if (slice == nullptr || !isDigitalVoiceDspMode(slice->dspMode())) {
         return {};
     }
+    const QString mode = voiceModeName(slice->dspMode());
     if (isRade2DspMode(slice->dspMode()) && !radeV2Enabled()) {
         return tr("Experimental RADE V2 is disabled. Start the Core with NEREUS_ENABLE_RADE_V2=1 to enable it.");
     }
@@ -18274,18 +18586,20 @@ QString RadioModel::radeStartReason(const SliceModel* slice) const
         && m_streamAllocator.isStreamActive(slice->streamIndex());
     switch (m_radeStartFaults.value(id, RadeStartFault::None)) {
     case RadeStartFault::CreateFailed:
-        return tr("RADE could not start on slice %1: its RADE decoder could not be created.")
-            .arg(letter);
+        return tr("%1 could not start on slice %2: its %1 decoder could not be created.")
+            .arg(mode, letter);
     case RadeStartFault::StartFailed:
         return tr("RADE could not start on slice %1: its RADE decoder did not start.")
             .arg(letter);
     case RadeStartFault::ModelMissing:
         return tr("RADE could not start on slice %1: the RADE model file was not found.")
             .arg(letter);
+    case RadeStartFault::ModelDamaged:
+        return tr("%1 could not start. Its model file is missing or damaged.").arg(mode);
     case RadeStartFault::NotRunning:
         if (!receiverRuns) {
-            return tr("RADE could not start on slice %1: that receiver is not running.")
-                .arg(letter);
+            return tr("%1 could not start on slice %2: that receiver is not running.")
+                .arg(mode, letter);
         }
         // It runs now, and nothing starts the decoder by itself: the
         // general sentence below says how to start it.
@@ -18297,16 +18611,19 @@ QString RadioModel::radeStartReason(const SliceModel* slice) const
         break;
     }
     // A saved layout starts RADE on one receiver only, the one it names
-    // (activateRestoredRadeReceiveOwner); another RADE slice is left
-    // without a decoder while that one decodes.
-    if (m_restoredRadeReceiveOwner && *m_restoredRadeReceiveOwner != id
-        && m_radeRxRoutes.contains(*m_restoredRadeReceiveOwner)
+    // (activateRestoredVoiceReceivers); another RADE slice is left
+    // without a decoder while that one decodes RADE. The other digital
+    // voice modes all start, and never wait for each other.
+    if (isRadeDspMode(slice->dspMode())
+        && m_restoredRadeReceiveOwner && *m_restoredRadeReceiveOwner != id
+        && qobject_cast<RadeChannel*>(
+               m_radeRxRoutes.value(*m_restoredRadeReceiveOwner).channel.data()) != nullptr
         && !m_radeStartFaults.contains(*m_restoredRadeReceiveOwner)) {
-        return tr("RADE could not start on slice %1: slice %2 is already decoding RADE.")
-            .arg(letter, receiverLetter(*m_restoredRadeReceiveOwner));
+        return tr("%1 could not start on slice %2: slice %3 is already decoding %1.")
+            .arg(mode, letter, receiverLetter(*m_restoredRadeReceiveOwner));
     }
-    return tr("RADE is not decoding on slice %1. Change slice %1 to another mode and back "
-              "to RADE to start it.").arg(letter);
+    return tr("%1 is not decoding on slice %2. Change slice %2 to another mode and back "
+              "to %1 to start it.").arg(mode, letter);
 }
 
 // Phase 3F Sub-Epic I closeout, defect C3.
@@ -19122,6 +19439,11 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
     });
     connect(slice, &SliceModel::dspModeChanged, this,
             [this](DSPMode) { publishRadeModeSlices(); });
+    if (m_voiceListener) {
+        m_voiceListener->follow(slice);
+        m_voiceListener->refresh();
+        if (!currentAdded()) { return -1; }
+    }
     // Receive leveler: a new mode or filter is a new passband, so the
     // station check learns its quiet level again; the mode also decides
     // whether the leveler runs at all.
@@ -19390,8 +19712,8 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
             if (route != m_radeRxRoutes.cend() && route->slice == slice) {
                 retireRadeRxRoute(id, route->serial);
             }
-            if (m_wdspEngine && m_wdspEngine->radeChannel(id) != nullptr) {
-                m_wdspEngine->destroyRadeChannel(id);
+            if (m_wdspEngine && m_wdspEngine->voiceChannel(id) != nullptr) {
+                m_wdspEngine->destroyVoiceChannel(id);
             }
             // The retire cleared the owner this slice took; the slice that
             // held it before (still here, still decoding) gets it back.
@@ -19402,6 +19724,7 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
             }
         }
         m_slices.removeAll(slice);
+        if (m_voiceListener) { m_voiceListener->refresh(); }
         publishSliceAudioView();
         if (!self || !added) { return -1; }
         if (m_txSliceArbiter) {
@@ -19715,7 +20038,7 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
         if (m_role == Role::Local) {
             refreshFreedvReportedFrequency();
             if (m_freeDvReporter && m_freeDvReporter->isConnected() && !isTransmitting()) {
-                m_freeDvReporter->setTransmitting(false, reporterWaveform(freedvReportedSlice()));
+                reportFreedvTransmit(false);
             }
         }
     });
@@ -20058,7 +20381,7 @@ void RadioModel::removeSliceImpl(int sliceId, bool persist, bool mayCloseLast, b
         // RADE threads (2026-09-30): a closed slice takes its RADE decoder
         // with it. The route goes first, while the slice is still in the
         // list; then the channel, whose decoder thread is joined before its
-        // codec closes (WdspEngine::destroyRadeChannel). Before this the
+        // codec closes (WdspEngine::destroyVoiceChannel). Before this the
         // channel outlived its slice, and a new slice reusing the id got
         // the "already exists" warning and the old decoder.
         const int victimId = victim->sliceIndex();
@@ -20067,8 +20390,8 @@ void RadioModel::removeSliceImpl(int sliceId, bool persist, bool mayCloseLast, b
             retireRadeRxRoute(victimId, route->serial);
             if (!currentVictim()) { return; }
         }
-        if (m_wdspEngine && m_wdspEngine->radeChannel(victimId) != nullptr) {
-            m_wdspEngine->destroyRadeChannel(victimId);
+        if (m_wdspEngine && m_wdspEngine->voiceChannel(victimId) != nullptr) {
+            m_wdspEngine->destroyVoiceChannel(victimId);
             if (!currentVictim()) { return; }
         }
     }
@@ -20131,6 +20454,10 @@ void RadioModel::removeSliceImpl(int sliceId, bool persist, bool mayCloseLast, b
     // deleted; it never held a pointer to it.
     publishSliceAudioView();
     if (!currentVictim()) { return; }
+    if (m_voiceListener) {
+        m_voiceListener->refresh();
+        if (!currentVictim()) { return; }
+    }
     // Receive plugins: the channel outlives the slice, so the plugin's
     // window and the plugin go now, while the window still exists.
     if (m_rxPlugins != nullptr) {
@@ -20403,7 +20730,7 @@ void RadioModel::synchronizeWaveformEndpoints()
     }
     const bool localReady = role() != Role::Remote && isConnected();
     if (bound && m_txWorker) {
-        const bool rade = isRadeDspMode(bound->dspMode());
+        const bool rade = isDigitalVoiceDspMode(bound->dspMode());
         const bool supportedSource =
             observedSource != 4 && (observedSource != 3 || (!writer.isEmpty() && lineGeneration != 0));
         const QString micReason =
@@ -20441,7 +20768,7 @@ void RadioModel::synchronizeWaveformEndpoints()
             identity.generation = m_nextWaveformRxGeneration;
         }
         const bool gated = mox() && it->slice == bound;
-        const bool ready = localReady && isRadeDspMode(it->slice->dspMode()) && it->channel->isActive() &&
+        const bool ready = localReady && isDigitalVoiceDspMode(it->slice->dspMode()) && it->channel->isActive() &&
                            it->slice->streamIndex() >= 0 && !gated;
         m_radeWaveforms->setEndpoint(it.key(), WaveformKind::DecodedSpeech,
                                      it->channel->speechWaveformPublisher(), identity.generation, ready,
@@ -20451,7 +20778,7 @@ void RadioModel::synchronizeWaveformEndpoints()
 }
 // RADE threads (2026-09-30), NereusSDR-original. Hands one slice's route to
 // the DSP worker, on the worker's thread: the channel's rings, or none.
-void RadioModel::queueRadeRxRoute(int sliceId, RadeChannel* channel)
+void RadioModel::queueRadeRxRoute(int sliceId, DigitalVoiceChannel* channel)
 {
     // RADE gaps fix round 1: the mode is committed before every route is
     // queued (setDspMode, restoreFromSettings, admission, the TX-init path,
@@ -20484,6 +20811,9 @@ void RadioModel::attachRadeRxWorker(RxDspWorker* worker)
             old, [old]() { old->clearRadeRxRoutes(); }, Qt::QueuedConnection);
     }
     m_dspWorker = worker;
+    if (m_voiceListener) {
+        m_voiceListener->setWorker(worker);
+    }
     if (worker == nullptr) {
         return;
     }
@@ -20500,7 +20830,14 @@ void RadioModel::attachRadeRxWorker(RxDspWorker* worker)
     }
 }
 
-quint64 RadioModel::installRadeRxRoute(int sliceId, RadeChannel* channel,
+bool RadioModel::anySliceDecodesRade() const
+{
+    return std::any_of(m_radeRxRoutes.cbegin(), m_radeRxRoutes.cend(), [](const RadeRxRoute& route) {
+        return qobject_cast<RadeChannel*>(route.channel.data()) != nullptr;
+    });
+}
+
+quint64 RadioModel::installRadeRxRoute(int sliceId, DigitalVoiceChannel* channel,
                                        SliceModel* slice)
 {
     if (++m_nextRadeRxRouteSerial == 0) {
@@ -20513,7 +20850,12 @@ quint64 RadioModel::installRadeRxRoute(int sliceId, RadeChannel* channel,
     channel->setRxGated(mox() && slice->isTxSlice());
     queueRadeRxRoute(sliceId, channel);
     if (m_receiveLayoutManaged) {
-        m_restoredRadeReceiveOwner = sliceId;
+        // The saved layout names the slice chosen last, and a restart starts
+        // RADE only there. NORA V2, PACE V1 and MONDRIAN start on every slice,
+        // so a slice in one takes the name only while none decodes RADE.
+        if (qobject_cast<RadeChannel*>(channel) != nullptr || !anySliceDecodesRade()) {
+            m_restoredRadeReceiveOwner = sliceId;
+        }
         scheduleSettingsSave(slice);
     }
     refreshRadeTxSelection(mox());
@@ -20536,10 +20878,20 @@ void RadioModel::retireRadeRxRoute(int sliceId, quint64 serial)
     }
     queueRadeRxRoute(sliceId, nullptr);
     if (m_receiveLayoutManaged && m_restoredRadeReceiveOwner == sliceId) {
-        // The saved layout names one RADE receiver, the one chosen last. It
-        // goes with that receiver's decoder, as before; another slice still
-        // decoding does not inherit it (the save asks the operator instead).
+        // Another slice still decoding RADE does not inherit the name: the
+        // save asks the operator, as before. With none, it passes to the slice
+        // in NORA V2, PACE V1 or MONDRIAN that started last, so the layout
+        // keeps saving.
         m_restoredRadeReceiveOwner.reset();
+        if (!anySliceDecodesRade()) {
+            quint64 last = 0;
+            for (auto next = m_radeRxRoutes.cbegin(); next != m_radeRxRoutes.cend(); ++next) {
+                if (next->channel && next->slice && next->serial > last) {
+                    m_restoredRadeReceiveOwner = next.key();
+                    last = next->serial;
+                }
+            }
+        }
         scheduleSettingsSave();
     }
     refreshRadeTxSelection(mox());
@@ -20549,14 +20901,16 @@ void RadioModel::refreshRadeTxSelection(bool keyed)
 {
     synchronizeWaveformEndpoints();
     SliceModel* const bound = txBoundSlice();
-    RadeChannel* txChannel = nullptr;
+    DigitalVoiceChannel* txChannel = nullptr;
     for (auto it = m_radeRxRoutes.cbegin(); it != m_radeRxRoutes.cend(); ++it) {
-        RadeChannel* const channel = it->channel;
+        DigitalVoiceChannel* const channel = it->channel;
         if (channel == nullptr) {
             continue;
         }
+        RadeChannel* const rade = qobject_cast<RadeChannel*>(channel);
         const bool selected = bound != nullptr && it->slice == bound
-            && (channel->version() != RadeChannel::Version::V2 || radeV2Enabled());
+            && (rade == nullptr || rade->version() != RadeChannel::Version::V2
+                || radeV2Enabled());
         channel->setTxSelected(selected);
         // The transmitting slice hears its own modem; it does not decode it.
         channel->setRxGated(selected && keyed);
@@ -20804,80 +21158,10 @@ void RadioModel::wireRadeChannel(int sliceId, RadeChannel* channel,
     // call for the channel already routed for this slice (radio recovery,
     // the WDSP-init and restored-owner paths) re-attaches the TX worker and
     // the route, never the model connections a second time.
-    const auto existing = m_radeRxRoutes.constFind(sliceId);
-    if (existing != m_radeRxRoutes.cend() && existing->channel == channel
-        && existing->slice == slice) {
-        channel->setChannelId(sliceId);
-        channel->startRxWorker();
-        queueRadeRxRoute(sliceId, channel);
-        refreshRadeTxSelection(mox());
+    if (refreshVoiceRoute(sliceId, channel, slice)) {
         return;
     }
-
-    // Adapt the channel's per-channel signals to the per-slice-ID
-    // RadioModel slots. Captured-sliceId lambdas attach the slice
-    // identity at wire time. The slot bodies look the slice up via
-    // sliceById(sliceId) so a stale capture (slice removed between
-    // emit and dispatch) lands as a safe no-op.
-    //
-    // RADE threads: the receive-side signals now leave the channel's
-    // decoder thread, so they arrive queued. `alive` drops any that arrive
-    // after the channel is gone, so a late lock cannot follow the unlock
-    // its destruction records.
-    const QPointer<RadeChannel> alive(channel);
-    connect(channel, &RadeChannel::snrChanged, this,
-            [this, sliceId, alive](float snr) {
-                if (alive) {
-                    onRadeSnrChanged(sliceId, snr);
-                }
-            });
-    connect(channel, &RadeChannel::syncChanged, this,
-            [this, sliceId, alive](bool synced) {
-                if (alive) {
-                    onRadeSyncChanged(sliceId, synced);
-                }
-            });
-    connect(channel, &RadeChannel::rxTextDecoded, this,
-            [this, sliceId, alive](const QString& callsign, const QString& grid) {
-                if (alive) {
-                    onRadeTextDecoded(sliceId, callsign, grid);
-                }
-            });
-    // Phase 3R L2: freq-offset re-emit for the RadeApplet readout. The
-    // codec sends the offset right after the SNR while locked, whenever
-    // either changes and every 100 blocks otherwise (RadeChannel::
-    // decodeRxBlock, RADE threads review);
-    // the flag re-appends it to each fresh SNR text. It is re-emitted
-    // here without de-dup; the slice's setRadeFreqOffsetHz keeps the
-    // mirrored value change-only. The captured sliceId routes the
-    // per-channel emission into the multi-slice signal surface.
-    connect(channel, &RadeChannel::freqOffsetChanged, this,
-            [this, sliceId, alive](float hz) {
-                if (alive) {
-                    emit radeFreqOffsetChanged(sliceId, hz);
-                }
-            });
-
-    // RADE status for a remote VFO flag (radeStatusVersion 1): the slice
-    // carries the sync and offset this channel reports, the readings the
-    // desktop flag shows. Taken from the channel itself rather than from
-    // onRadeSyncChanged, whose per-slice memory outlives the channel: a
-    // replacement channel starts unsynced and reports its own first lock.
-    // The slice is the context, so a removed slice drops the connections.
-    connect(channel, &RadeChannel::syncChanged, slice,
-            [slice, alive](bool synced) {
-                if (alive) {
-                    slice->setRadeSynced(synced);
-                }
-            });
-    connect(channel, &RadeChannel::freqOffsetChanged, slice,
-            [slice, alive](float hz) {
-                if (alive) {
-                    slice->setRadeFreqOffsetHz(static_cast<double>(hz));
-                }
-            });
-    connect(channel, &QObject::destroyed, slice,
-            [slice]() { slice->setRadeSynced(false); });
+    connectVoiceReports(sliceId, channel, slice);
 
     // RADE threads (2026-09-30): decoded speech no longer comes back here.
     // The DSP worker feeds the channel's decoder thread and plays its speech
@@ -20902,8 +21186,8 @@ void RadioModel::wireRadeChannel(int sliceId, RadeChannel* channel,
     //   2. Upsample 24 -> 48 kHz mono float32 (mic-input rate).
     //   3. Push to TxWorkerThread::setRadeAudioBlock which
     //      substitutes for the live mic in dispatchOneBlock's
-    //      RADE branch. The WDSP TXA chain (with K1's RADE mic
-    //      profile bypassing speech processing) modulates to
+    //      RADE branch. The WDSP TXA chain (its speech processing
+    //      held off by TxChannel in this mode) modulates to
     //      proper SSB I/Q. sendTxIq runs via the normal WDSP
     //      path.
     //
@@ -20925,7 +21209,7 @@ void RadioModel::wireRadeChannel(int sliceId, RadeChannel* channel,
     // (tst_rade_channel_model_wiring) caught.
     {
         connect(channel, &RadeChannel::txModemReady, this,
-                [this](const QByteArray& iq) {
+                [this, channel](const QByteArray& iq) {
                     // One-shot first-fire tracer (off by default;
                     // enable with
                     //   QT_LOGGING_RULES="nereus.rade.debug=true").
@@ -20940,55 +21224,7 @@ void RadioModel::wireRadeChannel(int sliceId, RadeChannel* channel,
                             << "bytes=" << iq.size();
                         ++s_radeTxModemFirstLogged;
                     }
-                    if (!m_txWorker) {
-                        return;
-                    }
-                    constexpr int kBytesPerStereoFrame =
-                        2 * static_cast<int>(sizeof(float));
-                    const int bytes = iq.size();
-                    if (bytes <= 0
-                        || (bytes % kBytesPerStereoFrame) != 0) {
-                        return;
-                    }
-                    const int frames24k = bytes / kBytesPerStereoFrame;
-                    const float* stereo =
-                        reinterpret_cast<const float*>(iq.constData());
-
-                    // Step 1: extract L channel as mono modem baseband.
-                    m_radeTxMonoScratch.resize(
-                        static_cast<size_t>(frames24k));
-                    for (int i = 0; i < frames24k; ++i) {
-                        m_radeTxMonoScratch[static_cast<size_t>(i)] =
-                            stereo[2 * i + 0];
-                    }
-
-                    // Step 2: lazy-build the 24 -> 48 kHz upsampler
-                    // (TxWorkerThread's WDSP TXA chain runs at 48 kHz
-                    // mic rate; m_radeTxResampler now feeds mic-input
-                    // not the radio wire).
-                    if (m_radeTxResampler == nullptr
-                        || m_radeTxResamplerHwRate != 48000) {
-                        m_radeTxResampler = std::make_unique<Resampler>(
-                            24000.0, 48000.0,
-                            /*maxBlockSamples=*/4096);
-                        m_radeTxResamplerHwRate = 48000;
-                    }
-
-                    QByteArray upsampled = m_radeTxResampler->process(
-                        m_radeTxMonoScratch.data(), frames24k);
-                    if (upsampled.isEmpty()) {
-                        return;  // resampler warm-up
-                    }
-
-                    // Step 3: hand off to the worker. Default Qt::
-                    // AutoConnection resolves to QueuedConnection (the
-                    // worker thread differs from this main thread);
-                    // setRadeAudioBlock copies under its own mutex.
-                    QMetaObject::invokeMethod(
-                        m_txWorker.get(),
-                        "setRadeAudioBlock",
-                        Qt::QueuedConnection,
-                        Q_ARG(QByteArray, upsampled));
+                    sendEncodedAudio(iq, channel->dspMode());
                 });
     }
 
@@ -21019,7 +21255,9 @@ void RadioModel::wireRadeChannel(int sliceId, RadeChannel* channel,
         }
         channel->setReceivePolicy(policy, policy != 0);
         receiver->setRadeDetectedMode({});
-        channel->resetVersionSearch(!policy && !isTransmitting() && radeV2Enabled());
+        // The slice's detector names the other version (DigitalVoiceListener),
+        // which also fills the hint. The channel's own search costs a decoder.
+        channel->resetVersionSearch(false);
         receiver->setRadeVersionHint({});
     };
     connect(slice, &SliceModel::radeReceivePolicyChanged, channel, resetSearch);
@@ -21066,18 +21304,391 @@ void RadioModel::wireRadeChannel(int sliceId, RadeChannel* channel,
             .arg(qRound64(receiver->frequency())).arg(snr));
     });
     resetSearch();
+    // RADE V2's callsign takes seconds to read: what was read before a retune
+    // or a mode change is another station's.
+    connect(slice, &SliceModel::frequencyChanged, channel, [channel]() { channel->resetRxText(); });
+    connect(slice, &SliceModel::dspModeChanged, channel, [channel]() { channel->resetRxText(); });
+    channel->setTxStreamCallsign(radeTxCallsign());
+    retireRouteWithChannel(sliceId, channel, routeSerial);
+}
+
+bool RadioModel::refreshVoiceRoute(int sliceId, DigitalVoiceChannel* channel, SliceModel* slice)
+{
+    const auto existing = m_radeRxRoutes.constFind(sliceId);
+    if (existing == m_radeRxRoutes.cend() || existing->channel != channel
+        || existing->slice != slice) {
+        return false;
+    }
+    channel->setChannelId(sliceId);
+    channel->startRxWorker();
+    queueRadeRxRoute(sliceId, channel);
+    refreshRadeTxSelection(mox());
+    return true;
+}
+
+void RadioModel::connectVoiceReports(int sliceId, DigitalVoiceChannel* channel, SliceModel* slice)
+{
+    // Adapt the channel's per-channel signals to the per-slice-ID
+    // RadioModel slots. Captured-sliceId lambdas attach the slice
+    // identity at wire time. The slot bodies look the slice up via
+    // sliceById(sliceId) so a stale capture (slice removed between
+    // emit and dispatch) lands as a safe no-op.
+    //
+    // RADE threads: the receive-side signals now leave the channel's
+    // decoder thread, so they arrive queued. `alive` drops any that arrive
+    // after the channel is gone, so a late lock cannot follow the unlock
+    // its destruction records.
+    const QPointer<DigitalVoiceChannel> alive(channel);
+    connect(channel, &DigitalVoiceChannel::snrChanged, this,
+            [this, sliceId, alive](float snr) {
+                if (alive) {
+                    onRadeSnrChanged(sliceId, snr);
+                }
+            });
+    connect(channel, &DigitalVoiceChannel::syncChanged, this,
+            [this, sliceId, alive](bool synced) {
+                if (alive) {
+                    onRadeSyncChanged(sliceId, synced);
+                }
+            });
+    connect(channel, &DigitalVoiceChannel::rxTextDecoded, this,
+            [this, sliceId, alive](const QString& callsign, const QString& grid) {
+                if (alive) {
+                    onRadeTextDecoded(sliceId, callsign, grid);
+                }
+            });
+    // Phase 3R L2: freq-offset re-emit for the RadeApplet readout. The
+    // codec sends the offset right after the SNR while locked, whenever
+    // either changes and every 100 blocks otherwise (RadeChannel::
+    // decodeRxBlock, RADE threads review);
+    // the flag re-appends it to each fresh SNR text. It is re-emitted
+    // here without de-dup; the slice's setRadeFreqOffsetHz keeps the
+    // mirrored value change-only. The captured sliceId routes the
+    // per-channel emission into the multi-slice signal surface.
+    connect(channel, &DigitalVoiceChannel::freqOffsetChanged, this,
+            [this, sliceId, alive](float hz) {
+                if (alive) {
+                    emit radeFreqOffsetChanged(sliceId, hz);
+                }
+            });
+
+    // RADE status for a remote VFO flag (radeStatusVersion 1): the slice
+    // carries the sync and offset this channel reports, the readings the
+    // desktop flag shows. Taken from the channel itself rather than from
+    // onRadeSyncChanged, whose per-slice memory outlives the channel: a
+    // replacement channel starts unsynced and reports its own first lock.
+    // The slice is the context, so a removed slice drops the connections.
+    connect(channel, &DigitalVoiceChannel::syncChanged, slice,
+            [slice, alive](bool synced) {
+                if (alive) {
+                    slice->setRadeSynced(synced);
+                }
+            });
+    connect(channel, &DigitalVoiceChannel::freqOffsetChanged, slice,
+            [slice, alive](float hz) {
+                if (alive) {
+                    slice->setRadeFreqOffsetHz(static_cast<double>(hz));
+                }
+            });
+    connect(channel, &QObject::destroyed, slice,
+            [slice]() { slice->setRadeSynced(false); });
+}
+
+void RadioModel::retireRouteWithChannel(int sliceId, DigitalVoiceChannel* channel, quint64 serial)
+{
     // A closed decoder is no longer locked. Record the drop so the flag and
     // the FreeDV reporter hear it, and so the next decoder's first lock on
     // this slice (RadeChannel starts with m_synced false) is not dropped as
     // a repeat by the de-dup in onRadeSyncChanged.
     connect(channel, &QObject::destroyed, this,
-            [this, routeSerial, sliceId]() {
+            [this, serial, sliceId]() {
                 // Retires this channel's route only; a replacement wired
                 // since has its own serial. The TX worker's channel is
                 // re-picked from the routes left.
-                retireRadeRxRoute(sliceId, routeSerial);
+                retireRadeRxRoute(sliceId, serial);
                 onRadeSyncChanged(sliceId, false);
             });
+}
+
+// An encoder's signal, 24 kHz stereo, on its way to the TX worker.
+void RadioModel::sendEncodedAudio(const QByteArray& iq, DSPMode mode)
+{
+    if (!m_txWorker) {
+        return;
+    }
+    constexpr int kBytesPerStereoFrame = 2 * static_cast<int>(sizeof(float));
+    const int bytes = iq.size();
+    if (bytes <= 0 || (bytes % kBytesPerStereoFrame) != 0) {
+        return;
+    }
+    const int frames24k = bytes / kBytesPerStereoFrame;
+    const float* stereo = reinterpret_cast<const float*>(iq.constData());
+
+    // Step 1: extract L channel as mono modem baseband, at the level that
+    // fills the transmitter without touching its limiter.
+    const float drive = encodedDrive(mode);
+    m_radeTxMonoScratch.resize(static_cast<size_t>(frames24k));
+    for (int i = 0; i < frames24k; ++i) {
+        m_radeTxMonoScratch[static_cast<size_t>(i)] = drive * stereo[2 * i + 0];
+    }
+
+    // Step 2: lazy-build the 24 -> 48 kHz upsampler (TxWorkerThread's WDSP
+    // TXA chain runs at 48 kHz mic rate; m_radeTxResampler now feeds
+    // mic-input not the radio wire). NORA V2, PACE V1 and MONDRIAN have less
+    // time to spare as an over ends, so theirs holds back 9 ms in place of
+    // 71; their signals end below 2.9 kHz, far under the wider band edge.
+    const bool wide = isNeuralVoiceDspMode(mode);
+    if (m_radeTxResampler == nullptr || m_radeTxResamplerHwRate != 48000
+        || m_radeTxResamplerWide != wide) {
+        m_radeTxResampler = std::make_unique<Resampler>(
+            24000.0, 48000.0, /*maxBlockSamples=*/4096,
+            wide ? Resampler::kWideTransitionPercent : Resampler::kTransitionPercent);
+        m_radeTxResamplerHwRate = 48000;
+        m_radeTxResamplerWide = wide;
+    }
+
+    QByteArray upsampled = m_radeTxResampler->process(m_radeTxMonoScratch.data(), frames24k);
+    if (upsampled.isEmpty()) {
+        return;  // resampler warm-up
+    }
+
+    // Step 3: hand off to the worker, in the order it was encoded;
+    // setRadeAudioBlock copies under its own mutex.
+    QMetaObject::invokeMethod(m_txWorker.get(), "setRadeAudioBlock", Qt::QueuedConnection,
+                              Q_ARG(QByteArray, upsampled));
+}
+
+// ── NORA V2, PACE V1 and MONDRIAN on a slice ────────────────────────────────
+//
+// NereusSDR-original. Their decoders take RADE's receive route: the DSP
+// worker feeds the channel's rings and plays its speech, and the slice's own
+// sideband is never heard, also while the model opens.
+
+bool RadioModel::startNeuralVoice(SliceModel* slice)
+{
+    if (m_role != Role::Local || !m_wdspEngine || slice == nullptr
+        || !isNeuralVoiceDspMode(slice->dspMode())) {
+        return false;
+    }
+    const int id = slice->sliceIndex();
+    beginRadeStart(id);
+    const QPointer<NeuralVoiceChannel> channel(qobject_cast<NeuralVoiceChannel*>(
+        m_wdspEngine->createVoiceChannel(id, slice->dspMode())));
+    if (channel) {
+        wireNeuralVoiceChannel(id, channel, slice);
+    }
+    if (channel && !channel->isActive()) {
+        openVoiceModel(channel);
+    }
+    endRadeStart(id, channel ? RadeStartFault::None : RadeStartFault::CreateFailed);
+    return channel != nullptr;
+}
+
+void RadioModel::wireNeuralVoiceChannel(int sliceId, NeuralVoiceChannel* channel,
+                                        SliceModel* slice)
+{
+    if (refreshVoiceRoute(sliceId, channel, slice)) {
+        return;
+    }
+    connectVoiceReports(sliceId, channel, slice);
+    if (!m_voiceEncoder) {
+        m_voiceEncoder = std::make_shared<VoiceEncodeWorker>();
+    }
+    channel->setEncoder(m_voiceEncoder);
+    // The steps of an encoder are 120 ms long. One may take up to this much
+    // longer than the first without a gap in the signal.
+    static constexpr int kEncoderSpareFrames48k = 48000 * 60 / 1000;
+    connect(channel, &DigitalVoiceChannel::txOverStarted, this, [this]() {
+        if (m_txWorker) {
+            QMetaObject::invokeMethod(m_txWorker.get(), "beginEncodedOver", Qt::QueuedConnection,
+                                      Q_ARG(int, kEncoderSpareFrames48k));
+        }
+    });
+    connect(channel, &DigitalVoiceChannel::txModemReady, this,
+            [this, channel](const QByteArray& iq) { sendEncodedAudio(iq, channel->dspMode()); });
+    connect(channel, &NeuralVoiceChannel::txIdChecked, slice,
+            [slice, name = digitalVoiceDisplayName(channel->dspMode())](bool canSend) {
+                slice->setDigitalVoiceNotice(
+                    canSend ? QString()
+                            : QStringLiteral("%1 cannot send your callsign.").arg(name));
+            });
+    connect(channel, &NeuralVoiceChannel::opened, slice, [slice, channel]() {
+        slice->setMondrianLite(channel->dspMode() == DSPMode::MONDRIAN
+                               && channel->modelPath() == ModelPaths::mondrianLiteBin());
+    });
+    connect(channel, &QObject::destroyed, slice, [slice]() {
+        slice->setDigitalVoiceNotice({});
+        slice->setMondrianLite(false);
+    });
+    channel->setTxId(SpotSourceHost::freedvCallsign(), SpotSourceHost::freedvGridSquare());
+    connect(channel, &NeuralVoiceChannel::opened, this,
+            [this]() { synchronizeWaveformEndpoints(); });
+    connect(channel, &NeuralVoiceChannel::openFailed, this, [this, sliceId, channel]() {
+        const QString other = m_voiceModelFallbacks.take(sliceId);
+        if (!other.isEmpty()) {
+            channel->openAsync(other);
+            return;
+        }
+        beginRadeStart(sliceId);
+        endRadeStart(sliceId, RadeStartFault::ModelDamaged);
+    });
+    // After a frequency change or the slice's own over, also when the signal
+    // had gone before it.
+    connect(channel, &NeuralVoiceChannel::receiverRestarted, slice, [slice]() {
+        slice->setLastRadeRxCallsign({});
+        slice->setLastDigitalVoiceGrid({});
+    });
+    const quint64 serial = installRadeRxRoute(sliceId, channel, slice);
+    // What was heard before is another station's. After the slice's own over
+    // the channel starts over by itself (setRxGated).
+    connect(slice, &SliceModel::frequencyChanged, channel, [channel]() { channel->resetRx(); });
+    retireRouteWithChannel(sliceId, channel, serial);
+}
+
+// The callsign and grid square of Spot Hub's Settings, whether or not anything
+// is reported.
+void RadioModel::refreshVoiceStation()
+{
+    const QString callsign = SpotSourceHost::freedvCallsign();
+    const QString grid = SpotSourceHost::freedvGridSquare();
+    for (const RadeRxRoute& route : std::as_const(m_radeRxRoutes)) {
+        if (auto* const channel = qobject_cast<NeuralVoiceChannel*>(route.channel.data())) {
+            channel->setTxId(callsign, grid);
+        }
+    }
+    refreshRadeTxCallsign();
+}
+
+void RadioModel::openVoiceModel(NeuralVoiceChannel* channel)
+{
+    m_voiceModelFallbacks.remove(channel->channelId());
+    if (channel->dspMode() != DSPMode::MONDRIAN) {
+        channel->openAsync(channel->dspMode() == DSPMode::NORA2 ? ModelPaths::nora2Bin()
+                                                                : ModelPaths::paceBin());
+        return;
+    }
+    if (!m_mondrianChoice) {
+        m_mondrianChoice = std::make_unique<MondrianModelChoice>(AppSettings::instance());
+    }
+    // The answer may take a few seconds, and the slice may have left the mode.
+    const QPointer<NeuralVoiceChannel> alive(channel);
+    m_mondrianChoice->request([this, alive](MondrianModelChoice::Model model) {
+        if (!alive) {
+            return;
+        }
+        const bool full = model == MondrianModelChoice::Model::Full;
+        m_voiceModelFallbacks.insert(alive->channelId(), full ? ModelPaths::mondrianLiteBin()
+                                                              : ModelPaths::mondrianBin());
+        alive->openAsync(full ? ModelPaths::mondrianBin() : ModelPaths::mondrianLiteBin());
+    });
+}
+
+bool RadioModel::voiceModeReady(int sliceId) const
+{
+    const SliceModel* const slice = sliceById(sliceId);
+    const DigitalVoiceChannel* const channel =
+        m_wdspEngine ? m_wdspEngine->voiceChannel(sliceId) : nullptr;
+    return slice != nullptr && isDigitalVoiceDspMode(slice->dspMode()) && channel != nullptr
+        && channel->isActive();
+}
+
+void RadioModel::onNeuralVoiceStation(SliceModel* slice, const QString& callsign,
+                                      const QString& grid)
+{
+    // Also one read after the signal went: it is of the over that just ended,
+    // since the channel reports the next over's start after it.
+    slice->setLastDigitalVoiceGrid(grid);
+    slice->setLastRadeRxCallsign(callsign);
+    const int sliceId = slice->sliceIndex();
+    const QString mode = digitalVoiceDisplayName(slice->dspMode());
+    m_roundtableModel->noteDecodedCallsign(sliceId, callsign, mode);
+    if (callsign.isEmpty()) {
+        m_voiceOverRows.remove(sliceId);  // another over began
+        return;
+    }
+    const QString payload =
+        grid.isEmpty() ? callsign : QStringLiteral("%1 %2").arg(callsign, grid);
+    const qint64 hz = qRound64(slice->frequency());
+    const auto row = m_voiceOverRows.find(sliceId);
+    if (row != m_voiceOverRows.end() && row->callsign == callsign && row->mode == mode
+        && row->hz == hz) {
+        row->named = true;
+        // The grid square may come later than the callsign, and a second
+        // reading may lack one that the row has.
+        if (!grid.isEmpty()) {
+            row->payload = payload;
+        }
+        if (m_rxDecodeModel->updatePayload(row->rowId, row->payload)) {
+            return;
+        }
+    }
+    RxDecode decode;
+    decode.callsign = callsign;
+    decode.mode     = mode;
+    decode.source   = QStringLiteral("voice_text");
+    decode.utcTime  = QDateTime::currentDateTimeUtc();
+    decode.freqMhz  = slice->frequency() / 1.0e6;
+    decode.payload  = payload;
+    m_voiceOverRows.insert(sliceId, {m_rxDecodeModel->addDecode(decode), callsign, mode, payload, hz, true});
+}
+
+bool RadioModel::freedvListsReception(const SliceModel* slice, DSPMode received) const
+{
+    const SliceModel* const listed = freedvReportedSlice();
+    return m_freeDvReporter && m_freeDvReporter->isConnected() && listed && listed == slice
+        && isRadeDspMode(listed->dspMode())
+        && isRadeUpperDspMode(received) == isRadeUpperDspMode(listed->dspMode())
+        && static_cast<quint64>(listed->frequency()) == m_freedvLastPublishedHz
+        && reporterSideband(listed) == m_freeDvReporter->lastReportedSideband();
+}
+
+void RadioModel::onRadeV2Station(SliceModel* slice, DSPMode received, const QString& callsign)
+{
+    if (callsign.isEmpty()) {
+        return;
+    }
+    const int sliceId = slice->sliceIndex();
+    const QString mode = digitalVoiceDisplayName(received);
+    slice->setLastRadeRxCallsign(callsign);
+    m_roundtableModel->noteDecodedCallsign(sliceId, callsign, mode);
+
+    // One row in the decode log for each over, kept over a short fade
+    // (onRadeSyncChanged).
+    const qint64 hz = qRound64(slice->frequency());
+    const auto row = m_voiceOverRows.constFind(sliceId);
+    if (row == m_voiceOverRows.cend() || row->callsign != callsign || row->mode != mode
+        || row->hz != hz) {
+        RxDecode decode;
+        decode.callsign = callsign;
+        decode.mode     = mode;
+        decode.source   = QStringLiteral("rade_text");
+        decode.utcTime  = QDateTime::currentDateTimeUtc();
+        decode.freqMhz  = slice->frequency() / 1.0e6;
+        decode.payload  = callsign;
+        m_voiceOverRows.insert(sliceId, {m_rxDecodeModel->addDecode(decode), callsign, mode, callsign, hz, true});
+    }
+
+    // From freedv-gui src/main.cpp:2421,2500-2533 [v3.0.0]:
+    // (A new callsign, or the same one on another frequency,
+    // is a new report, as is the first decode of each over;
+    // the same one again within an over is only passed to
+    // FreeDV Reporter, to keep the station highlighted
+    // there. Neither while playing a recording through
+    // ourselves, which would be a false report.)
+    // NereusSDR plays no recording into its decoder.
+    const double snr = slice->snrDb();
+    const int pendingSnr = std::isnan(snr) ? 0 : static_cast<int>(snr + 0.5);
+    const RadeV2Heard last = m_radeV2Heard.value(sliceId);
+    const bool newReport = last.callsign != callsign || last.hz != hz;
+    m_radeV2Heard.insert(sliceId, {callsign, hz});
+    if (freedvListsReception(slice, received)) {
+        m_freeDvReporter->sendRxReport(callsign, QStringLiteral("RADEV2"), pendingSnr);
+    }
+    if (newReport && m_pskReporter && m_pskReporter->isAutoSendActive()) {
+        // FreeDV names every one of its modes FREEDV to PSK Reporter:
+        // freedv-backend src/reporting/pskreporter.cpp:120-128 [@0612054].
+        m_pskReporter->reportDecode(callsign, QStringLiteral("FREEDV"), slice->frequency() / 1.0e6, pendingSnr);
+    }
 }
 
 bool RadioModel::radeSynced(int sliceId) const
@@ -21096,13 +21707,21 @@ void RadioModel::onRadeTextDecoded(int sliceId, const QString& callsign,
     if (!m_rxDecodeModel) {
         return;
     }
-    const SliceModel* const currentSlice = sliceById(sliceId);
+    SliceModel* const currentSlice = sliceById(sliceId);
+    if (currentSlice && isNeuralVoiceDspMode(currentSlice->dspMode())) {
+        // Not to the FreeDV Reporter or PSK Reporter.
+        onNeuralVoiceStation(currentSlice, callsign, grid);
+        return;
+    }
     const DSPMode received = currentSlice && currentSlice->radeReceivePolicy()
         ? SliceModel::modeFromName(currentSlice->radeDetectedMode())
         : (currentSlice ? currentSlice->dspMode() : DSPMode::RADE_U);
-    if (isRade2DspMode(received) || (currentSlice && currentSlice->radeReceivePolicy()
-                                   && !isRadeDspMode(received))) {
-        return;  // V2 streaming callsigns are outside this experiment.
+    if (currentSlice && currentSlice->radeReceivePolicy() && !isRadeDspMode(received)) {
+        return;
+    }
+    if (currentSlice && isRade2DspMode(received)) {
+        onRadeV2Station(currentSlice, received, callsign);
+        return;
     }
     RxDecode decode;
     decode.callsign = callsign;
@@ -21125,6 +21744,8 @@ void RadioModel::onRadeTextDecoded(int sliceId, const QString& callsign,
         // setter so a repeat EOO of the same call does not re-emit.
         if (!callsign.isEmpty()) {
             slice->setLastRadeRxCallsign(callsign);
+            // The name on Roundtable's unknown turn, on this station only.
+            m_roundtableModel->noteDecodedCallsign(sliceId, callsign, digitalVoiceDisplayName(received));
         }
     }
 
@@ -21156,12 +21777,7 @@ void RadioModel::onRadeTextDecoded(int sliceId, const QString& callsign,
     // decoding this station. freedv-gui's addReceiveRecord truncates
     // SNR to (int) so we do the same. From freedv-gui
     // src/reporting/FreeDVReporter.cpp [@77e793a].
-    const SliceModel* listed = freedvReportedSlice();
-    if (m_freeDvReporter && m_freeDvReporter->isConnected() && listed
-        && listed->sliceIndex() == sliceId && isRadeDspMode(listed->dspMode())
-        && isRadeUpperDspMode(received) == isRadeUpperDspMode(listed->dspMode())
-        && static_cast<quint64>(listed->frequency()) == m_freedvLastPublishedHz
-        && reporterSideband(listed) == m_freeDvReporter->lastReportedSideband()) {
+    if (freedvListsReception(sliceById(sliceId), received)) {
         // Wire mode "RADEV1" matches freedv-gui's FREEDV_MODE_RADE string
         // (freedv-gui src/freedv_interface.cpp:63 [@77e793a]).
         m_freeDvReporter->sendRxReport(
@@ -21217,9 +21833,34 @@ void RadioModel::onRadeSyncChanged(int sliceId, bool synced)
     // On rising edge (false -> synced): consult the timestamp and
     // clear if elapsed >= debounce.
     if (!synced) {
+        // From freedv-gui src/main.cpp:2403-2410 [v3.0.0]:
+        // The over has ended (or sync was lost): the next decode, even of
+        // the same callsign on the same frequency, is a new report.
+        m_radeV2Heard.remove(sliceId);
         // Falling edge: record drop timestamp for the next rising edge.
         m_radeSyncDropAt[sliceId] = QDateTime::currentDateTimeUtc();
     } else {
+        // NORA V2, PACE V1 and MONDRIAN: the station stays when its signal
+        // goes, as its name may be read only then. The next signal clears it
+        // at once; the decoder names the station again if it is the same over.
+        SliceModel* const heard = sliceById(sliceId);
+        if (heard && isNeuralVoiceDspMode(heard->dspMode())) {
+            heard->setLastRadeRxCallsign({});
+            heard->setLastDigitalVoiceGrid({});
+            // Its row in the decode log is kept over a short fade only.
+            const auto row = m_voiceOverRows.find(sliceId);
+            if (row != m_voiceOverRows.end()) {
+                const QDateTime droppedAt = m_radeSyncDropAt.value(sliceId);
+                if (!row->named
+                    || (droppedAt.isValid()
+                        && droppedAt.msecsTo(QDateTime::currentDateTimeUtc())
+                            >= kRadeSyncDropClearDebounceMs)) {
+                    m_voiceOverRows.erase(row);
+                } else {
+                    row->named = false;
+                }
+            }
+        }
         // Rising edge: if we have a drop timestamp AND it's been long
         // enough, treat this as a "new transmission" event and clear
         // the slice's cached speaker callsign.
@@ -21228,6 +21869,7 @@ void RadioModel::onRadeSyncChanged(int sliceId, bool synced)
             const qint64 elapsedMs =
                 it.value().msecsTo(QDateTime::currentDateTimeUtc());
             if (elapsedMs >= kRadeSyncDropClearDebounceMs) {
+                m_voiceOverRows.remove(sliceId);  // RADE V2: another over
                 if (auto* slice = sliceById(sliceId)) {
                     if (!slice->lastRadeRxCallsign().isEmpty()) {
                         slice->setLastRadeRxCallsign(QString());
@@ -21245,6 +21887,7 @@ void RadioModel::onRadeSyncChanged(int sliceId, bool synced)
         m_radeSyncDropAt.remove(sliceId);
     }
 
+    m_roundtableModel->noteDecoderSignal(sliceId, synced);
     emit radeSyncChanged(sliceId, synced);
 }
 
@@ -21379,8 +22022,7 @@ void RadioModel::updateFreedvReporterVisibility()
         m_freedvWantedHz = hz;
         m_freedvLastPublishedHz = hz;
         m_freeDvReporter->setFrequency(hz, reporterSideband(slice));
-        m_freeDvReporter->setTransmitting(isTransmitting() && txBoundSlice() == slice,
-                                          reporterWaveform(slice));
+        reportFreedvTransmit(isTransmitting() && txBoundSlice() == slice);
     }
     m_freeDvReporter->setHiddenFromView(hide);
 }
@@ -21480,7 +22122,20 @@ SliceModel* RadioModel::freedvReportedSlice() const
             return s;
         }
     }
+    if (m_activeSlice && isNeuralVoiceDspMode(m_activeSlice->dspMode())) {
+        return nullptr;
+    }
     return m_activeSlice;
+}
+
+void RadioModel::reportFreedvTransmit(bool active)
+{
+    const SliceModel* const listed = freedvReportedSlice();
+    if (listed == nullptr && m_activeSlice && !m_freedvTransmitReported) {
+        return;  // in NORA V2, PACE V1 or MONDRIAN, with nothing to take back
+    }
+    m_freedvTransmitReported = active;
+    m_freeDvReporter->setTransmitting(active, reporterWaveform(listed));
 }
 
 void RadioModel::refreshFreedvReportedFrequency()
@@ -22272,11 +22927,11 @@ void RadioModel::stageKeptReceiveLayout(const QString& mac,
     for (const ReceiveSliceState& entry : slices) {
         ids.insert(entry.id);
     }
-    // Two RADE slices need a named audio owner (ReceiveLayoutStore::validate):
+    // Two digital voice slices need a named audio owner (ReceiveLayoutStore::validate):
     // the one the layout named, else the lowest letter.
     QList<int> radeIds;
     for (const ReceiveSliceState& entry : std::as_const(slices)) {
-        if (isRadeDspMode(entry.dspMode)) {
+        if (isDigitalVoiceDspMode(entry.dspMode)) {
             radeIds.append(entry.id);
         }
     }
@@ -25217,58 +25872,6 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices, 
                               << "blockFrames=" << TxWorkerThread::kBlockFrames
                               << "(semaphore-wake, mic-frame-driven — 3M-1c v3)";
 
-                // ── Phase 3R K-bench: pre-RADE mic gain + leveler wiring ──
-                //
-                // Push the current TransmitModel state to the worker so
-                // the RADE branch can apply mic gain + leveler in real
-                // time. Subsequent property changes propagate via
-                // queued signal/slot.
-                if (m_txWorker) {
-                    TxWorkerThread* w = m_txWorker.get();
-                    w->setRadeMicGainDb(m_transmitModel.micGainDb());
-                    w->setRadeLeveler(m_transmitModel.txLevelerOn(),
-                                      m_transmitModel.txLevelerMaxGain(),
-                                      m_transmitModel.txLevelerDecay());
-                    qCInfo(lcDsp)
-                        << "RADE pre-encode init: micGain="
-                        << m_transmitModel.micGainDb() << "dB"
-                        << "lev_on=" << m_transmitModel.txLevelerOn()
-                        << "lev_max=" << m_transmitModel.txLevelerMaxGain()
-                        << "lev_decay=" << m_transmitModel.txLevelerDecay();
-                    // micGainDb has no Qt signal of its own; piggy-back on
-                    // the existing micPreampChanged signal which fires on
-                    // setMicPreamp(dB) and on profile loads. Lambda
-                    // forwards the dB value through to the worker.
-                    connect(&m_transmitModel, &TransmitModel::micPreampChanged,
-                            w, [w, this](int /*dB*/) {
-                                w->setRadeMicGainDb(
-                                    m_transmitModel.micGainDb());
-                            });
-                    connect(&m_transmitModel, &TransmitModel::txLevelerOnChanged,
-                            w, [w, this](bool /*on*/) {
-                                w->setRadeLeveler(
-                                    m_transmitModel.txLevelerOn(),
-                                    m_transmitModel.txLevelerMaxGain(),
-                                    m_transmitModel.txLevelerDecay());
-                            });
-                    connect(&m_transmitModel,
-                            &TransmitModel::txLevelerMaxGainChanged,
-                            w, [w, this](int /*dB*/) {
-                                w->setRadeLeveler(
-                                    m_transmitModel.txLevelerOn(),
-                                    m_transmitModel.txLevelerMaxGain(),
-                                    m_transmitModel.txLevelerDecay());
-                            });
-                    connect(&m_transmitModel,
-                            &TransmitModel::txLevelerDecayChanged,
-                            w, [w, this](int /*ms*/) {
-                                w->setRadeLeveler(
-                                    m_transmitModel.txLevelerOn(),
-                                    m_transmitModel.txLevelerMaxGain(),
-                                    m_transmitModel.txLevelerDecay());
-                            });
-                }
-
                 // ── Phase 3R K-bench: retroactive RADE wire-up ─────────
                 //
                 // loadSliceState (called at line ~2179) runs BEFORE both
@@ -25292,9 +25895,17 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices, 
                 // RadeChannel, configure sideband + start, and call
                 // wireRadeChannel which establishes all the connects.
                 SliceModel* const txRadeSlice = txBoundSlice();
-                if (txRadeSlice && m_wdspEngine && !m_restoredRadeReceiveOwner) {
+                if (txRadeSlice && m_wdspEngine) {
                     const DSPMode mode = txRadeSlice->dspMode();
-                    if (isRadeDspMode(mode) && (!isRade2DspMode(mode) || radeV2Enabled())) {
+                    if (isNeuralVoiceDspMode(mode)) {
+                        // A saved receive layout starts every slice in these
+                        // modes itself, this one too
+                        // (activateRestoredVoiceReceivers).
+                        if (!m_receiveLayoutManaged || m_receiveLayoutMac.isEmpty()) {
+                            startNeuralVoice(txRadeSlice);
+                        }
+                    } else if (!m_restoredRadeReceiveOwner && isRadeDspMode(mode)
+                               && (!isRade2DspMode(mode) || radeV2Enabled())) {
                         const int sliceId = txRadeSlice->sliceIndex();
                         RadeChannel* radeCh =
                             m_wdspEngine->radeChannel(sliceId);
@@ -25370,8 +25981,7 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices, 
                                 const SliceModel* tx = txBoundSlice();
                                 // A different slice transmitting must not turn the
                                 // listed operator's receiver into a false TX spot.
-                                m_freeDvReporter->setTransmitting(active && tx && tx == listed,
-                                                                  reporterWaveform(listed));
+                                reportFreedvTransmit(active && tx && tx == listed);
                             });
                 }
 
@@ -25584,17 +26194,19 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices, 
     // R-R3-34: only now do accepted saved receivers have both DSP channels
     // and their worker route. A saved B RADE owner need not own active VFO/TX.
     // On any later managed connect the initial admission is already complete,
-    // so refresh only the retained RADE owner against the newly-created workers.
+    // so refresh the retained RADE owner, and every slice in NORA V2, PACE V1
+    // or MONDRIAN, against the newly-created workers.
     // completeReceiveLayoutStartup remains the one-time admission finalizer;
     // DaemonApp also calls it at Connected and must not republish this owner.
     if (m_receiveLayoutManaged && !m_receiveLayoutMac.isEmpty()
         && !m_receiveLayoutPendingAdmission) {
-        QString error;
-        if (!activateRestoredRadeReceiveOwner(&error)) {
+        QStringList problems;
+        if (!activateRestoredVoiceReceivers(&problems)) {
             m_receiveLayoutProtected = true;
             setReceiveLayoutRestoreStatus(QStringLiteral("degraded"),
                 m_receiveLayoutRestoreMessage + QLatin1Char(' ')
-                    + tr("%1 The saved layout is retained.").arg(error));
+                    + tr("%1 The saved layout is retained.")
+                          .arg(problems.join(QLatin1Char(' '))));
         }
     }
     completeReceiveLayoutStartup();
@@ -27980,6 +28592,22 @@ void RadioModel::installBandPlanMoxCheck()
             return stillBeingSet();
         }
 
+        // NORA V2, PACE V1 and MONDRIAN need a moment to open their model, and
+        // one that is missing or damaged never opens. Until the encoder is
+        // there nothing keys, and nothing waits: the operator presses again.
+        // TUNE and two-tone do not use it.
+        const SliceModel* const txSlice = txBoundSlice();
+        if (txSlice != nullptr && isNeuralVoiceDspMode(txSlice->dspMode())
+            && !voiceModeReady(txSlice->sliceIndex()) && !generatedKeyInFlight()) {
+            const QString why = txSlice->radeReason();
+            const TxRefusal starting =
+                TxRefusals::voiceModeStarting(digitalVoiceDisplayName(txSlice->dspMode()));
+            safety::BandPlanGuard::MoxCheckResult refused{
+                false, why.isEmpty() ? starting.text : why, /*notQueued=*/true};
+            refused.refusalCode = TxRefusals::kVoiceModeNotReady;
+            return refused;
+        }
+
         // R-R3-36: PC-microphone keying waits for a ready microphone.
         // Refused here, before any RF effect (this callback runs ahead of
         // the safety effects and the state walk in MoxController::setMox),
@@ -28745,7 +29373,8 @@ void RadioModel::pushTxFrequencyFromTxSlice()
     });
 }
 
-// Snap the transmit filter for a transmitter entering or leaving RADE mode.
+// Snap the transmit filter for a transmitter entering or leaving a digital
+// voice mode. The comments below say RADE, which was once the only one.
 void RadioModel::snapTransmitFilterForMode(DSPMode mode)
 {
     // Follows the slice's mode: not an edit of the transmit filter, so with no
@@ -28769,21 +29398,24 @@ void RadioModel::snapTransmitFilterForMode(DSPMode mode)
     const std::pair<int, int> current{m_transmitModel.filterLow(), m_transmitModel.filterHigh()};
     const std::optional<std::pair<int, int>> kept = m_transmitModel.filterBeforeRade();
     constexpr std::pair<int, int> kUnkeptFilter{100, 3900};
-    if (isRadeDspMode(mode)) {
+    if (isDigitalVoiceDspMode(mode)) {
         // Keep the operator's filter to put back on leaving. V1's passband
         // with nothing kept was saved before the filter was kept.
         if (!kept) {
             m_transmitModel.setFilterBeforeRade(
                 current == kRadeV1AudioPassband ? kUnkeptFilter : current);
         }
-        const auto [low, high] = radeAudioPassband(mode);
+        const auto [low, high] = digitalVoiceAudioPassband(mode);
         applyFilter(low, high);
         return;
     }
     // Leaving RADE, or a change between other modes with nothing kept. A
     // filter edited while in RADE stays, and nothing is left to put back.
     m_transmitModel.setFilterBeforeRade(std::nullopt);
-    const bool atRadePassband = current == kRadeV1AudioPassband || current == kRadeV2AudioPassband;
+    const bool atRadePassband = current == kRadeV1AudioPassband || current == kRadeV2AudioPassband
+        || current == digitalVoiceAudioPassband(DSPMode::NORA2)
+        || current == digitalVoiceAudioPassband(DSPMode::PACE)
+        || current == digitalVoiceAudioPassband(DSPMode::MONDRIAN);
     if (kept && atRadePassband) {
         applyFilter(kept->first, kept->second);
     } else if (!kept && current == kRadeV1AudioPassband) {
@@ -29227,13 +29859,13 @@ void RadioModel::wireSliceSignals(SliceModel* slice)
         scheduleSettingsSave(slice);
     });
 
-    // R-R3-24: a slice restored already in a RADE mode never produces the
+    // R-R3-24: a slice restored already in a digital voice mode never produces the
     // mode-change edge above, so the per-radio transmit filter loaded at
     // connect (often 100/3900) would stay. Apply the entering-RADE snap once
     // now, under the handler's own transmitter condition. A slice in any
     // other mode leaves the loaded transmit filter untouched.
     if (slice == txBoundSlice()
-        && (isRadeDspMode(slice->dspMode()))) {
+        && isDigitalVoiceDspMode(slice->dspMode())) {
         snapTransmitFilterForMode(slice->dspMode());
     }
 
@@ -30114,6 +30746,8 @@ void RadioModel::loadSliceState(SliceModel* slice)
     if (!slice) {
         return;
     }
+
+    const QScopedValueRollback<bool> loading(m_loadingSliceState, true);
 
     // One-shot migration of legacy Vfo* flat keys. No-op if already migrated.
     SliceModel::migrateLegacyKeys();
@@ -32669,18 +33303,43 @@ void RadioModel::prepareReceiveLayout(const QString& radioMac)
                         tr("The configured receivers are used instead.")}));
 }
 
-bool RadioModel::activateRestoredRadeReceiveOwner(QString* error)
+// What decodes after a restart or a reconnect: the slice the saved layout
+// names, the only one started in RADE, and every slice in NORA V2, PACE V1 or
+// MONDRIAN.
+bool RadioModel::activateRestoredVoiceReceivers(QStringList* problems)
 {
-    if (!m_restoredRadeReceiveOwner) {
-        return true;
+    const std::optional<int> owner = m_restoredRadeReceiveOwner;
+    QList<int> ids;
+    if (owner) {
+        ids.append(*owner);
     }
-    const int id = *m_restoredRadeReceiveOwner;
+    for (const SliceModel* const slice : std::as_const(m_slices)) {
+        if (slice != nullptr && isNeuralVoiceDspMode(slice->dspMode())
+            && !ids.contains(slice->sliceIndex())) {
+            ids.append(slice->sliceIndex());
+        }
+    }
+    for (const int id : std::as_const(ids)) {
+        QString error;
+        if (!startRestoredVoiceReceiver(id, &error)) {
+            problems->append(error);
+        }
+    }
+    if (owner) {
+        // Starting the others is nobody's choice of another slice.
+        m_restoredRadeReceiveOwner = owner;
+    }
+    return problems->isEmpty();
+}
+
+bool RadioModel::startRestoredVoiceReceiver(int id, QString* error)
+{
     SliceModel* slice = sliceById(id);
     if (!slice) {
         *error = radeAudioAwaitsReceiver(id);
         return false;
     }
-    if (!isRadeDspMode(slice->dspMode())) {
+    if (!isDigitalVoiceDspMode(slice->dspMode())) {
         *error = tr("RADE audio from receiver %1 stays off because that receiver is no "
                     "longer in RADE mode.").arg(receiverLetter(id));
         return false;
@@ -32696,10 +33355,20 @@ bool RadioModel::activateRestoredRadeReceiveOwner(QString* error)
     beginRadeStart(id);
     if (!canAdmitRadeSlice(id, slice)
         || !m_dspWorker || !m_wdspEngine || !m_wdspEngine->rxChannel(id)) {
-        *error = tr("RADE audio from receiver %1 stays off because that receiver is not "
-                    "running.").arg(receiverLetter(id));
+        *error = tr("%1 audio from receiver %2 stays off because that receiver is not "
+                    "running.").arg(voiceModeName(slice->dspMode()), receiverLetter(id));
         endRadeStart(id, RadeStartFault::NotRunning);
         return false;
+    }
+    if (isNeuralVoiceDspMode(slice->dspMode())) {
+        // The model opens in the background; one that does not is told on the
+        // slice's radeReason.
+        const bool started = startNeuralVoice(slice);
+        endRadeStart(id, started ? RadeStartFault::None : RadeStartFault::CreateFailed);
+        if (!started) {
+            *error = radeStartReason(slice);
+        }
+        return started;
     }
     RadeChannel* channel = m_wdspEngine->radeChannel(id);
     if (!channel) {
@@ -32753,16 +33422,20 @@ void RadioModel::completeReceiveLayoutStartup()
         || !m_receiveLayoutPendingAdmission) {
         return;
     }
-    QString radeNote;
-    if (!activateRestoredRadeReceiveOwner(&radeNote)) {
+    QStringList voiceNotes;
+    if (!activateRestoredVoiceReceivers(&voiceNotes)) {
         m_receiveLayoutProtected = true;
         // Binding already said this when it refused the receiver itself
         // (G2, 2026-09-22 native check: the owner line used to follow the
         // refusal and repeat its ending). Say it once.
         const int owner = m_restoredRadeReceiveOwner.value_or(-1);
-        if (!m_receiveLayoutRestoreMessage.contains(radeAudioAwaitsReceiver(owner))) {
+        if (sliceById(owner) == nullptr
+            && m_receiveLayoutRestoreMessage.contains(radeAudioAwaitsReceiver(owner, {}))) {
+            voiceNotes.removeFirst();  // the owner's, which starts first
+        }
+        if (!voiceNotes.isEmpty()) {
             QStringList notes = reportedRestoreSentences(m_receiveLayoutRestoreMessage);
-            notes.append(radeNote);
+            notes.append(voiceNotes);
             setReceiveLayoutRestoreStatus(QStringLiteral("degraded"), withKeptLayout(notes));
         }
     }
@@ -32852,6 +33525,7 @@ bool RadioModel::captureReceiveLayout(QString* error)
     }
     QList<ReceiveSliceState> slices;
     bool hasRadeMode = false;
+    std::optional<int> anyNeuralId;
     for (const SliceModel* slice : std::as_const(m_slices)) {
         // iPhone app Task 73 (ruling 5.3): each live slice with its owner,
         // or the device the station device holds it for.
@@ -32859,8 +33533,15 @@ bool RadioModel::captureReceiveLayout(QString* error)
         slices.append({slice->sliceIndex(), slice->panKey(), slice->frequency(), slice->dspMode(),
                        mark.owner, mark.heldFor});
         hasRadeMode = hasRadeMode || isRadeDspMode(slice->dspMode());
+        if (!anyNeuralId && isNeuralVoiceDspMode(slice->dspMode())) {
+            anyNeuralId = slice->sliceIndex();
+        }
     }
-    if (hasRadeMode && !m_restoredRadeReceiveOwner) {
+    // The store wants one digital voice slice named. Which one matters only
+    // for RADE: the other modes start on every slice.
+    const std::optional<int> voiceOwner = m_restoredRadeReceiveOwner || hasRadeMode
+        ? m_restoredRadeReceiveOwner : anyNeuralId;
+    if (hasRadeMode && !voiceOwner) {
         // The store may infer a single owner when importing old records.
         // Capturing live state cannot: retiring B must not promote an idle
         // RADE-mode A into a new audio owner on the next process start.
@@ -32873,7 +33554,7 @@ bool RadioModel::captureReceiveLayout(QString* error)
     }
     QString reason;
     if (ReceiveLayoutStore::stage(AppSettings::instance(), m_receiveLayoutMac,
-                                  slices, &reason, m_restoredRadeReceiveOwner,
+                                  slices, &reason, voiceOwner,
                                   m_diversityTargetSliceId >= 0
                                       ? std::optional<int>(m_diversityTargetSliceId) : std::nullopt)) {
         if (error) {
@@ -32912,7 +33593,7 @@ bool RadioModel::hydrateReceiveLayout(const QString& radioMac,
         return refuse(tr("Receive layout can only be restored before radio and DSP startup."));
     }
     for (int id = 0; id < WdspEngine::kMaxSliceChannels; ++id) {
-        if (m_wdspEngine->rxChannel(id) || m_wdspEngine->radeChannel(id)) {
+        if (m_wdspEngine->rxChannel(id) || m_wdspEngine->voiceChannel(id)) {
             return refuse(tr("Receive resources must be retired before restoring the layout."));
         }
     }
@@ -32949,9 +33630,9 @@ bool RadioModel::hydrateReceiveLayout(const QString& radioMac,
     m_receiveLayoutMac = mac;
     m_restoredRadeReceiveOwner = layout.radeRxOwnerId;
     if (!m_restoredRadeReceiveOwner) {
-        // validate permits this inference only for exactly one RADE mode.
+        // validate permits this inference only for exactly one digital voice mode.
         for (const ReceiveSliceState& state : layout.slices) {
-            if (isRadeDspMode(state.dspMode)) {
+            if (isDigitalVoiceDspMode(state.dspMode)) {
                 m_restoredRadeReceiveOwner = state.id;
             }
         }
@@ -33369,6 +34050,10 @@ void RadioModel::materializePendingBandSettings(int sliceId)
 
 void RadioModel::onSettingsKeyWritten(const QString& key)
 {
+    // What SpotSourceHost's freedvCallsign() and freedvGridSquare() read.
+    if (key.endsWith(QStringLiteral("Callsign")) || key.endsWith(QStringLiteral("GridSquare"))) {
+        QMetaObject::invokeMethod(this, &RadioModel::refreshVoiceStation, Qt::QueuedConnection);
+    }
     // The hold is this model's thread's alone. Slice keys are written on
     // it (the proxy applies remote writes there); a write from any other
     // thread is left alone rather than racing the hold.

@@ -701,6 +701,8 @@ struct VfoFlagView: View {
                 .foregroundStyle(lit ? colour : kind == .mode && entry.rade != nil ? BandColours.radeMode : BandColours.tab)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
+                // The longest mode's name keeps off the lines beside it.
+                .padding(.horizontal, kind == .mode ? 3 : 0)
                 .padding(.leading, first ? 0 : 1)
                 .padding(.trailing, last ? 1 : 0)
                 .frame(width: width, height: FlagMetrics.tabHeight)

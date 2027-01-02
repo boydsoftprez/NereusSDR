@@ -12,6 +12,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31 - The MOX tip in the digital voice modes. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-28 - After a band change while transmitting, the panel shows and
 //                 sets the new band's limits from the unkey on, as the
 //                 radio does. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
@@ -1723,6 +1725,7 @@ void TxApplet::setCurrentBand(Band band)
 //
 // Mode categories:
 //   Allowed (LSB/USB/DIGL/DIGU): normal "Manual transmit (MOX)" tooltip.
+//   Digital voice (RADE and the N4IP modes): normal tooltip.
 //   CW (CWL/CWU):                CW TX deferred to Phase 3M-2.
 //   FM, DRM:                     not yet transmit modes (FM waits on 3M-3b).
 //   SPEC:                        Never a TX mode.
@@ -1744,6 +1747,13 @@ QString TxApplet::tooltipForMode(DSPMode mode)
     // CW transmit (R-CW-05): BandPlanGuard lets CWL and CWU key.
     case DSPMode::CWL:
     case DSPMode::CWU:
+    case DSPMode::RADE_U:
+    case DSPMode::RADE_L:
+    case DSPMode::RADE2_U:
+    case DSPMode::RADE2_L:
+    case DSPMode::NORA2:
+    case DSPMode::PACE:
+    case DSPMode::MONDRIAN:
         return QStringLiteral("Manual transmit (MOX)");
 
     // R-R3-17 / R-R3-21: the same user words BandPlanGuard refuses with.

@@ -525,6 +525,8 @@ import Testing
         #expect(SettingsScope.of("dspAssets/nnr/0") == .station)
         #expect(SettingsScope.of("DSPASSETS/x") == .station)
         #expect(SettingsScope.of("nr3modelpath") == .station)
+        #expect(SettingsScope.of("MondrianModel") == .station)
+        #expect(SettingsScope.ownedByCoreCode("MondrianModelVersion") == true)
         #expect(SettingsScope.of("notch12center") == .station)
         #expect(SettingsScope.of("notchcount") == .station)
         #expect(SettingsScope.of("Notch012Center") == .station)  // Still the Notch prefix.

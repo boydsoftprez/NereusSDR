@@ -6,6 +6,14 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01: spotSources hamdvReceiveOnly (stationHamdvVersion 2, R-DV-20).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2027-01-01: slice digitalVoiceHeard and radio showDigitalVoiceHeard, gated
+//               on radeStatus 5 (R-DV-18, R-DV-19).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-31: slice lastDigitalVoiceGrid, digitalVoiceNotice and
+//               mondrianLite, gated on radeStatus 4 (R-DV-10, R-DV-17).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: Pulsed TUNE: transmit's six properties, gated on pulsedTune.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: PA gain calibration: radio's paGainCalibration.
@@ -560,6 +568,12 @@ const MirrorPolicy::Entry kEntries[] = {
     { "SliceModel", "radeVersionHint", MirrorDirection::Outbound },
     { "SliceModel", "radeReceivePolicy", MirrorDirection::Bidirectional },
     { "SliceModel", "radeDetectedMode", MirrorDirection::Outbound },
+    // Version 4: what NORA V2, PACE V1 and MONDRIAN add, read-only.
+    { "SliceModel", "lastDigitalVoiceGrid", MirrorDirection::Outbound },
+    { "SliceModel", "digitalVoiceNotice", MirrorDirection::Outbound },
+    { "SliceModel", "mondrianLite", MirrorDirection::Outbound },
+    // Version 5: the digital voice mode heard on the slice, read-only.
+    { "SliceModel", "digitalVoiceHeard", MirrorDirection::Outbound },
     // RADE reason (radeReasonVersion 1): why the slice is in RADE with no
     // working decoder, read-only; only to a peer that declared radeReason
     // (StationServer::fitPeerOnlyProperties).
@@ -1213,6 +1227,15 @@ const MirrorPolicy::Entry kEntries[] = {
     // peer that declared roundtable 1 (StationServer kPeerOnlyProperties).
     { "SpotSourceHost", "roundtableState", MirrorDirection::Outbound },
     { "SpotSourceHost", "roundtableText", MirrorDirection::Outbound },
+    // R-DV-14 (stationHamdvVersion 1): the HamDV map, only to a peer that
+    // declared hamdv; changed only through the hamdv.* verbs.
+    { "SpotSourceHost", "hamdvState", MirrorDirection::Outbound },
+    { "SpotSourceHost", "hamdvText", MirrorDirection::Outbound },
+    { "SpotSourceHost", "hamdvAutoStart", MirrorDirection::Outbound },
+    { "SpotSourceHost", "hamdvMessage", MirrorDirection::Outbound },
+    { "SpotSourceHost", "hamdvSentLog", MirrorDirection::Outbound },
+    // Version 2, only to a peer that declared hamdv 2.
+    { "SpotSourceHost", "hamdvReceiveOnly", MirrorDirection::Outbound },
 
     // iPhone app Task 71 (R-IOS-02, sessionHolderVersion 1): who is on the
     // Core, read-only. It changes only as devices come, go, go away and act.
@@ -1447,6 +1470,9 @@ const MirrorPolicy::Entry kEntries[] = {
     { "RadioModel", "coreSpeakerDevices", MirrorDirection::Outbound },
     { "RadioModel", "coreSpeakerState", MirrorDirection::Outbound },
     { "RadioModel", "coreSpeakerDetails", MirrorDirection::Bidirectional },
+    // radeStatusVersion 5: whether the Core listens for digital voice modes,
+    // its own saved setting, changed from any window or phone.
+    { "RadioModel", "showDigitalVoiceHeard", MirrorDirection::Bidirectional },
 
     // ---- PanadapterModel (4 entries) ----
     { "PanadapterModel", "centerFrequency", MirrorDirection::Bidirectional },
@@ -1544,6 +1570,11 @@ const QList<MirrorPolicy::FeatureGate>& MirrorPolicy::featureGates()
         {"SliceModel", "radeVersionHint", "radeStatus", 2},
         {"SliceModel", "radeReceivePolicy", "radeStatus", 3},
         {"SliceModel", "radeDetectedMode", "radeStatus", 3},
+        {"SliceModel", "lastDigitalVoiceGrid", "radeStatus", 4},
+        {"SliceModel", "digitalVoiceNotice", "radeStatus", 4},
+        {"SliceModel", "mondrianLite", "radeStatus", 4},
+        {"SliceModel", "digitalVoiceHeard", "radeStatus", 5},
+        {"RadioModel", "showDigitalVoiceHeard", "radeStatus", 5},
         // RADE reason (radeReasonVersion 1): why each RADE slice has no
         // working decoder, to a peer that declared radeReason 1
         // (StationServer::fitPeerOnlyProperties).

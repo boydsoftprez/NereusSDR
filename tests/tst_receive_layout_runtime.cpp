@@ -697,6 +697,54 @@ private slots:
         QCOMPARE(rawLayoutFromDisk(kMacA), original);
     }
 
+    // Two slices in NORA2 and PACE, put there by hand, come back after a
+    // restart in those modes, and both are to play. A primed board has no DSP worker, so no decoder starts here;
+    // tst_daemon_radio_recovery has the running path.
+    void digitalVoiceReceiversSurviveARestart()
+    {
+        {
+            DaemonApp app;
+            app.primeBoardForTest(HPSDRHW::Saturn, kMacA);
+            QVERIFY(app.start(configWithCount(2)));
+            RadioModel* const radio = model(app);
+            radio->sliceById(0)->setDspMode(DSPMode::NORA2);
+            radio->sliceById(1)->setDspMode(DSPMode::PACE);
+            app.stop();
+        }
+        auto saved = layoutFromDisk(kMacA);
+        QCOMPARE(saved.slices.size(), 2);
+        QCOMPARE(saved.slices.at(0).dspMode, DSPMode::NORA2);
+        QCOMPARE(saved.slices.at(1).dspMode, DSPMode::PACE);
+        reloadSingletonFromDisk();
+        {
+            DaemonApp app;
+            app.primeBoardForTest(HPSDRHW::Saturn, kMacA);
+            QVERIFY(app.start(configWithCount(1)));
+            RadioModel* const radio = model(app);
+            QCOMPARE(radio->slices().size(), 2);
+            QCOMPARE(radio->receiveLayoutRestoreState(), QStringLiteral("degraded"));
+            QCOMPARE(radio->receiveLayoutRestoreMessage(),
+                     QStringLiteral("PACE V1 audio from receiver B stays off because that "
+                                    "receiver is not running. NORA V2 audio from receiver A "
+                                    "stays off because that receiver is not running. Your "
+                                    "saved layout is kept."));
+            QCOMPARE(radio->restoredRadeReceiveOwner(), std::optional<int>(1));
+            QCOMPARE(radio->sliceById(0)->dspMode(), DSPMode::NORA2);
+            QCOMPARE(radio->sliceById(1)->dspMode(), DSPMode::PACE);
+            QCOMPARE(radio->sliceById(1)->radeReason(),
+                     QStringLiteral("PACE V1 could not start on slice B: that receiver is not "
+                                    "running."));
+            QCOMPARE(radio->sliceById(0)->radeReason(),
+                     QStringLiteral("NORA V2 could not start on slice A: that receiver is not "
+                                    "running."));
+            app.stop();
+        }
+        saved = layoutFromDisk(kMacA);
+        QCOMPARE(saved.slices.size(), 2);
+        QCOMPARE(saved.slices.at(0).dspMode, DSPMode::NORA2);
+        QCOMPARE(saved.slices.at(1).dspMode, DSPMode::PACE);
+    }
+
     void rockRecordPlacesBothBandsOnPanZero()
     {
         // The record the Rock refused at its 14:39 restart, as stored.

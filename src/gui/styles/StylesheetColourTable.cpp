@@ -428,6 +428,7 @@ const QVector<KeptLiteral>& kept()
         { "#4caf50", kBg, "RADE state dot, synced (RadeApplet:76)" },
         { "#e6c200", kBg, "RADE state dot, searching (RadeApplet:75)" },
         { "#a78bfa", kAny, "RADE purple: the mode's data colour (RadeApplet:54, VfoWidget:1242)" },
+        { "#7e7e85", kAny, "a digital voice mode heard that ended or cannot be chosen (RadeApplet)" },
         { "#ffe4c4", kBg, "PureSignal form status colours, as Thetis (PsForm:156)" },
         { "black", kAny, "PureSignal form status colours, as Thetis (PsForm:156,165); "
                          "Hl2OptionsTab:502 data readout" },

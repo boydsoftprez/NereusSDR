@@ -1,6 +1,12 @@
 // NereusSDR for iOS: the positions of the Core's newest capabilities and radio properties in the link surface
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 // Modification history (NereusSDR):
+// 2027-01-01: Receive only on the HamDV map: stationHamdvVersion 2 and
+//   hamdvReceiveOnly, 18 on the spot sources.
+//   J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2027-01-01: The digital voice mode heard, 179 on the slice, and the Core's
+//   choice to listen for them, 53 on the radio.
+//   J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-10-24: Roundtable capability and mirrored properties pinned. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-10-25: merge of main: stationRoundtableVersion at 116, after displayCodecVersion; coreBuildInfo 117.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
@@ -68,7 +74,7 @@ import Testing
 
     @Test func newestCapabilitiesSitWhereTheSurfacePinsThem() throws {
         let capabilities = try #require(try Self.surface()["capabilities"] as? [[String: Any]])
-        #expect(capabilities.count == 139)
+        #expect(capabilities.count == 140)
         #expect(capabilities[69]["value"] == nil, "The loopback capture cannot advertise a live TX watch value")
         // The merged b44d638 surface inserts diversityControlVersion after
         // diversityPatternVersion. Capture b20ad1186 also includes the existing
@@ -159,7 +165,9 @@ import Testing
             // build info, which moves to 138.
             (136, "rxPluginsVersion", "i64"),
             (137, "logbookVersion", "i64"),
-            (138, "coreBuildInfo", "utf8"),
+            // The HamDV map (feature `hamdv` 1) after the logbook; the build info moves to 139.
+            (138, "stationHamdvVersion", "i64"),
+            (139, "coreBuildInfo", "utf8"),
         ]
         // Core trunk b26112687: sliceAccessVersion reads 3 (the Core's own
         // slice can be taken); nothing moved.
@@ -183,7 +191,8 @@ import Testing
             #expect((capabilities[index]["value"] as? NSNumber)?.intValue == 1)
         }
         #expect((capabilities[137]["value"] as? NSNumber)?.intValue == 2)
-        #expect(Set(capabilities.compactMap { $0["name"] as? String }).count == 139)
+        #expect((capabilities[138]["value"] as? NSNumber)?.intValue == 2)
+        #expect(Set(capabilities.compactMap { $0["name"] as? String }).count == 140)
         for entry in expected {
             try #require(capabilities.count > entry.index)
             #expect(capabilities[entry.index]["name"] as? String == entry.name, "\(entry.name)")
@@ -219,8 +228,10 @@ import Testing
         #expect((linkState["enumValues"] as? [NSNumber])?.map(\.intValue) == [0, 1, 2, 3, 4, 5])
         let host = try #require(classes["SpotSourceHost"] as? [String: Any])
         let hostProperties = try #require(host["properties"] as? [[String: Any]])
-        #expect(hostProperties.count == 13)
-        for (ordinal, name) in [(10, "freedvReporterHidden"), (11, "roundtableState"), (12, "roundtableText")] {
+        #expect(hostProperties.count == 19)
+        for (ordinal, name) in [(10, "freedvReporterHidden"), (11, "roundtableState"), (12, "roundtableText"),
+                                (13, "hamdvState"), (14, "hamdvText"), (15, "hamdvAutoStart"), (16, "hamdvMessage"),
+                                (17, "hamdvSentLog"), (18, "hamdvReceiveOnly")] {
             let property = try #require(hostProperties.first { $0["name"] as? String == name })
             #expect((property["ordinal"] as? NSNumber)?.intValue == ordinal, "\(name)")
             #expect(property["direction"] as? String == "outbound", "\(name)")
@@ -247,8 +258,8 @@ import Testing
         let classes = try #require(try Self.surface()["mirrorClasses"] as? [String: Any])
         let radio = try #require(classes["RadioModel"] as? [String: Any])
         let properties = try #require(radio["properties"] as? [[String: Any]])
-        #expect(properties.count == 53)
-        #expect(properties.compactMap { ($0["ordinal"] as? NSNumber)?.intValue }.sorted() == Array(0..<53))
+        #expect(properties.count == 54)
+        #expect(properties.compactMap { ($0["ordinal"] as? NSNumber)?.intValue }.sorted() == Array(0..<54))
         // The AMP button's two, which the phone reads, after the DX output byte, which it does not.
         for (ordinal, name) in [(51, "outputAmpInUse"), (52, "outputAmpOn")] {
             let property = try #require(properties.first { $0["name"] as? String == name })
@@ -256,6 +267,11 @@ import Testing
             #expect(property["kind"] as? String == "bool", "\(name)")
             #expect(property["direction"] as? String == "outbound", "\(name)")
         }
+        // `radeStatus` 5: whether the Core listens for digital voice modes.
+        let listens = try #require(properties.first { $0["name"] as? String == "showDigitalVoiceHeard" })
+        #expect((listens["ordinal"] as? NSNumber)?.intValue == 53)
+        #expect(listens["kind"] as? String == "bool")
+        #expect(listens["direction"] as? String == "bidirectional")
         // The PA gain calibration's state, which the phone does not read.
         let calibration = try #require(properties.first { $0["name"] as? String == "paGainCalibration" })
         #expect(calibration["kind"] as? String == "utf8")
@@ -490,9 +506,17 @@ import Testing
             #expect(entry["kind"] as? String == "i64", "\(name)")
             #expect(entry["direction"] as? String == "bidirectional", "\(name)")
         }
+        // `radeStatus` 4 and 5: the Core's alone, after the peak filter's.
+        for (name, ordinal, kind) in [("lastDigitalVoiceGrid", 176, "utf8"), ("digitalVoiceNotice", 177, "utf8"),
+                                      ("mondrianLite", 178, "bool"), ("digitalVoiceHeard", 179, "utf8")] {
+            let entry = try #require(properties.first { $0["name"] as? String == name }, "\(name)")
+            #expect((entry["ordinal"] as? NSNumber)?.intValue == ordinal, "\(name)")
+            #expect(entry["kind"] as? String == kind, "\(name)")
+            #expect(entry["direction"] as? String == "outbound", "\(name)")
+        }
         let ordinals = properties.compactMap { ($0["ordinal"] as? NSNumber)?.intValue }
-        #expect(properties.count == 176)
-        #expect(ordinals.sorted() == Array(0...175))
+        #expect(properties.count == 180)
+        #expect(ordinals.sorted() == Array(0...179))
     }
 
     /// The CFC profile the band editor reads (`cfcProfile` 1): the Core's

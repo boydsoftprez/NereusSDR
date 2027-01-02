@@ -100,7 +100,7 @@ const DomainTable& table()
     static const DomainTable kTable = [] {
         DomainTable t;
 
-        // From src/core/WdspTypes.h. RADE_U / RADE_L are the two
+        // From src/core/WdspTypes.h. RADE_U and after are the
         // NereusSDR-native modes; they are declared values of this enum
         // and a remote peer may select them, even though WDSP has no
         // knowledge of them (RxChannel::wdspModeFor maps them before the
@@ -108,7 +108,8 @@ const DomainTable& table()
         declare<DSPMode>(&t, { DSPMode::LSB, DSPMode::USB, DSPMode::DSB, DSPMode::CWL,
                                DSPMode::CWU, DSPMode::FM, DSPMode::AM, DSPMode::DIGU,
                                DSPMode::SPEC, DSPMode::DIGL, DSPMode::SAM, DSPMode::DRM,
-                               DSPMode::RADE_U, DSPMode::RADE_L, DSPMode::RADE2_U, DSPMode::RADE2_L });
+                               DSPMode::RADE_U, DSPMode::RADE_L, DSPMode::RADE2_U, DSPMode::RADE2_L,
+                               DSPMode::NORA2, DSPMode::PACE, DSPMode::MONDRIAN });
 
         declare<AGCMode>(&t, { AGCMode::Off, AGCMode::Long, AGCMode::Slow, AGCMode::Med,
                                AGCMode::Fast, AGCMode::Custom });

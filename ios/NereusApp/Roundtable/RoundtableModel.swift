@@ -26,6 +26,10 @@
 // 2026-11-15: set the history note only when it changes, so a read that
 // changes nothing announces nothing. J.J. Boyd (KG4VCF), AI-assisted via
 // Claude Code (Opus 5.5).
+// 2026-12-31: Each station's digital voice mode, and NORA V2, PACE V1 and MONDRIAN in the
+// upper sideband digital voice family. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2027-01-01: The callsign and mode the Core's radio decoded on an unknown turn (`decoded`).
+// J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 import Combine
 import Foundation
@@ -65,6 +69,22 @@ final class RoundtableModel: ObservableObject {
         case hidden = 5
     }
 
+    /// The station the Core's own radio decoded on an unknown turn. It is not
+    /// signed in to Roundtable, so the turn stays unknown and keeps its glyph.
+    struct Decoded: Equatable, Sendable {
+        var callsign: String
+        /// In words, "PACE V1".
+        var mode: String
+
+        static let note = "Decoded by your radio \u{00B7} not on Roundtable"
+        static let spokenNote = "decoded by your radio"
+
+        /// "VA3WTB · PACE V1".
+        var line: String { mode.isEmpty ? callsign : callsign + " \u{00B7} " + mode }
+        /// "VA3WTB, PACE V1, decoded by your radio", for VoiceOver.
+        var spoken: String { [callsign, mode, Self.spokenNote].filter { !$0.isEmpty }.joined(separator: ", ") }
+    }
+
     /// The last message a band list row shows.
     struct LastMessage: Equatable, Sendable {
         var callsign: String
@@ -93,6 +113,8 @@ final class RoundtableModel: ObservableObject {
         var keyed: Bool
         var away: Bool
         var joining: Bool
+        /// Its digital voice mode as the server names it; nil when not known.
+        var voice: String? = nil
         var id: String { sourceRoom + "/" + ref }
     }
 
@@ -117,6 +139,8 @@ final class RoundtableModel: ObservableObject {
         /// Who is on the air at this frequency. Filled for a frequency row; a
         /// legacy room's names are in `talkers`.
         var keyedNames: [String] = []
+        /// Who the Core's radio decoded here, while the state is unknown.
+        var decoded: Decoded? = nil
     }
 
     /// A member's newest reading.
@@ -145,6 +169,8 @@ final class RoundtableModel: ObservableObject {
         var sourceRoom: String? = nil
         var slice: Int64? = nil
         var bearingDeg: Int64? = nil
+        /// As ``Station/voice``.
+        var voice: String? = nil
         var id: String { (sourceRoom.map { $0 + "/" } ?? "") + ref }
     }
 
@@ -155,6 +181,8 @@ final class RoundtableModel: ObservableObject {
         var hz: Int64? = nil
         var grid: String? = nil
         var sourceRoom: String? = nil
+        /// As ``Station/voice``, when the turn began.
+        var voice: String? = nil
         var identity: String? { ref.map { (sourceRoom.map { $0 + "/" } ?? "") + $0 } }
     }
 
@@ -177,6 +205,8 @@ final class RoundtableModel: ObservableObject {
         var mine: String?
         var hz: Int64? = nil
         var sourceRoom: String? = nil
+        /// Who the Core's radio decoded, on an unknown turn only.
+        var decoded: Decoded? = nil
     }
 
     struct Message: Equatable, Identifiable, Sendable {
@@ -300,14 +330,15 @@ final class RoundtableModel: ObservableObject {
                                talkers: people.map { RoundtableText.withNth($0.callsign, $0.nth) },
                                members: Int64(people.count), messages: 0, last: 0, folded: false,
                                start: nil, heard: 0, readings: [], lastMessage: nil, ended: nil, stations: people,
-                               keyedNames: truth.keyedNames)
+                               keyedNames: truth.keyedNames, decoded: truth.decoded)
         }.sorted { ($0.hz, $0.id) < ($1.hz, $1.id) }
     }
 
     /// What one exact frequency's row says, from the directory and the
     /// summaries of the source rooms its stations sit in.
     private nonisolated static func frequencyTruth(hz: Int64, family: String, people: [Station], directory: [Station],
-                                                   rooms: [RoomSummary]) -> (state: String, keyedNames: [String]) {
+                                                   rooms: [RoomSummary])
+        -> (state: String, keyedNames: [String], decoded: Decoded?) {
         // The keyed stations in the window, nearest first, each person once
         // however many of their slices the directory lists.
         var seen = Set<String>()
@@ -323,7 +354,7 @@ final class RoundtableModel: ObservableObject {
         let keyedBySource = Dictionary(grouping: near.filter { !$0.sourceRoom.isEmpty && sources.contains($0.sourceRoom) },
                                        by: \.sourceRoom)
         if let station = near.first(where: { (keyedBySource[$0.sourceRoom]?.count ?? 0) >= 2 }) {
-            return ("doubled", keyedBySource[station.sourceRoom, default: []].map(name))
+            return ("doubled", keyedBySource[station.sourceRoom, default: []].map(name), nil)
         }
         let summaries = rooms.filter { sources.contains($0.id) && $0.family == family }
         if let doubled = summaries.first(where: { $0.state == "doubled" }) {
@@ -331,7 +362,7 @@ final class RoundtableModel: ObservableObject {
             // summary's talkers carry no slice number and can have left (D5), so
             // only those the room still lists, as the directory names them.
             let keyed = keyedBySource[doubled.id, default: []].map(name)
-            if !keyed.isEmpty { return ("doubled", keyed) }
+            if !keyed.isEmpty { return ("doubled", keyed, nil) }
             var unnamed = doubled.talkers
             let listed = directory.filter { station in
                 guard station.sourceRoom == doubled.id, let index = unnamed.firstIndex(of: station.callsign) else {
@@ -340,16 +371,17 @@ final class RoundtableModel: ObservableObject {
                 unnamed.remove(at: index)
                 return true
             }
-            return ("doubled", listed.map(name))
+            return ("doubled", listed.map(name), nil)
         }
         let keyedHere = people.filter(\.keyed).map(name)
-        if !keyedHere.isEmpty { return ("talking", keyedHere) }
-        if summaries.contains(where: { $0.state == "unknown" }) { return ("unknown", []) }
+        if !keyedHere.isEmpty { return ("talking", keyedHere, nil) }
+        let unknown = summaries.filter { $0.state == "unknown" }
+        if !unknown.isEmpty { return ("unknown", [], unknown.lazy.compactMap(\.decoded).first) }
         for summary in summaries where summary.state == "talking" {
             let named = people.filter { summary.talkers.contains($0.callsign) || summary.talkers.contains(name($0)) }.map(name)
-            if !named.isEmpty { return ("talking", named) }
+            if !named.isEmpty { return ("talking", named, nil) }
         }
-        return ("quiet", [])
+        return ("quiet", [], nil)
     }
 
     /// Held readings for the card (overlay design D12). Client side only.
@@ -1246,7 +1278,7 @@ final class RoundtableModel: ObservableObject {
         // The catalog's labels (SliceModel::modeName) reach this for a slice; the
         // wire's names are FDVL and FDVU.
         case "FDVL", "RADE-L", "RADE2-L": "fdvl"
-        case "FDVU", "RADE-U", "RADE2-U": "fdvu"
+        case "FDVU", "RADE-U", "RADE2-U", "NORA2", "PACE", "MONDRIAN": "fdvu"
         default: nil
         }
     }
@@ -1524,7 +1556,8 @@ final class RoundtableModel: ObservableObject {
                            messages: whole(fields["messages"]) ?? 0, last: whole(fields["last"]) ?? 0,
                            folded: flag(fields["folded"]) ?? false, start: whole(fields["start"]),
                            heard: whole(fields["heard"]) ?? 0, readings: numbers(fields["readings"]),
-                           lastMessage: last, ended: whole(fields["ended"]), stations: stations(fields["stations"]))
+                           lastMessage: last, ended: whole(fields["ended"]), stations: stations(fields["stations"]),
+                           decoded: text(fields["state"]) == "unknown" ? decoded(fields["decoded"]) : nil)
     }
 
     private static func member(_ fields: [String: LinkJSON]) -> Member? {
@@ -1537,7 +1570,8 @@ final class RoundtableModel: ObservableObject {
                       keyed: flag(fields["keyed"]) ?? false, software: text(fields["software"]) ?? "",
                       softwareVersion: text(fields["softwareVersion"]) ?? "", you: flag(fields["you"]) ?? false,
                       reading: nil, hz: whole(fields["hz"]), sourceRoom: text(fields["sourceRoom"]),
-                      slice: whole(fields["slice"]), bearingDeg: bearing(fields["bearingDeg"]))
+                      slice: whole(fields["slice"]), bearingDeg: bearing(fields["bearingDeg"]),
+                      voice: text(fields["voice"]))
     }
 
     private static func turn(_ fields: [String: LinkJSON]) -> Turn? {
@@ -1549,13 +1583,23 @@ final class RoundtableModel: ObservableObject {
             for case .object(let talker) in entries {
                 talkers.append(Talker(ref: text(talker["ref"]), callsign: text(talker["callsign"]) ?? "",
                                       nth: whole(talker["nth"]) ?? 1, hz: whole(talker["hz"]),
-                                      grid: text(talker["grid"]), sourceRoom: text(talker["sourceRoom"])))
+                                      grid: text(talker["grid"]), sourceRoom: text(talker["sourceRoom"]),
+                                      voice: text(talker["voice"])))
             }
         }
         return Turn(id: id, kind: text(fields["kind"]) ?? "", talkers: talkers, start: whole(fields["start"]) ?? 0,
                     end: whole(fields["end"]), ending: flag(fields["ending"]) ?? false, names: [],
                     heard: whole(fields["heard"]) ?? 0, mine: text(fields["mine"]),
-                    hz: whole(fields["hz"]), sourceRoom: text(fields["sourceRoom"]))
+                    hz: whole(fields["hz"]), sourceRoom: text(fields["sourceRoom"]),
+                    decoded: text(fields["kind"]) == "unknown" ? decoded(fields["decoded"]) : nil)
+    }
+
+    /// Without a callsign there is no name to show.
+    private static func decoded(_ value: LinkJSON?) -> Decoded? {
+        guard case .object(let fields)? = value, let callsign = text(fields["callsign"]), !callsign.isEmpty else {
+            return nil
+        }
+        return Decoded(callsign: callsign, mode: text(fields["mode"]) ?? "")
     }
 
     private static func message(_ fields: [String: LinkJSON]) -> Message? {
@@ -1582,7 +1626,8 @@ final class RoundtableModel: ObservableObject {
             return Station(ref: ref, sourceRoom: source, slice: slice, hz: hz, family: family,
                            callsign: text(fields["callsign"]) ?? "", nth: whole(fields["nth"]) ?? 1,
                            grid: text(fields["grid"]), keyed: flag(fields["keyed"]) ?? false,
-                           away: flag(fields["away"]) ?? false, joining: flag(fields["joining"]) ?? false)
+                           away: flag(fields["away"]) ?? false, joining: flag(fields["joining"]) ?? false,
+                           voice: text(fields["voice"]))
         }
     }
 

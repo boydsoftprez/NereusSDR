@@ -712,6 +712,11 @@ public struct StationCatalog: Equatable, Sendable {
     public var offeredModes: [Mode] {
         modes.filter { radeV2Enabled || ($0.id != 14 && $0.id != 15) }
     }
+    /// NORA V2, PACE V1 and MONDRIAN where the Core is from before them, by
+    /// id: the app lists them greyed after ``offeredModes``.
+    public var missingVoiceModes: [Mode] {
+        VoiceModeNames.neural.filter { voice in !modes.contains { $0.id == voice.id } }
+    }
     public func offeredFilterPresets(forMode id: Int) -> [FilterPreset] {
         guard (id != 14 && id != 15) || radeV2Enabled,
               let label = modeDescription(id)?.label else { return [] }

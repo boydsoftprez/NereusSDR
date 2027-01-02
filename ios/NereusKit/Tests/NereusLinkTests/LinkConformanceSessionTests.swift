@@ -38,7 +38,7 @@ import Testing
 
     @Test func theAppRunsTheFixturesMarkedForIt() throws {
         let fixtures = try Self.appFixtures()
-        #expect(fixtures.count == 92)
+        #expect(fixtures.count == 94)
         // The SSB Mod Monitor's subscribe and reset.
         #expect(fixtures.contains { $0.id == "session-verbs-ssb-mod-monitor" })
         // The band stack's thirteen verbs (bandStackVersion 1), now the app
@@ -48,6 +48,9 @@ import Testing
         // app also exercises frequency chat with roundtable 2.
         #expect(fixtures.contains { $0.id == "session-verbs-roundtable" })
         #expect(fixtures.contains { $0.id == "session-verbs-roundtable-frequency" })
+        // The HamDV map's verbs, now the app declares hamdv 2.
+        #expect(fixtures.contains { $0.id == "session-verbs-hamdv" })
+        #expect(fixtures.contains { $0.id == "session-verbs-hamdv-v2" })
         #expect(Set(fixtures.map(\.id)).count == fixtures.count)
         for id in Self.diversityProducerSessions {
             #expect(fixtures.contains { $0.id == id }, "\(id)")
@@ -192,7 +195,7 @@ import Testing
         #expect(LinkFeatures.app == ["deviceAuth": 1, "sessionHolder": 1, "remoteTx": 1,
                                      "setupDescription": 31, "settingsHygiene": 2, "radioAntennaRows": 2, "vax": 1, "txEqCurve": 2,
                                   "diversityPattern": 1, "diversityControl": 1, "logCategoryList": 1, "radioModels": 1, "band2m": 1, "coreAddresses": 1,
-                                  "radeStatus": 1, "stationTciSettings": 1, "txInhibitReason": 1, "alexLpf": 1, "mediaDirect": 1,
+                                  "radeStatus": 5, "stationTciSettings": 1, "txInhibitReason": 1, "alexLpf": 1, "mediaDirect": 1,
                                   "sliceAccess": 3, "cfcProfile": 1, "paProfiles": 1,
                                   "levelCalibration": 1, "adcAttenuators": 1, "rx2Attenuator": 1, "radioMic": 1,
                                   "rxFilterLowPass": 1, "radeReason": 1, "audioQuality": 1, "stationCat": 1,
@@ -200,7 +203,7 @@ import Testing
                                   "spectrumPicture": 1, "firmwareBeta": 1, "tuneDriveSource": 1, "displayCodec": 2,
                                   "roundtable": 2, "remoteCw": 2, "cwSettings": 1, "nnrLoadWarning": 1,
                                   "bandStack": 1, "recordings": 1,
-                                  "anfTuning": 1, "apfShape": 1, "wattMeterCorrection": 1, "powerLimits": 1, "pulsedTune": 1, "outputPins": 1, "paGainCalibration": 1, "rxPlugins": 1, "logbook": 2])
+                                  "anfTuning": 1, "apfShape": 1, "wattMeterCorrection": 1, "powerLimits": 1, "pulsedTune": 1, "outputPins": 1, "paGainCalibration": 1, "rxPlugins": 1, "logbook": 2, "hamdv": 2])
     }
 
     /// JSON inside a string (section 16.1): an app's runner sends the
@@ -344,9 +347,10 @@ import Testing
                             // These producers pin the version-1 form; the phone also handles 2 and 3.
                             #expect(version == 1, "\(fixture.id): \(name)")
                             #expect(LinkFeatures.app[name] == 3, "\(fixture.id): \(name)")
-                        } else if name == "setupDescription" || name == "txEqCurve" || name == "roundtable" {
+                        } else if ["setupDescription", "txEqCurve", "roundtable", "hamdv"].contains(name) {
                             // Frozen producers may declare room-only Roundtable 1;
                             // the app additionally supports frequency capability 2.
+                            // A Core at hamdv 1 has every HamDV setting but receive only.
                             #expect((LinkFeatures.app[name] ?? 0) >= version, "\(fixture.id): \(name)")
                         } else {
                             #expect(LinkFeatures.app[name] == version, "\(fixture.id): \(name)")

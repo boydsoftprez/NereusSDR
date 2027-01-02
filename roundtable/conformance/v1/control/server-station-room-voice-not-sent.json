@@ -1,0 +1,134 @@
+{
+  "from": "server",
+  "to": "station",
+  "wire": {
+    "type": "room",
+    "gen": 1,
+    "id": "fdvu-14236000",
+    "opening": 17,
+    "band": "20m",
+    "family": "fdvu",
+    "hz": 14236000,
+    "members": [
+      {
+        "ref": "k3m7q2xa",
+        "callsign": "K4ABC",
+        "nth": 1,
+        "grid": "EM73",
+        "km": null,
+        "offsetHz": 0,
+        "joining": false,
+        "away": false,
+        "keyed": true,
+        "software": "NereusSDR",
+        "softwareVersion": "26.10.3",
+        "reading": null,
+        "you": false,
+        "voice": ""
+      },
+      {
+        "ref": "p5vd4n2b",
+        "callsign": "KG4VCF",
+        "nth": 1,
+        "grid": "EM73",
+        "km": null,
+        "offsetHz": 0,
+        "joining": false,
+        "away": false,
+        "keyed": false,
+        "software": "NereusSDR",
+        "softwareVersion": "26.10.3",
+        "reading": null,
+        "you": false,
+        "voice": "norav2"
+      },
+      {
+        "ref": "a2b3c4d5",
+        "callsign": "W4XYZ",
+        "nth": 1,
+        "grid": "EM73",
+        "km": null,
+        "offsetHz": 0,
+        "joining": false,
+        "away": false,
+        "keyed": false,
+        "software": "NereusSDR",
+        "softwareVersion": "26.10.3",
+        "reading": null,
+        "you": false,
+        "voice": "ABCDEFGHIJ123"
+      },
+      {
+        "ref": "e6f7g2h3",
+        "callsign": "N4QQQ",
+        "nth": 1,
+        "grid": "EM73",
+        "km": null,
+        "offsetHz": 0,
+        "joining": false,
+        "away": false,
+        "keyed": false,
+        "software": "NereusSDR",
+        "softwareVersion": "26.10.3",
+        "reading": null,
+        "you": false,
+        "voice": 7
+      },
+      {
+        "ref": "j4k5m6n7",
+        "callsign": "W1AW",
+        "nth": 1,
+        "grid": "EM73",
+        "km": null,
+        "offsetHz": 0,
+        "joining": false,
+        "away": false,
+        "keyed": false,
+        "software": "NereusSDR",
+        "softwareVersion": "26.10.3",
+        "reading": null,
+        "you": false,
+        "voice": null
+      },
+      {
+        "ref": "q2r3s4t5",
+        "callsign": "G4ABC",
+        "nth": 1,
+        "grid": "EM73",
+        "km": null,
+        "offsetHz": 0,
+        "joining": false,
+        "away": false,
+        "keyed": false,
+        "software": "NereusSDR",
+        "softwareVersion": "26.10.3",
+        "reading": null,
+        "you": false,
+        "voice": "NORA V2"
+      }
+    ],
+    "now": [
+      {
+        "id": 4410,
+        "kind": "talking",
+        "talkers": [
+          {
+            "ref": "k3m7q2xa",
+            "callsign": "K4ABC",
+            "nth": 1,
+            "voice": "<b>"
+          }
+        ],
+        "start": 1800000001000,
+        "end": null,
+        "ending": false,
+        "names": [],
+        "heard": 1,
+        "mine": null
+      }
+    ],
+    "earlier": [],
+    "messages": []
+  },
+  "decodes": true
+}

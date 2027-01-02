@@ -365,6 +365,7 @@ def verify_wdsp_kind():
         "src/core/dsp/DspAssetValidation.cpp",
         "src/core/dsp/Ps3DisplayAdapter.cpp",
         "src/core/dsp/Ps3DisplayAdapter.h",
+        "src/core/dsp/VoiceTxChain.cpp",
     ]
     paths.extend(adapters)
     if not paths:

@@ -13,6 +13,8 @@
 
 #include "RxDecodeModel.h"
 
+#include <algorithm>
+
 namespace NereusSDR {
 
 RxDecodeModel::RxDecodeModel(int maxSize, QObject* parent)
@@ -22,14 +24,32 @@ RxDecodeModel::RxDecodeModel(int maxSize, QObject* parent)
     m_decodes.reserve(m_maxSize);
 }
 
-void RxDecodeModel::addDecode(const RxDecode& decode)
+quint64 RxDecodeModel::addDecode(const RxDecode& decode)
 {
-    m_decodes.append(decode);
+    RxDecode row = decode;
+    row.rowId = ++m_lastRowId;
+    m_decodes.append(row);
     // FIFO eviction: drop oldest when over capacity.
     while (m_decodes.size() > m_maxSize) {
         m_decodes.removeFirst();
     }
-    emit decodeAdded(decode);
+    emit decodeAdded(row);
+    return row.rowId;
+}
+
+bool RxDecodeModel::updatePayload(quint64 rowId, const QString& payload)
+{
+    const auto found = std::find_if(m_decodes.begin(), m_decodes.end(),
+                                    [rowId](const RxDecode& row) { return row.rowId == rowId; });
+    if (found == m_decodes.end()) {
+        return false;
+    }
+    if (found->payload != payload) {
+        found->payload = payload;
+        const RxDecode row = *found;
+        emit decodeUpdated(row);
+    }
+    return true;
 }
 
 void RxDecodeModel::clear()

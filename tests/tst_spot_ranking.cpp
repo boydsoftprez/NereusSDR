@@ -108,7 +108,7 @@ private slots:
         // Both labels say the same.
         QVERIFY(ranking.needs.contains(SpotRanking::keyOf("DL1QRA", 7.045, {})));
         QVERIFY(ranking.needs.contains(SpotRanking::keyOf("DL1QRA", 7.0451, "CW")));
-        for (const char* mode : {"RADEV1", "RADE", "FreeDV 700D", "USB"}) { QCOMPARE(SpotRanking::modeGroupOf(mode, 14.236), "PHONE"); }
+        for (const char* mode : {"RADEV1", "RADE", "NORAV2", "PACEV1", "MONDRIAN1", "FreeDV 700D", "USB"}) { QCOMPARE(SpotRanking::modeGroupOf(mode, 14.236), "PHONE"); }
         QCOMPARE(SpotRanking::modeGroupOf("FT8", 14.074), "DATA");
     }
 

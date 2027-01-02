@@ -10,6 +10,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31 - NORA V2, PACE V1 and MONDRIAN. J.J. Boyd (KG4VCF), AI-assisted
+//                via Anthropic Claude Code.
 //   2026-12-17 - Show FreeDV's all-band USB recommendation for RADE.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-24 - The operator's defaults for a slice they open.
@@ -93,9 +95,20 @@ NewSliceDefaultsPage::NewSliceDefaultsPage(RadioModel* model, QWidget* parent)
          mode < static_cast<int>(DSPMode::RADE_U); ++mode) {
         addItem(m_mode, SliceModel::modeName(static_cast<DSPMode>(mode)), mode);
     }
-    for (DSPMode mode : {DSPMode::RADE_U, DSPMode::RADE2_U, DSPMode::RADE_L, DSPMode::RADE2_L}) {
-        addItem(m_mode, radePickerLabel(mode), static_cast<int>(mode));
-        m_mode->setItemData(m_mode->count() - 1, radeModeHint(mode), Qt::ToolTipRole);
+    for (const DigitalVoiceChoice& choice : kDigitalVoiceChoices) {
+        addItem(m_mode, QString::fromLatin1(choice.label), static_cast<int>(choice.mode));
+    }
+    const auto refreshVoiceModes = [this, model] {
+        for (const DigitalVoiceChoice& choice : kDigitalVoiceChoices) {
+            setChoiceAvailable(m_mode, m_mode->findData(static_cast<int>(choice.mode)),
+                               QString::fromLatin1(choice.tip),
+                               isNeuralVoiceDspMode(choice.mode)
+                                   ? digitalVoiceUnavailableReason(model, choice.mode) : QString());
+        }
+    };
+    refreshVoiceModes();
+    if (model) {
+        connect(model, &RadioModel::coreModesChanged, this, refreshVoiceModes);
     }
     m_mode->setToolTip(tr("Choosing a mode opens the new slice on that mode's usual filter."));
 

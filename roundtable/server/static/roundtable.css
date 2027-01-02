@@ -28,6 +28,7 @@
   --sel-dim: #d2e2f2;
   --acc: #4a7ba8;
   --acc2: #7fa8cf;
+  --voice: #a78bfa;
   --grn: #4caf6a;
   --amb: #d8a55f;
   --red: #c25a5c;
@@ -514,7 +515,7 @@ textarea:focus-visible { outline: 2px solid var(--sel-top); outline-offset: 1px;
 .frequency-dialog p { color: var(--t2); font-size: 12px; line-height: 1.5; margin-bottom: 10px; }
 .frequency-dialog form { display: flex; flex-wrap: wrap; gap: 8px; }
 .frequency-dialog form p, .frequency-dialog .names, .frequency-dialog .err { width: 100%; }
-.fold-choice { width: 100%; display: grid; grid-template-columns: 112px 42px 1fr 46px; gap: 8px; align-items: center; background: transparent; border: none; border-bottom: 1px solid var(--bd3); color: var(--t1); text-align: left; padding: 10px 0; font-size: 12px; }
+.fold-choice { width: 100%; display: grid; grid-template-columns: 112px 78px 1fr 46px; gap: 8px; align-items: center; background: transparent; border: none; border-bottom: 1px solid var(--bd3); color: var(--t1); text-align: left; padding: 10px 0; font-size: 12px; }
 .fold-choice b { overflow-wrap: anywhere; }
 .fold-choice span:last-child { color: var(--acc2); font-size: 11px; }
 .frequency-range { color: var(--t2); font: 11px/1.5 var(--mono); margin-top: 7px; overflow-wrap: anywhere; }
@@ -584,13 +585,13 @@ textarea:focus-visible { outline: 2px solid var(--sel-top); outline-offset: 1px;
   .compose-row .btn { min-height: 44px; }
   .rd.attributed-reading, .rd.reading-head { grid-template-columns: minmax(76px,1fr) 62px 102px 32px; gap: 5px; }
   .rd.attributed-reading .o, .rd.reading-head .o { display: none; }
-  .fold-choice { grid-template-columns: 105px 32px 1fr; gap: 5px; }
+  .fold-choice { grid-template-columns: 105px 78px 1fr; gap: 5px; }
   .fold-choice span:last-child { grid-column: 3; }
   .rhead .f { font-size: 19px; }
   .rhead .l1 { gap: 7px; }
   .rhead { padding-inline: 12px; }
 }
-.family-select { background: #141417; max-width: 91px; padding: 3px 4px; }
+.family-select { background: #141417; max-width: 150px; padding: 3px 4px; }
 .maptag .stack-report { font-size: 11px; color: var(--t1); }
 .roundtable-offline .maptag, .roundtable-offline .person-row.keyed .person-call, .roundtable-offline .maptag b { color: var(--t2); }
 .roundtable-offline .person-row .gl.talking { background: var(--muted); }
@@ -656,6 +657,14 @@ body.public, .public .page { height: 100dvh; }
 .rd.stale .rw-meter u { display: none; }
 .roundtable-offline .rw-meter i { background: #606066 !important; }
 .roundtable-offline .rw-meter u, .roundtable-offline .rw-p .gl { display: none; }
+
+/* 2026-12-31: a station's digital voice mode, after its callsign.
+   J.J. Boyd / KG4VCF, AI-assisted via Claude Code. */
+.voice { color: var(--voice); font: 600 11px var(--ui); white-space: nowrap; }
+.person-call .voice, .maptag .voice, .rw-p .voice { margin-left: 7px; }
+.attributed-talker .voice { font-size: 13px; }
+.earlier-turns .voice { margin-left: 7px; }
+.roundtable-offline .voice { color: var(--t2); }
 
 /* The same room, in the phone-width frame. */
 @media (max-width: 760px) {

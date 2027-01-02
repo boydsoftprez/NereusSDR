@@ -32,6 +32,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31 - The leveler is turned off on the TX channel, which now
+//                 shapes the voice for RADE (R-DV-08). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-09-25: original test for NereusSDR by J.J. Boyd (KG4VCF), iPhone
 //               app plan Task 36 (R-IOS-13), with AI-assisted
 //               implementation via Anthropic Claude Code.
@@ -277,8 +280,7 @@ struct RadioSourcePump {
     {
         worker->setCurrentTxPath(rade ? TxWorkerThread::TxPath::Rade : TxWorkerThread::TxPath::Wdsp);
         if (rade) {
-            worker->setRadeLeveler(false, 15, 100);
-            worker->setRadeMicGainDb(0);
+            pump.channel.setTxLevelerOn(false);
             worker->setRadeMicKeyed(true);
         }
     }
@@ -677,8 +679,7 @@ void TestTxWorkerRemoteRing::remoteRadioUsesRadioWaveformDespitePcVaxAndRemoteFe
             pump.feed.setInUse(true);
             if (rade) {
                 pump.worker.setCurrentTxPath(TxWorkerThread::TxPath::Rade);
-                pump.worker.setRadeLeveler(false, 15, 100);
-                pump.worker.setRadeMicGainDb(0);
+                pump.channel.setTxLevelerOn(false);
                 pump.worker.setRadeMicKeyed(true);
             }
             QSignalSpy speech(&pump.worker, &TxWorkerThread::radeMicBlockReady);
@@ -856,8 +857,7 @@ void TestTxWorkerRemoteRing::radePathTakesTheRing()
 {
     Pump pump;
     pump.worker.setCurrentTxPath(TxWorkerThread::TxPath::Rade);
-    pump.worker.setRadeLeveler(false, 15, 100);
-    pump.worker.setRadeMicGainDb(0);
+    pump.channel.setTxLevelerOn(false);
     QSignalSpy blocks(&pump.worker, &TxWorkerThread::radeMicBlockReady);
     pump.feed.setInUse(true);
     constexpr float kAmplitude = 0.3f;

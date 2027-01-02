@@ -497,7 +497,7 @@
         {
             "kind": "i64",
             "name": "radeStatusVersion",
-            "value": 3
+            "value": 5
         },
         {
             "kind": "i64",
@@ -687,6 +687,11 @@
         {
             "kind": "i64",
             "name": "logbookVersion",
+            "value": 2
+        },
+        {
+            "kind": "i64",
+            "name": "stationHamdvVersion",
             "value": 2
         },
         {
@@ -4034,6 +4039,61 @@
             "capabilityVersion": 1,
             "minMinor": 11,
             "verb": "freedv.setHidden"
+        },
+        {
+            "arguments": [
+            ],
+            "capability": "stationHamdvVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "hamdv.start"
+        },
+        {
+            "arguments": [
+            ],
+            "capability": "stationHamdvVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "hamdv.stop"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "bool",
+                    "name": "on",
+                    "optional": false
+                }
+            ],
+            "capability": "stationHamdvVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "hamdv.setAutoStart"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "text",
+                    "optional": false
+                }
+            ],
+            "capability": "stationHamdvVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "hamdv.setMessage"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "bool",
+                    "name": "on",
+                    "optional": false
+                }
+            ],
+            "capability": "stationHamdvVersion",
+            "capabilityVersion": 2,
+            "minMinor": 11,
+            "verb": "hamdv.setReceiveOnly"
         },
         {
             "arguments": [
@@ -7559,6 +7619,12 @@
                     "kind": "bool",
                     "name": "outputAmpOn",
                     "ordinal": 52
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "bool",
+                    "name": "showDigitalVoiceHeard",
+                    "ordinal": 53
                 }
             ]
         },
@@ -8242,7 +8308,10 @@
                         12,
                         13,
                         14,
-                        15
+                        15,
+                        16,
+                        17,
+                        18
                     ],
                     "kind": "enum",
                     "name": "dspMode",
@@ -8352,7 +8421,10 @@
                         12,
                         13,
                         14,
-                        15
+                        15,
+                        16,
+                        17,
+                        18
                     ],
                     "kind": "enum",
                     "name": "dspMode",
@@ -9495,6 +9567,30 @@
                     "kind": "i64",
                     "name": "apfGain",
                     "ordinal": 175
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "lastDigitalVoiceGrid",
+                    "ordinal": 176
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "digitalVoiceNotice",
+                    "ordinal": 177
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "bool",
+                    "name": "mondrianLite",
+                    "ordinal": 178
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "digitalVoiceHeard",
+                    "ordinal": 179
                 }
             ]
         },
@@ -9577,6 +9673,42 @@
                     "kind": "utf8",
                     "name": "roundtableText",
                     "ordinal": 12
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "hamdvState",
+                    "ordinal": 13
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "hamdvText",
+                    "ordinal": 14
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "bool",
+                    "name": "hamdvAutoStart",
+                    "ordinal": 15
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "hamdvMessage",
+                    "ordinal": 16
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "hamdvSentLog",
+                    "ordinal": 17
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "bool",
+                    "name": "hamdvReceiveOnly",
+                    "ordinal": 18
                 }
             ]
         },
@@ -11682,6 +11814,7 @@
             "Pota",
             "PskReporter",
             "FreeDv",
+            "HamDv",
             "Roundtable",
             "User/",
             "Notch",

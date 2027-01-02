@@ -91,6 +91,38 @@ When several labels overlap at one frequency on desktop, a `+N` badge represents
 
 For FreeDV station status, filtering, messages and QSY, use [Chapter 15](15-rade-freedv.md). A reporter's incoming station list is distinct from the spot marker overlay described here.
 
+## Report to the HamDV map
+
+HamDV is a public map of stations using NORA V2, PACE V1 and MONDRIAN, at `hamdv.rfcake.com`. The Core can report your station there. It is off until you start it, and your RADE slices are never sent to it. Stations you hear in these three modes are not sent to FreeDV Reporter or PSK Reporter.
+
+The map is public. It shows your callsign, grid, frequency, message and who you hear, while a slice is in NORA V2, PACE V1 or MONDRIAN. The callsign and grid square are the ones in Spot Hub's **Settings**; without them it does not start.
+
+Once started, the Core connects while a radio is connected and a slice is in one of the three modes, and disconnects when that ends. With several such slices it reports one: the one you are transmitting on, or else the one you last tuned, changed the mode of or transmitted on, from any device. If that slice closes or leaves these modes, the one used before it takes over. Until you use one after the Core starts, it is the first one made. It sends:
+
+* Your frequency, about seven seconds after you stop tuning, or at once when you transmit or change bands.
+* Your mode, and when you start and stop transmitting. With **Show me as receive only** on, the map is never told that you transmit.
+* A station you hear, once a second while its signal lasts, with its callsign when the receiver has read it. Nothing is sent while you transmit or for two seconds after.
+* Your status message, up to 100 characters.
+
+If the connection is lost, the Core tries again after 5 seconds, then waits longer each time, up to a minute.
+
+### Use the HamDV tab
+
+On the desktop, open **Tools > Spot Hub** and select **HamDV**, after **FreeDV**. The tab shows the Core's connection, so a change made in one window shows in the others.
+
+1. Check **Identity** at the top. If it says **No identity set.**, enter your callsign and grid square on the **Settings** tab.
+2. Select **Start**. With no callsign or grid square it says **Enter your callsign and grid square in Spot Hub first.** and does not start.
+3. Read the state beside the button. **Waiting for a slice in NORA V2, PACE V1 or MONDRIAN** means HamDV is on and connects when a slice is in one of those modes. **Connected** means your station is on the map. If the connection fails, the reason shows here.
+4. Select **Stop** to end it.
+
+**Auto-Start** starts HamDV each time the Core starts. It is off to begin with and does not start HamDV now. To set your status message, type it in **Message** and select **Save** or press Return; save an empty box to clear it. **Sent to the map** lists the last 20 things sent, newest first, with their UTC times. **Open the map** opens `https://hamdv.rfcake.com/` in your browser.
+
+**Show me as receive only** lists your station on the map as receive only and never shows it transmitting. It is off to begin with. You can still transmit; only the map is told otherwise. Your frequency, mode, message and the stations you hear are still sent. If you change it while connected, the Core disconnects from the map and connects again with the new choice.
+
+If the controls are grayed and the tab says **Update the Core to use HamDV.**, the Core you are connected to is older than this feature. If only **Show me as receive only** is grayed with that reason in its tooltip, the Core has HamDV but is older than this choice.
+
+On iPhone/iPad, use **Tools > Spot Hub > HamDV**. The page shows and changes the same Core connection; [chapter 7](07-iphone-operate.md#report-to-the-hamdv-map-from-the-phone) describes it.
+
 ## Look up a callsign on QRZ
 
 The **QRZ** panel shows a station's record from QRZ.com. Show it with **Containers > Applets > QRZ**. It is on the desktop only.
@@ -138,10 +170,15 @@ On the frequency your slice is tuned to, in its current mode, a line stands in t
 | **Last double**, with **Combined RF** | The overlap has ended. |
 | **Double ended 3s ago** | Shown for 8 seconds on the remaining talker's line. Its readings start fresh after the overlap. |
 | **Unknown** | A signal is on the air that nobody has been identified on. Roundtable does not guess who it is. |
+| A callsign and mode beside the amber **Unknown** mark | Your own radio decoded that station in NORA V2, PACE V1, MONDRIAN, RADE V1 or RADE V2, but it is not on Roundtable. The details say **Decoded by your radio · not on Roundtable**. Only your station's screens show the name; it is not sent to Roundtable. |
 | A dimmed callsign with a dash | That station is on the frequency but has no report of this turn. It is not a reading of zero. |
 | **No readings** or **Waiting for readings**, in the details | Nobody is listed on the frequency yet. |
 
 Two stations keyed a few kilohertz apart in different rooms are not a double.
+
+In the digital voice modes your station also shares which one you are in: RADE V1, RADE V2, NORA V2, PACE V1 or MONDRIAN. All of them on one frequency and sideband share one group. In RADE Auto it shares the mode you would transmit in.
+
+Each station's mode is written in purple after its callsign: on your line, in the details, on the slice's flag and on the Roundtable website. The details list the others under **On frequency** by mode, in the order NORA V2, PACE V1, MONDRIAN, RADE V2, RADE V1, FreeDV. **FreeDV** means the station did not say which mode it is in. When the details are short of room, the lists run together on up to three lines. Drag the bottom edge down to see everyone.
 
 A reading older than 20 seconds turns gray and its age turns amber. Read each report alongside its age rather than assuming it is current. While Roundtable is connecting, the tags are hidden. While it is reconnecting or offline, the line and tags freeze in gray and the details read **Last known**, so nothing claims to be live. The line adds **Reconnecting** in amber, or **Offline since** and the time in UTC, and the slice's flag says **Reconnecting** or **Offline**. While you are hidden, everything is dimmed and the line says **You are hidden**.
 
@@ -160,6 +197,8 @@ Drag the bottom or top edge to change only the height, so more stations show wit
 Each workspace on this computer remembers your height and your preferred size from 75% to 200%. A small panadapter can temporarily show the box smaller. Scroll inside the box to see more stations. Your preferred size returns when there is room again. Copying or exporting a workspace includes both. Other desktops connected to the same Core keep their own sizes.
 
 **Tune slice A here** moves your slice there and closes the box. It is grayed while you transmit, when no radio is connected, and when the slice is already there. **Messages** opens a [separate chat window](#read-and-clear-roundtable-messages) for that frequency. The **⋯** button offers the same choices plus **Read reports**. Click the same thing again, select **×**, or press Escape to close the box. Clicking another tag switches the box to it. Clicking or dragging the band still tunes as usual and leaves the box open. You can look at a frequency while you are transmitting.
+
+When the talker is in a digital voice mode your slice does not hear, the same button reads, for example, **Switch slice A to NORA V2**. It changes your slice to the talker's mode, and tunes it when it is on another frequency. The box stays open. It never starts or stops a transmission. The button is grayed while you transmit or the slice is locked, and when the Core is too old for that mode. Point at it to see why. When the talker's mode is not known, the button stays **Tune slice A here**.
 
 Right-click a tag for **Open inspector**, **Tune slice A here**, **Messages** and **Signal**.
 

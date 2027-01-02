@@ -11,6 +11,17 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01 - Show Digital Voice Modes Heard at the end of the Mode menu
+//                 (R-DV-19). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-31 - Spot Hub's HamDV tab follows what the Core can do. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-31 - Roundtable's inspector offers the talker's digital voice mode
+//                (roundtableVoiceSwitch, switchRoundtableVoice). J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-31 - NORA V2, PACE V1 and MONDRIAN in the Mode menu, and the RADE
+//                panel is titled Digital Voice (R-DV-11). J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-28 - Reset Default Layout keeps the logbook's panels.
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-28 - Nothing the closing window owns signals it once it is
@@ -2239,7 +2250,7 @@ QString appletUnavailableReason(const QString& id)
     }
     if (id == QStringLiteral("Rade")) {
         return QCoreApplication::translate("MainWindow",
-            "Switch the active slice to a RADE mode to use RADE.");
+            "Choose a RADE, NORA V2, PACE V1 or MONDRIAN mode to use this panel.");
     }
     return {};
 }
@@ -4702,15 +4713,15 @@ void MainWindow::refreshActiveSlicePresentation()
             actions[i]->setChecked(slice && slice->agcMode() == order[i]);
         }
     }
-    const DSPMode modes[] = {DSPMode::LSB, DSPMode::USB, DSPMode::DSB,
-                             DSPMode::CWL, DSPMode::CWU, DSPMode::AM,
-                             DSPMode::SAM, DSPMode::FM, DSPMode::DIGL,
-                             DSPMode::DIGU, DSPMode::DRM, DSPMode::SPEC,
-                             DSPMode::RADE_U, DSPMode::RADE_L, DSPMode::RADE2_U, DSPMode::RADE2_L};
-    for (int i = 0; i < 16; ++i) {
-        if (!m_modeActions[i]) { continue; }
-        const QSignalBlocker block(m_modeActions[i]);
-        m_modeActions[i]->setChecked(slice && slice->dspMode() == modes[i]);
+    checkModeAction(slice);
+}
+
+void MainWindow::checkModeAction(const SliceModel* slice)
+{
+    for (int mode = 0; mode < kDspModeCount; ++mode) {
+        if (QAction* const action = m_modeActions[mode]) {
+            action->setChecked(slice && static_cast<int>(slice->dspMode()) == mode);
+        }
     }
 }
 
@@ -9016,7 +9027,9 @@ QString familyOfSlice(const SliceModel* slice)
         case DSPMode::AM: case DSPMode::SAM: family = QStringLiteral("am"); break;
         case DSPMode::FM: family = QStringLiteral("fm"); break;
         case DSPMode::CWL: case DSPMode::CWU: family = QStringLiteral("cw"); break;
-        case DSPMode::RADE_U: case DSPMode::RADE2_U: family = QStringLiteral("fdvu"); break;
+        case DSPMode::RADE_U: case DSPMode::RADE2_U:
+        case DSPMode::NORA2: case DSPMode::PACE: case DSPMode::MONDRIAN:
+            family = QStringLiteral("fdvu"); break;
         case DSPMode::RADE_L: case DSPMode::RADE2_L: family = QStringLiteral("fdvl"); break;
         default: break;
         }
@@ -9217,6 +9230,7 @@ void MainWindow::adoptRoundtablePeek(SpectrumWidget* pan)
     connect(peek, &RoundtableFrequencyPeek::hostChanged, this, &MainWindow::rehomeRoundtablePeek, Qt::QueuedConnection);
     connect(peek, &RoundtableFrequencyPeek::closed, this, &MainWindow::onRoundtablePeekClosed);
     connect(peek, &RoundtableFrequencyPeek::tuneRequested, this, [this]() { tuneRoundtableRoom(m_roundtablePeekContext); });
+    connect(peek, &RoundtableFrequencyPeek::switchRequested, this, &MainWindow::switchRoundtableVoice);
     connect(peek, &RoundtableFrequencyPeek::messagesRequested, this, [this]() {
         openRoundtableMessages(m_roundtablePeekContext);
     });
@@ -9475,6 +9489,41 @@ void MainWindow::tuneRoundtableRoom(const QString& context)
     closeRoundtablePeek();
 }
 
+VoiceSwitch MainWindow::roundtableVoiceSwitch(const RoundtableCardModel& card, const QString& family) const
+{
+    const SliceModel* slice = activeSliceForWindow();
+    VoiceSwitchInput input;
+    // One other station, heard now: a dropped link knows nobody's mode.
+    input.otherTalking = card.kind == RoundtableCardModel::Kind::Talking && card.keyed.size() == 1 && !card.frozen;
+    input.talker = card.keyed.value(0);
+    input.voice = card.voice;
+    input.family = family;
+    input.talkerHz = card.liveHz > 0 ? card.liveHz : static_cast<qint64>(card.hz);
+    input.hasSlice = slice != nullptr;
+    if (slice) {
+        input.sliceName = QString(slice->sliceLetter());
+        input.sliceMode = slice->dspMode();
+        input.radeReceivePolicy = slice->radeReceivePolicy();
+        input.sliceHz = std::llround(slice->frequency());
+        input.locked = slice->locked();
+        input.listenOnly = slice->isReadOnlyListener();
+    }
+    input.transmitting = m_radioModel->isTransmitting();
+    input.connected = m_radioModel->isConnected();
+    input.coreOffers = [this](DSPMode mode) { return m_radioModel->coreOffersMode(mode); };
+    return voiceSwitchFor(input);
+}
+
+// The inspector stays: it is your own frequency then, with the talker in your mode.
+void MainWindow::switchRoundtableVoice(DSPMode mode, qint64 hz)
+{
+    if (!m_roundtableApplet || !m_roundtableApplet->switchToVoice(mode, hz)) { return; }
+    m_roundtablePeekMessages = false;
+    const SliceModel* active = activeSliceForWindow();
+    auto* pan = m_roundtablePeek ? qobject_cast<SpectrumWidget*>(m_roundtablePeek->anchor()) : nullptr;
+    if (active && active->dspMode() == mode && pan) { showOwnRoundtableInspector(pan); }
+}
+
 // Your pan is read here only, on the view's timer and as it opens (overlay
 // design D23: about five times a second, however often the tags refresh).
 void MainWindow::sampleRoundtablePeekPan()
@@ -9563,7 +9612,10 @@ void MainWindow::refreshRoundtablePeek()
     const bool transmitting = m_radioModel->isTransmitting();
     // A pan other than the transmitting one has no overlay of its own, and on a
     // remote window only the Core says who is keyed: blank at once, on any pan.
-    m_roundtablePeek->refresh(roundtableCardModelFor(roundtable, sliceIds, m_roundtablePeekContext, hz, &m_roundtablePeaks),
+    const RoundtableCardModel card
+        = roundtableCardModelFor(roundtable, sliceIds, m_roundtablePeekContext, hz, &m_roundtablePeaks);
+    m_roundtablePeek->setVoiceSwitch(roundtableVoiceSwitch(card, m_roundtablePeek->family()));
+    m_roundtablePeek->refresh(card,
                               transmitting ? std::nullopt : m_roundtablePeekPanDbm,
                               // Tune also waits on the radio itself, whatever Roundtable's link is doing.
                               transmitting, m_radioModel->isConnected());
@@ -9863,10 +9915,9 @@ void MainWindow::syncNrMenuChecks(QActionGroup& nr, const SliceModel* slice)
 void MainWindow::refreshNoiseMenu(const RadioModel& model, const SliceModel* slice,
                                   QActionGroup& nr, QAction& anf, QAction& snb)
 {
-    const bool bypass = slice && isRadeDspMode(slice->dspMode());
-    const QString reason = bypass
-        ? tr("Bypassed during RADE to protect the modem signal. Your settings are saved.")
-        : QString();
+    const bool bypass = slice && isDigitalVoiceDspMode(slice->dspMode());
+    const QString modem = slice ? digitalVoiceModemName(slice->dspMode()) : QString();
+    const QString reason = bypass ? digitalVoiceBypassTip(slice->dspMode()) : QString();
     syncNrMenuChecks(nr, slice);
     for (QAction* action : nr.actions()) {
         const NrSlot slot = static_cast<NrSlot>(action->data().toInt());
@@ -9883,7 +9934,7 @@ void MainWindow::refreshNoiseMenu(const RadioModel& model, const SliceModel* sli
             action->setChecked(slot == NrSlot::Off);
         }
         action->setEnabled(slice && cannot.isEmpty());
-        action->setToolTip(clearSaved ? tr("Clear saved noise reduction. It will stay off after RADE.")
+        action->setToolTip(clearSaved ? tr("Clear saved noise reduction. It will stay off after %1.").arg(modem)
                                      : cannot.isEmpty() ? action->text().remove(QLatin1Char('&')) : cannot);
     }
     const auto refreshToggle = [&](QAction& action, bool requested) {
@@ -15863,14 +15914,14 @@ void MainWindow::populateDefaultMeter()
                                 QStringLiteral("TX"),           true);
     m_appletVis->registerApplet(QStringLiteral("PhoneCw"),
                                 QStringLiteral("Phone / CW"),   true);
-    // RADE: defaultVisible=true (user pref). Actual visibility is gated
+    // Digital Voice (the RADE panel): defaultVisible=true (user pref). Actual visibility is gated
     // on the active slice's mode via the availability axis — the
     // dspModeChanged lambda below calls setAvailable(true) only when
-    // mode is DSPMode::RADE_U/_L. Initial availability set to false here
+    // it is a digital voice mode. Initial availability set to false here
     // since the default startup mode is USB; the mode lambda fires
     // shortly after to correct it if needed.
     m_appletVis->registerApplet(QStringLiteral("Rade"),
-                                QStringLiteral("RADE"),         true);
+                                QStringLiteral("Digital Voice"), true);
     m_appletVis->registerApplet(QStringLiteral("Vax"),
                                 QStringLiteral("VAX"),          true);
     m_appletVis->registerApplet(QStringLiteral("PureSignal"),
@@ -15940,7 +15991,7 @@ void MainWindow::populateDefaultMeter()
     const bool fourO3AOn = m_radioModel && m_radioModel->fourO3AEnabled();
     m_appletVis->setAvailable(QStringLiteral("Amp"),   fourO3AOn, appletUnavailableReason(QStringLiteral("Amp")));
     m_appletVis->setAvailable(QStringLiteral("Tuner"), fourO3AOn, appletUnavailableReason(QStringLiteral("Tuner")));
-    // RADE: available only in RADE_U / RADE_L modes. Startup mode is
+    // Digital Voice: available only in the digital voice modes. Startup mode is
     // USB, so initial availability=false. The dspModeChanged lambda
     // below updates this on every mode change.
     m_appletVis->setAvailable(QStringLiteral("Rade"),  false, appletUnavailableReason(QStringLiteral("Rade")));
@@ -16069,7 +16120,7 @@ void MainWindow::populateDefaultMeter()
         const QString type = ContainerContentRegistry::appletTypeForVisibilityId(id);
         // The S-Meter's view was attached above; it is no AppletWidget.
         if (type == QLatin1String("applet:s_meter")) { continue; }
-        registry->setAvailable(type, m_appletVis->isAvailable(id));
+        registry->setAvailable(type, m_appletVis->isAvailable(id), m_appletVis->unavailableReason(id));
         registry->attachSingleton(type, m_appletsById.value(id));
     }
     m_meterPoller->setMainPowerMeter(m_radioModel->mainPowerMeter());
@@ -17141,15 +17192,11 @@ void MainWindow::buildMenuBar()
     QMenu* modeMenu = menuBar()->addMenu(QStringLiteral("&Mode"));
     modeMenu->setToolTipsVisible(true);
 
-    // 12 Thetis-faithful modes + the NereusSDR-native RADE-U / RADE-L
-    // entries (Phase 3R L3).  Display order: LSB, USB, DSB, CWL, CWU,
-    // AM, SAM, FM, DIGL, DIGU, DRM, SPEC, RADE-U, RADE-L.  Maps to
+    // 12 Thetis-faithful modes, then the digital voice modes
+    // (kDigitalVoiceChoices). Display order: LSB, USB, DSB, CWL, CWU,
+    // AM, SAM, FM, DIGL, DIGU, DRM, SPEC.  Maps to
     // DSPMode enum values from WdspTypes.h.
     // From Thetis dsp.cs DSPMode enum — enum values used directly, not indices.
-    // RADE-U / RADE-L are NereusSDR-native entries (DSPMode::RADE_U = 12,
-    // DSPMode::RADE_L = 13; not WDSP modes; routes the slice through
-    // RadeChannel).  Like USB/LSB, RADE has upper/lower sideband
-    // variants with mirrored passbands (radeSlicePassband).
     const struct { const char* label; DSPMode mode; } modes[] = {
         { "LSB",    DSPMode::LSB    },
         { "USB",    DSPMode::USB    },
@@ -17163,10 +17210,6 @@ void MainWindow::buildMenuBar()
         { "DIGU",   DSPMode::DIGU   },
         { "DRM",    DSPMode::DRM    },
         { "SPEC",   DSPMode::SPEC   },
-        { "RADE-U", DSPMode::RADE_U },  // Phase 3R L3, NereusSDR-native upper
-        { "RADE-L", DSPMode::RADE_L },  // Phase 3R L3, NereusSDR-native lower
-        { "RADE2-U", DSPMode::RADE2_U },
-        { "RADE2-L", DSPMode::RADE2_L },
     };
 
     QMenu* lower = new QMenu(tr("RADE on LSB"), modeMenu);
@@ -17174,33 +17217,42 @@ void MainWindow::buildMenuBar()
     m_modeActionGroup = new QActionGroup(this);
     m_modeActionGroup->setExclusive(true);
 
-    for (int i = 0; i < 16; ++i) {
-        DSPMode mode = modes[i].mode;
-        QMenu* parentMenu = isRadeDspMode(mode) && !isRadeUpperDspMode(mode) ? lower : modeMenu;
-        const QString label = isRadeDspMode(mode) ? radePickerLabel(mode) : QString::fromUtf8(modes[i].label);
-        QAction* act = parentMenu->addAction(label, this, [this, mode]() {
+    const auto addMode = [this](QMenu* menu, DSPMode mode, const char* label) {
+        QAction* act = menu->addAction(QString::fromUtf8(label), this, [this, mode]() {
             SliceModel* slice = activeSliceForWindow();
             if (slice && (!radeAutoActive(slice) || canChangeRade(m_radioModel, slice))) {
                 selectManualMode(slice, mode);
             }
         });
         act->setCheckable(true);
-        if (isRade2DspMode(mode)) {
-            act->setVisible(m_radioModel->radeV2Enabled());
-        }
-        if (isRadeDspMode(mode)) {
-            act->setToolTip(radeModeHint(mode));
-        }
         m_modeActionGroup->addAction(act);
-        m_modeActions[i] = act;
+        m_modeActions[static_cast<int>(mode)] = act;
+    };
+    for (const auto& entry : modes) {
+        addMode(modeMenu, entry.mode, entry.label);
+    }
+    for (const DigitalVoiceChoice& choice : kDigitalVoiceChoices) {
+        addMode(isRadeLowerDspMode(choice.mode) ? lower : modeMenu, choice.mode, choice.label);
     }
     modeMenu->addMenu(lower);
 
-    connect(m_radioModel, &RadioModel::radeV2AvailabilityChanged, this, [this] {
-        for (int index : {14, 15}) {
-            if (m_modeActions[index]) { m_modeActions[index]->setVisible(m_radioModel->radeV2Enabled()); }
+    // RADE V2 is listed while the Core offers it. NORA V2, PACE V1 and
+    // MONDRIAN always are, grayed with the reason on a Core without them.
+    const auto refreshVoiceModes = [this] {
+        for (const DigitalVoiceChoice& choice : kDigitalVoiceChoices) {
+            QAction* const act = m_modeActions[static_cast<int>(choice.mode)];
+            const QString reason = isNeuralVoiceDspMode(choice.mode)
+                ? digitalVoiceUnavailableReason(m_radioModel, choice.mode) : QString();
+            act->setEnabled(reason.isEmpty());
+            act->setToolTip(reason.isEmpty() ? twoLineTip(QString::fromLatin1(choice.tip)) : reason);
+            if (isRade2DspMode(choice.mode)) {
+                act->setVisible(m_radioModel->radeV2Enabled());
+            }
         }
-    });
+    };
+    connect(m_radioModel, &RadioModel::radeV2AvailabilityChanged, this, refreshVoiceModes);
+    connect(m_radioModel, &RadioModel::coreModesChanged, this, refreshVoiceModes);
+    refreshVoiceModes();
 
     const auto controlledSlice = [this]() -> SliceModel* {
         if (!m_radioModel || (!m_radioModel->ownsLocalDsp()
@@ -17212,8 +17264,8 @@ void MainWindow::buildMenuBar()
     auto* automatic = new QAction(tr("RADE Auto"), modeMenu);
     automatic->setObjectName(QStringLiteral("radeAutoMode"));
     automatic->setCheckable(true);
-    automatic->setToolTip(tr("Search V1 and V2 on both sidebands. Check Transmit in the RADE panel before using PTT."));
-    modeMenu->insertAction(m_modeActions[12], automatic);
+    automatic->setToolTip(tr("Search V1 and V2 on both sidebands. Check Transmit in the Digital Voice panel before using PTT."));
+    modeMenu->insertAction(m_modeActions[static_cast<int>(DSPMode::RADE_U)], automatic);
     connect(automatic, &QAction::triggered, this, [this, controlledSlice] {
         selectRadeAuto(m_radioModel, controlledSlice());
     });
@@ -17253,8 +17305,9 @@ void MainWindow::buildMenuBar()
         for (QAction* action : sidebandGroup->actions()) {
             action->setChecked(selected == action->data().toInt());
         }
-        for (int index = 12; index < 16; ++index) {
-            m_modeActions[index]->setChecked(!active && slice && static_cast<int>(slice->dspMode()) == index);
+        for (const DigitalVoiceChoice& choice : kDigitalVoiceChoices) {
+            m_modeActions[static_cast<int>(choice.mode)]->setChecked(
+                !active && slice && slice->dspMode() == choice.mode);
         }
     };
     connect(modeMenu, &QMenu::aboutToShow, this, refreshAuto);
@@ -17264,12 +17317,12 @@ void MainWindow::buildMenuBar()
     modeMenu->addSeparator();
     QAction* analog = modeMenu->addAction(monitor->label(nullptr));
     analog->setObjectName(QStringLiteral("radeAnalogAction"));
-    analog->setToolTip(tr("Switch this slice to SSB, then return to the saved RADE dial and filter."));
+    analog->setToolTip(tr("Switch this slice to SSB, then return to the saved mode, dial and filter."));
     connect(modeMenu, &QMenu::aboutToShow, this, [=] {
         SliceModel* slice = controlledSlice();
         analog->setText(monitor->label(slice));
         analog->setEnabled(slice && !slice->isReadOnlyListener()
-            && (isRadeDspMode(slice->dspMode()) || monitor->monitoring(slice)));
+            && (isDigitalVoiceDspMode(slice->dspMode()) || monitor->monitoring(slice)));
     });
     const auto toggleMonitor = [this, controlledSlice, monitor] {
         const QPointer<SliceModel> slice = controlledSlice();
@@ -17293,6 +17346,27 @@ void MainWindow::buildMenuBar()
         connect(m_radeApplet, &RadeApplet::analogMonitorRequested, this, toggleMonitor);
     }
 
+    // The Core's setting, last in the menu: whether its slices name the digital
+    // voice mode they hear.
+    modeMenu->addSeparator();
+    QAction* const heard = modeMenu->addAction(tr("Show Digital Voice Modes Heard"));
+    heard->setObjectName(QStringLiteral("showDigitalVoiceHeardAction"));
+    heard->setCheckable(true);
+    const auto refreshHeard = [this, heard] {
+        const QString reason = voiceHeardUnavailableReason(m_radioModel);
+        heard->setEnabled(reason.isEmpty());
+        heard->setChecked(reason.isEmpty() && m_radioModel->showDigitalVoiceHeard());
+        heard->setToolTip(reason);
+    };
+    connect(heard, &QAction::triggered, this, [this, refreshHeard](bool on) {
+        m_radioModel->setShowDigitalVoiceHeard(on);
+        refreshHeard();
+    });
+    connect(modeMenu, &QMenu::aboutToShow, this, refreshHeard);
+    connect(m_radioModel, &RadioModel::showDigitalVoiceHeardChanged, this, refreshHeard);
+    connect(m_radioModel, &RadioModel::digitalVoiceHeardAvailabilityChanged, this, refreshHeard);
+    refreshHeard();
+
     if (auto* stations = m_radioModel->freeDvStationModel()) {
         connect(stations, &FreeDVStationModel::qsyRequestReceived, this,
                 [this, controlledSlice](const QString& call, quint64 hz, const QString& message,
@@ -17308,21 +17382,7 @@ void MainWindow::buildMenuBar()
         if (index != m_radioModel->windowSliceId()) { return; }
         SliceModel* slice = m_radioModel->activeSlice();
         if (!slice) { return; }
-        connect(slice, &SliceModel::dspModeChanged, this, [this](DSPMode mode) {
-            const DSPMode displayOrder[] = {
-                DSPMode::LSB, DSPMode::USB, DSPMode::DSB, DSPMode::CWL,
-                DSPMode::CWU, DSPMode::AM,  DSPMode::SAM,  DSPMode::FM,
-                DSPMode::DIGL, DSPMode::DIGU, DSPMode::DRM, DSPMode::SPEC,
-                DSPMode::RADE_U,  // Phase 3R L3, index 12
-                DSPMode::RADE_L,  // Phase 3R L3, index 13
-                DSPMode::RADE2_U, DSPMode::RADE2_L,
-            };
-            for (int i = 0; i < 16; ++i) {
-                if (m_modeActions[i]) {
-                    m_modeActions[i]->setChecked(displayOrder[i] == mode);
-                }
-            }
-        });
+        connect(slice, &SliceModel::dspModeChanged, this, [this, slice] { checkModeAction(slice); });
     });
 
     // Menu checks follow this window's active slice, including a station
@@ -21293,14 +21353,13 @@ void MainWindow::wireSliceToSpectrum()
     // applet. The passband and TX-mode half of that handler now lives in
     // createSliceFlag, per pan.
     connect(slice, &SliceModel::dspModeChanged, this, [this](DSPMode mode) {
-        // Phase 3R L2: RADE applet shows for either RADE sideband, IN ADDITION
+        // Phase 3R L2: RADE applet shows for every digital voice mode, IN ADDITION
         // to PhoneCwApplet -- bench feedback showed PhoneCw hosts the mic gain
         // slider, which RADE TX still needs. Routed through the visibility
         // controller so the wrapper and the menu entry agree, and the user's
         // persisted preference survives the mode change.
-        const bool isRade = (isRadeDspMode(mode));
         if (m_appletVis) {
-            m_appletVis->setAvailable(QStringLiteral("Rade"), isRade, appletUnavailableReason(QStringLiteral("Rade")));
+            m_appletVis->setAvailable(QStringLiteral("Rade"), isDigitalVoiceDspMode(mode), appletUnavailableReason(QStringLiteral("Rade")));
         }
         if (m_phoneCwApplet) {
             m_phoneCwApplet->setVisible(true);  // always visible
@@ -23112,6 +23171,7 @@ void MainWindow::refreshSpotHubAvailability()
         m_spotHubDialog->setStationSettingsAvailable(true, QString());
         m_spotHubDialog->setStationSourcesAvailable(true, QString());
         m_spotHubDialog->setStationFreedvAvailable(true, QString());
+        m_spotHubDialog->setStationHamdvAvailable(true, QString());
         m_spotHubDialog->setStationRoundtableAvailable(true, QString());
         return;
     }
@@ -23124,6 +23184,11 @@ void MainWindow::refreshSpotHubAvailability()
     const bool freedv = m_stationClient != nullptr && m_stationClient->stationFreedvAvailable();
     m_spotHubDialog->setStationFreedvAvailable(
         freedv, IStationLink::stationFreedvUnavailableReason());
+    // R-DV-14: so are the reports to the HamDV map.
+    m_spotHubDialog->setStationHamdvAvailable(
+        m_stationClient != nullptr && m_stationClient->stationHamdvAvailable(),
+        IStationLink::stationHamdvUnavailableReason(),
+        m_stationClient != nullptr && m_stationClient->stationHamdvReceiveOnlyAvailable());
     // Roundtable plan Task 12: Roundtable is the Core's.
     const bool roundtable = m_stationClient != nullptr && m_stationClient->roundtableAvailable();
     m_spotHubDialog->setStationRoundtableAvailable(

@@ -52,6 +52,8 @@ final class ModesTabModel: ObservableObject {
         let id: Int
         let label: String
         let lit: Bool
+        /// Why it cannot be chosen; nil when it can.
+        var reason: String? = nil
     }
 
     /// One antenna button, by the catalogue's label; `number` counts from 1
@@ -353,6 +355,10 @@ final class ModesTabModel: ObservableObject {
     @Published private(set) var apfBandwidthHz: Double?
     @Published private(set) var apfGain: Double?
     @Published private(set) var apfShapeReason: String?
+    /// The Core listens for digital voice modes and names them on the flag
+    /// (`radio.showDigitalVoiceHeard`), and why that cannot change.
+    @Published private(set) var showsVoiceHeard = false
+    @Published private(set) var voiceHeardReason: String?
     /// RXL: the slice's mode, why it cannot change, a note when the slice's
     /// mode is one RXL leaves alone, the Core's live gain while on
     /// (``rxlGain``), and the five Custom settings with their catalogue ranges.
@@ -464,6 +470,7 @@ final class ModesTabModel: ObservableObject {
         store.$objectKeys.sink { [weak self] _ in self?.queueRebuild() }.store(in: &watches)
         store.$capabilities.sink { [weak self] _ in self?.queueRebuild() }.store(in: &watches)
         store.$isSnapshotComplete.sink { [weak self] _ in self?.queueRebuild() }.store(in: &watches)
+        store.$isStale.sink { [weak self] _ in self?.queueRebuild() }.store(in: &watches)
         catalogFeed.$catalog.sink { [weak self] _ in self?.queueRebuild() }.store(in: &watches)
         rebuild()
     }
@@ -536,6 +543,11 @@ final class ModesTabModel: ObservableObject {
     func selectMode(_ id: Int) {
         guard catalogFeed.catalog?.offeredModes.contains(where: { $0.id == id }) == true else { return }
         writeSlice(Property.dspMode, .enumeration(Int64(id)))
+    }
+
+    func toggleVoiceHeard() {
+        guard voiceHeardReason == nil else { return }
+        write("radio", BandSlicesModel.showHeardProperty, .bool(!showsVoiceHeard))
     }
 
     func selectPreamp(_ id: Int) {
@@ -1169,6 +1181,8 @@ final class ModesTabModel: ObservableObject {
         watch(FrontEnd.key, stepAtt)
         watch(Transmit.key, transmitObject)
         watch(Bypass.key, alex)
+        let radio = store.object("radio")
+        watch("radio", radio)
         let catalog = catalogFeed.catalog
 
         var missing: Set<String> = []
@@ -1192,9 +1206,19 @@ final class ModesTabModel: ObservableObject {
 
         // The mode and the filter's edges.
         let mode = Self.whole(sliceValue(Property.dspMode))
-        set(\.modes, (catalog?.offeredModes ?? []).map { Choice(id: $0.id, label: $0.label, lit: Int64($0.id) == mode) })
+        let offered = catalog?.offeredModes ?? []
+        set(\.modes, offered.map { Choice(id: $0.id, label: $0.label, lit: Int64($0.id) == mode) }
+            + (offered.isEmpty ? [] : catalog?.missingVoiceModes ?? []).map {
+                Choice(id: $0.id, label: $0.label, lit: false, reason: VoiceModeNames.needsCoreUpdate(modeId: $0.id))
+            })
         let label = mode.flatMap { catalog?.modeDescription(Int($0))?.label }
         set(\.modeLabel, label)
+        // The Core's own setting, whichever slice is active.
+        let heardSetting = store.capabilityVersion(BandSlicesModel.radeStatusCapability)
+            >= BandSlicesModel.radeStatusHeardVersion ? radio?[BandSlicesModel.showHeardProperty] : nil
+        set(\.showsVoiceHeard, heardSetting == .bool(true))
+        set(\.voiceHeardReason, !store.isSnapshotComplete || store.isStale ? "Connect to the Core to use this."
+            : heardSetting == nil ? "Update the Core to use this." : nil)
         set(\.filterLowHz, Self.whole(sliceValue(Property.filterLow)))
         set(\.filterHighHz, Self.whole(sliceValue(Property.filterHigh)))
 

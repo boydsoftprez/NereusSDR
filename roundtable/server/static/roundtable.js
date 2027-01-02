@@ -254,7 +254,13 @@
     return nth && nth > 1 ? callsign + " (" + nth + ")" : callsign;
   }
 
-  const FAMILY_LABEL = { lsb: "LSB", usb: "USB", digl: "DIGL", digu: "DIGU", am: "AM", fm: "FM", cw: "CW", fdvl: "FreeDV L", fdvu: "FreeDV U" };
+  const FAMILY_LABEL = { lsb: "LSB", usb: "USB", digl: "DIGL", digu: "DIGU", am: "AM", fm: "FM", cw: "CW", fdvl: "Digital voice", fdvu: "Digital voice" };
+  // Two families read alike; where a visitor picks one, the sideband tells them apart.
+  const FAMILY_CHOICE = Object.assign({}, FAMILY_LABEL, { fdvl: "Digital voice LSB", fdvu: "Digital voice USB" });
+  /* 2026-12-31: the digital voice modes a station can say it is in, J.J. Boyd /
+     KG4VCF, AI-assisted via Claude Code. A name not in here is never printed. */
+  const VOICE_NAME = new Map([["NORAV2", "NORA V2"], ["PACEV1", "PACE V1"], ["MONDRIAN1", "MONDRIAN"], ["RADEV2", "RADE V2"], ["RADEV1", "RADE V1"]]);
+  const UPPER_ONLY = ["NORAV2", "PACEV1", "MONDRIAN1"];
 
   // Wire spec 6.2.
   const BANDS = [
@@ -439,6 +445,21 @@
     memberKey: m => m.sourceRoom ? m.sourceRoom + "/" + m.ref : m.ref,
     personKey: p => p.sourceRoom + "/" + p.ref + "/" + p.slice,
     family: mode => modeFamily[mode] || "",
+    /* What the page calls a station's mode: FreeDV when it said none, or one this
+       page does not know. Empty outside digital voice. */
+    voice: (item,family) => {
+      if(family!=="fdvu"&&family!=="fdvl")return "";
+      const said=item&&item.voice;
+      return (!(family==="fdvl"&&UPPER_ONLY.includes(said))&&VOICE_NAME.get(said))||"FreeDV";
+    },
+    /* The mode of the one station a turn belongs to: as the turn has it, else as
+       the station's own entry has it. A double has none. */
+    turnVoice: (room,turn,family) => {
+      const talkers=turn&&turn.kind==="talking"&&turn.talkers||[];
+      if(talkers.length!==1)return "";
+      const talker=talkers[0],member=talker.voice||!room?null:room.members.find(m=>talker.ref&&F.memberKey(m)===F.memberKey(talker));
+      return F.voice(member||talker,family);
+    },
     nearby: (item, c) => Number.isSafeInteger(item.hz) && item.hz > 0 && item.family === c.family && Math.abs(item.hz-c.hz) <= 5000,
     people: summaries => summaries.flatMap(r => (r.stations || []).filter(p => Number.isSafeInteger(p.hz) && p.hz > 0).map(p => Object.assign({},p,{band:r.band}))),
     groups: people => {
@@ -736,6 +757,12 @@
     $("quiet-count").textContent=String(people().filter(p=>!p.keyed).length);$("quiet-chip").classList.toggle("on",S.quiet);$("quiet-chip").setAttribute("aria-pressed",String(S.quiet));
   }
   /* A dropped link never claims a live Double or Unknown signal. */
+  function voiceNode(name){return name?el("span",{class:"voice",text:name}):null;}
+  function digital(family){return F.voice(null,family)!=="";}
+  /* A map tag's first line. "Digital voice" does not fit beside the frequency; the modes under it say it. */
+  function tagLabel(group){return (group.hz/1e6).toFixed(6)+(digital(group.family)?"":" · "+FAMILY_LABEL[group.family]);}
+  /* "W1TLK · NORA V2" where a line has no room for its own column. */
+  function withVoice(call,name){return name?call+" · "+name:call;}
   function shownState(group){return linkState()==="live"?F.groupState(group,rooms):"quiet";}
   function stateTag(state){return state==="double"?el("span",{class:"rw-tag dbl"},[glyph("doubled"),"Double"]):state==="unknown"?el("span",{class:"rw-tag unk"},[glyph("unknown"),"Unknown signal"]):null;}
   function renderDirectory(){
@@ -748,8 +775,8 @@
       const label=el("button",{class:"frequency-label",type:"button",on:{click:()=>select(group,true)}},[freqNode("fq",group.hz),el("span",{class:"md",text:FAMILY_LABEL[group.family]||group.family}),stateTag(state),group.stations.length>1?el("span",{class:"tag cochannel-label",text:group.stations.length+" cochannel"}):null]);
       section.appendChild(label);
       for(const person of group.stations){
-        section.appendChild(el("button",{class:"person-row row"+(person.keyed?" keyed":"")+(person.keyed&&dbl?" rw-d":""),type:"button",data:{id:group.id,person:F.personKey(person),hz:person.hz},attrs:{"aria-pressed":String(group.id===S.sel),"aria-label":"Browse "+callText(person.callsign,person.nth)+" at "+freqText(person.hz)+" Hz"},on:{click:()=>select(group,true)}},[
-          glyph(person.keyed?(dbl?"doubled":"talking"):"quiet"),el("span",{class:"person-call"},highlight(callText(person.callsign,person.nth))),el("span",{class:"person-grid",text:person.grid||""}),el("span",{class:"person-state",title:person.slices.length>1?person.slices.length+" slices at this exact frequency":"",text:(person.away?"AWAY":person.keyed?"Keyed":person.joining?"Joining":"Listening")+(person.slices.length>1?" · "+person.slices.length+" slices":"")}),el("span",{class:"browse-word",text:"Browse ›"}),
+        section.appendChild(el("button",{class:"person-row row"+(person.keyed?" keyed":"")+(person.keyed&&dbl?" rw-d":""),type:"button",data:{id:group.id,person:F.personKey(person),hz:person.hz},attrs:{"aria-pressed":String(group.id===S.sel),"aria-label":"Browse "+withVoice(callText(person.callsign,person.nth),F.voice(person,group.family))+" at "+freqText(person.hz)+" Hz"},on:{click:()=>select(group,true)}},[
+          glyph(person.keyed?(dbl?"doubled":"talking"):"quiet"),el("span",{class:"person-call"},[highlight(callText(person.callsign,person.nth)),voiceNode(F.voice(person,group.family))]),el("span",{class:"person-grid",text:person.grid||""}),el("span",{class:"person-state",title:person.slices.length>1?person.slices.length+" slices at this exact frequency":"",text:(person.away?"AWAY":person.keyed?"Keyed":person.joining?"Joining":"Listening")+(person.slices.length>1?" · "+person.slices.length+" slices":"")}),el("span",{class:"browse-word",text:"Browse ›"}),
         ]));
       }
       if(group.legacy)section.appendChild(el("button",{class:"person-row row",type:"button",data:{id:group.id},on:{click:()=>select(group,true)}},[glyph(group.state||"quiet"),el("span",{class:"person-call",text:(group.talkers||[]).join(" + ")||"Quiet frequency"}),el("span",{class:"browse-word",text:"Read ›"})]));
@@ -784,17 +811,17 @@
     const axis=el("div",{class:"axis"});for(let i=0;i<=4;i++){const tick=el("span",{text:((lo+(hi-lo)*i/4)/1e6).toFixed(3)});tick.style.left=(i/4)*100+"%";axis.appendChild(tick);}inner.appendChild(axis);
     for(const g of groups){const tick=el("span",{class:"frequency-tick",data:{hz:g.groups[0].hz},title:freqText(g.groups[0].hz)+" Hz"});tick.style.left=g.anchor+"px";inner.appendChild(tick);}
     for(const cluster of clusters){
-      const folded=cluster.groups.length>1,group=cluster.groups[0],calls=group.stations.map(p=>callText(p.callsign,p.nth));
+      const folded=cluster.groups.length>1,group=cluster.groups[0],calls=group.stations.map(p=>callText(p.callsign,p.nth)),voices=group.stations.map(p=>F.voice(p,group.family));
       const dbl=cluster.groups.some(g=>shownState(g)==="double"),doubleNames=dbl&&!folded?F.doubleNames(group,rooms):[];
-      const button=el("button",{class:"maptag"+(cluster.pinned?" selected":"")+(folded?" folded":"")+(group.stations.length>1&&!folded?" cochannel":"")+(dbl?" rw-dbl":""),type:"button",data:{groups:cluster.groups.map(g=>g.id).join(",")},attrs:{"aria-label":folded?"Browse "+cluster.groups.length+" crowded frequency groups"+(dbl?", a Double among them":""):(dbl?"Double, "+doubleNames.join(", "):calls.join(", "))+" at "+freqText(group.hz)+" Hz"},on:{click:()=>{
+      const button=el("button",{class:"maptag"+(cluster.pinned?" selected":"")+(folded?" folded":"")+(group.stations.length>1&&!folded?" cochannel":"")+(dbl?" rw-dbl":""),type:"button",data:{groups:cluster.groups.map(g=>g.id).join(",")},attrs:{"aria-label":folded?"Browse "+cluster.groups.length+" crowded frequency groups"+(dbl?", a Double among them":""):(dbl?"Double, "+doubleNames.join(", "):calls.map((call,i)=>withVoice(call,voices[i])).join(", "))+" at "+freqText(group.hz)+" Hz"},on:{click:()=>{
         if(!folded){select(group,true);return;}
-        const choices=cluster.groups.map(g=>el("button",{class:"fold-choice",type:"button",on:{click:()=>{select(g,true);$("frequency-details").close();$("frequency-details").remove();}}},[freqNode("fq",g.hz),el("span",{text:FAMILY_LABEL[g.family]}),el("b",{text:g.stations.map(p=>callText(p.callsign,p.nth)).join(", ")}),el("span",{text:"Browse"})]));
+        const choices=cluster.groups.map(g=>el("button",{class:"fold-choice",type:"button",on:{click:()=>{select(g,true);$("frequency-details").close();$("frequency-details").remove();}}},[freqNode("fq",g.hz),el("span",{text:FAMILY_LABEL[g.family]}),el("b",{text:g.stations.map(p=>withVoice(callText(p.callsign,p.nth),F.voice(p,g.family))).join(", ")}),el("span",{text:"Browse"})]));
         dialog("People in crowded groups",choices);
-      }}},folded?[el("b",{text:"+"+cluster.groups.length+" groups"}),dbl?el("small",{class:"rw-dw",text:"Double"}):el("small",{text:cluster.groups.reduce((n,g)=>n+g.stations.length,0)+" station positions · details"})]:dbl?[el("small",{text:(group.hz/1e6).toFixed(6)+" · "+FAMILY_LABEL[group.family]}),el("b",{class:"rw-dw",text:"Double"}),...doubleNames.slice(0,2).map(call=>el("b",{text:call}))]:[el("small",{text:(group.hz/1e6).toFixed(6)+" · "+FAMILY_LABEL[group.family]}),...calls.slice(0,3).map(call=>el("b",{text:call})),calls.length>3?el("small",{text:"+"+(calls.length-3)+" · Browse"}):null]);
+      }}},folded?[el("b",{text:"+"+cluster.groups.length+" groups"}),dbl?el("small",{class:"rw-dw",text:"Double"}):el("small",{text:cluster.groups.reduce((n,g)=>n+g.stations.length,0)+" station positions · details"})]:dbl?[el("small",{text:tagLabel(group)}),el("b",{},[el("span",{class:"rw-dw",text:"Double"}),digital(group.family)?voiceNode(FAMILY_LABEL[group.family]):null]),...doubleNames.slice(0,2).map(call=>el("b",{text:call}))]:[el("small",{text:tagLabel(group)}),...calls.slice(0,3).map((call,i)=>el("b",{},[call,voiceNode(voices[i])])),calls.length>3?el("small",{text:"+"+(calls.length-3)+" · Browse"}):null]);
       if(!folded&&!dbl&&group.stations.length>1&&group.id===S.sel){
         const currentRoom=snapshot(),turn=chosenTurn(currentRoom);
         if(turn){
-          clear(button);add(button,[el("small",{text:(group.hz/1e6).toFixed(6)+" · "+FAMILY_LABEL[group.family]}),el("b",{text:talkCaption(turn)+" · "+turnLabel(turn,currentRoom)}),el("small",{text:(turn.kind==="doubled"?"Combined RF · ":"Heard by · ")+signalLabel()+" / age"})]);
+          clear(button);add(button,digital(group.family)?[el("small",{text:tagLabel(group)}),el("small",{text:talkCaption(turn)}),el("b",{},[turnLabel(turn,currentRoom),voiceNode(F.turnVoice(currentRoom,turn,group.family))])]:[el("small",{text:tagLabel(group)}),el("b",{text:talkCaption(turn)+" · "+turnLabel(turn,currentRoom)}),el("small",{text:(turn.kind==="doubled"?"Combined RF · ":"Heard by · ")+signalLabel()+" / age"})]);
           const reports=F.readings(currentRoom,turn).slice(0,2);
           for(const report of reports)add(button,el("small",{class:"stack-report",text:callText(report.callsign,report.nth)+" · "+RT.signalText(report.reading.dbm).replace(" "," / ")+" / "+Math.max(0,Math.floor((now()-report.reading.t)/1000))+"s"}));
           if(!reports.length)button.appendChild(el("small",{text:group.stations.map(p=>p.callsign).join(", ")}));
@@ -882,7 +909,7 @@
       el("div",{class:"cap"},["ON FREQUENCY",el("span",{text:near.size+" station"+(near.size===1?"":"s")})]),
       el("div",{class:"rw-people"},Array.from(near.values()).map(p=>{
         const on=p.keyed&&linked,dd=on&&active.has(F.memberKey(p)),off=p.hz-c.hz;
-        return el("div",{class:"rw-p"+(on?" on":"")+(dd?" d":"")},[glyph(on?(dd?"doubled":"talking"):"quiet"),el("span",{class:"c",text:callText(p.callsign,p.nth)}),el("span",{class:"k",text:on?"keyed":""}),el("span",{class:"o",text:off?(off>0?"+":"")+off+" Hz":"on freq"})]);
+        return el("div",{class:"rw-p"+(on?" on":"")+(dd?" d":"")},[glyph(on?(dd?"doubled":"talking"):"quiet"),el("span",{class:"c"},[callText(p.callsign,p.nth),voiceNode(F.voice(p,c.family))]),el("span",{class:"k",text:on?"keyed":""}),el("span",{class:"o",text:off?(off>0?"+":"")+off+" Hz":"on freq"})]);
       })),
     ]);
   }
@@ -892,7 +919,7 @@
     const turn=chosenTurn(room),open=turn&&turn.end===null,linked=linkState()==="live",dbl=turn&&turn.kind==="doubled",shownKind=turn&&linked?turn.kind:"quiet";
     body.appendChild(el("div",{class:"rw-rail "+(!open||!linked?"quiet":dbl?"dbl":turn.kind==="unknown"?"unk":"talk")}));
     body.appendChild(el("div",{class:"cap"},[talkCaption(turn),el("span",{},turn?(!linked?"":open?["on the air ",el("span",{class:"rw-clock",text:mmss((now()-turn.start)/1000)})]:"turn ended "+ago(now()-turn.end)+" ago"):"at this viewed frequency")]));
-    body.appendChild(el("div",{class:"attributed-talker "+shownKind},[glyph(shownKind),el("strong",{text:turnLabel(turn,room)}),turn&&turn.hz?el("span",{class:"mono",text:(turn.hz/1e6).toFixed(6)+" MHz"}):null]));
+    body.appendChild(el("div",{class:"attributed-talker "+shownKind},[glyph(shownKind),el("strong",{text:turnLabel(turn,room)}),voiceNode(F.turnVoice(room,turn,current().family)),turn&&turn.hz?el("span",{class:"mono",text:(turn.hz/1e6).toFixed(6)+" MHz"}):null]));
     if(!turn){body.appendChild(el("div",{class:"none",text:"No attributed turn near this frequency. Presence does not identify an unknown RF signal."}));add(body,onFrequency(turn,room));return;}
     if(turn.kind==="unknown"){body.appendChild(namesNode(turn));body.appendChild(el("button",{class:"btn small name-turn",type:"button",text:"Name unknown turn",disabled:!!gate(),on:{click:()=>showName(turn)}}));}
     if(dbl)body.appendChild(el("div",{class:"fn",text:"Combined RF is not credited to any individual talker or archive. Distance and bearing are blank."}));
@@ -902,12 +929,12 @@
     body.appendChild(el("div",{class:"rw-k-"+(dbl?"dbl":turn.end!==null?"last":turn.kind==="unknown"?"unk":"talk"),data:{readings:"yes"}},[header,reads.map(row=>readingNode(row,turn,room)),reads.length?null:el("div",{class:"none",text:"No current reporter reading belongs to this turn."})]));
     for(const [key,held] of peaks)if(Date.now()-held.at>60000)peaks.delete(key);
     body.appendChild(el("div",{class:"fn",text:dbl?"These are raw reports of the combined RF, not of an individual transmitter.":"Each row is that reporter’s raw reading of "+turnLabel(turn,room)+". Nearest first"+(turn.kind==="unknown"?".":"; distance and initial true bearing run from talker to reporter.")+" Readings keep their original age after the turn ends."}));
-    if(room.now.length>1){body.appendChild(el("div",{class:"activity-choices"},room.now.map(t=>el("button",{class:"chip"+(t.id===turn.id?" on":""),type:"button",text:turnLabel(t,room)+(t.hz?" · "+(t.hz/1e6).toFixed(6):""),on:{click:()=>{S.turn=t.id;schedule();}}}))));}
+    if(room.now.length>1){body.appendChild(el("div",{class:"activity-choices"},room.now.map(t=>el("button",{class:"chip"+(t.id===turn.id?" on":""),type:"button",text:withVoice(turnLabel(t,room),F.turnVoice(room,t,current().family))+(t.hz?" · "+(t.hz/1e6).toFixed(6):""),on:{click:()=>{S.turn=t.id;schedule();}}}))));}
   }
   function earlierTurns(room){
     const key=S.sel,details=el("details",{class:"earlier-turns",open:earlierOpen.get(key)||false});details.addEventListener("toggle",()=>earlierOpen.set(key,details.open));details.appendChild(el("summary",{text:"Earlier turns · last 30 minutes"}));
     if(!room||!room.earlier.length){details.appendChild(el("div",{class:"none",text:"No earlier turns in this window."}));return details;}
-    for(const turn of room.earlier){const row=el("div",{class:"turn",data:{turn:turn.id},attrs:{tabindex:"0"}},[el("span",{class:"t",text:hhmm(turn.start)}),glyph(turn.kind),el("span",{},[el("b",{class:"c"+(turn.kind==="doubled"?" doubled":turn.kind==="unknown"?" unknown":""),text:turnLabel(turn,room)}),el("small",{text:turn.hz?" · "+(turn.hz/1e6).toFixed(6)+" MHz":""})]),el("span",{class:"d",text:mmss(((turn.end||now())-turn.start)/1000)})]);details.appendChild(row);if(turn.kind==="unknown"){details.appendChild(namesNode(turn));details.appendChild(el("button",{class:"btn small name-turn",type:"button",text:"Name",disabled:!!gate(),on:{click:()=>showName(turn)}}));}}
+    for(const turn of room.earlier){const row=el("div",{class:"turn",data:{turn:turn.id},attrs:{tabindex:"0"}},[el("span",{class:"t",text:hhmm(turn.start)}),glyph(turn.kind),el("span",{},[el("b",{class:"c"+(turn.kind==="doubled"?" doubled":turn.kind==="unknown"?" unknown":""),text:turnLabel(turn,room)}),voiceNode(F.turnVoice(room,turn,current().family)),el("small",{text:turn.hz?" · "+(turn.hz/1e6).toFixed(6)+" MHz":""})]),el("span",{class:"d",text:mmss(((turn.end||now())-turn.start)/1000)})]);details.appendChild(row);if(turn.kind==="unknown"){details.appendChild(namesNode(turn));details.appendChild(el("button",{class:"btn small name-turn",type:"button",text:"Name",disabled:!!gate(),on:{click:()=>showName(turn)}}));}}
     return details;
   }
   function saveMute(){try{localStorage.setItem("roundtable.muted",JSON.stringify(Array.from(muted)));}catch(e){/* Browser-local mute still works in this tab. */}}
@@ -965,7 +992,7 @@
     clear(roomBox);
     roomBox.appendChild(el("button",{class:"ph-back",type:"button",text:"‹ All people",on:{click:()=>{S.phoneRoom=false;document.body.classList.remove("in-room");rowsBox.focus();}}}));
     if(!c){roomBox.appendChild(el("div",{class:"room-empty",text:everLive?"Browse a callsign or search a frequency to see who hears whom.":"Connecting to Roundtable…"}));return;}
-    const family=el("select",{class:"tag family-select",id:"browse-family",attrs:{"aria-label":"Browse mode family"}},Object.keys(FAMILY_LABEL).map(key=>el("option",{value:key,text:FAMILY_LABEL[key]})));
+    const family=el("select",{class:"tag family-select",id:"browse-family",attrs:{"aria-label":"Browse mode family"}},Object.keys(FAMILY_LABEL).map(key=>el("option",{value:key,text:FAMILY_CHOICE[key]})));
     family.value=c.family;family.addEventListener("change",()=>select({hz:c.hz,family:family.value},true));
     const head=el("div",{class:"rhead"},[
       el("div",{class:"l1"},[freqNode("f",c.hz),family,el("button",{class:"btn small lnk",id:"copy-link",type:"button",text:"Copy link",on:{click:async()=>{const url="https://"+location.host+"/r/"+c.family+"/"+c.hz;try{await navigator.clipboard.writeText(url);toast("Copied "+url);}catch(e){toast(url);}window.__rtCopied=url;}}})]),

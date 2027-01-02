@@ -265,6 +265,20 @@ private slots:
     model.sliceById(0)->setDspMode(DSPMode::RADE_U); QCOMPARE(service.processFrame(id,"MD;"),QByteArray("?;")); QCOMPARE(service.processFrame(id,"ZZMD;"),QByteArray("?;"));
  }
 
+ // NORA2, PACE and MONDRIAN are not CAT modes, so they answer as RADE does.
+ void digitalVoiceModesAnswerAsRadeDoes() {
+    RadioModel model; slices(model); const quint64 id=start(model); CatService& service=*model.catService();
+    const QList<QByteArray> commands{QByteArray("MD;"),QByteArray("ZZMD;"),QByteArray("IF;"),QByteArray("ZZIF;")};
+    const auto answers=[&](DSPMode mode) {
+        model.sliceById(0)->setDspMode(mode);
+        QList<QByteArray> out;
+        for (const QByteArray& command : commands) { out.append(service.processFrame(id,command)); }
+        return out;
+    };
+    const QList<QByteArray> rade=answers(DSPMode::RADE_U);
+    QCOMPARE(rade.first(),QByteArray("?;"));
+    for (const DSPMode mode : {DSPMode::NORA2,DSPMode::PACE,DSPMode::MONDRIAN}) { QCOMPARE(answers(mode),rade); }
+ }
  void sourceLiteralNoopsAndNegativeCountRefusal() {
     RadioModel model; slices(model); const quint64 id=start(model); CatService& service=*model.catService();
     for (const QByteArray& frame : {QByteArray("ZZAE-1;"),QByteArray("ZZAF-1;"),QByteArray("ZZBE-1;"),QByteArray("ZZBF-1;")}) { QCOMPARE(service.processFrame(id,frame),QByteArray("?;")); }

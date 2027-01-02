@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original migration of saved container entries.
 // Modification history (NereusSDR):
+//   2026-12-31 - The RADE panel's new label, Digital Voice. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-10-26 - Final review fix wave (I9): a new frequency instrument
 //                 stores "tx" (the transmit slice); a record saved before
 //                 the pick existed loads as "first", the first other slice
@@ -108,6 +110,7 @@ constexpr LabelRename kLabelRenames[] = {
         {"OTHERBTNS", "OtherButton", "Other buttons"},
         {"VOICERECPLAY", "VoiceRecordPlay", "Voice record and play"},
         {"applet:mod_monitor", "Mod Monitor", "AM Mod Monitor"},
+        {"applet:RADE", "RADE", "Digital Voice"},
         {"applet:tci", "TCI", "TCI Server"},
         {"applet:tci_clients", "Client Chain", "TCI Clients"},
         {"applet:amp", "Amplifier", "4O3A Power Genius"},

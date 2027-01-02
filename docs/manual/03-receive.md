@@ -211,11 +211,21 @@ USB and TCP assignments are saved separately.
 Choose the mode in the RX applet, open the flag's mode tab and select it
 there, or use the **Mode** menu. The current mode name is shown on the flag and
 changes the preset bank. The RX applet and the flag's mode list offer every
-mode except **SPEC**. Choose **SPEC** from the **Mode** menu. Updated Cores
-offer 16 modes by default, including **RADE2-U** and **RADE2-L**. Older Cores
-or those with RADE2 disabled offer 14. On desktop, [RADE Auto](15-rade-freedv.md#listen-with-rade-auto-on-desktop)
+mode except **SPEC**. Choose **SPEC** from the **Mode** menu.
+
+The digital voice modes stand together at the end of each list: **RADE V1**,
+**RADE V2**, **NORA V2**, **PACE V1** and **MONDRIAN**. Point at one for a
+short note on what it is for. On a Core from before NORA V2, PACE V1 and
+MONDRIAN, those three are grayed and the note says to update the Core. RADE V2
+is not listed when the Core has it off. A slice in one of these modes plays
+the station's voice, never the raw signal, and is silent when there is no
+station. If a mode cannot start, the flag's signal row says **off** and its
+tip gives the reason. A desktop older than the Core shows such a slice in the
+mode it had before, so update both.
+
+On desktop, [RADE Auto](15-rade-freedv.md#listen-with-rade-auto-on-desktop)
 searches for the receive version and sideband at the current dial. Check
-**Transmit** in the RADE panel before replying.
+**Transmit** in the **Digital Voice** panel before replying.
 
 | Mode family | What to check in NereusSDR |
 | --- | --- |
@@ -227,7 +237,8 @@ searches for the receive version and sideband at the current dial. Check
 | **DRM** | A mode choice does not itself configure an external digital decoder or audio connection. |
 | **SPEC** | A receive/spectrum mode choice; it cannot be used for transmit. |
 | **RADE-U**, **RADE-L** | Correct sideband and RADE profile/status, using the digital-voice instructions. |
-| **RADE2-U**, **RADE2-L** | Experimental, available by default on updated Cores. Same sideband and status checks as RADE-U and RADE-L; no callsign is decoded. |
+| **RADE2-U**, **RADE2-L** | Experimental, available by default on updated Cores. Same sideband and status checks as RADE-U and RADE-L. The station's callsign shows while it talks. |
+| **NORA2**, **PACE**, **MONDRIAN** | Experimental, USB on every band. Match the mode the other station uses; see [NORA V2, PACE V1 and MONDRIAN](15-rade-freedv.md#use-nora-v2-pace-v1-and-mondrian). |
 
 A mode label describes how the slice demodulates. It does not by itself
 select the transmitter, establish a software audio route or connect a
@@ -368,7 +379,7 @@ another. Hardware setup and antenna routing are covered separately.
 Open the flag's **DSP** tab. The NR bank selects one noise-reduction method;
 NB/NB2, SNB and the automatic notch are separate controls. When you
 restore a slice, the **ANF** button follows its saved setting. In
-[RADE](15-rade-freedv.md#receive-processing), the Core bypasses ANF,
+[RADE](15-rade-freedv.md#receive-processing), NORA V2, PACE V1 and MONDRIAN, the Core bypasses ANF,
 SNB and noise reduction on that slice until you leave the mode.
 
 | Control | Implemented purpose and access |

@@ -850,7 +850,7 @@ remote window declares it too: its Manage Radios model choice is the
 record's `models`, and on a Core that sends none the choice is disabled
 with its reason.
 
-**`radeStatus` 1, 2 and 3** (per-slice RADE reception): the client shows the
+**`radeStatus` 1 to 5** (per-slice digital voice reception): the client shows the
 RADE decoder's sync and frequency offset as the desktop's VFO flag does
 (section 7.1, "The RADE status"). A peer that declares it at minor 11 is
 sent `radeStatusVersion` (section 6.3) and each slice's `radeSynced` and
@@ -859,9 +859,15 @@ built for, with none of them. The station does not declare it. The
 desktop's remote window declares it too: its VFO flag and RADE applet show
 the Core's sync, SNR and offset as a local window's do, and it keeps the
 last offset for each fresh SNR, since the Core sends the offset only when
-it moves. The desktop declares version 3 to receive alternate waveform
-hints and the detected mode and to select a receive policy. The phone can
-continue to request version 1.
+it moves. Version 3 adds alternate waveform hints, the detected mode and
+the choice of a receive policy. Version 4 adds the last station's grid
+square, the callsign notice and which MONDRIAN model runs, for NORA V2,
+PACE V1 and MONDRIAN. Version 5 adds the digital voice mode heard on a slice
+that is not in it, and the Core's choice to listen for them. The desktop
+and the phone declare version 5. The phone
+shows the callsign notice and the mode heard, and changes the Core's choice to
+listen; it does not show the alternate waveform hints, the
+receive policy, the grid square or which MONDRIAN model runs.
 
 **`alexLpf` 1** (R-R3-46, R-R3-49): the client shows which Alex-1 low-pass
 filter the Core's radio is using, as the desktop's Alex-1 Filters tab
@@ -1222,6 +1228,18 @@ verb, no `Roundtable/` setting (section 8) and no `roundtableState` or
 `roundtableText` on `spotSources`. The station does not declare it; the
 desktop's remote window does.
 
+**`hamdv` 1 and 2** (R-DV-14): the client shows the Core's reports to the HamDV
+map. A peer at agreed minor 11 that declares it is sent
+`stationHamdvVersion` (section 6.3) and `spotSources`' five `hamdv`
+properties (section 7.1), and may send the `hamdv.*` verbs (section 9.1). A
+peer that does not declare it sees exactly the wire it was built for: no
+entry, no property, no `HamDv` setting (section 8), and the verbs are refused
+"Update this app to use HamDV.". Version 2 (R-DV-20) adds the sixth property
+`hamdvReceiveOnly`, the verb `hamdv.setReceiveOnly` and the setting
+`HamDvReceiveOnly`; a peer that declared 1 is sent neither and has the verb
+refused in the same words. The station does not declare it; the desktop's
+remote window and the phone app declare 2.
+
 **`sessionHolder` 1** (iPhone app plan Task 71; the several-devices
 design, ruling 10.1): the Core admits up to four devices at once (section
 5.1). A client declares it only together with `deviceAuth` 1 or later, and
@@ -1405,7 +1423,7 @@ table.
 | `stationTciSettingsVersion` | 1 |
 | `adcAttenuatorVersion` | 1 |
 | `paProfileVersion` | 1 |
-| `radeStatusVersion` | 3 |
+| `radeStatusVersion` | 5 |
 | `txInhibitReasonVersion` | 1 |
 | `paTransmitBandVersion` | 1 |
 | `sliceAccessVersion` | 3 |
@@ -1441,6 +1459,7 @@ table.
 | `outputPinsVersion` | 1 |
 | `rxPluginsVersion` | 1 |
 | `logbookVersion` | 2 |
+| `stationHamdvVersion` | 2 |
 
 <!-- /surface -->
 
@@ -1800,7 +1819,10 @@ When a feature is off, its version is 0:
   every `slice:<id>` carries `radeSynced` and `radeFreqOffsetHz` (section
   7.1, "The RADE status"). Version 2 adds `radeVersionHint` only for a peer
   declaring version 2 or higher. Version 3 adds `radeReceivePolicy` and
-  `radeDetectedMode` for peers declaring version 3 or higher.
+  `radeDetectedMode` for peers declaring version 3 or higher. Version 4 adds
+  `lastDigitalVoiceGrid`, `digitalVoiceNotice` and `mondrianLite` for peers
+  declaring version 4 or higher. Version 5 adds `digitalVoiceHeard`, and
+  `radio`'s `showDigitalVoiceHeard`, for peers declaring version 5 or higher.
   A peer that did not declare the feature is sent
   neither this entry nor the properties. An app on a Core that sends no
   entry shows the RADE row from `snrDb` alone, as it did before.
@@ -2460,6 +2482,16 @@ When a feature is off, its version is 0:
   `logbook.exchange.v2` (section 9.1). The session protocol minor did not
   change. With no entry a device shares contacts through
   `logbook.exchange.v1`, which adds contacts and never changes one.
+- `stationHamdvVersion`: optional, sent only at agreed minor 11 to a peer
+  whose hello declared `hamdv`, on a Core that runs its own radio: 2 to one
+  that declared 2 or higher, 1 to one that declared 1. It
+  follows `logbookVersion` (or the last entry before it when that is absent)
+  and comes immediately before `coreBuildInfo`. At 1 the Core reports to the
+  HamDV map: it sends `spotSources`' `hamdv` properties (section 7.1) and
+  takes the `hamdv.*` verbs (section 9.1). Version 2 adds `hamdvReceiveOnly`
+  and `hamdv.setReceiveOnly`. Against a Core that sends no entry a window says
+  "Update the Core to use HamDV."; against one that sends 1 it says so for
+  **Show me as receive only** alone.
 
 - `mediaTunnelVersion` (Task 29 step 2b): 1 when media is on, after every
   previously emitted minor-11 entry (including conditional transmit
@@ -2873,7 +2905,8 @@ declared `hfAutoControl`;
 media is available and the Core's `RemoteDisplayCodecV2` setting is on;
 `stationRoundtableVersion` only for a peer that declared `roundtable` on a
 Core that runs Roundtable; `logbookVersion` only for a paired device that
-declared `logbook` 2. A
+declared `logbook` 2; `stationHamdvVersion` only for a peer that declared
+`hamdv`. A
 client ignores a capability it does not know
 (`StationCapabilities::fromUpdates`).
 
@@ -3100,7 +3133,8 @@ older window sees only the values it was built for.
 | 136 | `outputPinsVersion` | `i64` |
 | 137 | `rxPluginsVersion` | `i64` |
 | 138 | `logbookVersion` | `i64` |
-| 139 | `coreBuildInfo` | `utf8` |
+| 139 | `stationHamdvVersion` | `i64` |
+| 140 | `coreBuildInfo` | `utf8` |
 
 <!-- /surface -->
 
@@ -3363,7 +3397,7 @@ resume below 250 ms remains independent of warning presentation.
 | 8 | `hardwarePeakOverride` | `f64` | bidirectional |  |
 | 9 | `lastLoadError` | `utf8` | outbound |  |
 
-**RadioModel** (53 properties)
+**RadioModel** (54 properties)
 
 | Ordinal | Property | Wire kind | Direction | Enum values |
 | --- | --- | --- | --- | --- |
@@ -3420,6 +3454,7 @@ resume below 250 ms remains independent of warning presentation.
 | 50 | `dxOutputsByte` | `i64` | outbound |  |
 | 51 | `outputAmpInUse` | `bool` | outbound |  |
 | 52 | `outputAmpOn` | `bool` | outbound |  |
+| 53 | `showDigitalVoiceHeard` | `bool` | bidirectional |  |
 
 **RecordingsFacade** (2 properties)
 
@@ -3555,7 +3590,7 @@ resume below 250 ms remains independent of warning presentation.
 | 4 | `ownerKind` | `utf8` | outbound |  |
 | 5 | `ownerAway` | `bool` | outbound |  |
 | 6 | `frequency` | `f64` | outbound |  |
-| 7 | `dspMode` | `enum` | outbound | 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 |
+| 7 | `dspMode` | `enum` | outbound | 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 |
 | 8 | `filterLow` | `i64` | outbound |  |
 | 9 | `filterHigh` | `i64` | outbound |  |
 | 10 | `txSlice` | `bool` | outbound |  |
@@ -3563,13 +3598,13 @@ resume below 250 ms remains independent of warning presentation.
 | 12 | `streamIndex` | `i64` | outbound |  |
 | 13 | `psPaused` | `bool` | outbound |  |
 
-**SliceModel** (176 properties)
+**SliceModel** (180 properties)
 
 | Ordinal | Property | Wire kind | Direction | Enum values |
 | --- | --- | --- | --- | --- |
 | 0 | `outputRoute` | `enum` | bidirectional | 0, 1 |
 | 1 | `frequency` | `f64` | bidirectional |  |
-| 2 | `dspMode` | `enum` | bidirectional | 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 |
+| 2 | `dspMode` | `enum` | bidirectional | 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 |
 | 3 | `filterLow` | `i64` | bidirectional |  |
 | 4 | `filterHigh` | `i64` | bidirectional |  |
 | 5 | `agcMode` | `enum` | bidirectional | 0, 1, 2, 3, 4, 5 |
@@ -3743,8 +3778,12 @@ resume below 250 ms remains independent of warning presentation.
 | 173 | `apfType` | `i64` | bidirectional |  |
 | 174 | `apfBandwidthHz` | `i64` | bidirectional |  |
 | 175 | `apfGain` | `i64` | bidirectional |  |
+| 176 | `lastDigitalVoiceGrid` | `utf8` | outbound |  |
+| 177 | `digitalVoiceNotice` | `utf8` | outbound |  |
+| 178 | `mondrianLite` | `bool` | outbound |  |
+| 179 | `digitalVoiceHeard` | `utf8` | outbound |  |
 
-**SpotSourceHost** (13 properties)
+**SpotSourceHost** (19 properties)
 
 | Ordinal | Property | Wire kind | Direction | Enum values |
 | --- | --- | --- | --- | --- |
@@ -3761,6 +3800,12 @@ resume below 250 ms remains independent of warning presentation.
 | 10 | `freedvReporterHidden` | `bool` | outbound |  |
 | 11 | `roundtableState` | `utf8` | outbound |  |
 | 12 | `roundtableText` | `utf8` | outbound |  |
+| 13 | `hamdvState` | `utf8` | outbound |  |
+| 14 | `hamdvText` | `utf8` | outbound |  |
+| 15 | `hamdvAutoStart` | `bool` | outbound |  |
+| 16 | `hamdvMessage` | `utf8` | outbound |  |
+| 17 | `hamdvSentLog` | `utf8` | outbound |  |
+| 18 | `hamdvReceiveOnly` | `bool` | outbound |  |
 
 **StationCatModel** (7 properties)
 
@@ -4331,7 +4376,22 @@ Notes on the keys:
   Spot Hub FreeDV row show them. These three are sent after
   `pskReporterText`, so an older peer's property ordinals are unchanged,
   and are sent to every peer that gets `spotSources`; one that does not
-  know them ignores them.
+  know them ignores them. With `stationHamdvVersion` 1 the HamDV map comes
+  last, after Roundtable's two, and only to a peer that declared `hamdv` 1.
+  `hamdvState` is `off`, `waiting` (started, with no radio connected or no
+  slice in NORA V2, PACE V1 or MONDRIAN), `connecting`, `connected` or
+  `error`. `hamdvText` always says it in words a window shows as they are:
+  "Stopped", or the reason the Core's own start was skipped; "Waiting for a
+  slice in NORA V2, PACE V1 or MONDRIAN" or "Waiting for the radio to
+  connect"; "Connecting", or "Lost the connection. Trying again in N s.";
+  "Connected"; or why it failed. `hamdvAutoStart` (bool) and `hamdvMessage`
+  are the two settings. `hamdvSentLog` is a JSON array of what was sent,
+  newest first and at most 20: `utc` (ISO 8601, ending in Z) and `text`. A
+  station heard is one entry for as long as it is heard, though it is
+  reported every second. `hamdvReceiveOnly` (bool, version 2, sent only to a
+  peer that declared `hamdv` 2 and declared last) is the setting **Show me as
+  receive only**: the map is told at sign-on that the station only receives,
+  and never that it transmits. It does not stop the radio transmitting.
 - **`ioBoard` `outputs`.** The HL2 I/O board's output pins, one bit per
   output (o0 in bit 0), as the Core last read them back from the board's
   output register (169 at 0x1d on I2C bus 1): after `setIoBoardOutput`,
@@ -4366,7 +4426,10 @@ Notes on the keys:
   frequency offset in Hz, below ("The RADE status"). Sent only to a peer
   that declared `radeStatus` 1 or higher. Version 2 adds the read-only
   alternate waveform suggestion `radeVersionHint`. Version 3 adds the
-  writable `radeReceivePolicy` and read-only `radeDetectedMode`.
+  writable `radeReceivePolicy` and read-only `radeDetectedMode`. Version 4
+  adds the read-only `lastDigitalVoiceGrid`, `digitalVoiceNotice` and
+  `mondrianLite`. Version 5 adds the read-only `digitalVoiceHeard`, declared
+  last in `SliceModel`.
 - **`slice:<id>` RADE reason.** `radeReason` (utf8, outbound, no WRITE,
   declared after `radeFreqOffsetHz` in `SliceModel`; `radeReasonVersion` 1) is why the slice is
   in RADE with no working RADE decoder, empty when it has one or is not in
@@ -5131,6 +5194,16 @@ Notes on the keys:
   phone follow. A raw write of the two reports is refused. All six are sent
   only to a peer that declared `coreSpeaker` 1 (section 6.2), and declared
   after every other `radio` property so no earlier ordinal moves.
+- **Listening for digital voice modes (`radio`).** `showDigitalVoiceHeard`
+  (bool, bidirectional) is the setting **Show Digital Voice Modes Heard**,
+  one for the Core and every app on it, on when it was never changed. Off,
+  no slice listens and every `digitalVoiceHeard` is empty. A write is saved
+  on the Core (`ShowDigitalVoiceHeard`) and sent to every other peer that
+  has the property. It is never in the settings snapshot, so an older peer
+  is not sent it in any form. Sent only to a peer that declared `radeStatus`
+  5 or higher, and declared last. A raw write from any other peer is
+  refused: "Update this app to change Show Digital Voice Modes Heard on this
+  Core."
 
 #### The TX EQ curve (`txEqCurve`)
 
@@ -5685,7 +5758,10 @@ orientation setting; bearing 0 is the radar's north.
 
 #### The RADE status (`radeSynced`, `radeFreqOffsetHz`)
 
-`radeStatusVersion` 1. While a slice is in RADE (`dspMode` `RADE_U`,
+`radeStatusVersion` 1. A slice in NORA V2, PACE V1 or MONDRIAN (`dspMode`
+`NORA2`, `PACE` or `MONDRIAN`) uses the same fields as one in RADE:
+`radeSynced`, `radeFreqOffsetHz`, `snrDb`, `lastRadeRxCallsign` and
+`radeReason`, under the same names. While a slice is in RADE (`dspMode` `RADE_U`,
 `RADE_L`, `RADE2_U` or `RADE2_L`) the desktop's VFO flag shows one RADE row built from the RADE
 decoder: the last speaker's callsign (or "RADE"), a sync dot, the SNR and
 the frequency offset (`VfoWidget::setRadeSynced`, `setRadeSnrLabel`,
@@ -5710,7 +5786,11 @@ desktop's flag reads (`RadeChannel::syncChanged` and
   frequency in integer Hz and estimated SNR in integer dB, separated by
   vertical bars, for example `RADE2-U|7177000|8`. The suggestion does
   not change the dial, mode or primary decoder telemetry. Discard any
-  suggestion that no longer matches the slice.
+  suggestion that no longer matches the slice. A Core that sends
+  `radeStatusVersion` 5 fills it from the same detector as
+  `digitalVoiceHeard`, which estimates no SNR: the third field is then 0. It
+  is empty while the slice's own decoder holds sync, and while
+  `showDigitalVoiceHeard` is off.
 - **`radeReceivePolicy`** (i64, version 3). Zero follows `dspMode`.
   Values 1–3 select either waveform, 4–6 select V1 and 7–9 select V2.
   Within each group the sideband choices are automatic, USB and LSB in
@@ -5718,8 +5798,32 @@ desktop's flag reads (`RadeChannel::syncChanged` and
   receiving and unlocked. Nonzero values require RADE mode and a Core
   offering V2. A mode change resets the policy unless the same write
   supplies a new one. The policy does not retune the dial or select TX.
+  In NORA V2, PACE V1 and MONDRIAN it is 0, and any other value is refused:
+  "NORA V2 has one version and always uses USB."
 - **`radeDetectedMode`** (utf8, version 3). The detected receive mode
   (`RADE-U`, `RADE-L`, `RADE2-U` or `RADE2-L`), or empty without a lock.
+  Always empty in NORA V2, PACE V1 and MONDRIAN.
+- **`lastDigitalVoiceGrid`** (utf8, version 4). The grid square of the
+  station `lastRadeRxCallsign` names, when NORA V2, PACE V1 or MONDRIAN gave
+  one; otherwise empty. It can follow the callsign later. Both are cleared
+  when the next signal starts, and with the callsign everywhere else.
+- **`digitalVoiceNotice`** (utf8, version 4). What to know about sending in
+  the slice's mode, for example "NORA V2 cannot send your callsign."; empty
+  when there is nothing, and in every other mode. Transmitting still works.
+- **`mondrianLite`** (bool, version 4). True while the slice is in MONDRIAN
+  and the Core runs its small model there. The signal on the air is the
+  same. False until a model is open and in every other mode.
+- **`digitalVoiceHeard`** (utf8, version 5). The digital voice mode heard on
+  the slice's frequency and sideband that the slice is not receiving: empty,
+  or the mode's name and a state separated by a vertical bar, for example
+  `NORA V2|on`. The name is `RADE V1`, `RADE V2`, `NORA V1`, `NORA V2`,
+  `PACE V1` or `MONDRIAN`. The state is `on` while it is heard and `ended`
+  after; 30 seconds later the field empties. A change of frequency, RIT or
+  mode and a transmission empty it at once. Only a slice in USB, LSB or a
+  digital voice mode has one. While `radeReceivePolicy` is not 0 neither RADE
+  version is named. Nothing switches by itself: an app that lets the operator
+  choose the mode writes `dspMode`. NereusSDR has no NORA V1, and receives
+  NORA V2, PACE V1 and MONDRIAN on USB only.
 - **Read-only telemetry.** A write to any field above except
   `radeReceivePolicy` is refused as any outbound property is
   ("The Core sets this itself; it cannot be changed from here.").
@@ -5727,8 +5831,10 @@ desktop's flag reads (`RadeChannel::syncChanged` and
   reports (each value it reports is one the desktop's flag repaints for),
   in the same `delta` as `snrDb` when they change together.
 - **Who gets them.** Only a peer at agreed minor 11 whose hello declared
-  `radeStatus` 1 or higher, with hints restricted to version 2 or higher
-  and receive selection and detection restricted to version 3 or higher.
+  `radeStatus` 1 or higher, with hints restricted to version 2 or higher,
+  receive selection and detection to version 3 or higher, and the grid
+  square, notice and MONDRIAN model to version 4 or higher, and the mode
+  heard to version 5 or higher.
   Its `SliceModel` schema, its slice snapshots and its
   deltas carry the fields. Every other peer's carry none of them, and a
   delta that would carry only these is not sent to them.
@@ -6329,7 +6435,7 @@ app detects each by its presence, as it does `board`'s `transmit`,
 
 | Key | Holds |
 | --- | --- |
-| `modes` | `[{id, label, sideband}]`: the 14 modes, or 16 when `radeV2Enabled` is true, `id` the slice's `dspMode` value 0 to 13 (0 to 15), `label` its name (`LSB`, `USB`, ..., `RADE-U`, `RADE-L`, and `RADE2-U`, `RADE2-L` when on), `sideband` `lower`, `upper` or `both` |
+| `modes` | `[{id, label, sideband}]`: the 17 modes, or 19 when `radeV2Enabled` is true, in `id` order, `id` the slice's `dspMode` value 0 to 18 (without 14 and 15, RADE V2, when it is false, so an `id` is not always the entry's place in the list), `label` its name (`LSB`, `USB`, ..., `RADE-U`, `RADE-L`, `RADE2-U` and `RADE2-L` when on, then `NORA2`, `PACE` and `MONDRIAN`), `sideband` `lower`, `upper` or `both`. `NORA2`, `PACE` and `MONDRIAN` (ids 16 to 18) are the NORA V2, PACE V1 and MONDRIAN digital voice modes, always `upper`; a Core from before them ends the list at 15. A client offers those three only when the list has their `id`, and otherwise shows them disabled with "Update the Core to use NORA V2." (or the mode's name). A client that does not know an `id` here, or in a slice's `dspMode`, ignores it and keeps its session |
 | `radeV2Enabled` | Boolean: true when the Core has the experimental RADE V2 modes turned on (its `NEREUS_ENABLE_RADE_V2` is 1). When it is false the `modes` list and `filterPresets` leave out `RADE2-U` and `RADE2-L`. A client offers the modes only on an explicit true; a Core that sends no key is read as false |
 | `filterPresets` | `{<mode label>: [{slot, label, lowHz, highHz}]}`: each mode's presets from the Core's store, slot 0 first (`F1`), edges signed as a slice's `filterLow` and `filterHigh`; a mode has 1 to 10 |
 | `tuneSteps` | `[{hz, label}]`: the step list, smallest first, as the slice's `stepHz` takes it; `label` like `500 Hz`, `1 kHz`, `2.5 kHz`, `1 MHz` |
@@ -6605,8 +6711,8 @@ the Core keeps:
 | `txAmModulationFeedback` | 1 | With `txModMonitorVersion` 1: the same record for the PureSignal feedback receiver (the PA's output as the radio samples it), on the receiver `ModMon/FbStream` names (section 8.1); present under the same rule, and measured only while PureSignal's feedback runs on the Core's radio |
 | `txSsbModulation` | 1 | With `txSsbModMonitorVersion` 1: the SSB Mod Monitor's readings of the transmit I/Q the Core sends its radio, one record, `id` `0`, present only while the radio is keyed in USB or LSB (the transmit slice's mode; DIGU and DIGL are not) and a peer subscribes: `atMs` (number, the Core's clock in ms since the epoch), `peakPct`, `avgPct` and `peakHoldPct` (numbers, the envelope in percent of full scale, 0 to 3276.7: the largest window peak of the reads since the last record, the slow average, and the peak held 1.5 s then falling 100 percent per second), `peakDbfs`, `avgDbfs` and `peakHoldDbfs` (numbers, the same in dB, -120 to 71), `crestDb` (number, -200 to 200, peak over RMS of the envelope over the last 300 ms of signal, leaving out blocks below the presence minimum or more than 30 dB under that window's peak; absent while that window holds no signal), `signalPresent` (boolean), `scopeRateHz` (whole number, 0 to 1536000) and `scopePctTenths` (string: the envelope trace, oldest first, each point's percent in tenths as a non-negative little-endian int16, in base64; at most 512 points, a longer trace keeping the largest point of each group). A window refuses a record with a field missing, mistyped or out of range |
 | `txSsbModulationFeedback` | 1 | With `txSsbModMonitorVersion` 1: the same record for the samples PureSignal's feedback path delivers (the PA's output as the radio samples it); present under the same rule, and only while PureSignal runs on the Core's radio. A window with PureSignal off shows its PA FB source disabled with the reason |
-| `roundtableRooms` | 500 | With `stationRoundtableVersion` 1: one Roundtable room in the band list, `id` the room id: `record` (string, `room`) and the room's summary as Roundtable's band list carries it ([Roundtable version 1](2026-10-23-roundtable-v1.md)) |
-| `roundtableRoom:<id>` | 400 | With `stationRoundtableVersion` 1: one room in view, a record per part, its kind in `record` (a turn has a `kind` of its own): `member:<ref>` a member (`seq` its place in joining order), `reading:<ref>` that member's latest reading (`ref` the member), `turn:<id>` a turn (`end` null while it is open), `name:<turn id>:<name>` a name heard in a turn (`turn`, `name`, `count`), `message:<id>` a message (the last 50) |
+| `roundtableRooms` | 500 | With `stationRoundtableVersion` 1: one Roundtable room in the band list, `id` the room id: `record` (string, `room`) and the room's summary as Roundtable's band list carries it ([Roundtable version 1](2026-10-23-roundtable-v1.md)). A summary whose `state` is `unknown` also carries `decoded` when this Core's decoder read a callsign there, as in the next row |
+| `roundtableRoom:<id>` | 400 | With `stationRoundtableVersion` 1: one room in view, a record per part, its kind in `record` (a turn has a `kind` of its own): `member:<ref>` a member (`seq` its place in joining order; `voice` its exact digital voice mode, such as `NORAV2`, only when the station sent one, and the same in a turn's `talkers`), `reading:<ref>` that member's latest reading (`ref` the member), `turn:<id>` a turn (`end` null while it is open; on one whose `kind` is `unknown`, `decoded` is the station this Core's own decoder read there, `{"callsign": "VA3WTB", "mode": "PACE V1"}` with the mode's name as shown to people, absent when there is none, neither string ever empty, never sent to Roundtable, and not the turn's `heard`, which is a count), `name:<turn id>:<name>` a name heard in a turn (`turn`, `name`, `count`), `message:<id>` a message (the last 50) |
 
 A peer asks with `records.subscribe {stream, backlog}` (section 9.1); the
 Core answers, then sends at once a `record.batch` with `reset` true
@@ -6742,6 +6848,7 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
 | 2. prefix | `Pota` | station |
 | 2. prefix | `PskReporter` | station |
 | 2. prefix | `FreeDv` | station |
+| 2. prefix | `HamDv` | station |
 | 2. prefix | `Roundtable` | station |
 | 2. prefix | `User/` | station |
 | 2. prefix | `Notch` | station |
@@ -6842,6 +6949,14 @@ Roundtable.", and they change only through the `roundtable.*` verbs
 `Hidden` key is missing stays hidden; only `Hidden` `"False"` takes it
 live. A peer that did not declare `roundtable` 1 is sent no `Roundtable/`
 key, in its settings snapshot or as a change.
+
+The HamDV map's settings are the Core's, by the prefix `HamDv`:
+`HamDvAutoStart` (`"False"` when not set), `HamDvReporter/Message` and
+`HamDvReceiveOnly` (`"False"` when not set). A write of any takes effect at
+once, as do the callsign and grid square, which are FreeDV Reporter's. A new
+callsign, grid square or `HamDvReceiveOnly` makes a running connection sign on
+again. A peer that did not declare `hamdv` 1 is sent none of them, and one that
+did not declare `hamdv` 2 is not sent `HamDvReceiveOnly`.
 
 ### 8.1 Snapshot and write-through
 
@@ -7024,6 +7139,7 @@ They change only through their objects and commands; a raw
 | `hardware/<mac>/slices/<n>/nnr/...` | slice properties, `nnr.*` commands | generic (below) |
 | `StationLabel` | `station.rename` | "This Core keeps its own name. Update this app to rename it." |
 | `StationKeyBackupAcknowledged` | `station.acknowledgeKeyBackup` | generic (below) |
+| `MondrianModel`, `MondrianModelVersion` | nothing: the Core measures its own computer | generic (below) |
 
 Matching is case-insensitive. The reasons in the table are plain operator
 wording. `StationLabel` is empty until the first rename, and while it is
@@ -7294,6 +7410,11 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
 | `freedv.setMessage` | `text` utf8 | `stationFreedvVersion` | 1 | 11 |
 | `freedv.sendQsy` | `callsign` utf8, `frequencyHz` i64 | `stationFreedvVersion` | 1 | 11 |
 | `freedv.setHidden` | `on` bool | `stationFreedvVersion` | 1 | 11 |
+| `hamdv.start` | none | `stationHamdvVersion` | 1 | 11 |
+| `hamdv.stop` | none | `stationHamdvVersion` | 1 | 11 |
+| `hamdv.setAutoStart` | `on` bool | `stationHamdvVersion` | 1 | 11 |
+| `hamdv.setMessage` | `text` utf8 | `stationHamdvVersion` | 1 | 11 |
+| `hamdv.setReceiveOnly` | `on` bool | `stationHamdvVersion` | 2 | 11 |
 | `support.collect` | none | `supportBundleVersion` | 1 | 11 |
 | `support.setLogCategories` | `categories` utf8 | `supportBundleVersion` | 1 | 11 |
 | `nnr.setDiagnostics` | `sliceId` i64, `testMode` i64, `outputMode` i64 | `nnrVersion` | 1 | 5 |
@@ -8537,6 +8658,22 @@ These command groups need a sentence beyond the table:
   shared setting. A session ending ends the turn button it was holding.
   The arguments and reasons are in
   [remote rotor control version 1](2026-10-07-remote-rotor-control-v1.md).
+- **The Core's reports to the HamDV map** (R-DV-14, `stationHamdvVersion` 1 and 2),
+  from a peer at agreed minor 11 that declared `hamdv` 1 (otherwise "Update
+  this app to use HamDV."). `hamdv.start` and `hamdv.stop` start and stop
+  them; the Core connects only while a radio is connected and a slice is in
+  NORA V2, PACE V1 or MONDRIAN, and reports the slice on the air, else the
+  one last used from any device.
+  `hamdv.setAutoStart` (`on` bool) and `hamdv.setMessage` (`text` utf8, one
+  line, cut at 100 characters; empty clears it) save the setting, and so does
+  `hamdv.setReceiveOnly` (`on` bool), from a peer that declared `hamdv` 2 (any
+  other is refused in the words above): a running connection signs on again
+  with the new value and tells the map everything again. Starting
+  what runs and stopping what does not change nothing. None touches the
+  radio, so each is answered on and off the air. Refusals: "Enter your
+  callsign and grid square in Spot Hub first." (`hamdv.start`), "The Core
+  does not run the HamDV map." and "The Core could not read this request.".
+  `spots.connect` does not know the map.
 - **Frequency Roundtable** (`stationRoundtableVersion` 2). A peer declaring
   `roundtable` 2 receives the version 2 capability; version 1 peers retain
   their existing capability and records. `roundtable.readAt` selects an
@@ -10219,6 +10356,8 @@ sentence. A client shows the sentence as sent and may offer the fix.
 | `notReady` | Put the transmit slice in CW to use the radio's keyer. (a CW key while the transmit slice is not in CWL or CWU) | |
 | `notReady` | Switch the slice to CW to send. (`cw.send`, `cw.memory` or `cw.key` while the transmit slice is not in CWL or CWU, section 18.10) | |
 | `notReady` | The Core is changing its radio. Try again when it has finished. (a CW key while the Core changes its radio) | |
+| `notReady` | <mode> is still starting. (a key while the transmit slice is in NORA V2, PACE V1 or MONDRIAN and its model is not open yet; TUNE and two-tone are not refused) | |
+| `notReady` | <mode> could not start. Its model file is missing or damaged. (the same key once the model did not open: the slice's `radeReason`, whatever it says) | |
 | `notReady` | There is nothing to send. (`cw.send` with empty text); Memory <n> is empty. (`cw.memory` of an empty memory); There is no memory <n>. (`cw.memory` outside 1 to 8) | |
 | `notReady` | Update this app to send CW through this Core. (a cw.* verb from a peer that did not declare `remoteCw` 1) | |
 | `otherDeviceHolds` | <holder> has the transmitter. Take it to stop the transmission. (`tx.unkey`, or TUNE or two-tone off, from a device that does not hold transmit) | `takeTransmit` |
@@ -10595,7 +10734,7 @@ microphone because a device armed VOX.
 (250 ms without audio) while it is keyed on it, the transmit mode decides:
 LSB, USB, DSB, CWL, CWU, DIGL, DIGU and SPEC stay keyed (silence there puts
 no carrier on the air; WDSP's DSB adds none); AM, SAM, FM, DRM, RADE_U,
-RADE_L, RADE2_U and RADE2_L hold RF silent while keyed, and audio again
+RADE_L, RADE2_U, RADE2_L, NORA2, PACE and MONDRIAN hold RF silent while keyed, and audio again
 releases the hold. In every mode, 10 s without microphone audio packets
 stops transmitting with "No microphone audio arrived from <device>, so the
 Core stopped transmitting." TUNE and two-tone use no microphone and are

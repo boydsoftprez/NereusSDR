@@ -1,6 +1,16 @@
 // 2026-09-27: validate transmit-region writes and shared confirmations.
 // J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // Modification history (NereusSDR):
+//   2027-01-01 - stationHamdvVersion 2: the map shows the station as receive
+//                only (R-DV-20). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                Claude Code.
+//   2027-01-01 - radeStatusVersion 5: the digital voice mode heard on a slice,
+//                and the Core's choice to listen for them (R-DV-18, R-DV-19).
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-31 - radeStatusVersion 4: the grid square, notice and model of a
+//                slice in NORA V2, PACE V1 or MONDRIAN; a RADE receive choice
+//                is refused for them (R-DV-10, R-DV-17). J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-28 - A device that let go and pressed again while the Core was
 //                held up past the transmit cut keys again
 //                (finishTransmitCutOnMain). J.J. Boyd (KG4VCF), AI-assisted
@@ -1682,6 +1692,21 @@ bool isRoundtableSettingsKey(const QString& key)
     return key.startsWith(QLatin1String("Roundtable/"), Qt::CaseInsensitive);
 }
 
+// R-DV-14: the Core's HamDV settings, sent only to a peer that declared hamdv.
+bool isHamdvSettingsKey(const QString& key)
+{
+    return key.startsWith(QLatin1String("HamDv"), Qt::CaseInsensitive);
+}
+
+// R-DV-20: what came with `hamdv` 2, so a version 1 peer's session stays as
+// it was.
+constexpr int kHamdvReceiveOnlyVersion = 2;
+int hamdvVersionOfSetting(const QString& key)
+{
+    return key.compare(QLatin1String("HamDvReceiveOnly"), Qt::CaseInsensitive) == 0
+        ? kHamdvReceiveOnlyVersion : 1;
+}
+
 bool isRoundtableStream(const QString& stream)
 {
     return stream == QLatin1String(RoundtableModel::kRoomsStream)
@@ -1967,6 +1992,12 @@ constexpr PeerOnlyProperty kPeerOnlyProperties[] = {
     {"SliceModel", "slice:", true, "radeVersionHint", "radeStatus", false, 2},
     {"SliceModel", "slice:", true, "radeReceivePolicy", "radeStatus", false, 3},
     {"SliceModel", "slice:", true, "radeDetectedMode", "radeStatus", false, 3},
+    {"SliceModel", "slice:", true, "lastDigitalVoiceGrid", "radeStatus", false, 4},
+    {"SliceModel", "slice:", true, "digitalVoiceNotice", "radeStatus", false, 4},
+    {"SliceModel", "slice:", true, "mondrianLite", "radeStatus", false, 4},
+    // The digital voice mode heard, and whether the Core listens for them.
+    {"SliceModel", "slice:", true, "digitalVoiceHeard", "radeStatus", false, 5},
+    {"RadioModel", "radio", false, "showDigitalVoiceHeard", "radeStatus", false, 5},
     // Why a RADE slice has no working decoder (radeReasonVersion 1).
     {"SliceModel", "slice:", true, "radeReason", "radeReason"},
     // When each slice's RX meter readings were measured (rxMeterStampsVersion 1).
@@ -2032,6 +2063,14 @@ constexpr PeerOnlyProperty kPeerOnlyProperties[] = {
     // peer that gets Roundtable (StationServer::peerGetsRoundtable).
     {"SpotSourceHost", "spotSources", false, "roundtableState", "roundtable"},
     {"SpotSourceHost", "spotSources", false, "roundtableText", "roundtable"},
+    // R-DV-14 (stationHamdvVersion 1): the HamDV map.
+    {"SpotSourceHost", "spotSources", false, "hamdvState", "hamdv"},
+    {"SpotSourceHost", "spotSources", false, "hamdvText", "hamdv"},
+    {"SpotSourceHost", "spotSources", false, "hamdvAutoStart", "hamdv"},
+    {"SpotSourceHost", "spotSources", false, "hamdvMessage", "hamdv"},
+    {"SpotSourceHost", "spotSources", false, "hamdvSentLog", "hamdv"},
+    {"SpotSourceHost", "spotSources", false, "hamdvReceiveOnly", "hamdv", false,
+     kHamdvReceiveOnlyVersion},
     // CW transmit (R-CW-03, R-CW-48): the CW settings (transmitSettingsVersion
     // 16), so an older app's transmit schema, snapshot and deltas keep their
     // bytes.
@@ -2304,6 +2343,13 @@ bool isRadioSpeakerProperty(const QByteArray& name)
         || name == "speakerAmplifierAvailable";
 }
 
+// R-DV-19: the Core's choice to listen for digital voice modes, and why a
+// write of it is refused from a peer that is not sent it.
+constexpr const char* kShowDigitalVoiceHeard = "showDigitalVoiceHeard";
+constexpr int kDigitalVoiceHeardVersion = 5;
+constexpr const char* kShowDigitalVoiceHeardWriteReason =
+    "Update this app to change Show Digital Voice Modes Heard on this Core.";
+
 // Two-tone plan Task 3: an accepted write whose model keeps it in the
 // in-memory AppSettings only (TransmitModel::persistOne,
 // NotchModel::persist, RadioModel::saveRadioSpeaker), with no save of its
@@ -2319,7 +2365,7 @@ bool acceptedWriteAsksForSave(const QByteArray& objectKey, const QByteArray& nam
         return true;
     }
     if (objectKey == QByteArray(kRadioKey)) {
-        return isRadioSpeakerProperty(name);
+        return isRadioSpeakerProperty(name) || name == kShowDigitalVoiceHeard;
     }
     return false;
 }
@@ -7186,6 +7232,18 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
                     : QStringLiteral("This Core cannot share Roundtable with this app."), {}));
             break;
         }
+        // R-DV-14: the hamdv.* verbs, for a peer that declared hamdv, and
+        // hamdv.setReceiveOnly for one that declared version 2.
+        if (message.commandVerb.startsWith("hamdv.")
+            && (!peerGetsFeatureProperties(transport, QByteArrayLiteral("hamdv"))
+                || (message.commandVerb == "hamdv.setReceiveOnly"
+                    && !peerDeclares(transport, QByteArrayLiteral("hamdv"),
+                                     kHamdvReceiveOnlyVersion)))) {
+            send(transport, SessionMessages::commandResult(
+                message.commandVerb, message.commandId, false,
+                QStringLiteral("Update this app to use HamDV."), {}));
+            break;
+        }
         if (message.commandVerb == "notifyStationSpotClick"
             && (it->agreedMinor < kRadioIdentitySessionProtocolMinor || stationTciVersion() < 3)) {
             send(transport, SessionMessages::commandResult(
@@ -9387,10 +9445,17 @@ bool StationServer::sendCapabilitiesAndSettingsSnapshot(SessionTransport* transp
     QList<MirrorUpdate> entries;
     entries.reserve(snapshot.size());
     const bool roundtableSettings = peerGetsRoundtable(transport);
+    const bool hamdvSettings = peerGetsFeatureProperties(transport, QByteArrayLiteral("hamdv"));
     for (auto it = snapshot.cbegin(); it != snapshot.cend(); ++it) {
         // Roundtable plan Task 11: the Roundtable/ keys only to a peer
         // that gets Roundtable.
         if (!roundtableSettings && isRoundtableSettingsKey(it.key())) {
+            continue;
+        }
+        if (isHamdvSettingsKey(it.key())
+            && (!hamdvSettings
+                || !peerDeclares(transport, QByteArrayLiteral("hamdv"),
+                                 hamdvVersionOfSetting(it.key())))) {
             continue;
         }
         entries.append(
@@ -9746,6 +9811,10 @@ QList<SessionPropertyResult> StationServer::applyPropertyWrite(
             } else if ((direct || resets)
                        && (m_radioModel->isTransmitting() || m_radioModel->stationOnAirRefusal(nullptr))) {
                 refusals.insert(update.name, QStringLiteral("Finish transmitting before changing RADE reception."));
+            } else if (policy && isNeuralVoiceDspMode(slice->dspMode())) {
+                refusals.insert(update.name,
+                                QStringLiteral("%1 has one version and always uses USB.")
+                                    .arg(digitalVoiceDisplayName(slice->dspMode())));
             } else if (policy && (!m_radioModel->radeV2Enabled() || !isRadeDspMode(slice->dspMode()))) {
                 refusals.insert(update.name, QStringLiteral("Select RADE on a Core with RADE V2 enabled first."));
             }
@@ -9863,6 +9932,13 @@ QList<SessionPropertyResult> StationServer::applyPropertyWrite(
         if (radioWrite && isRadioSpeakerProperty(update.name)
             && !peerGetsFeatureProperties(transport, QByteArrayLiteral("radioSpeaker"))) {
             refusals.insert(update.name, QString::fromLatin1(kRadioSpeakerWriteReason));
+            continue;
+        }
+        if (radioWrite && update.name == kShowDigitalVoiceHeard
+            && !(peerGetsFeatureProperties(transport, QByteArrayLiteral("radeStatus"))
+                 && peerDeclares(transport, QByteArrayLiteral("radeStatus"),
+                                 kDigitalVoiceHeardVersion))) {
+            refusals.insert(update.name, QString::fromLatin1(kShowDigitalVoiceHeardWriteReason));
             continue;
         }
         if (transmitObjectWrite && isPropertyOfFeature(update.name, kCwSettingsFeature)
@@ -11162,6 +11238,13 @@ void StationServer::sendToPeer(SessionTransport* transport, const SessionMessage
     if (message.kind == SessionMessageKind::SettingsValue
         && isRoundtableSettingsKey(QString::fromUtf8(message.objectKey))
         && !peerGetsRoundtable(transport)) {
+        return;
+    }
+    if (message.kind == SessionMessageKind::SettingsValue
+        && isHamdvSettingsKey(QString::fromUtf8(message.objectKey))
+        && (!peerGetsFeatureProperties(transport, QByteArrayLiteral("hamdv"))
+            || !peerDeclares(transport, QByteArrayLiteral("hamdv"),
+                             hamdvVersionOfSetting(QString::fromUtf8(message.objectKey))))) {
         return;
     }
     switch (message.kind) {
@@ -16649,6 +16732,12 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
                 caps.waveNodeUsbVersion = meter && meter->available(false) ? 1 : 0;
             }
             caps.logbookVersion = peerGetsLogbook(transport) ? LogbookFacade::kVersion : 0;
+            caps.stationHamdvVersion =
+                peerGetsFeatureProperties(transport, QByteArrayLiteral("hamdv"))
+                    && recordStreamVersion() >= 1 && m_radioModel->hamDvReporter() != nullptr
+                ? (peerDeclares(transport, QByteArrayLiteral("hamdv"), kHamdvReceiveOnlyVersion)
+                       ? kHamdvReceiveOnlyVersion : 1)
+                : 0;
             caps.nnrLoadWarningVersion =
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("nnrLoadWarning")) ? 1 : 0;
             // Display codec v2 (NSDC v2): for a minor-11 peer that declared
@@ -16717,8 +16806,12 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
             // RADE status: each slice's radeSynced and radeFreqOffsetHz,
             // for a peer that declared radeStatus 1.
             if (peerGetsFeatureProperties(transport, QByteArrayLiteral("radeStatus"))) {
-                caps.radeStatusVersion = peerDeclares(transport, QByteArrayLiteral("radeStatus"), 3)
-                    ? 3 : (peerDeclares(transport, QByteArrayLiteral("radeStatus"), 2) ? 2 : 1);
+                caps.radeStatusVersion = kDigitalVoiceHeardVersion;
+                while (caps.radeStatusVersion > 1
+                       && !peerDeclares(transport, QByteArrayLiteral("radeStatus"),
+                                        caps.radeStatusVersion)) {
+                    --caps.radeStatusVersion;
+                }
             }
             // PA on-air gate re-review, Important C: radio's paTransmitBand,
             // for a peer that declared paTransmitBand 1.

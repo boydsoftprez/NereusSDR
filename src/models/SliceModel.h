@@ -13,6 +13,15 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01 - digitalVoiceHeardAgeMs, for the panel's "12 s ago". J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2027-01-01 - digitalVoiceHeard, last on the wire (R-DV-18, R-DV-19).
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-31 - mondrianLite; lastDigitalVoiceGrid and digitalVoiceNotice
+//                go to remote apps (R-DV-10, R-DV-17). J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
+//   2026-12-31 - digitalVoiceNotice (R-DV-10). J.J. Boyd (KG4VCF), AI-assisted
+//                via Anthropic Claude Code.
 //   2026-12-25 - The automatic notch's Taps, Delay, Gain, Leak and Position
 //                (issue 785). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                Claude Code.
@@ -379,6 +388,7 @@
 #include "core/dsp/RxLeveler.h"
 
 #include <QByteArray>
+#include <QElapsedTimer>
 #include <QList>
 #include <QObject>
 #include <QPointer>
@@ -790,9 +800,10 @@ private:
 
     // ── 2026-05-11 bench: last RADE-decoded speaker callsign ────────────────
     // Sourced from RadeChannel::rxTextDecoded (the EOO aux text channel
-    // embedded in the RADE modem). Updated by
+    // embedded in the RADE modem, or RADE V2's text beside the voice).
+    // Updated by
     // RadioModel::onRadeTextDecoded; cleared by setDspMode when the
-    // slice leaves RADE_U/RADE_L (A+D semantics per JJ bench design
+    // slice leaves RADE (A+D semantics per JJ bench design
     // discussion 2026-05-11: sticky while in RADE, clears on
     // mode-off-RADE). Empty string means "no callsign decoded yet on
     // this slice in the current RADE session." Drives the VFO flag
@@ -903,6 +914,20 @@ private:
     Q_PROPERTY(int apfType READ apfType WRITE setApfType NOTIFY apfTypeChanged)
     Q_PROPERTY(int apfBandwidthHz READ apfBandwidthHz WRITE setApfBandwidthHz NOTIFY apfBandwidthHzChanged)
     Q_PROPERTY(int apfGain READ apfGain WRITE setApfGain NOTIFY apfGainChanged)
+    // NORA V2, PACE V1 and MONDRIAN: the last station's grid square, what to
+    // know about sending, and whether the small MONDRIAN model runs. RADE
+    // status 4: outbound, no WRITE, only to a peer that declared radeStatus 4.
+    // Appended after every earlier property so each keeps its wire ordinal.
+    Q_PROPERTY(QString lastDigitalVoiceGrid READ lastDigitalVoiceGrid
+               NOTIFY lastDigitalVoiceGridChanged)
+    Q_PROPERTY(QString digitalVoiceNotice READ digitalVoiceNotice NOTIFY digitalVoiceNoticeChanged)
+    Q_PROPERTY(bool mondrianLite READ mondrianLite NOTIFY mondrianLiteChanged)
+    // R-DV-18: the digital voice mode heard here that the slice is not in:
+    // empty, or "NORA V2|on" and, for 30 seconds after it ends,
+    // "NORA V2|ended" (models/DigitalVoiceHeard.h). RADE status 5: outbound,
+    // no WRITE, only to a peer that declared radeStatus 5. Appended after
+    // every earlier property so each keeps its wire ordinal.
+    Q_PROPERTY(QString digitalVoiceHeard READ digitalVoiceHeard NOTIFY digitalVoiceHeardChanged)
 
 public:
     // Receive-layout admission bounds: general receive defaults, not a
@@ -1947,6 +1972,33 @@ public:
     QString lastRadeRxCallsign() const { return m_lastRadeRxCallsign; }
     void setLastRadeRxCallsign(const QString& callsign);
 
+    // R-DV-06: the grid square of the station lastRadeRxCallsign names, when
+    // NORA V2, PACE V1 or MONDRIAN gave one; empty otherwise. The Core's
+    // RadioModel sets it, in a remote window the Core's value as mirrored;
+    // so for the two below.
+    QString lastDigitalVoiceGrid() const { return m_lastDigitalVoiceGrid; }
+    void setLastDigitalVoiceGrid(const QString& grid);
+
+    // What the operator should know about sending in NORA V2, PACE V1 or
+    // MONDRIAN: "NORA V2 cannot send your callsign." when that is so, empty
+    // otherwise.
+    QString digitalVoiceNotice() const { return m_digitalVoiceNotice; }
+    void setDigitalVoiceNotice(const QString& notice);
+
+    // R-DV-17: the slice is in MONDRIAN and its small model is the one open.
+    // False while a model opens.
+    bool mondrianLite() const { return m_mondrianLite; }
+    void setMondrianLite(bool lite);
+
+    // See the digitalVoiceHeard Q_PROPERTY. Change-only; the Core's
+    // DigitalVoiceListener is the writer, the mirror in a remote window.
+    QString digitalVoiceHeard() const { return m_digitalVoiceHeard; }
+    void setDigitalVoiceHeard(const QString& heard);
+    // How long ago the value last changed, by this computer's clock: for an ended
+    // name, how long ago it was heard.
+    qint64 digitalVoiceHeardAgeMs() const
+    { return m_digitalVoiceHeardSince.isValid() ? m_digitalVoiceHeardSince.elapsed() : 0; }
+
 public slots:
     // Phase 3P-I-a T13 — refresh cached antenna values from AlexController
     // for the given band. Called by RadioModel on
@@ -2176,6 +2228,10 @@ signals:
 
     // ── 2026-05-11 bench: RADE speaker callsign ──
     void lastRadeRxCallsignChanged(const QString& callsign);
+    void lastDigitalVoiceGridChanged(const QString& grid);
+    void digitalVoiceNoticeChanged(const QString& notice);
+    void mondrianLiteChanged(bool lite);
+    void digitalVoiceHeardChanged(const QString& heard);
 
 private:
     friend class RadioModel;
@@ -2489,6 +2545,11 @@ private:
     // emits lastRadeRxCallsignChanged only on actual change so the VFO
     // flag does not redraw on every EOO repeat decode of the same call.
     QString m_lastRadeRxCallsign;
+    QString m_lastDigitalVoiceGrid;
+    QString m_digitalVoiceNotice;
+    bool m_mondrianLite{false};
+    QString m_digitalVoiceHeard;
+    QElapsedTimer m_digitalVoiceHeardSince;
 
     // ── 2026-05-12 bench: RADE idle-clear timer ──────────────────────
     //
@@ -2538,7 +2599,7 @@ private:
     void applyRadeModeChange(DSPMode oldMode, DSPMode newMode);
     // restoreReceiveState's offline seam, before the radio and its DSP
     // exist: the restored layout's own RADE start
-    // (RadioModel::activateRestoredRadeReceiveOwner) runs later, so
+    // (RadioModel::activateRestoredVoiceReceivers) runs later, so
     // applyRadeModeChange creates no decoder while this is set.
     bool m_radeStartDeferredToAdmission{false};
     // Set by restoreFromSettingsForBandChange: restoreFromSettings skips the step.

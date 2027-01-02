@@ -116,8 +116,8 @@ void RadeTxHpf80::process(float* buffer, int n)
 
 class RadeTx48to16::Impl {
 public:
-    Impl()
-        : m_resampler(48000.0, 16000.0, /*maxBlockSamples=*/2048)
+    explicit Impl(double transitionPercent)
+        : m_resampler(48000.0, 16000.0, /*maxBlockSamples=*/2048, transitionPercent)
     {
         m_inBuf.reserve(2048);
     }
@@ -158,8 +158,8 @@ private:
     std::vector<double>  m_inBuf;
 };
 
-RadeTx48to16::RadeTx48to16()
-    : m_impl(std::make_unique<Impl>())
+RadeTx48to16::RadeTx48to16(double transitionPercent)
+    : m_impl(std::make_unique<Impl>(transitionPercent))
 {
 }
 

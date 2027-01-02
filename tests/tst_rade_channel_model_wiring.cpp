@@ -57,6 +57,7 @@
 
 #include <QMetaProperty>
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 
@@ -147,7 +148,12 @@ private slots:
         slice->setFrequency(7177000);
         TestableRadeChannel channel;
         channel.setSideband(false);
+        // The decoder's own search stays off: the slice's detector alone
+        // names the other version (DigitalVoiceListener).
+        channel.resetVersionSearch(true);
+        QCOMPARE(channel.versionSearchEnabledForTest(), model.radeV2Enabled());
         model.wireRadeChannel(id, &channel, slice);
+        QVERIFY(!channel.versionSearchEnabledForTest());
         emit channel.alternateVersionFound(8);
         if (!model.radeV2Enabled()) {
             QVERIFY(slice->radeVersionHint().isEmpty());
@@ -164,12 +170,14 @@ private slots:
         QVERIFY(slice->radeVersionHint().isEmpty());
         emit channel.alternateVersionFound(9);
         QVERIFY(slice->radeVersionHint().isEmpty());
+        QVERIFY(!channel.versionSearchEnabledForTest());
     }
     void wireRadeChannelConnectsSnrToSlice();
     void wireRadeChannelEmitsRadioModelSync();
     void repeatedSyncEmitsOnlyOnceUntilChange();
     void rxTextDecodedAddsRxDecodeRow();
     void rxTextWithEmptyGridStoresCallsignOnly();
+    void v2CallsignIsOneRowForEachOver();
     void wiringWithNullChannelIsNoOp();
     // Phase 3R K4: TX modem output plumbing.
     void txModemReadyEmissionDoesNotCrash();
@@ -284,6 +292,68 @@ void TestRadeChannelModelWiring::rxTextDecodedAddsRxDecodeRow()
              qPrintable(QString("row.freqMhz = %1, expected ~14.225")
                             .arg(row.freqMhz)));
     QVERIFY(row.utcTime.isValid());
+}
+
+// RADE V2 gives the callsign again and again while the station talks.
+void TestRadeChannelModelWiring::v2CallsignIsOneRowForEachOver()
+{
+    RadioModel model;
+    const int sliceId = model.addSlice();
+    SliceModel* slice = model.sliceById(sliceId);
+    QVERIFY(slice != nullptr);
+    slice->setFrequency(14236000.0);
+    slice->setDspMode(DSPMode::RADE2_U);
+    TestableRadeChannel channel;
+    channel.setVersion(RadeChannel::Version::V2);
+    model.wireRadeChannel(sliceId, &channel, slice);
+    const auto rows = [&model] { return model.rxDecodeModel()->decodes(); };
+
+    channel.emitSyncChangedForTest(true);
+    channel.emitRxTextDecodedForTest(QStringLiteral("K6AQ"), QString());
+    channel.emitRxTextDecodedForTest(QStringLiteral("K6AQ"), QString());
+    QCOMPARE(slice->lastRadeRxCallsign(), QStringLiteral("K6AQ"));
+    QCOMPARE(rows().size(), 1);
+    // A short fade is the same over.
+    channel.emitSyncChangedForTest(false);
+    channel.emitSyncChangedForTest(true);
+    channel.emitRxTextDecodedForTest(QStringLiteral("K6AQ"), QString());
+    QCOMPARE(rows().size(), 1);
+    channel.emitRxTextDecodedForTest(QStringLiteral("W1AW"), QString());
+    QCOMPARE(slice->lastRadeRxCallsign(), QStringLiteral("W1AW"));
+    QCOMPARE(rows().size(), 2);
+    // Gone for 2 s: another over, which starts with no name, as in V1.
+    channel.emitSyncChangedForTest(false);
+    QTest::qWait(2100);
+    channel.emitSyncChangedForTest(true);
+    QVERIFY(slice->lastRadeRxCallsign().isEmpty());
+    channel.emitRxTextDecodedForTest(QStringLiteral("W1AW"), QString());
+    QCOMPARE(rows().size(), 3);
+    const auto named = [&rows](const QString& callsign) {
+        const auto all = rows();
+        return std::count_if(all.begin(), all.end(), [&](const RxDecode& row) {
+            return row.callsign == callsign && row.payload == callsign
+                && row.mode == QStringLiteral("RADE V2") && row.source == QStringLiteral("rade_text");
+        });
+    };
+    QCOMPARE(named(QStringLiteral("K6AQ")), 1);
+    QCOMPARE(named(QStringLiteral("W1AW")), 2);
+
+    // In Auto, V2 heard on the other sideband of a V1 slice.
+    if (model.radeAutoAvailable()) {
+        const int autoId = model.addSlice();
+        SliceModel* const listening = model.sliceById(autoId);
+        QVERIFY(listening != nullptr);
+        listening->setDspMode(DSPMode::RADE_L);
+        listening->setFrequency(7177000.0);
+        TestableRadeChannel second;
+        model.wireRadeChannel(autoId, &second, listening);
+        listening->setRadeReceivePolicy(1);
+        emit second.receiveModeDetected(second.receiveRevision(), 2, true);
+        second.emitRxTextDecodedForTest(QStringLiteral("KA1BCD"), QString());
+        QCOMPARE(listening->lastRadeRxCallsign(), QStringLiteral("KA1BCD"));
+        QCOMPARE(slice->lastRadeRxCallsign(), QStringLiteral("W1AW"));  // each slice has its own
+        QCOMPARE(named(QStringLiteral("KA1BCD")), 1);
+    }
 }
 
 void TestRadeChannelModelWiring::rxTextWithEmptyGridStoresCallsignOnly()

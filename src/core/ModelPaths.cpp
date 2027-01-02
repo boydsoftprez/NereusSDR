@@ -17,6 +17,9 @@
 //                 a test can make the DFNR model missing (R-R3-39), by
 //                 J.J. Boyd (KG4VCF), with AI-assisted implementation via
 //                 Anthropic Claude Code.
+//   2026-12-31 - nora2Bin(), paceBin(), mondrianBin(), mondrianLiteBin() and
+//                 fopenPath() (R-DV-02), by J.J. Boyd (KG4VCF), with
+//                 AI-assisted implementation via Anthropic Claude Code.
 // =================================================================
 
 #include "ModelPaths.h"
@@ -25,6 +28,12 @@
 #include <QDir>
 #include <QFile>
 #include <QStandardPaths>
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+
+#include <vector>
+#endif
 
 #ifdef NEREUS_BUILD_TESTS
 #include <QMutex>
@@ -44,7 +53,7 @@ QString probe(const QString& path)
 }
 
 // Search all standard install locations for a model file given its
-// subdirectory (e.g. "rnnoise" or "dfnet3") and filename.
+// subdirectory (e.g. "rnnoise", "dfnet3" or "nora") and filename.
 // The probe sequence is the same for every model:
 //   1. <exeDir>/models/<subdir>/<filename>         Windows portable / Linux installed adjacent
 //   2. <exeDir>/../Resources/models/<subdir>/...   macOS .app bundle
@@ -84,7 +93,7 @@ QString probeModel(const QString& subdir, const QString& filename)
     //    The third_party/<libname>/models/ path is relative to the repo root.
     const QString libname = (subdir == QStringLiteral("dfnet3"))
         ? QStringLiteral("deepfilter")
-        : QStringLiteral("rnnoise");
+        : subdir;
     for (const char* rel : {
              "/../third_party/",
              "/../../third_party/",
@@ -109,6 +118,49 @@ QString rnnoiseDefaultLargeBin()
 QString rnnoiseDefaultSmallBin()
 {
     return probeModel(QStringLiteral("rnnoise"), QStringLiteral("Default_small.bin"));
+}
+
+QString nora2Bin()
+{
+    return probeModel(QStringLiteral("nora"), QStringLiteral("nora2.bin"));
+}
+
+QString paceBin()
+{
+    return probeModel(QStringLiteral("pace"), QStringLiteral("pace.bin"));
+}
+
+QString mondrianBin()
+{
+    return probeModel(QStringLiteral("mondrian"), QStringLiteral("mondrian.bin"));
+}
+
+QString mondrianLiteBin()
+{
+    return probeModel(QStringLiteral("mondrian"), QStringLiteral("mondrian_lite.bin"));
+}
+
+QByteArray fopenPath(const QString& path)
+{
+#ifdef Q_OS_WIN
+    const QString native = QDir::toNativeSeparators(path);
+    const QByteArray plain = native.toLocal8Bit();
+    if (QString::fromLocal8Bit(plain) == native) {
+        return plain;
+    }
+    const auto* wide = reinterpret_cast<const wchar_t*>(native.utf16());
+    const DWORD size = GetShortPathNameW(wide, nullptr, 0);
+    if (size > 0) {
+        std::vector<wchar_t> buffer(size);
+        const DWORD length = GetShortPathNameW(wide, buffer.data(), size);
+        if (length > 0 && length < size) {
+            return QString::fromWCharArray(buffer.data(), int(length)).toLocal8Bit();
+        }
+    }
+    return plain;
+#else
+    return QFile::encodeName(path);
+#endif
 }
 
 #ifdef NEREUS_BUILD_TESTS

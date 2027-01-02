@@ -104,7 +104,8 @@ bool sameSlices(const QList<RoundtableSliceState>& a, const QList<RoundtableSlic
     }
     for (qsizetype i = 0; i < a.size(); ++i) {
         if (a[i].id != b[i].id || a[i].hz != b[i].hz || a[i].mode != b[i].mode
-            || a[i].filterHz != b[i].filterHz || a[i].keyed != b[i].keyed) {
+            || a[i].filterHz != b[i].filterHz || a[i].keyed != b[i].keyed
+            || a[i].voice != b[i].voice) {
             return false;
         }
     }

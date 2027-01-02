@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NORA V2, PACE V1 and MONDRIAN in NereusSDR</title>
+<style>
+:root{
+  --app:#08080a;--panel:#0c0c0e;--text:#dcdce1;--sec:#a6a6ac;--ter:#909096;--scale:#7e7e85;--off:#58585e;
+  --border:#2c2c31;--muted:#3d3d41;--accent:#4a7ba8;--inset:#050507;--live:#4caf6a;--purple:#a78bfa;--cyan:#00d4ff;--trace:#00b4d8;
+  --btn:linear-gradient(#222227,#141417);--sel:linear-gradient(#2f5f92,#1e3d5f);
+  --base:url("__BASE__");
+  --mono:"Cascadia Mono",Consolas,ui-monospace,Menlo,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:#050506;color:var(--text);font:12px/1.35 "Segoe UI",system-ui,sans-serif}
+button{font:inherit;color:inherit}
+button:focus-visible,[tabindex]:focus-visible,input:focus-visible{outline:2px solid var(--trace);outline-offset:1px}
+.bar{position:sticky;top:0;z-index:90;display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--border)}
+.bar b{font-weight:600;color:var(--sec);margin-right:2px}
+.chip{background:var(--btn);border:1px solid var(--muted);border-radius:5px;padding:5px 10px;font-weight:600;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--sel);border-color:#3d78b0;color:#dbe9f8}
+.sep{width:1px;height:20px;background:var(--border);margin:0 6px}
+#note{flex-basis:100%;min-height:17px;color:var(--sec)}
+#fit{overflow:hidden}
+#stage{position:relative;width:1512px;height:869px;transform-origin:0 0;background:var(--base) 0 0/1512px 869px;user-select:none;overflow:hidden}
+#stage canvas{position:absolute;display:block}
+.abs{position:absolute}
+.crop{position:absolute;background-image:var(--base);background-size:1512px 869px}
+.live{cursor:pointer}
+.btn{background:var(--btn);border:1px solid var(--muted);border-radius:5px;font-weight:700;text-align:center;cursor:pointer;padding:0;color:var(--text)}
+.btn.on{background:var(--sel);border-color:#3d78b0;color:#dbe9f8}
+.btn:disabled{background:#141417;border-color:#232327;color:#4e4e53;cursor:default}
+.combo{background:var(--btn);border:1px solid var(--muted);border-radius:3px;text-align:left;padding:0 18px 0 6px;position:relative;cursor:pointer;color:var(--text);white-space:nowrap;overflow:hidden}
+.combo:after{content:"";position:absolute;right:6px;top:50%;margin-top:-2px;border:4px solid transparent;border-top:5px solid #e8e8ec;border-bottom:0}
+.combo:disabled{color:#4e4e53;border-color:#232327;background:#141417;cursor:default}
+.combo:disabled:after{border-top-color:#4e4e53}
+.menu{position:absolute;z-index:60;background:#1b1b1f;border:1px solid var(--border);padding:3px 0;box-shadow:0 8px 24px rgba(0,0,0,.6);max-height:500px}
+.menu button{display:flex;width:100%;gap:8px;align-items:center;border:0;background:none;text-align:left;padding:3px 22px 3px 8px;cursor:pointer;white-space:nowrap;height:23px}
+.menu button:hover,.menu button:focus-visible{background:#2f5f92}
+.menu button.cur{background:#000}.menu button.cur:hover{background:#2f5f92}
+.menu button:disabled{color:#4e4e53;background:none;cursor:default}
+.menu .tick{width:12px;color:#dbe9f8}.menu hr{border:0;border-top:1px solid var(--border);margin:3px 0}
+.menu .more:after{content:"▸";margin-left:auto;padding-left:14px;color:var(--sec)}
+/* flag */
+#flag{position:absolute;left:321px;top:32px;width:252px;background:rgba(9,9,11,.93);border:1px solid #232329;border-top:0;border-radius:0 0 4px 4px;z-index:20}
+#flag .top{position:relative;height:95px;background:var(--base) -322px -32px/1512px 869px}
+#flag .w{position:absolute;left:84px;top:3px;width:42px;height:17px;background:#0b0b0d;color:var(--accent);font-weight:700;padding-left:1px}
+#flag .mt{position:absolute;left:6px;top:78px;width:184px;height:15px;background:#0f0f1a;border:1px solid #2b4157}
+#flag .mt i{display:block;height:100%;background:var(--trace);transition:width .25s}
+#flag .mv{position:absolute;left:192px;top:77px;width:56px;height:17px;background:#0b0b0d;color:var(--trace);font-weight:700}
+#dvrow{height:18px;padding:0 6px;color:var(--accent);font-weight:700;white-space:nowrap}
+#tabs{display:flex;height:25px;align-items:center;margin-bottom:4px}
+#tabs span,#tabs button{flex:1;text-align:center;font-weight:700;color:var(--sec);border:0;background:none;padding:0}
+#tabs span+span:before{content:""}
+#tabs i{width:1px;height:12px;background:#4e4e53}
+#tabs button{cursor:pointer;height:22px;border-bottom:2px solid transparent;flex:1.35}
+#tabs button.open{border-color:currentColor}
+#tabs .spk{height:16px;background:var(--base) -337px -150px/1512px 869px}
+#fgrid{display:grid;grid-template-columns:repeat(3,76px);gap:2px;padding:4px 10px 4px}
+#fgrid .btn{height:22px}
+#rtline{display:flex;align-items:center;gap:5px;margin:3px 5px 4px;height:21px;border:1px solid var(--muted);border-radius:3px;background:var(--panel);padding:0 6px;font-weight:600;font-size:11px;width:241px;text-align:left;cursor:pointer}
+#rtline em{margin-left:auto;font-style:normal;color:var(--sec)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--live);flex:none;display:inline-block}
+.dot.q{background:none;border:1.5px solid #909096}.dot.you{background:var(--cyan)}
+/* strip */
+#strip{position:absolute;left:0;top:353px;width:1147px;height:28px;background:#0b0b0d;z-index:10;border-bottom:1px solid #1f1f23}
+.line{position:absolute;top:3px;height:22px;display:flex;align-items:center;gap:10px;border:1px solid #5e8db8;border-left:3px solid var(--live);border-radius:4px;background:#0c1118;padding:0 8px 0 7px;font-size:11px;white-space:nowrap;cursor:pointer;color:var(--text);text-align:left}
+.line.you{border-left-color:var(--cyan)}.line.quiet{border-left-color:#606066}
+.line b{font-weight:700;font-size:12px}
+.cell{position:relative;display:flex;gap:7px;width:91px;height:18px;align-items:flex-start;font-weight:600}
+.cell .v{margin-left:auto;font-family:var(--mono);font-weight:700}.cell .a{font-family:var(--mono);color:var(--sec);font-weight:500;font-size:10px;line-height:15px}
+.cell u{position:absolute;left:0;bottom:0;height:2px;background:var(--live);text-decoration:none}.cell s{position:absolute;left:0;right:0;bottom:0;height:2px;background:#2a2a2e;text-decoration:none}
+.cell.me,.cell.me .v{color:var(--cyan)}.cell.me u{background:var(--cyan)}
+.mode{color:var(--purple);font-weight:600;font-size:11px;white-space:nowrap}
+.tag{position:absolute;top:3px;height:22px;display:flex;align-items:center;gap:6px;border:1px solid var(--live);border-radius:4px;background:#0b0b0d;padding:0 7px;font-size:11px;font-weight:700;cursor:pointer;color:var(--text);white-space:nowrap}
+.tag small{color:var(--sec);font-weight:600;font-size:11px}
+.tag.q{border-color:#606066}
+/* card */
+#card{position:absolute;left:577px;top:385px;width:300px;background:rgba(10,10,12,.95);border:1px solid var(--live);border-top-width:3px;border-radius:5px;z-index:21;padding:5px 8px 8px;font-size:11px;font-weight:500}
+#card.you{border-color:var(--cyan)}#card.quiet{border-color:#606066}
+#card .h{display:flex;align-items:center;gap:6px;height:26px}
+#card .h b{font-size:13px;font-weight:700}
+#card .clk,#card .fr{font-family:var(--mono);color:var(--sec);font-size:10.5px}#card .fr{margin-left:auto;color:#79a8d2}
+#card .h button{border:0;background:none;width:20px;height:20px;padding:0;cursor:pointer;color:var(--sec)}
+#card .rule{border-top:1px solid #2a2a2e;margin:3px 0 4px}
+#card .r{display:flex;gap:7px;align-items:baseline;line-height:17px}#card .r>:last-child{margin-left:auto}
+#card .dim{color:var(--sec)}
+#card .grp{display:grid;grid-template-columns:70px 1fr;line-height:16px}
+#card .grp span{overflow-wrap:anywhere}
+.hb{display:grid;grid-template-columns:1fr auto 34px 20px;line-height:15px;margin-bottom:2px;padding-bottom:3px;position:relative}
+.hb b{font-weight:600}.hb span{font-family:var(--mono);text-align:right;color:var(--sec);font-size:10.5px}.hb span.v{color:var(--text);font-weight:700}
+.hb u{position:absolute;left:0;bottom:0;height:2px;background:var(--live)}.hb s{position:absolute;left:0;right:0;bottom:0;height:2px;background:#2a2a2e}
+.hb.me b,.hb.me span.v{color:var(--cyan)}.hb.me u{background:var(--cyan)}
+#card .acts{display:flex;gap:6px;margin-top:5px}#card .acts .btn{flex:1;height:26px;font-weight:600;padding:0 4px;white-space:nowrap}
+#card .acts .go{flex:1.7;background:var(--sel);border-color:#3d78b0;color:#dbe9f8}
+#card .acts .go:disabled{background:#15202c;border-color:#2b4157;color:#6d7d8d}
+/* right panel */
+#rp{position:absolute;left:1186px;top:32px;width:326px;height:791px;background:#0c0c0e;overflow:hidden}
+#rp .crop{background-color:#0c0c0e}
+.lab{position:absolute;color:var(--sec);font-size:11px;line-height:15px;white-space:nowrap}
+.val{position:absolute;right:22px;font-weight:700;font-size:11px;line-height:15px;white-space:nowrap}
+#dv{position:absolute;left:0;top:237px;width:312px;height:255px;background:var(--panel)}
+#dv .hd{position:relative;height:20px;border-bottom:1px solid var(--border);background:var(--base) -1186px -228px/1512px 869px}
+#dv .hd span{position:absolute;left:14px;top:1px;width:150px;height:17px;background:#0c0c0e;color:var(--scale);letter-spacing:1.6px;padding-left:4px;font-size:12px;line-height:16px}
+#dv .combo,#dv .btn{position:absolute;font-size:11px}
+/* status bar */
+#sb{position:absolute;left:404px;top:835px;width:200px;height:23px;background:#0a0a0c;display:flex;gap:4px;align-items:center;font-weight:700}
+#sb span{height:19px;border-radius:3px;padding:0 6px;background:#10161d;color:var(--accent);line-height:19px;white-space:nowrap}
+#sb span.g{color:var(--live);background:#0f1913}
+/* spot hub */
+#hub{position:absolute;left:376px;top:104px;width:760px;height:660px;background:#0c0c0e;border:1px solid var(--muted);box-shadow:0 18px 60px rgba(0,0,0,.75);z-index:40}
+#hub .cap{height:28px;background:linear-gradient(#26262b,#141417);display:flex;align-items:center;padding:0 10px;color:#c4c4ca}
+#hub .cap button{margin-left:auto;border:0;background:none;cursor:pointer;width:26px;height:24px}
+#hub .tabs{display:flex;gap:2px;padding:4px 4px 0;height:34px}
+#hub .tabs button{border:1px solid #232329;border-bottom:0;border-radius:6px 6px 0 0;background:var(--btn);color:var(--sec);padding:0 11px;font-size:13px;cursor:pointer;white-space:nowrap}
+#hub .tabs button[aria-selected=true]{background:var(--sel);color:#dbe9f8;border-color:#3d78b0}
+#hub .pg{position:absolute;left:4px;right:4px;top:62px;bottom:4px;border:1px solid var(--border);border-radius:5px;background:var(--app);padding:10px;font-size:13px}
+#hub fieldset{border:1px solid var(--border);border-radius:3px;margin:3px 0 12px;padding:10px}
+#hub h4{font-weight:400;margin:0;color:#c4c4ca;font-size:13px}
+#hub .row{display:flex;align-items:center;gap:10px}
+#hub .btn{height:27px;padding:0 12px;font-size:13px}
+#hub input{background:var(--inset);border:1px solid #232329;color:var(--text);height:26px;padding:0 7px;font:inherit;flex:1;min-width:0}
+#hub .log{height:206px;border:1px solid var(--border);background:var(--inset);margin-top:6px;overflow:auto;font:12px/19px var(--mono);padding:4px 8px;color:var(--text);user-select:text}
+#hub .log i{color:var(--sec);font-style:normal}
+/* phones */
+#ptab{border:0;background:none;color:inherit;font:inherit;height:39px;padding:0 6px;cursor:pointer;border-bottom:2px solid transparent}#ptab[aria-expanded=true]{border-color:currentColor}
+#pfm .g button{height:44px!important;line-height:42px}
+#pfm{left:0;top:289px;width:390px;max-height:446px;overflow-y:auto;scrollbar-width:none;background:rgba(18,18,22,.985);border-top:2px solid var(--cyan);border-bottom:1px solid #2c2c31;box-shadow:0 12px 14px rgba(0,0,0,.55);z-index:5}
+#pfm .ti{height:44px;display:flex;align-items:center;gap:8px;padding-left:10px;font-size:13px;font-weight:700;color:var(--text);background:linear-gradient(#26262b,#1c1c20 50%,#141417);border-bottom:1px solid #2c2c31}
+#pfm .ti b{background:var(--cyan);color:#fff;border-radius:3px;width:18px;height:18px;font:700 11px/18px "Segoe UI",sans-serif;text-align:center}
+#pfm .ti button{margin-left:auto;width:44px;height:44px;border:0;background:none;color:var(--text);font-size:16px;cursor:pointer}
+#phones{display:flex;flex-wrap:wrap;gap:40px;justify-content:center;padding:36px 16px 48px}
+.ph{position:relative;overflow:hidden;border-radius:46px;outline:9px solid #1b1b1f;font:11px/14px -apple-system,"SF Pro Text","Segoe UI",system-ui,sans-serif;user-select:none;flex:none}
+.ph .at{position:absolute}
+#pa{width:390px;height:844px;background:url("__PHA__") 0 0/390px 844px}
+#pb{width:402px;height:874px;background:url("__PHB__") 0 0/402px 874px}
+.pc{position:absolute;background-image:url("__PHA__");background-size:390px 844px}
+.ph .tb{position:absolute;border:0;background:none;padding:0;cursor:pointer}
+#pflag{left:62px;top:91px;width:200px;background:#0b0b0d;border:1px solid #2a2a2e;border-top:2px solid var(--cyan);border-radius:0 0 4px 4px;overflow:hidden}
+#pflag .f1{position:relative;height:113px;background:url("__PHA__") -130px -93px/390px 844px}
+#pflag .fq{right:5px;top:51px;width:186px;height:26px;background:#0b0b0d;color:var(--cyan);font:700 23px/26px var(--mono);text-align:right}
+#pflag .wd{left:92px;top:14px;width:30px;height:15px;background:#0b0b0d;color:var(--cyan);font-weight:600;font-size:11px;line-height:15px;text-align:center}
+#pflag .mb{left:6px;top:100px;width:134px;height:11px;background:#08080a;border:1px solid #2c2c31}#pflag .mb i{display:block;height:100%;background:var(--accent)}
+#pflag .md{left:142px;top:98px;width:54px;height:14px;background:#0b0b0d;color:var(--live);font-weight:700;font-size:9.5px}
+#prow{height:16px;padding-left:6px;font-weight:700;font-size:10px;line-height:16px;color:#8fb4d8;white-space:nowrap}
+#ptabs{display:flex;align-items:center;justify-content:space-around;height:40px;color:#8e8e94;font-weight:700;font-size:11.5px;border-top:1px solid #2a2a2e}
+#ptabs i{width:1px;height:15px;background:#4e4e53}
+#prt{display:flex;align-items:center;gap:5px;height:25px;border:0;border-top:1px solid #2a2a2e;background:none;width:100%;padding:0 6px 0 4px;font-weight:600;font-size:10.5px;white-space:nowrap;cursor:pointer;color:var(--text)}
+#prt em{margin-left:auto;font-style:normal;color:var(--sec)}
+#pcard{left:272px;top:271px;width:112px;border:1px solid var(--live);border-top-width:4px;border-radius:5px;background:#0b0b0d;padding:5px 6px;font-size:10px}
+#pcard b{font-size:11.5px}
+.ptag{height:22px;border:1px solid var(--live);border-radius:4px;background:#0b0b0d;display:flex;align-items:center;gap:5px;padding:0 6px;font-weight:700;color:var(--text);cursor:pointer}
+#psheet{left:1px;top:434px;width:388px;height:248px;background:#0c0c0e;overflow:hidden}
+#psheet .hd{height:40px;padding:8px 0 0 12px;white-space:nowrap;font-size:14px;font-weight:600;line-height:22px}
+#psheet .hd span{font-family:var(--mono);color:var(--cyan);margin:0 5px}#psheet .hd em{font-style:normal;font-weight:400;color:var(--sec);font-size:12px;margin-left:5px}
+#pbody{padding:4px 10px 8px;overflow-y:auto;height:208px}#pbody.sw{height:164px}
+#pbody .r{display:flex;align-items:center;gap:6px;height:16px;font-size:11px}#pbody .r>:last-child{margin-left:auto;font-family:var(--mono);color:var(--sec);font-size:10.5px}
+#pbody .top{height:22px}#pbody .top b{font-size:13px}
+#pbody .ru{border-top:1px solid #2a2a2e;margin:3px 0}
+#pbody .c{color:var(--sec)}
+.ph .mode{font-size:10.5px}#pbody,#pscroll{scrollbar-width:none}.pmode .g button{line-height:34px}
+#psw{position:absolute;left:0;right:0;bottom:0;height:44px;border-top:1px solid #2a2a2e;padding:7px 10px;background:#0c0c0e}
+#psw button{width:100%;height:28px;border-radius:6px;background:#2f5f92;border:1px solid #5e8db8;color:#fff;font-weight:600;font-size:12px;cursor:pointer}
+#pmsg{left:106px;top:718px;width:200px;height:17px;background:#121216;color:#6e6e74;font-size:13px;line-height:17px;white-space:nowrap}
+#pscroll{left:0;top:106px;width:402px;height:680px;overflow-y:auto;background:var(--panel)}
+.pmode h5{margin:0;height:22px;padding:0 8px;font-size:11px;line-height:21px;font-weight:700;color:#c4c4ca;background:linear-gradient(#26262b,#1c1c20 50%,#141417);border-bottom:1px solid #2c2c31}
+.pmode h5 span{font-weight:400;color:#7e7e85;margin-left:6px}
+#pscroll .sl{height:60px;background:#111114;padding:11px 12px}
+#pscroll .sl div{width:186px;height:39px;border-radius:7px;background:var(--sel);border:1px solid #3d78b0;color:#dbe9f8;display:flex;align-items:center;justify-content:center;gap:9px;font:15px var(--mono)}
+#pscroll .sl b{background:var(--cyan);color:#fff;border-radius:3px;width:18px;height:18px;font:700 11px/18px "Segoe UI",sans-serif;text-align:center}
+.pmode .g{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;padding:10px 10px 9px}
+.pmode .g button{height:36px;border-radius:6px;background:var(--btn);border:1px solid #2c2c31;font-weight:600;font-size:12px;padding:0;cursor:pointer;color:var(--text);white-space:nowrap}
+.pmode .g button.on{background:var(--sel);border-color:#3d78b0;color:#dbe9f8}
+.pmode .n{padding:0 10px 10px;color:#7e7e85}
+.pmode .lh{display:flex;align-items:center;padding:0 10px 11px;color:var(--sec)}
+.pmode .lh span{height:28px;border:1px solid #2b4f74;border-radius:6px;background:var(--inset);color:var(--text);font-size:12px;line-height:26px;width:86px;text-align:center}
+#pscroll .cr{height:646px;background:url("__PHB__") 0 -131px/402px 874px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="bar">
+  <b>On 14.225 now</b><span id="talkers"></span>
+  <span class="sep"></span><button class="chip" id="goFlag" style="margin-right:6px">Open the flag's mode menu</button><button class="chip" id="goHub">Open Spot Hub</button>
+  <div id="note" role="status">Pick a talker, then try Mode, the flag, the Digital Voice panel and the Roundtable card.</div>
+</div>
+<div id="fit"><div id="stage">
+  <canvas id="trace" style="left:0;top:32px;width:1147px;height:284px" width="2294" height="568"></canvas>
+  <canvas id="band" style="left:0;top:316px;width:1147px;height:37px" width="2294" height="74"></canvas>
+  <canvas id="fall" style="left:0;top:353px;width:1147px;height:450px" width="1147" height="450"></canvas>
+  <div id="strip"></div>
+  <div id="chrome"></div>
+  <div class="abs" id="dial" style="left:572px;top:32px;width:2px;height:771px;background:#00d4ff;z-index:15;pointer-events:none"></div>
+  <button class="abs live" id="mMode" aria-label="Mode menu" style="left:246px;top:2px;width:44px;height:24px;border:0;background:none"></button>
+  <button class="abs live" id="mTools" aria-label="Tools menu" style="left:378px;top:2px;width:42px;height:24px;border:0;background:none"></button>
+  <div id="flag">
+    <div class="top"><div class="w" id="fw"></div><div class="mt"><i id="fm"></i></div><div class="mv" id="fv"></div></div>
+    <div id="dvrow"></div>
+    <div id="tabs"><span class="spk"></span><i></i><span>DSP</span><i></i><button id="ftab"></button><i></i><span>X/RIT</span><i></i><span>VAX</span></div>
+    <div id="fopen"><button class="combo" id="fcombo" style="margin-left:10px;width:232px;height:21px;border-radius:0"></button><div id="fgrid"></div></div>
+    <button id="rtline"></button>
+  </div>
+  <div id="card" hidden></div>
+  <div id="rp">
+    <div class="crop" style="left:0;top:0;width:326px;height:40px;background-position:-1186px -32px"></div>
+    <div class="crop" style="left:0;top:40px;width:312px;height:196px;background-position:-1186px -229px"></div>
+    <div class="abs" id="rxw" style="left:104px;top:59px;width:46px;height:18px;background:#0c0c0e;color:var(--accent);font-weight:700;text-align:center"></div>
+    <button class="combo" id="rxcombo" style="position:absolute;left:204px;top:57px;width:104px;height:22px;border-radius:5px"></button>
+    <div class="abs" id="rxgrid" style="left:2px;top:104px;width:124px;height:78px;background:#0c0c0e"></div>
+    <svg class="abs" id="rxsvg" style="left:4px;top:181px;background:#08080c" width="119" height="48" viewBox="0 0 119 48"></svg>
+    <div id="dv"><div class="hd"><span>DIGITAL VOICE</span></div><div class="abs" id="dvb" style="left:0;top:20px;width:312px;height:235px"></div></div>
+    <div class="crop" style="left:0;top:492px;width:312px;height:300px;background-position:-1186px -424px"></div>
+  </div>
+  <div id="sb"></div>
+  <div class="abs" id="txl" hidden style="left:1447px;top:835px;width:60px;height:23px;border-radius:4px;background:#7a2c2e;border:1px solid #c25a5c;color:#fff;font-weight:700;text-align:center;line-height:21px">● TX</div>
+  <div id="hub" hidden></div>
+</div></div>
+<div id="phones">
+ <div class="ph" id="pa" aria-label="iPhone, Panadapter">
+  <canvas class="at" id="pc" style="left:0;top:91px;width:390px;height:319px" width="780" height="638"></canvas>
+  <div class="at" id="pflag"><div class="f1"><div class="at wd" id="pw"></div><div class="at fq">14.225.000</div><div class="at mb"><i id="pm"></i></div><div class="at md" id="pd"></div></div><div id="prow"></div><div id="ptabs"><span class="pc" style="position:static;width:18px;height:14px;background-position:-141px -219px"></span><i></i><span>DSP</span><i></i><button id="ptab" aria-label="Mode on the flag" aria-expanded="false"></button><i></i><span>X/RIT</span></div><button id="prt"></button></div>
+  <div class="at" id="pcard"></div>
+  <button class="at ptag" id="pt1" style="left:6px;top:312px"><span class="dot"></span>K4ABC</button>
+  <div class="at" id="psheet"></div><div class="at" id="pmsg">Message 14.225.000</div>
+  <div class="at pmode" id="pfm" aria-label="Mode, slice A" hidden><div class="ti"><b>A</b>Mode<button id="pfmx" aria-label="Close Mode">✕</button></div><h5>Mode</h5><div class="g" id="pfg"></div><div class="n">* RADE2, NORA2, PACE and MONDRIAN are experimental.</div><h5>Filter<span id="pffn"></span></h5><div class="g" id="pff"></div><div class="lh">Low<span style="margin:0 12px 0 48px" id="pflo"></span>High<span style="margin-left:7px" id="pfhi"></span></div></div>
+  <button class="tb" id="pmodes" aria-label="Modes tab" style="left:80px;top:758px;width:74px;height:54px"></button>
+ </div>
+ <div class="ph" id="pb" aria-label="iPhone, Modes">
+  <div class="at pmode" id="pscroll"><div class="sl"><div><b>A</b>14.225.000</div></div><h5>Mode</h5><div class="g" id="pg"></div><div class="n">* RADE2, NORA2, PACE and MONDRIAN are experimental.</div><h5>Filter<span id="pfn"></span></h5><div class="g" id="pf"></div><div class="lh">Low<span style="margin:0 12px 0 48px" id="plo"></span>High<span style="margin-left:7px" id="phi"></span></div><div class="cr"></div></div>
+  <button class="tb" id="ppan" aria-label="Panadapter tab" style="left:6px;top:786px;width:68px;height:56px"></button>
+ </div>
+</div>
+<script>
+"use strict";
+const $=s=>document.querySelector(s), el=(t,c,h)=>{const e=document.createElement(t);if(c)e.className=c;if(h!=null)e.innerHTML=h;return e};
+const M={
+ "RADE1U":{pick:"RADE V1 (USB)",flag:"RADE-U",voice:"RADE V1",lo:650,hi:2350,w:"1.7K",dv:1},
+ "RADE2U":{pick:"RADE V2 (USB)",flag:"RADE2-U",voice:"RADE V2",lo:1000,hi:2000,w:"1K",dv:1},
+ "RADE1L":{pick:"RADE V1 (LSB)",flag:"RADE-L",voice:"RADE V1",lo:-2350,hi:-650,w:"1.7K",dv:1,lsb:1},
+ "RADE2L":{pick:"RADE V2 (LSB)",flag:"RADE2-L",voice:"RADE V2",lo:-2000,hi:-1000,w:"1K",dv:1,lsb:1},
+ "AUTO":{pick:"RADE Auto",flag:"Auto",voice:"RADE",lo:650,hi:2350,w:"1.7K",dv:1},
+ "NORA2":{pick:"NORA V2 (USB)",flag:"NORA2",voice:"NORA V2",lo:900,hi:2100,w:"1.2K",dv:1,nw:1},
+ "PACE":{pick:"PACE V1 (USB)",flag:"PACE",voice:"PACE V1",lo:1000,hi:2000,w:"1K",dv:1,nw:1},
+ "MOND":{pick:"MONDRIAN (USB)",flag:"MONDRIAN",voice:"MONDRIAN",lo:150,hi:2850,w:"2.7K",dv:1,nw:1},
+ "USB":{pick:"USB",flag:"USB",lo:100,hi:3000,w:"2.9K"},
+ "LSB":{pick:"LSB",flag:"LSB",lo:-3000,hi:-100,w:"2.9K"}
+};
+const PRE=[["5K",5000],["4.4K",4400],["3.8K",3800],["3.3K",3300],["2.9K",2900],["2.7K",2700],["2.4K",2400],["2.1K",2100],["1.8K",1800],["1K",1000]];
+const T={
+ W1TLK:{mode:"NORA2",grid:"FN42",snr:12,off:3,db:-81,a:1100,b:1900},
+ W4ABC:{mode:"PACE",grid:"EM84",snr:-4,off:5,db:-92,a:1200,b:1800},
+ KD8LMN:{mode:"MOND",grid:"EN82",snr:9,off:-14,db:-78,a:350,b:2650},
+ N4RDR:{mode:"RADE2U",grid:"EM73",snr:7,off:2,db:-84,a:1070,b:1890},
+ N3XYZ:{mode:"RADE1U",grid:"FN20",snr:4,off:-6,db:-88,a:700,b:2300}
+};
+const HERE=[["W1TLK","NORA2"],["W4ABC","PACE"],["N4RDR","RADE2U"],["N3XYZ","RADE1U"],["KD8LMN","MOND"],["W2QQQ",null]];
+const MI={W1TLK:612,W4ABC:130,N4RDR:379,KD8LMN:547,N3XYZ:264,W2QQQ:701};
+const RB={W4ABC:-64,N4RDR:-68,KD8LMN:-80,N3XYZ:-88,W1TLK:-73};
+const S={mode:"NORA2",width:null,talk:"W1TLK",auto:true,t0:performance.now(),last:"--",open:true,card:true,
+ side:0,recv:0,prof:"RADE",hub:null,hubTab:"HamDV",ham:"Stopped",hamAuto:false,msg:"Testing NORA V2",log:[],lastLog:0};
+const PROFS=["Default","DX","RADE"];
+const note=t=>{$("#note").textContent=t};
+const cur=()=>M[S.mode], esc=t=>String(t).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const secs=()=>(performance.now()-S.t0)/1000;
+const isDigUsb=()=>cur().dv&&!cur().lsb;
+function lock(){ // the station this slice is decoding, or null
+  const t=T[S.talk]; if(!t||secs()<.6) return null;
+  if(S.mode==="AUTO"){ if(t.mode!=="RADE2U"&&t.mode!=="RADE1U")return null;
+    if((S.recv===1&&t.mode!=="RADE1U")||(S.recv===2&&t.mode!=="RADE2U")||S.side===2||secs()<1.6)return null; return t}
+  return t.mode===S.mode?t:null;
+}
+function callKnown(){const t=lock();return t&&((t.mode==="NORA2"&&secs()>3)||((t.mode==="MOND"||t.mode==="PACE")&&secs()>2))?S.talk:null}
+/* menus */
+let openMenu=null;
+function closeMenu(){if(openMenu){openMenu.remove();openMenu=null}}
+function menu(x,y,items,w,up){
+  closeMenu();const m=el("div","menu");m.style.left=x+"px";if(w)m.style.minWidth=w+"px";
+  for(const it of items){ if(it==="-"){m.append(el("hr"));continue}
+    const b=el("button",(it.cur?"cur ":"")+(it.sub?"more":""),(it.tick!=null?`<span class="tick">${it.tick?"✓":""}</span>`:"")+esc(it.t));
+    b.disabled=!!it.off; if(it.tip)b.title=it.tip;
+    b.onclick=e=>{e.stopPropagation();const r=m.offsetLeft+m.offsetWidth;const yy=m.offsetTop+b.offsetTop;closeMenu();if(it.sub)menu(Math.max(0,r-20),yy,it.sub);else it.go()};
+    m.append(b)}
+  $("#stage").append(m); m.style.top=Math.min(y,865-m.offsetHeight)+"px";
+  if(x+m.offsetWidth>1510)m.style.left=1510-m.offsetWidth+"px"; openMenu=m;
+}
+document.addEventListener("click",closeMenu);
+document.addEventListener("keydown",e=>{if(e.key==="Escape"){if(openMenu)closeMenu();else if(!$("#hub").hidden){$("#hub").hidden=true}}});
+const TIP={NORA2:"Experimental narrow digital voice by N4IP. Made for weak signals. USB on all bands.",PACE:"Experimental digital voice by N4IP for the weakest signals. Your voice arrives a little later. USB on all bands.",MOND:"Experimental wide digital voice by N4IP. Sounds best on good signals. USB on all bands.",
+ RADE1U:"USB is recommended on all bands.",RADE2U:"Experimental RADE v2 speech mode. USB is recommended on all bands."};
+function setMode(k){
+  if(S.talk==="You"){note("Stop transmitting before you change mode.");return}
+  S.mode=k;S.width=null;if(k!=="AUTO"){S.recv=0;S.side=0}
+  note(`Slice A is in ${M[k].pick}.`);S.last="--";draw()}
+const same=n=>()=>note(`${n} works as it does today. This change does not touch it.`);
+function pickList(){ // the flag and RX lists, in the app's order
+  return ["LSB","USB","AM","CWL","CWU","FM","DIGU","DIGL","SAM","DSB","DRM","AUTO","RADE1U","RADE2U","NORA2","PACE","MOND","RADE1L","RADE2L"].map(k=>
+   M[k]?{t:M[k].pick,cur:k===S.mode,tip:TIP[k],go:()=>setMode(k)}:{t:k,go:same(k)})}
+$("#mMode").onclick=e=>{e.stopPropagation();const m=k=>({t:M[k].pick,tick:S.mode===k,tip:TIP[k],go:()=>setMode(k)}),o=k=>({t:k,tick:false,go:same(k)});
+  const rade=cur().dv&&!cur().nw;
+  menu(246,27,[m("LSB"),m("USB"),o("DSB"),o("CWL"),o("CWU"),o("AM"),o("SAM"),o("FM"),o("DIGL"),o("DIGU"),o("DRM"),o("SPEC"),m("AUTO"),m("RADE1U"),m("RADE2U"),m("NORA2"),m("PACE"),m("MOND"),
+   {t:"RADE sideband",tick:false,off:!rade,sub:["Auto","USB","LSB"].map((n,i)=>({t:n,tick:S.mode==="AUTO"&&S.side===i,go:()=>{S.mode="AUTO";S.side=i;note(`RADE receive sideband: ${n}.`);draw()}}))},
+   {t:"RADE on LSB",tick:false,sub:[m("RADE1L"),m("RADE2L")]},"-",
+   {t:"Monitor RADE in analog",tick:false,off:!cur().dv,go:analog}],190)};
+function analog(){const back=S.mode;setMode("USB");note(`Analog USB on 14.225. Choose ${M[back].pick} in Mode to go back.`)}
+$("#mTools").onclick=e=>{e.stopPropagation();const s=n=>({t:n,go:same(n.replace("...",""))});
+  menu(378,27,[s("Logbook..."),{t:"Spot Hub...",go:openHub},s("FreeDV Reporter..."),"-",s("TX Equalizer..."),s("PureSignal..."),s("Diversity..."),"-",s("CWX..."),s("Memory Manager..."),s("CAT Control..."),s("TCI Server..."),s("VAX Audio..."),s("MIDI Mapping..."),s("Network Diagnostics..."),s("Support Bundle...")],190)};
+/* fixed pieces of the real window */
+const chrome=$("#chrome");
+function crop(x,y,w,h,r,name){const c=el("button","crop");Object.assign(c.style,{left:x+"px",top:y+"px",width:w+"px",height:h+"px",borderRadius:r,backgroundPosition:`-${x}px -${y}px`,border:0,zIndex:14,padding:0});c.setAttribute("aria-label",name);c.onclick=same(name);chrome.append(c)}
+["Collapse","+RX","+TNF","Band","Display","VAX","ATT"].forEach((n,i)=>crop(6,38+i*24,68,22,"6px",n));
+["S","B","Zoom out","Zoom in"].forEach((n,i)=>crop(6+i*26,756,24,20,"5px",n));
+["Lock","Record","Play","More"].forEach((n,i)=>crop(575,32+i*22,20,20,"50%",n));
+crop(1031,40,108,22,"3px","Channel badge");
+const tl=el("div","abs");Object.assign(tl.style,{left:"1148px",top:"353px",width:"36px",height:"450px",background:"#0a0a16",color:"#a6b4c6",fontSize:"11px"});
+tl.innerHTML=[0,5,10].map(s=>`<span class="abs" style="left:4px;top:${28+s*33.3-0}px">${s}s</span>`).join("");chrome.append(tl);
+/* pan */
+const KHZ=28.7,DX=573,X=hz=>DX+hz/1000*KHZ;
+const OTH=[{f:-10400,a:200,b:2700,db:-86,p:3.1},{f:9800,a:200,b:2800,db:-79,p:4.3},{f:15600,a:-2700,b:-200,db:-92,p:2.2}];
+const tr=$("#trace").getContext("2d"),fc=$("#fall").getContext("2d"),bc=$("#band").getContext("2d");tr.scale(2,2);bc.scale(2,2);
+const Y=db=>284-(db+113)/70*284;
+const bins=new Float32Array(1147);
+function level(now){
+  for(let x=0;x<1147;x++)bins[x]=-111+Math.random()*4+Math.pow(Math.random(),6)*7;
+  const add=(a,b,db,flat)=>{for(let x=Math.max(0,X(a)|0);x<Math.min(1147,X(b));x++){const e=flat?0:-Math.abs(Math.random()*13);bins[x]=Math.max(bins[x],db+e+(flat?Math.random()*4-2:0))}};
+  const voice=(o,t)=>{const s=Math.abs(Math.sin(t/97)*Math.sin(t/61+o.p)),lsb=o.b<0;for(let x=Math.max(0,X(o.f+o.a)|0);x<Math.min(1147,X(o.f+o.b));x++){const hz=Math.abs((x-DX)/KHZ*1000-o.f),d=o.db+4-hz/2700*17-(1-s)*20+Math.random()*5;bins[x]=Math.max(bins[x],d)}};
+  for(const o of OTH){const k=Math.sin(now/1000/o.p*6.28);if(k>-.45)voice(o,now)}
+  const t=T[S.talk];if(t)add(t.a,t.b,t.db,true);
+  if(S.talk==="You"&&cur().dv){add(cur().lsb?-1900:cur().nw&&S.mode==="MOND"?350:1100,cur().lsb?-1100:S.mode==="MOND"?2650:1900,-52,true)}
+}
+function edges(){const m=cur();if(S.width){return S.mode==="LSB"?[-100-S.width,-100]:[100,100+S.width]}return[m.lo,m.hi]}
+function drawTrace(){
+  tr.fillStyle="#08080a";tr.fillRect(0,0,1147,284);tr.lineWidth=1;
+  for(let f=-20;f<=20;f+=2.5){const x=Math.round(X(f*1000))+.5;tr.strokeStyle=f%5===0?"#2f2f33":"#1a1a1e";tr.beginPath();tr.moveTo(x,0);tr.lineTo(x,284);tr.stroke()}
+  tr.strokeStyle="#2f2f33";for(let d=-50;d>=-110;d-=10){const y=Math.round(Y(d)-0)+.5;tr.beginPath();tr.moveTo(0,y);tr.lineTo(1147,y);tr.stroke()}
+  const[e0,e1]=edges();tr.fillStyle="rgba(0,180,216,.22)";tr.fillRect(X(e0),0,X(e1)-X(e0),284);
+  tr.beginPath();tr.moveTo(0,284);for(let x=0;x<1147;x++)tr.lineTo(x,Y(bins[x]));tr.lineTo(1147,284);tr.fillStyle="rgba(0,150,170,.42)";tr.fill();
+  tr.beginPath();for(let x=0;x<1147;x++)tr.lineTo(x,Y(bins[x]));tr.strokeStyle="#00d4e8";tr.stroke();
+}
+function col(db){const v=(db+112)/36;if(v<.18){const n=v*60;return[0,(38+n*2)|0,(200+n*4)|0]}if(v<.5){const u=(v-.18)/.32;return[0,(70+u*150)|0,(235-u*40)|0]}if(v<.8){const u=(v-.5)/.3;return[0,(220+u*20)|0,(195*(1-u)+20)|0]}return[Math.min(255,((v-.8)*900)|0),245,20]}
+const row=fc.createImageData(1147,1);
+function fallRow(first){if(!first)fc.drawImage($("#fall"),0,28,1147,421,0,29,1147,421);const y=first||28;
+  for(let x=0;x<1147;x++){const c=col(bins[x]),i=x*4;row.data[i]=c[0];row.data[i+1]=c[1];row.data[i+2]=c[2];row.data[i+3]=255}fc.putImageData(row,0,y)}
+(function band(){bc.fillStyle="#6d380a";bc.fillRect(DX,0,1147-DX,16);bc.fillStyle="#3b2110";bc.fillRect(0,0,DX,16);bc.fillStyle="#fff";bc.font="700 11px 'Segoe UI'";bc.textAlign="center";bc.fillText("PHONE Extra",280,12);bc.fillText("PHONE General",860,12);
+  bc.fillStyle="#0a0a16";bc.fillRect(0,16,1147,21);bc.fillStyle="#d6dbe4";bc.font="11px 'Segoe UI'";for(let f=-20;f<=20;f+=5)bc.fillText((14.225+f/1000).toFixed(3),Math.min(1125,Math.max(20,X(f*1000))),31)})();
+/* Roundtable */
+const modeName=k=>k?M[k].voice:"FreeDV";
+const frac=db=>Math.max(2,Math.min(100,(db+121)/88*100));
+function readings(){const t=S.talk;if(!t)return[];const r=Object.keys(RB).filter(c=>c!==t).map((c,i)=>[c,RB[c]+(t==="KD8LMN"?3:t==="N4RDR"?-4:t==="N3XYZ"?-8:0)+Math.round(Math.sin(secs()*1.3+i*2)*1.4),(Math.floor(secs())+i)%3]);
+  r.sort((a,b)=>b[1]-a[1]);if(t!=="You")r.push(["You",T[t].db+Math.round(Math.sin(secs()*1.7)),0]);return r}
+const minus=v=>"−"+Math.abs(v), clock=()=>{const s=Math.floor(secs());return `${Math.floor(s/60)}:${String(s%60).padStart(2,"0")}`};
+const talkMode=()=>S.talk==="You"?S.mode:S.talk?T[S.talk].mode:null;
+function hzTag(){return S.talk?`<span class="dot${S.talk==="You"?" you":""}"></span>${S.talk} <span class="mode">${modeName(talkMode())}</span>`:`<span class="dot q"></span>${HERE[0][0]}`}
+function drawRound(){
+  const st=$("#strip"),dig=isDigUsb();let h=`<button class="tag" data-same style="left:${X(-10400)+4}px"><span class="dot"></span>K4ABC <small>+2</small></button><button class="tag q" data-same style="left:${X(15600)-20}px"><span class="dot q"></span>AA5ABC <small>+1</small></button>`;
+  if(dig){const n=readings().slice(0,5);h+=`<button class="line ${S.talk==="You"?"you":S.talk?"":"quiet"}" id="ln" style="left:577px">${S.talk?`<span class="dot${S.talk==="You"?" you":""}"></span><b style="margin-left:-4px">${S.talk}</b><span class="mode" style="margin-left:-4px">${modeName(talkMode())}</span>`:`<span class="dot q"></span><b style="margin-left:-4px">Nobody talking</b><span style="color:var(--sec)">7 here</span>`}${
+    n.slice(0,3).map(([c,v,a])=>`<span class="cell${c==="You"?" me":""}">${c}<span class="v">${minus(v)}</span><span class="a">${a}s</span><s></s><u style="width:${frac(v)}%"></u></span>`).join("")}</button>`;
+    h=h.replace(`<button class="tag q" data-same style="left:${X(15600)-20}px">`,`<button class="tag q" data-same style="left:1052px">`)}
+  else h+=`<button class="tag" id="ln" style="left:577px">${hzTag()} <small>+5</small></button>`;
+  st.innerHTML=h;$("#ln").onclick=()=>{S.card=!S.card;draw()};st.querySelectorAll("[data-same]").forEach(b=>b.onclick=same("That frequency's Roundtable card"));
+  $("#rtline").innerHTML=dig?`<span class="dot${S.talk?(S.talk==="You"?" you":""):" q"}"></span>Roundtable · 7${S.talk?" · "+(S.talk==="You"?"5 hear you":S.talk+" · "+modeName(talkMode())):""}<em>${S.card?"⌃":"⌄"}</em>`:`<span class="dot q"></span>Roundtable · Nobody here<em>›</em>`;
+  const c=$("#card");c.hidden=!S.card;if(!S.card)return;
+  c.className=S.talk==="You"?"you":S.talk?"":"quiet";
+  const tm=talkMode(),grp={};for(const[k,m]of HERE.concat([["You",dig&&S.mode!=="AUTO"?S.mode:dig?"RADE2U":"-"]]))if(m!=="-")(grp[modeName(m)]??=[]).push(k);
+  const order=["NORA V2","PACE V1","MONDRIAN","RADE V2","RADE V1","FreeDV"],total=dig?7:6;
+  const need=S.talk&&S.talk!=="You"&&tm!==S.mode&&!(S.mode==="AUTO"&&/^RADE/.test(tm));
+  const label=need?`Switch slice A to ${modeName(tm)}`:"Tune slice A here";
+  const can=(need||!dig)&&S.talk!=="You",why=S.talk==="You"?"Not while you transmit":can?(need?`${S.talk} is on ${modeName(tm)}. This keeps your frequency and changes the mode.`:""):"Slice A is already here";
+  c.innerHTML=`<div class="h"><span class="dot${S.talk?(S.talk==="You"?" you":""):" q"}"></span><b>${S.talk||"Nobody talking"}</b>${S.talk?`<span class="mode">${modeName(tm)}</span><span class="clk">${clock()}</span>`:""}<span class="fr">14.225</span><button aria-label="More" id="cm">⋯</button><button aria-label="Close" id="cx">✕</button></div>
+  <div class="rule"></div><div class="r dim"><span>On frequency · ${total}</span><span>${dig?"Tuned":"Viewing"}</span></div>
+  ${S.talk?`<div class="r"><span class="dot${S.talk==="You"?" you":""}" style="align-self:center"></span><b style="font-weight:600">${S.talk}</b><span class="mode">${modeName(tm)}</span><span><span style="color:var(--live)">keyed</span> &nbsp; on freq</span></div>`:""}
+  ${order.filter(o=>grp[o]&&grp[o].some(x=>x!==S.talk)).map(o=>`<div class="grp"><span class="mode">${o}</span><span class="dim">${grp[o].filter(x=>x!==S.talk).join(", ")||"–"}</span></div>`).join("")}
+  <div class="rule"></div><div class="r dim"><span>Heard by</span><span>dBm</span></div>
+  ${S.talk?readings().slice(0,5).map(([k,v,a])=>`<div class="hb${k==="You"?" me":""}"><b>${k}</b><span>${k==="You"?"":(MI[k]||300)+" mi"}</span><span class="v">${minus(v)}</span><span>${a}s</span><s></s><u style="width:${frac(v)}%"></u></div>`).join(""):`<div class="dim" style="line-height:17px">No one is transmitting.</div>`}
+  <div class="rule"></div><div class="acts"><button class="btn go" id="cg" ${can?"":"disabled"} title="${esc(why)}">${label}</button><button class="btn" id="cmsg">Messages</button></div>`;
+  $("#cx").onclick=()=>{S.card=false;draw()};$("#cm").onclick=same("The card's More menu");$("#cmsg").onclick=same("Messages");
+  $("#cg").onclick=()=>setMode(need||!dig?(tm&&T[S.talk]?tm:"NORA2"):S.mode);
+}
+$("#rtline").onclick=()=>{S.card=!S.card;draw()};
+/* flag, RX, panel */
+function widthText(){return S.width?PRE.find(p=>p[1]===S.width)[0]:cur().w}
+const SNR=v=>v>=5?"#4caf6a":"#e0c040";
+function drawFast(){
+  const L=lock(),m=cur(),lvl=S.talk==="You"?-81:T[S.talk]?T[S.talk].db+Math.round(Math.sin(secs()*2)):-109;
+  $("#fm").style.width=frac(lvl)+"%";$("#fv").textContent=lvl+" dBm";
+  const d=$("#dvrow");d.hidden=!m.dv;const who=callKnown();
+  const pre=S.mode==="AUTO"?(L?"RX "+(L.mode==="RADE2U"?"V2":"V1")+" USB":"Searching"):who||(m.nw?m.voice:"RADE");
+  const sn=L?L.snr+Math.round(Math.sin(secs()*1.1)*1.2):null,of=L?L.off+Math.round(Math.sin(secs()*.7)):null;
+  d.innerHTML=L?`${pre} <span style="color:${SNR(sn)}">●</span> ${sn}dB ${of>=0?"+":""}${of}Hz`:`${pre} <span style="color:#58585e">○</span> ---`;
+  if(who){S.last=who+" "+T[who].grid}
+  const g=i=>$("#"+i);if(g("dvsnr")){g("dvdot").style.background=L?(sn>=5?"#4caf50":"#e6c200"):"#7a8088";g("dvsnr").textContent=L?sn+" dB":"--";g("dvsnr").style.color=L?SNR(sn):"#7a8088";g("dvoff").textContent=L?(of>=0?"+":"")+of+" Hz":"--";g("dvlast").textContent=S.last;
+    g("dvst").textContent=!m.dv?"":S.mode==="AUTO"?(L?`RX ${L.mode==="RADE2U"?"V2":"V1"} USB${L.mode!=="RADE2U"?" · TX differs":""}`:"Searching"):"RX follows TX"}
+}
+function drawRx(){const m=cur(),[a,b]=edges(),g=$("#rxgrid");g.innerHTML="";
+  if(m.dv){const x=el("button","btn on",m.w);Object.assign(x.style,{position:"absolute",left:"2px",top:"17px",width:"40px",height:"20px"});g.append(x)}
+  else PRE.forEach((p,i)=>{const x=el("button","btn"+((S.width||2900)===p[1]?" on":""),p[0]);Object.assign(x.style,{position:"absolute",left:2+(i%3)*41+"px",top:((i/3)|0)*19+"px",width:"39px",height:"18px",lineHeight:"15px",fontSize:"11px"});x.onclick=()=>{S.width=p[1];draw()};g.append(x)});
+  $("#rxw").textContent=widthText();$("#rxcombo").textContent=m.pick;
+  const c=Math.abs((a+b)/2)/1000,w=Math.abs(b-a)/1000,f=v=>(Math.round(v*10)/10).toFixed(1)+"K";
+  $("#rxsvg").innerHTML=`<rect x=".5" y=".5" width="118" height="47" fill="none" stroke="#1c2c3c"/><path d="M17 30L29 8H91L104 30" fill="none" stroke="#00b4d8" stroke-width="1.6"/><path d="M32 2V46M88 2V46" stroke="#1d6f85" stroke-dasharray="4 3"/><g font-family="Segoe UI" font-size="11" text-anchor="middle"><text x="60" y="20" fill="#7e8a99">${f(c)}</text><text x="60" y="43" fill="#dcdce1">${f(w)}</text><text x="16" y="43" fill="#7e8a99">${Math.min(Math.abs(a),Math.abs(b))}</text><text x="102" y="43" fill="#7e8a99">${Math.max(Math.abs(a),Math.abs(b))}</text></g>`}
+function drawDv(){const m=cur(),b=$("#dvb"),rade=m.dv&&!m.nw,au=S.mode==="AUTO";
+  const rec=m.nw?m.voice:["Auto","V1","V2"][au?S.recv:/^RADE1/.test(S.mode)?1:2],sd=m.nw?"USB":["Auto","USB","LSB"][au?S.side:m.lsb?2:1],
+   tx=m.nw?m.voice+" USB":(au?"V2 USB":({RADE1U:"V1 USB",RADE2U:"V2 USB",RADE1L:"V1 LSB",RADE2L:"V2 LSB"})[S.mode]);
+  if(!m.dv){b.innerHTML=`<div class="lab" style="left:8px;top:8px;white-space:normal;width:290px">Choose a RADE, NORA V2, PACE V1 or MONDRIAN mode to use this panel.</div>`;return}
+  const lock1=m.nw?`disabled title="${m.voice} has one version and always uses USB."`:"";
+  b.innerHTML=`<span class="lab" style="left:8px;top:12px">Profile</span><button class="combo" id="p0" style="left:76px;top:8px;width:228px;height:23px">${S.prof}</button>
+  <span class="lab" style="left:8px;top:41px">Receive</span><button class="combo" id="p1" ${lock1} style="left:58px;top:37px;width:246px;height:23px">${rec}</button>
+  <span class="lab" style="left:8px;top:68px">Sideband</span><button class="combo" id="p2" ${lock1} style="left:58px;top:64px;width:246px;height:23px">${sd}</button>
+  <span class="lab" style="left:8px;top:95px">Transmit</span><button class="combo" id="p3" title="Choose the mode for your next transmission." style="left:58px;top:91px;width:246px;height:23px">${tx}</button>
+  <span class="lab" id="dvst" style="left:8px;top:118px;color:var(--text)"></span>
+  <span class="dot" id="dvdot" style="position:absolute;left:8px;top:140px;width:12px;height:12px"></span><span class="lab" style="left:26px;top:139px">Sync</span><span class="val" id="dvsnr" style="top:139px"></span>
+  <span class="lab" style="left:8px;top:160px">Offset</span><span class="val" id="dvoff" style="top:160px"></span>
+  <span class="lab" style="left:8px;top:181px">Last RX</span><span class="val" id="dvlast" style="top:181px;color:var(--purple)"></span>
+  <button class="btn" id="b1" style="left:82px;top:203px;width:47px;height:23px">Analog</button><button class="btn" id="b2" style="left:135px;top:202px;width:95px;height:25px">Reset vocoder</button>`;
+  const at=(id,items)=>{const n=$(id);if(n)n.onclick=e=>{e.stopPropagation();menu(1186+n.offsetLeft,32+237+20+n.offsetTop+n.offsetHeight,items(),n.offsetWidth)}};
+  at("#p0",()=>PROFS.map(p=>({t:p,cur:p===S.prof,go:()=>{S.prof=p;note(`Microphone profile: ${p}.`);draw()}})));
+  at("#p1",()=>["Auto","V1","V2"].map((n,i)=>({t:n,cur:n===rec,go:()=>{S.mode="AUTO";S.recv=i;note(`RADE receive: ${n}.`);draw()}})));
+  at("#p2",()=>["Auto","USB","LSB"].map((n,i)=>({t:n,cur:n===sd,go:()=>{S.mode="AUTO";S.side=i;note(`RADE receive sideband: ${n}.`);draw()}})));
+  at("#p3",()=>[["V1 USB","RADE1U"],["V2 USB","RADE2U"],["V1 LSB","RADE1L"],["V2 LSB","RADE2L"],["NORA V2 USB","NORA2"],["PACE V1 USB","PACE"],["MONDRIAN USB","MOND"]].map(([t,k])=>({t:/^V/.test(t)?"RADE "+t:t,cur:t===tx,go:()=>setMode(k)})));
+  $("#b1").onclick=analog;$("#b2").onclick=()=>note("Transmit voice coder reset.");
+}
+function draw(){
+  const m=cur();$("#fw").textContent=widthText().replace("1K","1.0K");
+  $("#ftab").textContent=m.flag;$("#ftab").style.color=m.dv?"var(--purple)":"var(--accent)";$("#ftab").className=S.open?"open":"";
+  $("#fopen").hidden=!S.open;$("#fcombo").textContent=m.pick;
+  const g=$("#fgrid");g.innerHTML="";(m.dv?[[m.w,0]]:PRE).forEach(p=>{const b=el("button","btn"+(m.dv||(S.width||2900)===p[1]?" on":""),p[0]);if(!m.dv)b.onclick=()=>{S.width=p[1];draw()};g.append(b)});
+  $("#sb").innerHTML=`<span>∿ ${m.flag}</span><span class="g">⌒ ${widthText().toLowerCase()}</span><span>⚡ M</span>`;
+  $("#txl").hidden=S.talk!=="You";drawRx();drawDv();drawFast();drawRound();drawPhones();if(!$("#hub").hidden)drawHub();
+  document.querySelectorAll("#talkers .chip").forEach(c=>c.setAttribute("aria-pressed",c.dataset.k===(S.auto?"auto":S.talk||"none")));
+}
+$("#ftab").onclick=()=>{S.open=!S.open;draw()};
+$("#fcombo").onclick=e=>{e.stopPropagation();menu(331,32+$("#fopen").offsetTop+22,pickList(),232)};
+$("#rxcombo").onclick=e=>{e.stopPropagation();menu(1330,112,pickList(),164)};
+/* Spot Hub */
+function openHub(){$("#hub").hidden=false;S.hubTab="HamDV";drawHub()}
+$("#goHub").onclick=openHub;
+const shown=()=>cur().nw;
+function addLog(t){const n=new Date();S.log.unshift(`<i>${String(n.getUTCHours()).padStart(2,"0")}:${String(n.getUTCMinutes()).padStart(2,"0")}:${String(n.getUTCSeconds()).padStart(2,"0")}</i>  ${t}`);S.log.length=Math.min(S.log.length,40)}
+function drawHub(){const h=$("#hub"),on=S.ham==="Connected",typing=document.activeElement&&document.activeElement.id==="hm";if(typing&&h.dataset.k===S.hubTab+S.ham+S.mode){const l=$("#hl");if(l)l.innerHTML=S.log.join("<br>");return}
+  h.dataset.k=S.hubTab+S.ham+S.mode;
+  h.innerHTML=`<div class="cap">Spot Hub<button aria-label="Close" id="hx">✕</button></div><div class="tabs" role="tablist">${["Settings","Cluster","RBN","WSJT-X","SpotCollector","POTA","FreeDV","HamDV","PSK Reporter"].map(t=>`<button role="tab" aria-selected="${t===S.hubTab}">${t}</button>`).join("")}</div><div class="pg"></div>`;
+  $("#hx").onclick=()=>{h.hidden=true};h.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{const t=b.textContent;if(t==="HamDV"||t==="FreeDV"){S.hubTab=t;drawHub()}else same("The "+t+" tab")()});
+  const p=h.querySelector(".pg");
+  if(S.hubTab==="FreeDV"){p.style.padding=0;p.innerHTML=`<button aria-label="FreeDV tab, unchanged" style="display:block;width:100%;height:100%;border:0;background:url('__FDV__') 0 0/100% auto no-repeat"></button>`;p.firstChild.onclick=same("The FreeDV tab");return}
+  p.innerHTML=`<div style="color:#6fa384;margin-bottom:10px">Identity: <b>W1AW</b> / <b>FN31</b> (set in Settings tab)</div>
+  <h4>HamDV live map</h4><fieldset><div style="margin-bottom:6px">Server: <span style="color:var(--ter)">hamdv.rfcake.com</span></div>
+   <div class="row"><button class="btn${S.hamAuto?" on":""}" id="ha">Auto-Start: ${S.hamAuto?"ON":"OFF"}</button><span style="flex:1;text-align:center;color:${on?"var(--live)":"var(--ter)"}">${S.ham}</span><button class="btn" id="hs" style="width:100px">${S.ham==="Stopped"?"Start":"Stop"}</button></div></fieldset>
+  <h4>Your station on the map</h4><fieldset><div class="row" style="margin-bottom:9px"><span>Message</span><input id="hm" maxlength="100" aria-label="Status message" value="${esc(S.msg)}"><button class="btn" id="hsave">Save</button></div>
+   <div style="color:var(--sec)">The map is public. It shows your callsign, grid, frequency, message and who you hear, while a slice is in NORA V2, PACE V1 or MONDRIAN.</div></fieldset>
+  <div class="row"><h4 style="flex:1"><b>Sent to the map</b></h4><button class="btn" id="hmap">Open the map</button></div><div class="log" id="hl">${S.log.join("<br>")}</div>`;
+  $("#ha").onclick=()=>{S.hamAuto=!S.hamAuto;note(S.hamAuto?"HamDV starts with NereusSDR.":"HamDV starts only when you press Start.");drawHub()};
+  $("#hs").onclick=()=>{if(S.ham==="Stopped"){S.ham="Connecting";drawHub();setTimeout(()=>{if(S.ham==="Connecting"){S.ham="Connected";report(true);drawHub()}},900)}else{S.ham="Stopped";addLog("Stopped. Your station is off the map.");drawHub()}};
+  $("#hsave").onclick=()=>{S.msg=$("#hm").value;if(on&&shown())addLog("Message: "+esc(S.msg));$("#hm").blur();note("Status message saved.");h.dataset.k="";drawHub()};
+  $("#hmap").onclick=()=>note("This opens hamdv.rfcake.com in your browser.");
+}
+let rep="";
+function report(force){if(S.ham!=="Connected"){rep="";return}
+  const L=lock(),me=shown();const k=!me?"none":S.talk==="You"?"tx"+S.mode:L?"rx"+S.talk+(callKnown()||""):"idle"+S.mode;if(k===rep&&!force)return;rep=k;
+  addLog(!me?"Nothing sent. No slice is in NORA V2, PACE V1 or MONDRIAN.":k.startsWith("tx")?`14.225 USB  ${cur().voice}  transmitting`:L?`14.225 USB  ${cur().voice}  hearing ${callKnown()||"a station"}  ${L.snr} dB`:`14.225 USB  ${cur().voice}  listening`);
+  if(!$("#hub").hidden&&S.hubTab==="HamDV")$("#hl").innerHTML=S.log.join("<br>")}
+/* phones */
+const px=$("#pc").getContext("2d");px.scale(2,2);
+function drawPan(){const K=8.13,D=262,g=px;g.fillStyle="#08080a";g.fillRect(0,0,390,319);
+  g.lineWidth=1;for(let f=-30;f<=15;f+=5){const x=Math.round(D+f*K)+.5;g.strokeStyle="#2f2f33";g.beginPath();g.moveTo(x,0);g.lineTo(x,249);g.stroke()}
+  for(let y=25;y<249;y+=25){g.beginPath();g.moveTo(0,y+.5);g.lineTo(390,y+.5);g.stroke()}
+  g.beginPath();for(let x=0;x<350;x++){const hz=(x-D)/K*1000,i=Math.round(X(hz)),v=i>=0&&i<1147?bins[i]:-108+Math.random()*4;g.lineTo(x,Math.min(249,249-(v+113)*2.5))}g.strokeStyle="#00d4e8";g.stroke();
+  const[a,b]=edges();g.fillStyle="rgba(0,180,216,.35)";g.fillRect(D+a/1000*K,0,(b-a)/1000*K,319);
+  g.fillStyle="#6d380a";g.fillRect(0,249,350,10);g.fillStyle="#fff";g.font="6.5px 'Segoe UI'";g.textAlign="center";g.fillText("PHONE General",306,256.5);
+  g.fillStyle="#10141c";g.fillRect(0,259,390,18);g.fillStyle="#ffff00";g.font="10px Consolas,monospace";for(let f=-30;f<=15;f+=5)g.fillText((14.225+f/1000).toFixed(3),Math.max(19,D+f*K),271);
+  g.fillStyle="#0a0a16";g.fillRect(350,0,40,249);g.fillStyle="#7f97a8";g.textAlign="right";for(let i=0;i<9;i++)g.fillText("−"+(60+i*10),386,28+i*25);
+  g.fillStyle="#00d4ff";g.fillRect(D-.5,0,1.5,319)}
+const PM=["LSB","USB","DSB","CWL","CWU","FM","AM","DIGU","SPEC","DIGL","SAM","DRM","RADE1U","RADE1L","RADE2U","RADE2L","NORA2","PACE","MOND"];
+let pkey="";
+function drawPhones(){const m=cur(),dig=isDigUsb(),tm=talkMode();
+  $("#pw").textContent=$("#fw").textContent;$("#pm").style.width=$("#fm").style.width;$("#pd").textContent=$("#fv").textContent;
+  $("#prow").hidden=!m.dv;$("#prow").innerHTML=$("#dvrow").innerHTML;$("#ptab").textContent=m.flag;$("#ptab").style.color=m.dv?"var(--purple)":"";
+  $("#prt").innerHTML=dig?`<span class="dot${S.talk?(S.talk==="You"?" you":""):" q"}"></span>Roundtable · 7${S.talk?" · "+(S.talk==="You"?"5 hear you":S.talk):""}<em>›</em>`:`<span class="dot q"></span>Roundtable · Nobody here<em>›</em>`;
+  const rd=readings();$("#pcard").style.borderColor=S.talk==="You"?"var(--cyan)":S.talk?"var(--live)":"#606066";
+  $("#pcard").innerHTML=S.talk?`<div style="display:flex;gap:4px;align-items:center"><span class="dot${S.talk==="You"?" you":""}"></span><b>${S.talk}</b></div><div class="mode">${modeName(tm)}</div><div style="border-top:1px solid #2a2a2e;color:var(--sec);margin-top:3px">Heard by ${rd.length}</div>`:`<div style="color:var(--sec)">Nobody talking</div>`;
+  const need=S.talk&&S.talk!=="You"&&tm!==S.mode&&!(S.mode==="AUTO"&&/^RADE/.test(tm));
+  const here=HERE.concat(dig?[["You",S.mode==="AUTO"?"RADE2U":S.mode]]:[]).sort((a,b)=>(b[0]===S.talk)-(a[0]===S.talk));
+  const old=$("#pbody"),top=old?old.scrollTop:0;
+  $("#psheet").innerHTML=`<div class="hd">Roundtable<span>14.225.000</span><span style="font-family:inherit;margin:0">Digital voice</span><em>${here.length} stations</em></div><div id="pbody" class="${need?"sw":""}">
+   <div class="r top"><span class="dot${S.talk?(S.talk==="You"?" you":""):" q"}"></span><b>${S.talk||"Nobody talking"}</b>${S.talk?`<span class="mode">${modeName(tm)}</span><span class="c">${clock()}</span>`:""}<span style="color:#79a8d2">14.225</span></div><div class="ru"></div>
+   <div class="r c"><span>On frequency · ${here.length}</span><span>${dig?"Tuned":"Viewing"}</span></div>
+   ${here.map(([k,md])=>`<div class="r"><span class="dot${k===S.talk?(k==="You"?" you":""):" q"}"></span>${k}<span class="mode">${modeName(md)}</span><span>${k===S.talk?'<span style="color:var(--live)">keyed</span> ':""}on freq</span></div>`).join("")}
+   <div class="ru"></div><div class="r c"><span>Heard by</span><span>dBm</span></div>${S.talk?rd.map(([k,v,a])=>`<div class="hb${k==="You"?" me":""}"><b>${k}</b><span></span><span class="v">${minus(v)}</span><span>${a}s</span><s></s><u style="width:${frac(v)}%"></u></div>`).join(""):'<div class="c">No readings</div>'}</div>
+   ${need?`<div id="psw"><button>Switch slice A to ${modeName(tm)}</button></div>`:""}`;
+  $("#pbody").scrollTop=top;if(need)$("#psw button").onclick=()=>setMode(tm);
+  const k=S.mode+S.width;if(k===pkey)return;pkey=k;
+  for(const[gid,fid,nid,lo,hi]of[["pg","pf","pfn","plo","phi"],["pfg","pff","pffn","pflo","pfhi"]]){
+  const g=$("#"+gid);g.innerHTML="";PM.forEach(n=>{const o=M[n],b=el("button",S.mode===n||(S.mode==="AUTO"&&n==="RADE2U")?"on":"",(o?o.flag:n)+(/^(RADE2|NORA|PACE|MOND)/.test(n)?"*":""));if(n==="MOND")b.style.fontSize="11px";b.onclick=o?()=>setMode(n):same(n);g.append(b)});
+  $("#"+nid).textContent=m.flag+" presets";const f=$("#"+fid);f.innerHTML="";(m.dv?[[m.w,0]]:PRE).forEach(p=>{const b=el("button",m.dv||(S.width||2900)===p[1]?"on":"",/\./.test(p[0])?p[0]:p[0].replace("K",".0K"));if(!m.dv)b.onclick=()=>{S.width=p[1];draw()};f.append(b)});
+  const[a,b]=edges();$("#"+lo).textContent=String(a).replace("-","−")+" Hz";$("#"+hi).textContent=String(b).replace("-","−")+" Hz"}}
+function flagMode(open){$("#pfm").hidden=!open;$("#ptab").setAttribute("aria-expanded",open)}
+$("#ptab").onclick=()=>flagMode($("#pfm").hidden);$("#pfmx").onclick=()=>flagMode(false);
+$("#goFlag").onclick=e=>{e.stopPropagation();closeMenu();S.open=true;draw();$("#fcombo").click();flagMode(true);note("The flag's mode menu is open on the desktop, and on the phone below.")};
+$("#pt1").onclick=same("That frequency's Roundtable page");$("#prt").onclick=()=>{$("#pbody").scrollTop=0};
+$("#pmodes").onclick=()=>$("#pb").scrollIntoView({behavior:"smooth",inline:"center",block:"nearest"});$("#ppan").onclick=()=>$("#pa").scrollIntoView({behavior:"smooth",inline:"center",block:"nearest"});
+/* who is talking */
+const SEQ=["W1TLK",null,"W4ABC",null,"KD8LMN",null,"N4RDR",null,"N3XYZ",null];let si=0;
+[["auto","Take turns"],["W1TLK","W1TLK · NORA V2"],["W4ABC","W4ABC · PACE V1"],["KD8LMN","KD8LMN · MONDRIAN"],["N4RDR","N4RDR · RADE V2"],["N3XYZ","N3XYZ · RADE V1"],["You","You transmit"],["none","Nobody"]].forEach(([k,t])=>{const c=el("button","chip",t);c.dataset.k=k;c.style.marginRight="6px";
+  c.onclick=()=>{S.auto=k==="auto";if(k==="You"&&!cur().dv){note("Choose a digital voice mode first.");return}talk(k==="auto"?SEQ[si=0]:k==="none"?null:k)};$("#talkers").append(c)});
+function talk(k){const o=T[S.talk];if(o&&o.mode==="RADE1U"&&(S.mode==="RADE1U"||S.mode==="AUTO")&&secs()>1.6)S.last=S.talk;S.talk=k;S.t0=performance.now();draw()}
+let lastF=0,lastS=0;
+function frame(now){requestAnimationFrame(frame);if(document.hidden)return;
+  if(now-lastF>=30){lastF=now;level(now);drawTrace();fallRow();drawPan()}
+  if(now-lastS>=500){lastS=now;if(S.auto&&secs()>(S.talk?12:1.8)){si=(si+1)%SEQ.length;talk(SEQ[si])}drawFast();
+    const a=document.activeElement;if(!$("#card").contains(a)&&!$("#strip").contains(a))drawRound();else softRound();drawPhones();report()}}
+function softRound(){const id=document.activeElement.id;drawRound();if(id&&$("#"+id))$("#"+id).focus()}
+function fit(){const w=document.documentElement.clientWidth,k=w/1512;$("#stage").style.transform=`scale(${k})`;$("#fit").style.height=869*k+"px"}
+addEventListener("resize",fit);fit();
+{const t=performance.now();const seq=["W1TLK","N4RDR",null,"KD8LMN"];const keep=S.talk;for(let y=449;y>=28;y--){S.talk=seq[Math.floor((y-28)/115)%4]??null;if(y%7===0||y===449)level(t-(y*30));else level(t-(y*30));fallRow(y)}S.talk=keep}
+draw();requestAnimationFrame(frame);
+</script>
+</body>
+</html>

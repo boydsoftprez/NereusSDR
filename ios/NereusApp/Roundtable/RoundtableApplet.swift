@@ -17,6 +17,10 @@
 // 2026-11-16: Recording plan Task 19, the optional Recordings panel, under the
 //   S-Meter.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-31: The talker's digital voice mode, and the switch to it.
+// J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2027-01-01: Widen's row names who the Core's radio decoded on an unknown turn.
+// J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 import SwiftUI
 
@@ -238,11 +242,17 @@ struct RoundtableAppletRoom: View {
 
     private func frequencyHead(_ room: RoundtableModel.Room) -> AnyView {
         AnyView(RoundtableFrequencyHost(roundtable: roundtable, slices: slices, contextId: room.id,
-                                        viewing: roundtable.isViewing, keyed: keyed, linkUp: linkUp,
+                                        viewing: roundtable.isViewing, keyed: transmit.onAirAnywhere, linkUp: linkUp,
                                         panLevel: panLevel, banner: banner(_:),
                                         onTune: { hz, family in
+                                            guard !transmit.onAirAnywhere else { return }
                                             slices.tune(toHz: hz, family: family)
                                             Task { await roundtable.backToSlice() }
+                                        },
+                                        onSwitch: { offer in
+                                            slices.switchVoice(offer, transmitting: transmit.onAirAnywhere) {
+                                                if roundtable.isViewing { Task { await roundtable.backToSlice() } }
+                                            }
                                         },
                                         onBack: { Task { await roundtable.backToSlice() } }))
     }
@@ -274,7 +284,7 @@ struct RoundtableAppletRoom: View {
                                            stationCallsign: stationCallsign,
                                            ownDbm: slices.active.flatMap { readings[$0.id].signalDbm },
                                            sliceLetter: slices.active?.slice.letter ?? "A",
-                                           tuneHere: roundtable.readingRoomId == nil ? nil : { tuneHere(room) },
+                                           tuneHere: roundtable.readingRoomId == nil ? nil : { tuneHere(room) }, onAir: transmit.onAirAnywhere,
                                            narrow: narrow, embedded: embedding,
                                            frequencyHead: frequencyFirst ? frequencyHead(room) : nil,
                                            viewing: roundtable.isViewing)
@@ -303,6 +313,7 @@ struct RoundtableAppletRoom: View {
     }
 
     private func tuneHere(_ room: RoundtableModel.Room) {
+        guard !transmit.onAirAnywhere else { return }
         slices.tune(toHz: room.hz, family: room.family)
         Task { await roundtable.backToSlice() }
     }
@@ -510,7 +521,18 @@ struct RoundtableWideRow: View {
                     .foregroundStyle(row.base.quiet ? RoundtableColours.dim : RoundtableColours.bright)
                     .fixedSize()
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(row.who).font(.system(size: 12, weight: .semibold)).foregroundStyle(whoColour)
+                    if let decoded = row.base.decoded {
+                        RoundtableDecodedName(decoded: decoded, font: .system(size: 12, weight: .semibold),
+                                              modeFont: .system(size: 10.5, weight: .semibold), colour: RoundtableColours.text)
+                    } else {
+                        HStack(spacing: 5) {
+                            Text(row.who).font(.system(size: 12, weight: .semibold)).foregroundStyle(whoColour)
+                            if let voice = row.voice {
+                                Text(voice).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(RoundtableColours.voice)
+                                    .layoutPriority(row.base.quiet ? 0 : 1)
+                            }
+                        }
+                    }
                     Text(row.sub).font(.system(size: 10, weight: .medium)).foregroundStyle(RoundtableColours.dim)
                 }
                 .lineLimit(1)

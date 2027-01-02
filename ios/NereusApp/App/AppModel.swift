@@ -177,6 +177,8 @@ final class AppModel: ObservableObject {
     let spots: SpotsModel
     /// FreeDV Reporter as the Core runs it; kept here, since the Tools tab is rebuilt on every tab switch.
     let freedv: FreeDVReporterModel
+    /// The Core's reports to the HamDV map (R-DV-14), kept so a message typed on its page stays while another tab shows.
+    let hamdv: HamDVReporterModel
     /// The support bundle this phone collects; kept here, since the Tools tab is rebuilt on every tab switch
     /// and the Core takes a moment to make its bundle.
     lazy var supportBundle = SupportBundleModel(mirror: mirror, commands: commands,
@@ -462,6 +464,7 @@ final class AppModel: ObservableObject {
         freedv = FreeDVReporterModel(records: records, mirror: mirror, commands: commands, settings: settings,
                                      spots: spots, slices: main.slices, catalogFeed: main.catalogFeed,
                                      phone: phoneSettings)
+        hamdv = HamDVReporterModel(mirror: mirror, commands: commands, spots: spots)
         logbook.stationGrid = { [weak freedv] in freedv?.gridSquare ?? "" }
         setupFeed = SetupDescriptionFeed(store: mirror)
         paValues = PaValuesModel(store: mirror, feed: setupFeed, now: { mirrorClock.nowMilliseconds })

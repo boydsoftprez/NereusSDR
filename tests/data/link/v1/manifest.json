@@ -218,6 +218,8 @@
         {"id": "session-verbs-support", "file": "sessions/verbs-support.json", "kind": "session", "requires": {"supportBundleVersion": 1}},
         {"id": "session-verbs-spots", "file": "sessions/verbs-spots.json", "kind": "session", "requires": {"recordStreamVersion": 1}},
         {"id": "session-verbs-freedv", "file": "sessions/verbs-freedv.json", "kind": "session", "requires": {"stationFreedvVersion": 1}},
+        {"id": "session-verbs-hamdv", "file": "sessions/verbs-hamdv.json", "kind": "session", "requires": {"stationHamdvVersion": 1}},
+        {"id": "session-verbs-hamdv-v2", "file": "sessions/verbs-hamdv-v2.json", "kind": "session", "requires": {"stationHamdvVersion": 2}},
         {"id": "session-verbs-two-tone-preset", "file": "sessions/verbs-two-tone-preset.json", "kind": "session", "requires": {"setupDescriptionVersion": 1}},
         {"id": "session-verbs-tx-mod-monitor", "file": "sessions/verbs-tx-mod-monitor.json", "kind": "session", "requires": {"txModMonitorVersion": 1}},
         {"id": "session-verbs-ssb-mod-monitor", "file": "sessions/verbs-ssb-mod-monitor.json", "kind": "session", "requires": {"txSsbModMonitorVersion": 1}},

@@ -1,0 +1,6 @@
+      6.14 to     16.32 s  RADE V1     +8 Hz  score 616
+     18.30 to     28.12 s  RADE V2    -15 Hz  score 86
+     30.22 to     40.12 s  NORA V1    +22 Hz  score 476
+     42.54 to     51.72 s  NORA V2     -9 Hz  score 71
+     54.24 to     64.12 s  Mondrian   +31 Hz  score 876
+     66.38 to     76.72 s  PACE       +12 Hz  score 104

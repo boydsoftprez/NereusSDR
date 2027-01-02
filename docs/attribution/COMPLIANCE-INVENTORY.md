@@ -39,7 +39,7 @@ inventory and per-component provenance docs.
 
 # Compliance Inventory
 
-Total tracked files: **7395**
+Total tracked files: **7479**
 
 ## aethersdr-port (86)
 
@@ -130,7 +130,7 @@ Total tracked files: **7395**
 - `src/models/SpotTableModel.cpp`
 - `src/models/SpotTableModel.h`
 
-## attribution-doc (46)
+## attribution-doc (50)
 
 - `docs/attribution/AETHER-TELEMETRY-PROVENANCE.md`
 - `docs/attribution/AETHERSDR-PROVENANCE.md`
@@ -138,6 +138,7 @@ Total tracked files: **7395**
 - `docs/attribution/ASSETS.md`
 - `docs/attribution/COMPLIANCE-INVENTORY.md`
 - `docs/attribution/DESKHPSDR-PROVENANCE.md`
+- `docs/attribution/DVDETECT-PROVENANCE.md`
 - `docs/attribution/FFTW3-PROVENANCE.md`
 - `docs/attribution/FREEDV-GUI-PROVENANCE.md`
 - `docs/attribution/GATEWARE-PROVENANCE.md`
@@ -151,7 +152,10 @@ Total tracked files: **7395**
 - `docs/attribution/LICENSE-GPLv2`
 - `docs/attribution/LONGPATH-PROVENANCE.md`
 - `docs/attribution/MBEDTLS-PROVENANCE.md`
+- `docs/attribution/MONDRIAN-PROVENANCE.md`
+- `docs/attribution/NORA-PROVENANCE.md`
 - `docs/attribution/OPUS-PROVENANCE.md`
+- `docs/attribution/PACE-PROVENANCE.md`
 - `docs/attribution/PLOG-PROVENANCE.md`
 - `docs/attribution/PULSEAUDIO-PROVENANCE.md`
 - `docs/attribution/QT-PROVENANCE.md`
@@ -791,7 +795,7 @@ Total tracked files: **7395**
 - `third_party/fftw3/lib/libfftw3f-3.a`
 - `third_party/fftw3/lib/libfftw3f-3.def`
 
-## nereussdr-original (4111)
+## nereussdr-original (4152)
 
 - `.claude/commands/triage.md`
 - `.gitattributes`
@@ -3332,6 +3336,7 @@ Total tracked files: **7395**
 - `scripts/discover-thetis-author-tags.py`
 - `scripts/fix-multisource-samphire.py`
 - `scripts/gen-rade-text-vectors.sh`
+- `scripts/gen-rade-v2-text-vectors.sh`
 - `scripts/gen-tci-matrix-readme.py`
 - `scripts/generate-contributor-indexes.py`
 - `scripts/git-hooks/pre-commit`
@@ -4051,6 +4056,8 @@ Total tracked files: **7395**
 - `src/core/station/StationRadios.h`
 - `src/core/station/StationSliceOwnershipPolicy.cpp`
 - `src/core/station/StationSliceOwnershipPolicy.h`
+- `src/core/voice/VoiceModeDetector.cpp`
+- `src/core/voice/VoiceModeDetector.h`
 - `src/gui/AmpViewChart.cpp`
 - `src/gui/AmpViewChart.h`
 - `src/gui/AntennaPopupBuilder.cpp`
@@ -4657,9 +4664,47 @@ Total tracked files: **7395**
 - `third_party/deepfilter/README.md`
 - `third_party/deepfilter/include/deep_filter.h`
 - `third_party/deepfilter/models/.gitkeep`
+- `third_party/dvdetect/CMakeLists.txt`
+- `third_party/dvdetect/LICENSE`
+- `third_party/dvdetect/PROVENANCE.md`
+- `third_party/dvdetect/dvdetect.c`
+- `third_party/dvdetect/dvdetect.h`
 - `third_party/libspecbleach/CMakeLists.txt`
 - `third_party/libspecbleach/LICENSE`
 - `third_party/libspecbleach/README.md`
+- `third_party/mondrian/CMakeLists.txt`
+- `third_party/mondrian/LICENSE`
+- `third_party/mondrian/PROVENANCE.md`
+- `third_party/mondrian/models/mondrian.bin`
+- `third_party/mondrian/models/mondrian_lite.bin`
+- `third_party/mondrian/mondrian.c`
+- `third_party/mondrian/mondrian.h`
+- `third_party/mondrian/notch.inc`
+- `third_party/mondrian/rx.inc`
+- `third_party/nora/CMakeLists.txt`
+- `third_party/nora/LICENSE`
+- `third_party/nora/PROVENANCE.md`
+- `third_party/nora/models/nora2.bin`
+- `third_party/nora/nora2.c`
+- `third_party/nora/nora2.h`
+- `third_party/nora/notch.inc`
+- `third_party/nora/rx.inc`
+- `third_party/nora/tables.h`
+- `third_party/pace/CMakeLists.txt`
+- `third_party/pace/LICENSE`
+- `third_party/pace/PROVENANCE.md`
+- `third_party/pace/base.inc`
+- `third_party/pace/call.inc`
+- `third_party/pace/front.inc`
+- `third_party/pace/models/pace.bin`
+- `third_party/pace/net.c`
+- `third_party/pace/net.h`
+- `third_party/pace/pace.c`
+- `third_party/pace/pace.h`
+- `third_party/pace/pause.inc`
+- `third_party/pace/rx.inc`
+- `third_party/pace/search.inc`
+- `third_party/pace/tables.h`
 - `third_party/r8brain/CDSPBlockConvolver.h`
 - `third_party/r8brain/CDSPFIRFilter.h`
 - `third_party/r8brain/CDSPFracInterpolator.h`
@@ -4905,7 +4950,7 @@ Total tracked files: **7395**
 - `website/screenshot-sources.md`
 - `website/test-release-links.cjs`
 
-## packaging (98)
+## packaging (102)
 
 - `.github/ISSUE_TEMPLATE/bug_report.yml`
 - `.github/ISSUE_TEMPLATE/config.yml`
@@ -4969,6 +5014,7 @@ Total tracked files: **7395**
 - `packaging/third-party-licenses/deepfilternet-crates.txt`
 - `packaging/third-party-licenses/deepfilternet-mit.txt`
 - `packaging/third-party-licenses/deepfilternet.txt`
+- `packaging/third-party-licenses/dvdetect.txt`
 - `packaging/third-party-licenses/fftw3-notices.txt`
 - `packaging/third-party-licenses/fftw3.txt`
 - `packaging/third-party-licenses/libaspl.txt`
@@ -4983,10 +5029,13 @@ Total tracked files: **7395**
 - `packaging/third-party-licenses/libsrtp.txt`
 - `packaging/third-party-licenses/mbedtls.txt`
 - `packaging/third-party-licenses/mi0bot-thetis.txt`
+- `packaging/third-party-licenses/mondrian.txt`
 - `packaging/third-party-licenses/nlohmann-json.txt`
+- `packaging/third-party-licenses/nora.txt`
 - `packaging/third-party-licenses/openssl.txt`
 - `packaging/third-party-licenses/opus-notices.txt`
 - `packaging/third-party-licenses/opus.txt`
+- `packaging/third-party-licenses/pace.txt`
 - `packaging/third-party-licenses/plog.txt`
 - `packaging/third-party-licenses/portaudio-notices.txt`
 - `packaging/third-party-licenses/portaudio.txt`
@@ -5099,7 +5148,7 @@ Total tracked files: **7395**
 - `resources/shaders/waterfall.frag`
 - `resources/shaders/waterfall.vert`
 
-## test (1764)
+## test (1799)
 
 - `tests/CMakeLists.txt`
 - `tests/CatFixtureHarness.h`
@@ -5444,12 +5493,39 @@ Total tracked files: **7395**
 - `tests/data/link/v1/tx-profile-watch-60.json`
 - `tests/data/p1_baseline_bytes.json`
 - `tests/data/p2_baseline_bytes.json`
+- `tests/data/rade_text/freedv_backend_v2_vectors.h`
 - `tests/data/rade_text/freedv_backend_vectors.h`
 - `tests/data/rotor/erc-gs232b-capture-2026-10-07.log`
 - `tests/data/rotor/erc-gs232b-range-2026-10-07.log`
 - `tests/data/rotor/route-vectors.json`
 - `tests/data/tci/init_burst_anan_g2_rx1.txt`
 - `tests/data/tci/matrix.csv`
+- `tests/data/voice/dvdetect/README.md`
+- `tests/data/voice/dvdetect/expected.txt`
+- `tests/data/voice/dvdetect/signals.wav`
+- `tests/data/voice/mondrian/test_mondrian.c`
+- `tests/data/voice/mondrian/testdata/dec_csi.f32`
+- `tests/data/voice/mondrian/testdata/dec_out.f32`
+- `tests/data/voice/mondrian/testdata/dec_z.f32`
+- `tests/data/voice/mondrian/testdata/enc_out.f32`
+- `tests/data/voice/mondrian/testdata/speech.f32`
+- `tests/data/voice/mondrian/testdata/tx_audio.f32`
+- `tests/data/voice/mondrian/testdata_lite/dec_csi.f32`
+- `tests/data/voice/mondrian/testdata_lite/dec_out.f32`
+- `tests/data/voice/mondrian/testdata_lite/dec_z.f32`
+- `tests/data/voice/mondrian/testdata_lite/enc_out.f32`
+- `tests/data/voice/mondrian/testdata_lite/speech.f32`
+- `tests/data/voice/mondrian/testdata_lite/tx_audio.f32`
+- `tests/data/voice/mondrian/testdata_lite/tx_symbols.f32`
+- `tests/data/voice/nora/test_nora2.c`
+- `tests/data/voice/nora/testdata/dec_csi.f32`
+- `tests/data/voice/nora/testdata/dec_out.f32`
+- `tests/data/voice/nora/testdata/dec_z.f32`
+- `tests/data/voice/nora/testdata/enc_out.f32`
+- `tests/data/voice/nora/testdata/speech.f32`
+- `tests/data/voice/nora/testdata/tx_audio.f32`
+- `tests/data/voice/nora/testdata/tx_speech.f32`
+- `tests/data/voice/pace/speech.wav`
 - `tests/fakes/CapacityLimitedTransport.h`
 - `tests/fakes/ConnectableRadioModel.cpp`
 - `tests/fakes/ConnectableRadioModel.h`
@@ -5543,6 +5619,7 @@ Total tracked files: **7395**
 - `tests/tools/nereus_pairing_peer.cpp`
 - `tests/tools/nereus_rendezvous_peer.cpp`
 - `tests/tools/rade_text_vectors/gen_rade_text_vectors.cpp`
+- `tests/tools/rade_text_vectors/gen_rade_v2_text_vectors.cpp`
 - `tests/tools/rendezvous_service_for_test.py`
 - `tests/tst_about_dialog.cpp`
 - `tests/tst_accessory_panels_layout3.cpp`
@@ -6779,6 +6856,10 @@ Total tracked files: **7395**
 - `tests/tst_vfo_widget_workspace_look.cpp`
 - `tests/tst_virtual_cable_detector.cpp`
 - `tests/tst_visual_preview_quiet_layout.cpp`
+- `tests/tst_voice_mode_detector.cpp`
+- `tests/tst_voice_models.cpp`
+- `tests/tst_voice_two_receivers.cpp`
+- `tests/tst_voice_vocoder_selftests.cpp`
 - `tests/tst_volts_amps_log.cpp`
 - `tests/tst_wasapi_policy.cpp`
 - `tests/tst_watch_relay_context.cpp`
@@ -6865,6 +6946,9 @@ Total tracked files: **7395**
 - `tests/visual/colour_site_scan.py`
 - `tests/visual/compare_retained.py`
 - `tests/visual/sourcemap.py`
+- `tests/voice/VoiceWav.h`
+- `tests/voice/two_receivers.cpp`
+- `tests/voice/two_receivers.h`
 - `tests/wdsp_rnnr_state/CMakeLists.txt`
 
 ## thetis-aethersdr-port (27)

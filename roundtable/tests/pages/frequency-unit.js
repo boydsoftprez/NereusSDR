@@ -101,6 +101,18 @@ held=F.peakHold(held,-80,2000);assert.equal(held.peak,-62,"falls 2 dB a second")
 held=F.peakHold(held,-50,2500);assert.equal(held.peak,-50,"rises at once");
 held=F.peakHold(held,-90,12500);assert.equal(held.peak,-70);
 assert.equal(F.turnCaption(overlap),"DOUBLE");
+// 2026-12-31: digital voice modes, J.J. Boyd / KG4VCF, AI-assisted via Claude Code.
+for(const [said,shown] of [["NORAV2","NORA V2"],["PACEV1","PACE V1"],["MONDRIAN1","MONDRIAN"],["RADEV2","RADE V2"],["RADEV1","RADE V1"],[undefined,"FreeDV"]]) assert.equal(F.voice({voice:said},"fdvu"),shown);
+for(const made of ["NORAV3","norav2","<b>NORAV2</b>","constructor","__proto__",7,{},null]) assert.equal(F.voice({voice:made},"fdvu"),"FreeDV","a name the page does not know is never printed");
+assert.equal(F.voice({voice:"RADEV1"},"fdvl"),"RADE V1");assert.equal(F.voice({voice:"NORAV2"},"fdvl"),"FreeDV","NORA V2 has no lower sideband");
+assert.equal(F.voice({voice:"NORAV2"},"usb"),"","only digital voice frequencies have modes");
+assert.equal(RT.FAMILY_LABEL.fdvu,"Digital voice");assert.equal(RT.FAMILY_LABEL.fdvl,"Digital voice");
+const voiceTurn=(kind,...talkers)=>({id:1,kind,talkers}),voiceMember={sourceRoom:"fdvu-14236000",ref:"aaaaaaaa",voice:"PACEV1"},voiceRoom={members:[voiceMember]};
+assert.equal(F.turnVoice(voiceRoom,voiceTurn("talking",{...voiceMember,voice:"NORAV2"}),"fdvu"),"NORA V2","the turn says it");
+assert.equal(F.turnVoice(voiceRoom,voiceTurn("talking",{...voiceMember,voice:undefined}),"fdvu"),"PACE V1","else the station's own entry");
+assert.equal(F.turnVoice(null,voiceTurn("talking",{ref:null}),"fdvu"),"FreeDV");
+assert.equal(F.turnVoice(voiceRoom,voiceTurn("doubled",voiceMember,voiceMember),"fdvu"),"");
+assert.equal(F.turnVoice(voiceRoom,voiceTurn("unknown"),"fdvu"),"");assert.equal(F.turnVoice(voiceRoom,null,"fdvu"),"");
 console.log("frequency-unit: all assertions passed");
 assert.equal(RT.signalFormat, "both");
 RT.setSignalFormat("dbm");

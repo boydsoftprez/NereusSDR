@@ -859,6 +859,41 @@
       "kind": "control"
     },
     {
+      "id": "station-presence-voice",
+      "file": "control/station-presence-voice.json",
+      "kind": "control"
+    },
+    {
+      "id": "station-presence-voice-rade",
+      "file": "control/station-presence-voice-rade.json",
+      "kind": "control"
+    },
+    {
+      "id": "station-presence-voice-not-sent",
+      "file": "control/station-presence-voice-not-sent.json",
+      "kind": "control"
+    },
+    {
+      "id": "station-presence-voice-not-sent-2",
+      "file": "control/station-presence-voice-not-sent-2.json",
+      "kind": "control"
+    },
+    {
+      "id": "server-station-room-voice",
+      "file": "control/server-station-room-voice.json",
+      "kind": "control"
+    },
+    {
+      "id": "server-station-room-voice-not-sent",
+      "file": "control/server-station-room-voice-not-sent.json",
+      "kind": "control"
+    },
+    {
+      "id": "server-live-delta-voice",
+      "file": "control/server-live-delta-voice.json",
+      "kind": "control"
+    },
+    {
       "id": "signin-spki",
       "file": "sessions/signin-spki.json",
       "kind": "session"
@@ -996,6 +1031,11 @@
     {
       "id": "post-cleaned",
       "file": "sessions/post-cleaned.json",
+      "kind": "session"
+    },
+    {
+      "id": "voice",
+      "file": "sessions/voice.json",
       "kind": "session"
     },
     {

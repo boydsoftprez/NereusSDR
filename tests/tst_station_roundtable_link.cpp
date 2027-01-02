@@ -41,6 +41,8 @@
 
 // 2026-10-31: Exercise legacy stripping with real roomRecords() output and preserve v2 data.
 // J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+// 2027-01-01: The callsign the Core decoded reaches a window and an older peer, and never the server.
+// J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 #include <QtTest/QtTest>
 
@@ -50,11 +52,13 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRandomGenerator>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QWebSocket>
 #include <QWebSocketServer>
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 
@@ -74,6 +78,7 @@
 #include "core/settings/SettingsProxy.h"
 #include "models/RadioModel.h"
 #include "models/RoundtableModel.h"
+#include "models/SliceModel.h"
 
 #include "fakes/LoopbackTransport.h"
 #include "fakes/UpgradedCoreToken.h"
@@ -301,8 +306,10 @@ public:
     }
 
     QList<QJsonObject> posts;
+    QList<QJsonObject> presences;
     QList<QJsonObject> frequencyReads;
     QList<QJsonObject> historyRequests;
+    QStringList everything;  // each message a station sent, as it came
     void answerHistory(const QString& clientId, const QJsonArray& states)
     { sendJson({{"type", "history"}, {"clientId", clientId}, {"states", states}}); }
     bool frequency = false;
@@ -357,6 +364,7 @@ private:
 
     void received(const QString& text)
     {
+        everything.append(text);
         const RoundtableWire::Decoded decoded =
             RoundtableWire::decode(text, RoundtableWire::Direction::StationToServer);
         if (!decoded.ok) {
@@ -374,6 +382,8 @@ private:
             frequencyReads.append(decoded.message);
         } else if (decoded.type == QLatin1String("history")) {
             historyRequests.append(decoded.message);
+        } else if (decoded.type == QLatin1String("presence")) {
+            presences.append(decoded.message);
         } else if (decoded.type == QLatin1String("post")) {
             posts.append(decoded.message);
         } else if (decoded.type == QLatin1String("weblink")) {
@@ -606,16 +616,15 @@ private slots:
         const qsizetype before = receivedMessages(peer).size();
         peer->sendText(SessionMessages::encode(
             SessionMessages::settingsRemove(QStringLiteral("Roundtable/Hidden"))));
-        NEREUS_TRY_VERIFY(receivedMessages(peer).size() > before);
-        bool removeRefused = false;
-        const QList<SessionMessage> after = receivedMessages(peer).mid(before);
-        for (const SessionMessage& m : after) {
-            if (m.kind == SessionMessageKind::SettingsReject
-                && m.objectKey == QByteArrayLiteral("Roundtable/Hidden")) {
-                removeRefused = true;
-            }
-        }
-        QVERIFY(removeRefused);
+        // Other messages may come first under load: wait for the reject.
+        const auto removeRefused = [peer, before] {
+            const QList<SessionMessage> after = receivedMessages(peer).mid(before);
+            return std::any_of(after.cbegin(), after.cend(), [](const SessionMessage& m) {
+                return m.kind == SessionMessageKind::SettingsReject
+                    && m.objectKey == QByteArrayLiteral("Roundtable/Hidden");
+            });
+        };
+        NEREUS_TRY_VERIFY(removeRefused());
 
         QTest::qWait(150);
         QVERIFY(core.state()->hidden());
@@ -1183,7 +1192,8 @@ private slots:
         const QString context = RoundtableModel::frequencyContextId(14212000, QStringLiteral("usb"));
         const QString source = QStringLiteral("usb-14212000");
         const qint64 now = RoundtableModel::nowMs();
-        const QJsonObject talker{{"sourceRoom", source}, {"ref", "talker"}, {"callsign", "W1AW"}};
+        const QJsonObject talker{{"sourceRoom", source}, {"ref", "talker"}, {"callsign", "W1AW"},
+                                 {"voice", "NORAV2"}};
         QJsonObject talkerMember = talker;
         talkerMember.insert("reading", QJsonValue::Null);
         QJsonObject reporter{{"sourceRoom", source}, {"ref", "reporter"}, {"callsign", "K4ABC"},
@@ -1203,6 +1213,8 @@ private slots:
         NEREUS_TRY_COMPARE(window.rooms()->room(context).value("members").toArray().size(), 2);
         QCOMPARE(window.rooms()->room(context), core.model.roundtableModel()->room(context));
         QCOMPARE(window.rooms()->room(context).value("now").toArray().first().toObject().value("id").toInt(), 12);
+        QCOMPARE(window.rooms()->room(context).value("now").toArray().first().toObject().value("talkers")
+                     .toArray().first().toObject().value("voice").toString(), QStringLiteral("NORAV2"));
         QCOMPARE(window.rooms()->room(context).value("messages").toArray().first().toObject().value("text").toString(),
                  QStringLiteral("Frequency reports are live"));
 
@@ -1219,6 +1231,191 @@ private slots:
         };
         NEREUS_TRY_COMPARE(reporterDbm(), -61);
         QCOMPARE(window.rooms()->room(context), core.model.roundtableModel()->room(context));
+        core.client()->stop();
+    }
+
+    // R-DV-12: what the Core's own slice sends in each mode. The three modes
+    // go as FDVU, RADE on its own sideband, and any other mode has no voice.
+    void aSliceSendsItsExactDigitalVoiceMode()
+    {
+        QTemporaryDir keyDir;
+        const StationIdentity identity = StationIdentity::loadOrCreate(keyDir.path());
+        Core core;
+        core.model.addSlice();
+        SliceModel* slice = core.model.activeSlice();
+        QVERIFY(slice != nullptr);
+        slice->setDspMode(DSPMode::USB);
+        FakeRoundtable roundtable;
+        QVERIFY(roundtable.listen());
+        qint64 now = 5000000;
+        core.client()->setClocksForTest([&now] { return 1800000000000LL + now; }, [&now] { return now; });
+        core.client()->setServerUrl(roundtable.stationUrl());
+        core.client()->setIdentity(&identity);
+        core.client()->setStationInfo(QStringLiteral("KG4VCF"), QStringLiteral("EM73"));
+        core.settings->setValue(QStringLiteral("Roundtable/FirstRunAnswer"), QStringLiteral("Live"));
+        core.settings->setValue(QStringLiteral("Roundtable/Hidden"), QStringLiteral("False"));
+        core.client()->start();
+        NEREUS_TRY_COMPARE(core.client()->linkState(), RoundtableClient::LinkState::Live);
+        NEREUS_TRY_VERIFY(!roundtable.presences.isEmpty());
+
+        // The next presence's mode and voice.
+        const auto sent = [&]() -> QString {
+            const qsizetype before = roundtable.presences.size();
+            now += 1200;
+            core.client()->serviceTimers();
+            if (!QTest::qWaitFor([&] { return roundtable.presences.size() > before; }, 5000)) {
+                return QStringLiteral("nothing sent");
+            }
+            const QJsonObject listed = roundtable.presences.last().value(QStringLiteral("slices"))
+                                           .toArray().first().toObject();
+            return listed.value(QStringLiteral("mode")).toString() + QLatin1Char(' ')
+                + listed.value(QStringLiteral("voice")).toString(QStringLiteral("none"));
+        };
+        const QList<std::pair<DSPMode, QString>> cases{
+            {DSPMode::NORA2, QStringLiteral("FDVU NORAV2")},
+            {DSPMode::PACE, QStringLiteral("FDVU PACEV1")},
+            {DSPMode::MONDRIAN, QStringLiteral("FDVU MONDRIAN1")},
+            {DSPMode::RADE_U, QStringLiteral("FDVU RADEV1")},
+            {DSPMode::RADE_L, QStringLiteral("FDVL RADEV1")},
+            {DSPMode::RADE2_U, QStringLiteral("FDVU RADEV2")},
+            {DSPMode::RADE2_L, QStringLiteral("FDVL RADEV2")},
+            {DSPMode::DIGU, QStringLiteral("DIGU none")},
+            {DSPMode::LSB, QStringLiteral("LSB none")},
+        };
+        for (const auto& [mode, expected] : cases) {
+            slice->setDspMode(mode);
+            QCOMPARE(slice->dspMode(), mode);
+            QCOMPARE(sent(), expected);
+        }
+
+        // RADE Auto that hears V2 on the upper sideband: still the mode it
+        // would transmit in.
+        slice->setDspMode(DSPMode::RADE_L);
+        slice->setRadeReceivePolicy(1);
+        QCOMPARE(slice->radeReceivePolicy(), 1);
+        slice->setRadeDetectedMode(SliceModel::modeName(DSPMode::RADE2_U));
+        QCOMPARE(sent(), QStringLiteral("FDVL RADEV1"));
+        core.client()->stop();
+    }
+
+    // What the Core's decoder read is on its unknown turn, in a window and for
+    // an older peer, and nothing of it goes to the server.
+    void aDecodedCallsignReachesWindowsAndNeverTheServer()
+    {
+        QTemporaryDir keyDir;
+        const StationIdentity identity = StationIdentity::loadOrCreate(keyDir.path());
+        Core core;
+        core.model.addSlice();
+        SliceModel* slice = core.model.activeSlice();
+        QVERIFY(slice != nullptr);
+        slice->setFrequency(7160000.0);
+        slice->setDspMode(DSPMode::PACE);
+        FakeRoundtable roundtable;
+        roundtable.frequency = true;
+        QVERIFY(roundtable.listen());
+        qint64 mono = 5000000;
+        core.client()->setClocksForTest([&mono] { return 1800000000000LL + mono; }, [&mono] { return mono; });
+        core.client()->setServerUrl(roundtable.stationUrl());
+        core.client()->setIdentity(&identity);
+        core.client()->setStationInfo(QStringLiteral("KG4VCF"), QStringLiteral("EM73"));
+        core.settings->setValue(QStringLiteral("Roundtable/FirstRunAnswer"), QStringLiteral("Live"));
+        core.settings->setValue(QStringLiteral("Roundtable/Hidden"), QStringLiteral("False"));
+        core.client()->start();
+        NEREUS_TRY_COMPARE(core.client()->linkState(), RoundtableClient::LinkState::Live);
+        NEREUS_TRY_VERIFY(!roundtable.presences.isEmpty());
+
+        const QString source = QStringLiteral("fdvu-7160000");
+        const auto show = [&](qint64 id, qint64 end) {
+            const QJsonObject summary{{"id", source}, {"family", "fdvu"}, {"hz", 7160000},
+                {"state", end == 0 ? "unknown" : "quiet"}, {"start", id * 1000}, {"members", 1},
+                {"talkers", QJsonArray{}}, {"stations", QJsonArray{}}};
+            emit core.client()->roomsReceived(QJsonObject{{"frequencyVersion", 1}, {"rooms", QJsonArray{summary}}});
+            const QJsonArray turns{QJsonObject{{"id", id}, {"kind", "unknown"}, {"hz", 7160000},
+                {"sourceRoom", source}, {"start", id * 1000},
+                {"end", end == 0 ? QJsonValue(QJsonValue::Null) : QJsonValue(RoundtableModel::nowMs())},
+                {"talkers", QJsonArray{}}, {"names", QJsonArray{}}, {"heard", 1}}};
+            emit core.client()->roomReceived(QJsonObject{{"id", source}, {"view", "frequency"}, {"family", "fdvu"},
+                {"hz", 7160000}, {"members", QJsonArray{}}, {"now", end == 0 ? turns : QJsonArray{}},
+                {"earlier", end == 0 ? QJsonArray{} : turns}, {"messages", QJsonArray{}}});
+        };
+        const QString context = RoundtableModel::frequencyContextId(7160000, QStringLiteral("fdvu"));
+        const auto decodedIn = [&context](const RoundtableModel* model) {
+            const QJsonObject room = model->room(context);
+            const QJsonArray live = room.value("now").toArray();
+            return (live.isEmpty() ? room.value("earlier").toArray() : live)
+                .first().toObject().value("decoded").toObject();
+        };
+        const RoundtableModel* const own = core.model.roundtableModel();
+        show(1, 0);
+        Window window(core, this, QStringLiteral("window"));
+        NEREUS_TRY_VERIFY(window.rooms()->frequencyAvailable());
+        QVERIFY(window.rooms()->readAt(7160000, QStringLiteral("fdvu")));
+        NEREUS_TRY_COMPARE(window.rooms()->room(context).value("now").toArray().size(), 1);
+        QVERIFY(decodedIn(own).isEmpty());
+
+        core.model.onRadeSyncChanged(slice->sliceIndex(), true);
+        core.model.onRadeTextDecoded(slice->sliceIndex(), QStringLiteral("VA3WTB"), QStringLiteral("FN03"));
+        const QJsonObject want{{"callsign", "VA3WTB"}, {"mode", "PACE V1"}};
+        QCOMPARE(decodedIn(own), want);
+        NEREUS_TRY_COMPARE(decodedIn(window.rooms()), want);
+        QCOMPARE(window.rooms()->room(context), own->room(context));
+        const auto summaryDecoded = [](const RoundtableModel* model) {
+            return model->rooms().first().toObject().value("decoded").toObject();
+        };
+        QCOMPARE(summaryDecoded(own), want);
+        NEREUS_TRY_COMPARE(summaryDecoded(window.rooms()), want);
+
+        // A peer that declared roundtable 1 still gets a readable record.
+        LoopbackTransport* legacy = core.connect(this, {{"roundtable", 1}});
+        NEREUS_TRY_VERIFY(snapshotDone(legacy));
+        const QString stream = QStringLiteral("roundtableRooms");
+        QVERIFY(invoke(legacy, "records.subscribe", {utf8("stream", stream), i64("backlog", 64)}).accepted);
+        const auto listed = [&] {
+            QJsonObject fields;
+            for (const RecordBatch& batch : batchesFor(legacy, stream)) {
+                for (const RecordUpsert& upsert : batch.upserts) {
+                    if (upsert.id == source) { fields = upsert.fields; }
+                }
+            }
+            return fields;
+        };
+        NEREUS_TRY_COMPARE(listed().value("state").toString(), QStringLiteral("unknown"));
+        QCOMPARE(listed().value("decoded").toObject(), want);
+
+        // RADE V1's name comes as the over ends. The FreeDV Reporter's name for
+        // the station, which only the slice's flag takes, is not one. The over
+        // lasts 4 s on the model's clock, as its turn must have been on the air.
+        qint64 steady = RoundtableModel::steadyMs();
+        const auto restoreClock = qScopeGuard([] { RoundtableModel::setSteadyClockForTest({}); });
+        RoundtableModel::setSteadyClockForTest([&steady] { return steady; });
+        slice->setDspMode(DSPMode::RADE_U);
+        QVERIFY(decodedIn(own).isEmpty());
+        show(2, 0);
+        slice->setLastRadeRxCallsign(QStringLiteral("N0FDV"));
+        QVERIFY(decodedIn(own).isEmpty());
+        steady += 4000;
+        show(2, 1);
+        core.model.onRadeTextDecoded(slice->sliceIndex(), QStringLiteral("W5ABC"), QString());
+        QCOMPARE(decodedIn(own), (QJsonObject{{"callsign", "W5ABC"}, {"mode", "RADE V1"}}));
+        // RADE V2's name comes while the station talks.
+        slice->setDspMode(DSPMode::RADE2_U);
+        show(3, 0);
+        core.model.onRadeSyncChanged(slice->sliceIndex(), true);
+        core.model.onRadeTextDecoded(slice->sliceIndex(), QStringLiteral("K9RV2"), QString());
+        QCOMPARE(decodedIn(own), (QJsonObject{{"callsign", "K9RV2"}, {"mode", "RADE V2"}}));
+
+        // Several presences later, the server has heard none of it.
+        for (int i = 0; i < 3; ++i) {
+            const qsizetype before = roundtable.everything.size();
+            mono += 20000;
+            core.client()->serviceTimers();
+            QVERIFY(QTest::qWaitFor([&] { return roundtable.everything.size() > before; }, 5000));
+        }
+        for (const QString& sent : std::as_const(roundtable.everything)) {
+            for (const char* never : {"decoded", "\"name\"", "VA3WTB", "W5ABC", "K9RV2"}) {
+                QVERIFY2(!sent.contains(QLatin1String(never)), qPrintable(sent));
+            }
+        }
         core.client()->stop();
     }
 

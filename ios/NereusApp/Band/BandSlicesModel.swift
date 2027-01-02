@@ -70,6 +70,9 @@ private final class OneTransmitSliceAnswer {
 /// them (``refusal``), and the slice shows the Core's value again.
 @MainActor
 final class BandSlicesModel: ObservableObject {
+    /// The radio is on the air, whoever keyed it (``TransmitModel/onAirAnywhere``): Roundtable tunes nothing.
+    var onAirAnywhere: @MainActor () -> Bool = { false }
+
     /// One slice and what its flag reads.
     struct Entry: Equatable, Identifiable {
         var slice: BandSlice
@@ -94,9 +97,11 @@ final class BandSlicesModel: ObservableObject {
         var band: Int?
         /// The slice's mode (`dspMode`, the catalogue's `modes` id); nil while the Core says none.
         var mode: Int? = nil
-        /// What the flag's RADE row reads while the slice is in RADE-U or
-        /// RADE-L (spec section 5.1 item 4); nil in every other mode.
+        /// What the flag's RADE row reads while the slice is in a digital
+        /// voice mode (spec section 5.1 item 4); nil in every other mode.
         var rade: RadeReception? = nil
+        /// What a RADE slice listens for (`radeReceivePolicy`): 0 its own mode, 1 to 9 the operator's choice.
+        var radeReceivePolicy = 0
         /// Who controls the slice (R-IOS-42): this phone, or another device
         /// or nobody while this phone listens to it.
         var control: Control = .here
@@ -129,6 +134,8 @@ final class BandSlicesModel: ObservableObject {
         /// line's tag and the flag's height changes only when RXL turns on
         /// or off.
         var rxlOn: Bool = false
+        /// The digital voice mode heard here that the slice is not in; nil for none.
+        var heard: HeardVoice? = nil
 
         /// The Core's full line for who controls it, for a tap on a dimmed control or the band.
         var ownerLine: String? {
@@ -229,6 +236,12 @@ final class BandSlicesModel: ObservableObject {
     /// rade-flag-for-phone.md); an older Core leaves the row greyed.
     static let radeStatusCapability = "radeStatusVersion"
     static let radeStatusMinor: UInt16 = 11
+    /// The version from which a Core sends `digitalVoiceNotice`.
+    static let radeStatusNoticeVersion: Int64 = 4
+    /// The version from which a Core sends `digitalVoiceHeard` and takes the
+    /// `radio` object's `showDigitalVoiceHeard`.
+    static let radeStatusHeardVersion: Int64 = 5
+    static let showHeardProperty = "showDigitalVoiceHeard"
     /// The capability under which a Core sends each RADE slice's
     /// `radeReason` (link document section 6.3, "The RADE reason"), to a
     /// phone that declared `radeReason` 1.
@@ -389,6 +402,9 @@ final class BandSlicesModel: ObservableObject {
     /// round buttons, in the band's points: the band's notices keep clear
     /// of the flags' buttons and of Take control on a listened slice's flag.
     @Published var flagRects: [CGRect] = []
+    /// Where the lines that name a digital voice mode heard sit: notices
+    /// keep clear of them, and PTT does not move for them.
+    @Published var heardLineRects: [CGRect] = []
     /// Every flag on the band with whose it is, a folded one too, in the
     /// band's points: the iPad's entry card keeps off them. Not published:
     /// it moves with each tuning step, and only the card follows it.
@@ -467,6 +483,11 @@ final class BandSlicesModel: ObservableObject {
     private var watching: [String: AnyCancellable] = [:]
     private var keysWatch: AnyCancellable?
     private var capabilitiesWatch: AnyCancellable?
+    private var staleWatch: AnyCancellable?
+    /// When each slice's mode heard was first seen ended: the Core sends no time with it.
+    private var heardEnded: [Int: (name: String, at: Date)] = [:]
+    /// The clock a mode heard ages by (tests set their own).
+    var heardClock: () -> Date = { Date() }
     private var throttle = TuneThrottle()
     /// While the Core has a question open, a drag sends only its final
     /// value: each write would replace the question it answers (ruling 7.6).
@@ -518,6 +539,10 @@ final class BandSlicesModel: ObservableObject {
         capabilitiesWatch = store.$capabilities.dropFirst().sink { [weak self] _ in
             Task { @MainActor in self?.rebuild() }
         }
+        // A lost link keeps the last values; what was heard then is not heard now.
+        staleWatch = store.$isStale.dropFirst().sink { [weak self] _ in
+            Task { @MainActor in self?.rebuild() }
+        }
         watchSlices()
     }
 
@@ -550,7 +575,7 @@ final class BandSlicesModel: ObservableObject {
     /// nothing, so the slice is never on the right frequency in the wrong family.
     /// With no mode to get there, it says so and moves nothing.
     func tune(toHz hz: Int64, family: String) {
-        guard let entry = active else { return }
+        guard !onAirAnywhere(), let entry = active else { return }
         let modes = catalog?.offeredModes ?? []
         guard isTunable(entry) else {
             tap(to: Double(hz))
@@ -564,15 +589,32 @@ final class BandSlicesModel: ObservableObject {
             tap(to: Double(hz))
             return
         }
-        writeModeThenTune(mode, hz: Double(hz), sliceId: entry.id)
+        writeThenTune("dspMode", .enumeration(Int64(mode)), hz: Double(hz), sliceId: entry.id)
+    }
+
+    /// Roundtable's switch to the talker's digital voice mode: the active slice's
+    /// mode, then its frequency when that differs, once the Core has kept the mode.
+    /// What the offer read may have changed since, so it is asked again here. It
+    /// writes these two and nothing else: it never keys or unkeys. `switched` runs
+    /// when the Core has kept the mode.
+    func switchVoice(_ offer: RoundtableVoiceSwitch, transmitting: Bool, switched: @escaping @MainActor () -> Void = {}) {
+        guard offer.enabled, let mode = offer.target, offer.hz > 0, !transmitting, let entry = active,
+              isTunable(entry), catalog?.offeredModes.contains(where: { $0.id == mode }) == true else { return }
+        let hz = Int64(entry.slice.frequencyHz.rounded()) == offer.hz ? nil : Double(offer.hz)
+        if entry.mode == mode {
+            // The slice sends this mode and listens for another: only what it listens for is wrong.
+            writeThenTune("radeReceivePolicy", .int(0), hz: hz, sliceId: entry.id, kept: switched)
+        } else {
+            writeThenTune("dspMode", .enumeration(Int64(mode)), hz: hz, sliceId: entry.id, kept: switched)
+        }
     }
 
     static let familyUnreachableText = "This Core has not offered the mode for that frequency, so the slice stayed where it is."
 
-    private func writeModeThenTune(_ mode: Int, hz: Double, sliceId: Int) {
+    private func writeThenTune(_ property: String, _ value: MirrorValue, hz: Double?, sliceId: Int,
+                               kept: @escaping @MainActor () -> Void = {}) {
         let key = "slice:\(sliceId)"
-        let value = MirrorValue.enumeration(Int64(mode))
-        let edit = store.hold(key, property: "dspMode", value: value)
+        let edit = store.hold(key, property: property, value: value)
         let noteEdit = directOutcomeOwner.begin()
         waitingModeForTune = noteEdit
         // Once only, on the answer or a late one, and only while this is still the
@@ -581,11 +623,16 @@ final class BandSlicesModel: ObservableObject {
             guard let self, outcome.accepted, outcome.isCurrent, self.waitingModeForTune == noteEdit,
                   self.activeSliceId == sliceId else { return }
             self.waitingModeForTune = nil
-            self.tap(to: hz)
+            if let hz {
+                // Keyed while the Core kept the mode: the frequency stays where it is on the air.
+                guard !self.onAirAnywhere() else { return }
+                self.tap(to: hz)
+            }
+            kept()
         }
         let store = store
         Task { [weak self] in
-            let outcome = await store.write(key, property: "dspMode", value: value, edit: edit,
+            let outcome = await store.write(key, property: property, value: value, edit: edit,
                                             onLateOutcome: { [weak self] outcome in
                 guard let self, self.directOutcomeOwner.isCurrent(noteEdit) else { return }
                 self.note(outcome)
@@ -622,6 +669,16 @@ final class BandSlicesModel: ObservableObject {
     func setMode(_ mode: Int, sliceId: Int) {
         guard catalog?.offeredModes.contains(where: { $0.id == mode }) == true else { return }
         writeDirect("dspMode", .enumeration(Int64(mode)), sliceId: sliceId)
+    }
+
+    /// Switch on the line under the slice's flag: the mode heard, on the same
+    /// dial, as choosing it from the mode list does.
+    func switchToHeard(_ name: String, sliceId: Int) {
+        guard let heard = entries.first(where: { $0.id == sliceId })?.heard, heard.name == name,
+              heard.reason == nil, let mode = heard.mode else {
+            return
+        }
+        setMode(mode, sliceId: sliceId)
     }
 
     /// Whether this phone may change the slice: not while its frequency is
@@ -1542,13 +1599,17 @@ final class BandSlicesModel: ObservableObject {
         var nextRxlSlices = Set<Int>()
         var nextActive: Int?
         var anyActive: Int?
-        let radeStatus = sendsRadeStatus
+        let radeStatus = sendsRadeStatus ? store.capabilityVersion(Self.radeStatusCapability) : 0
         let radeReason = store.capabilityVersion(Self.radeReasonCapability) >= 1
         let access = SliceAccess.states(in: store)
         let devices = access.isEmpty ? [] : SeveralDevices.connectedDevices(in: store)
         let accessVersion = SliceAccess.version(in: store)
         let diversity = DiversityState.available(in: store)
             ? store.object("radio")?[DiversityState.propertyName]?.text.flatMap(DiversityState.init(json:)) : nil
+        let showsHeard = radeStatus >= Self.radeStatusHeardVersion && !store.isStale
+            && store.object("radio")?[Self.showHeardProperty]?.flag != false
+        let endedBefore = heardEnded
+        heardEnded = [:]
         var present = Set<Int>()
         for object in store.objects(ofClass: Self.sliceClass) {
             guard let id = Self.sliceId(object) else {
@@ -1592,6 +1653,7 @@ final class BandSlicesModel: ObservableObject {
                               mode: mode >= 0 ? mode : nil,
                               rade: Self.radeReception(object, modeLabel: modeLabel,
                                                           radeStatus: radeStatus, radeReason: radeReason),
+                              radeReceivePolicy: object["radeReceivePolicy"]?.number.map { Int($0) } ?? 0,
                               control: control(access[id], devices: devices), access: access[id],
                               takeRefusal: takeRefusal(access[id], version: accessVersion, devices: devices),
                               streamIndex: object["streamIndex"]?.number.map { Int($0) } ?? -1,
@@ -1602,6 +1664,9 @@ final class BandSlicesModel: ObservableObject {
                                     && (access[id] == nil || access[id]?.incarnation == $0.identity.incarnation) } ?? false
                                 : id == 0 && object["diversityEnabled"]?.flag == true,
                               rxlOn: Self.rxlLift(object, modeLabel: modeLabel) != nil))
+            if showsHeard, let value = object["digitalVoiceHeard"]?.text {
+                next[next.count - 1].heard = heard(value, next[next.count - 1], endedBefore: endedBefore[id])
+            }
             if Self.rxlLift(object, modeLabel: modeLabel) != nil {
                 nextRxlSlices.insert(id)
             }
@@ -1681,6 +1746,21 @@ final class BandSlicesModel: ObservableObject {
         settleActive()
     }
 
+    /// What the slice's `digitalVoiceHeard` says; nil for nothing, or the mode the slice is in.
+    private func heard(_ value: String, _ entry: Entry, endedBefore: (name: String, at: Date)?) -> HeardVoice? {
+        guard let (name, ended) = HeardVoice.parse(value),
+              entry.mode.flatMap({ VoiceModeNames.display(modeId: $0) }) != name else {
+            return nil
+        }
+        var endedAt: Date?
+        if ended {
+            endedAt = endedBefore?.name == name ? endedBefore?.at : heardClock()
+            heardEnded[entry.id] = endedAt.map { (name, $0) }
+        }
+        let choice = HeardVoice.choice(name, entry: entry, catalog: catalog)
+        return HeardVoice(name: name, endedAt: endedAt, mode: choice.mode, reason: choice.reason)
+    }
+
     /// Shows `sliceId` once the Core joins it; a join already in the
     /// mirror counts.
     private func waitForJoin(_ sliceId: Int) {
@@ -1758,26 +1838,30 @@ final class BandSlicesModel: ObservableObject {
         return object["rxLevelerGainDb"]?.number ?? 0
     }
 
-    /// The RADE row's readings from the slice's mirror, while it is in
-    /// RADE, read by name as the Core sends them: `snrDb` (a NaN is no
+    /// The RADE row's readings from the slice's mirror, while it is in RADE,
+    /// NORA V2, PACE V1 or MONDRIAN, read by name as the Core sends them: `snrDb` (a NaN is no
     /// reading) and `lastRadeRxCallsign`; and, from a Core that sends RADE
     /// status, `radeSynced` (missing reads not synced) and
     /// `radeFreqOffsetHz` (a NaN is no offset). The Core holds `snrDb` and
     /// the offset after sync is lost, so the row reads `radeSynced` to hide
     /// them. From an older Core both stay nil and the row greys. From a Core
     /// that sends `radeReasonVersion` 1, `radeReason` (empty is none) says
-    /// why the slice has no working decoder.
+    /// why the slice has no working decoder. From `radeStatusVersion` 4,
+    /// `digitalVoiceNotice` is what to know about sending in the mode.
     private static func radeReception(_ object: MirrorObject, modeLabel: String,
-                                      radeStatus: Bool, radeReason: Bool) -> RadeReception? {
+                                      radeStatus: Int64, radeReason: Bool) -> RadeReception? {
         guard RadeReception.modeLabels.contains(modeLabel) else {
             return nil
         }
         let snr = object["snrDb"]?.number.flatMap { $0.isNaN ? nil : $0 }
-        let synced = radeStatus ? (object["radeSynced"]?.flag ?? false) : nil
-        let offset = radeStatus ? object["radeFreqOffsetHz"]?.number.flatMap { $0.isNaN ? nil : $0 } : nil
+        let synced = radeStatus >= 1 ? (object["radeSynced"]?.flag ?? false) : nil
+        let offset = radeStatus >= 1 ? object["radeFreqOffsetHz"]?.number.flatMap { $0.isNaN ? nil : $0 } : nil
         let reason = radeReason ? object["radeReason"]?.text.flatMap { $0.isEmpty ? nil : $0 } : nil
+        let notice = radeStatus >= radeStatusNoticeVersion
+            ? object["digitalVoiceNotice"]?.text.flatMap { $0.isEmpty ? nil : $0 } : nil
         return RadeReception(callsign: object["lastRadeRxCallsign"]?.text ?? "", snrDb: snr, synced: synced,
-                             offsetHz: offset, reason: reason)
+                             offsetHz: offset, reason: reason, notice: notice,
+                             modeName: VoiceModeNames.display(label: modeLabel) ?? RadeReception.radeName)
     }
 
     /// Core RadioModel::rejoinCandidateStreams and receive-layout recovery

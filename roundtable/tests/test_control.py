@@ -26,6 +26,11 @@ EXTRA_KEYS = {
     "station-presence-key-station",
     "server-station-room-extra-keys",
     "server-station-welcome-extra-limits",
+    # A `voice` out of form counts as not sent: the message decodes and the
+    # key is dropped (wire spec 5.2).
+    "station-presence-voice-not-sent",
+    "station-presence-voice-not-sent-2",
+    "server-station-room-voice-not-sent",
 }
 
 

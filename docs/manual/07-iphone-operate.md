@@ -68,7 +68,7 @@ Nothing you do on this page changes the Panadapter's zoom, except opening a band
 ### Band, mode, volume and slices
 
 - **Band** opens one large button for each band the Core offers, with the current one lit. Another band opens that band. The lit one only closes the page.
-- **The mode button** opens **Mode**, with one large button for each mode the Core offers and the current one lit. Another mode changes the slice in view and closes the page. The lit one only closes the page. Changing mode does not move transmit. The button is grayed on a slice you only listen to. An asterisk marks an experimental mode.
+- **The mode button** opens **Mode**, with one large button for each mode the Core offers and the current one lit. Another mode changes the slice in view and closes the page. The lit one only closes the page. Changing mode does not move transmit. The button is grayed on a slice you only listen to. An asterisk marks an experimental mode. On an older Core, NORA2, PACE and MONDRIAN are grayed with a note to update the Core.
 - **Volume** moves the slice's AF gain by 5 a press and repeats while held. On a slice you only listen to, it moves your own listening level.
 - **Mute** silences this phone only. The button turns amber and reads **Muted, Tap to hear**. Volume up also unmutes; volume down does not.
 - **The slice button** opens **Switch slice**, with a large tile for each slice this phone controls, showing its letter, frequency, band and mode. Tap one to bring it into view. Switching slices does not move transmit.
@@ -131,6 +131,49 @@ To choose what a flag's level shows, open the flag's **...** menu, tap **S-meter
 
 Tap/drag behavior is configurable under **Setup > General > Navigation > Touch**. **Drag a flag to tune** changes the flag/passband drag behavior; a drag on empty band pans the view. **Tap to tune on the band** tunes the active slice at a tapped frequency. **Double-tap action** selects **Tune**, **Center**, or **None**. **Snap tap-to-tune to step** rounds a tap to the nearest slice step when tap-to-tune or double-tap Tune is enabled. These settings apply to this phone.
 
+### Read a digital voice slice's flag
+
+While a slice is in **RADE**, **NORA2**, **PACE** or **MONDRIAN**, a row under
+the flag's level shows, from left to right:
+
+- the callsign of the last station received, or the mode's name until there is
+  one: **RADE**, **NORA V2**, **PACE V1** or **MONDRIAN**;
+- a dot, filled while the slice is locked to a station and yellow when the
+  signal is weak;
+- the signal to noise in dB, and how far off frequency the station is in Hz.
+
+**---** means that nothing is being received. The row reads **off** when the
+mode could not start, with the reason under it. In the three newer modes, a line
+can also say that the mode cannot send your callsign, for example "NORA V2 cannot
+send your callsign." Your voice still goes out.
+
+### Switch to the digital voice mode you hear
+
+On a slice in USB, LSB or a digital voice mode, the Core names the digital
+voice mode it hears when it is not the one the slice is in: RADE V1, RADE V2,
+NORA V1, NORA V2, PACE V1 or MONDRIAN. A line under the slice's flag says, for
+example, **NORA V2 heard**. Nothing switches by itself.
+
+1. Tap **Switch** to put the slice in that mode on the same dial and sideband.
+2. Check the mode on the flag and listen.
+
+After the signal ends, the line turns gray and counts, for example **NORA V2
+12 s ago**, for 30 seconds. You can still tap **Switch**. Tuning, changing the
+mode or transmitting clears the line at once.
+
+When the mode cannot be chosen, **Switch** is gray and the line says why.
+NereusSDR does not have NORA V1. NORA V2, PACE V1 and MONDRIAN are on USB
+only, so they cannot be chosen from LSB. A slice another device controls keeps
+its mode until you take control.
+
+The line sits under the flag. On a short screen held sideways it moves to the
+side, to stay clear of PTT. A flag folded to its one-line tag has no line: tap
+the tag to open the flag.
+
+**Show Digital Voice Modes Heard**, under the modes on the **Modes** page, turns
+this on or off. It is the Core's setting, so it counts for every device on that
+Core. On an older Core it is grayed and says "Update the Core to use this."
+
 ## Read Roundtable reports without retuning
 
 Open **Tools > Roundtable** to check the station's connection. Before
@@ -153,6 +196,23 @@ station.
 [![Slice A stays on 7.236.400 while the Roundtable sheet shows a station 11.4 kHz lower and offers Back to my slice or Tune slice A here](images/iphone-roundtable-viewed-original.png)](images/iphone-roundtable-viewed-original.png)
 
 *The report is for 7.225 MHz. The flag above it still shows 7.2364 MHz. This iPhone simulator uses sample stations and an empty waterfall.*
+
+On a frequency marked **Digital voice**, each station's mode follows its
+callsign: **RADE V1**, **RADE V2**, **NORA V2**, **PACE V1** or
+**MONDRIAN**. **FreeDV** means the station has not said which one it is in.
+On the band, the talker's mode is under the callsign.
+
+Where Roundtable says **Unknown** and your radio decoded the caller, you see
+that callsign and mode, only on your own station's screens. The gold mark
+stays, because that station is not signed in to Roundtable.
+
+When the talker is in a mode your slice does not hear, the button at the
+bottom reads, for example, **Switch slice A to NORA V2**. Tap it to change
+your slice's mode, and its frequency if the talker is on another one. It does
+not key the radio. The button is there on your own frequency too, and goes
+away once your slice hears the talker's mode. While it is grayed, the line
+under it says why, such as **Slice A is locked** or **Update the Core to use
+NORA V2.**
 
 Drag the handle at the top of the sheet to set its height. This device
 remembers where you left it. Tap the handle to switch between that height
@@ -202,7 +262,7 @@ Tap **Modes** in the tab bar. It is a single vertically scrolling page, arranged
 
 | Section/control | What it does | How to confirm |
 |---|---|---|
-| **Mode** | Selects among modes the Core lists for this slice. **RADE2-U** and **RADE2-L** appear with an asterisk, and a note that they are experimental, when the Core offers them (the default on updated Cores) | Selected mode button is lit; filter presets below update for that mode |
+| **Mode** | Selects among modes the Core lists for this slice. **RADE2-U**, **RADE2-L**, **NORA2**, **PACE** and **MONDRIAN** have an asterisk, and a note says they are experimental. RADE2 appears when the Core offers it (the default on updated Cores). NORA2, PACE and MONDRIAN are always listed; an older Core shows them grayed with "Update the Core to use NORA V2." (or the mode's name). See [Use NORA V2, PACE V1 and MONDRIAN](15-rade-freedv.md#use-nora-v2-pace-v1-and-mondrian). **Show Digital Voice Modes Heard** names the mode heard on the flag ([details](#switch-to-the-digital-voice-mode-you-hear)) | Selected mode button is lit; filter presets below update for that mode |
 | **Filter** presets and **Low/High** | Chooses a Core-listed filter or opens a number pad for an edge | Preset is lit; read both edges after the Core accepts the change |
 | **Front end** ATT / S-ATT / A-ATT | Chooses preamp/attenuator behavior; radio-provided preamp, step-attenuation range and antenna choices vary by Core/radio | Read selected button, dB value and antenna; unavailable hardware/features are omitted or explained |
 | **AGC** and **AGC-T** | Chooses the Core's AGC mode and threshold; **AUTO** enables automatic threshold control when offered | Lit AGC/AUTO and threshold readout; AUTO may show its selected threshold information |
@@ -369,6 +429,7 @@ know, and Connection and performance remains useful for the phone's own link.
 | --- | --- |
 | **Roundtable** | [Read reports on this and other frequencies](#read-roundtable-reports-without-retuning). The station shares the service connection. |
 | **Spot Hub** | [Spot sources, filters, lists and display](16-spots-reporters.md). Core feeds and local phone presentation can share a page marked Both. |
+| **Spot Hub > HamDV** | [Report to the HamDV map](#report-to-the-hamdv-map-from-the-phone). Core connection; every device shows and changes the same one. |
 | **FreeDV Reporter** | [Reporter station list and RADE operation](15-rade-freedv.md). Core station service. |
 | **TX Equalizer** | [Voice processing and profiles](14-voice-profiles.md). Core transmitter; changing it is not personal receive tone adjustment. |
 | **PureSignal** | [Feedback status and supported controls](18-puresignal-diversity.md). Calibration remains at the Core. |
@@ -390,6 +451,20 @@ chapter does not ensure that the phone or connected Core offers it.
 [![Native iPhone Tools list with Core-provided tools and connection performance entry](images/iphone-tools-original.png)](images/iphone-tools-original.png)
 
 *Tools is the starting list for the task pages above. Availability and ownership labels matter as much as the tool name. This native SwiftUI simulator screen uses simulated Core capabilities and status.*
+
+## Report to the HamDV map from the phone
+
+[HamDV](16-spots-reporters.md#report-to-the-hamdv-map) is a public map of stations using NORA V2, PACE V1 and MONDRIAN. The Core reports to it, not the phone, so it keeps reporting while the phone is away, and any device shows and changes the same settings.
+
+1. Open **Tools > Spot Hub > HamDV**.
+2. Check your callsign and grid square. Tap them to set them in Spot Hub's **Settings**. Without both, **Start** is grayed and the page says why.
+3. Type a **Message** if you want one, up to 100 characters, and tap **Save**. Save an empty message to clear it. What you type stays until you save it, even if another device changes the message.
+4. Tap **Start**. The page says **Connected** while a slice is in one of the three modes, and "Waiting for a slice in NORA V2, PACE V1 or MONDRIAN" while none is. If the connection fails, it gives the reason and when the Core tries again.
+5. Tap **Stop** to take your station off the map.
+
+**Show me as receive only** is off at first. On, the map lists your station as receive only and never shows it transmitting. You can still transmit. On a Core from before this choice it alone is grayed.
+
+**Auto-Start** is off at first. On, it starts reporting whenever the Core starts. **Sent to the map** lists the last 20 things the Core sent, newest first, in UTC. **Open the map** opens the map in your browser. On an older Core the page says "Update the Core to use HamDV."
 
 ## Worked session: receive then make a short voice call
 

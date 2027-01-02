@@ -23,6 +23,11 @@ test -s "$stage/usr/local/share/NereusSDR/models/dfnet3/DeepFilterNet3_onnx.tar.
 for model in Default_large.bin Default_small.bin; do
     test -s "$stage/usr/local/share/NereusSDR/models/rnnoise/$model"
 done
+# The digital voice models: NORA V2, PACE V1 and MONDRIAN.
+voice_models=(nora/nora2.bin pace/pace.bin mondrian/mondrian.bin mondrian/mondrian_lite.bin)
+for model in "${voice_models[@]}"; do
+    test -s "$stage/usr/local/share/NereusSDR/models/$model"
+done
 for f in LICENSE LICENSE-APACHE LICENSE-MIT COMMIT; do
     test -s "$stage/usr/local/share/doc/nereussdr/deepfilter/$f"
 done
@@ -76,7 +81,7 @@ if test -e /usr/local/lib/libNereusCore.so; then
 fi
 # Model assets + licences: older installations may not have them.
 asset_present=()
-for p in usr/local/share/NereusSDR/models/dfnet3 usr/local/share/NereusSDR/models/rnnoise usr/local/share/doc/nereussdr/deepfilter; do
+for p in usr/local/share/NereusSDR/models/dfnet3 usr/local/share/NereusSDR/models/rnnoise usr/local/share/NereusSDR/models/nora usr/local/share/NereusSDR/models/pace usr/local/share/NereusSDR/models/mondrian usr/local/share/doc/nereussdr/deepfilter; do
     if test -e "/$p" || test -L "/$p"; then asset_present+=("$p"); fi
 done
 printf '%s\n' "${asset_present[@]}" > "$backup/assets-present.txt"
@@ -260,7 +265,7 @@ rollback() {
         else
             rm -f /usr/local/lib/libNereusCore.so || restored=0
         fi
-        rm -rf /usr/local/share/NereusSDR/models/dfnet3 /usr/local/share/NereusSDR/models/rnnoise /usr/local/share/doc/nereussdr/deepfilter || restored=0
+        rm -rf /usr/local/share/NereusSDR/models/dfnet3 /usr/local/share/NereusSDR/models/rnnoise /usr/local/share/NereusSDR/models/nora /usr/local/share/NereusSDR/models/pace /usr/local/share/NereusSDR/models/mondrian /usr/local/share/doc/nereussdr/deepfilter || restored=0
         if test -f "$backup/assets.tar"; then tar -C / -xpf "$backup/assets.tar" || restored=0; fi
         restore_daemon_state || restored=0
         remove_added_realtime_dropin || restored=0
@@ -298,6 +303,9 @@ install -D -m 644 "$stage/usr/local/share/NereusSDR/models/dfnet3/DeepFilterNet3
 for model in Default_large.bin Default_small.bin; do
     install -D -m 644 "$stage/usr/local/share/NereusSDR/models/rnnoise/$model" "/usr/local/share/NereusSDR/models/rnnoise/$model"
 done
+for model in "${voice_models[@]}"; do
+    install -D -m 644 "$stage/usr/local/share/NereusSDR/models/$model" "/usr/local/share/NereusSDR/models/$model"
+done
 sync -f /usr/local/bin/nereusd
 sync -f /usr/local/lib/libNereusCore.so
 sync -f /usr/local/lib/librade.so.0.1
@@ -305,6 +313,9 @@ sync -f /usr/lib/systemd/system/nereusd.service
 sync -f /usr/local/share/NereusSDR/models/dfnet3/DeepFilterNet3_onnx.tar.gz
 for model in Default_large.bin Default_small.bin; do
     sync -f "/usr/local/share/NereusSDR/models/rnnoise/$model"
+done
+for model in "${voice_models[@]}"; do
+    sync -f "/usr/local/share/NereusSDR/models/$model"
 done
 add_group_dropins
 install_receive_buffer_limit "$stage"
@@ -321,7 +332,8 @@ systemctl show nereusd -p Result -p ExecMainStatus -p NRestarts
 sha256sum /usr/local/bin/nereusd /usr/local/lib/libNereusCore.so /usr/local/lib/librade.so.0.1 \
     /usr/local/share/NereusSDR/models/dfnet3/DeepFilterNet3_onnx.tar.gz \
     /usr/local/share/NereusSDR/models/rnnoise/Default_large.bin \
-    /usr/local/share/NereusSDR/models/rnnoise/Default_small.bin
+    /usr/local/share/NereusSDR/models/rnnoise/Default_small.bin \
+    "${voice_models[@]/#//usr/local/share/NereusSDR/models/}"
 trap - EXIT
 # Never let maintenance failure trigger rollback of a healthy new Core.
 # Publish success only after the complete post-stop recovery and startup checks.

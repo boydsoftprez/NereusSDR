@@ -270,6 +270,7 @@ final class MainScreenModel: ObservableObject {
                                  microphone: microphone, uplink: uplink, settings: settings,
                                  captureVoxSender: captureVoxSender, platform: platform)
         rx.fx.transmit = transmit
+        slices.onAirAnywhere = { [weak transmit] in transmit?.onAirAnywhere == true }
         take = TransmitTakeModel(mirror: mirror, commands: commands, slices: slices, transmit: transmit,
                                  devices: devices, captureTakeSender: captureTakeSender)
         modes = ModesTabModel(store: mirror, slices: slices, catalogFeed: catalogFeed, commands: commands, rx: rx,

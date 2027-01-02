@@ -553,6 +553,32 @@
       "build": "iOS base cb81fe1597d33cc6d891ec076d06896374da04f0, iPad Pro 11-inch (M5), iOS 27.2, landscape simulator, 12 December 2026",
       "kind": "full-app-XCUIApplication",
       "state": "Hidden applet column. The panel shows 7.225 MHz while slice A stays on 7.2364 MHz. Simulated stations, no Core. Waterfall empty by design. Orientation 8 displays at 2420 × 1668."
+    },
+    {
+      "file": "desktop-digital-voice-modes-original.png",
+      "capture_date": "2026-12-31",
+      "source": "mac-1512x869@2/digital-voice-pickers--flag-list--popup.png",
+      "sha256": "501165e93a5d4e60dee9a3e491dc686899e6b15cc93b8c56cbcfc9687a2c3d0d",
+      "dimensions": [
+        464,
+        882
+      ],
+      "build": "nereus_visual_preview on Windows, the change that adds this image on top of 7dbcf5488, scene digital-voice-pickers, profile mac-1512x869@2",
+      "kind": "offscreen-visual-preview-workspace-look",
+      "state": "The mode list of the VFO flag, open in RADE V2. Every mode is offered."
+    },
+    {
+      "file": "desktop-digital-voice-panel-original.png",
+      "capture_date": "2026-12-31",
+      "source": "mac-1512x869@2/digital-voice-pace--receiving--panel.png",
+      "sha256": "e05908d6cbb937c0056a7f4e54e7e28eedaa1d9dfece761e9f2a6649a01eda0b",
+      "dimensions": [
+        624,
+        470
+      ],
+      "build": "nereus_visual_preview on Windows, the change that adds this image on top of 7dbcf5488, scene digital-voice-pace--receiving, profile mac-1512x869@2",
+      "kind": "offscreen-visual-preview-workspace-look",
+      "state": "The Digital Voice panel in PACE V1 with a made-up station (W1TLK, FN42), locked at 12 dB and 3 Hz. No radio connected."
     }
   ]
 }

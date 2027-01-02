@@ -293,6 +293,15 @@ transmitted.
 4. Press **MOX**. The button turns red while manual transmit is requested. Speak briefly and observe the mic/ALC, forward-power, and SWR indications that your radio provides.
 5. Press **MOX** again to unkey. Confirm the red state clears and receive audio returns. If the red state or transmit holder remains, do not close the window as a substitute for unkeying; inspect the active PTT state and Core indication.
 
+In the RADE modes, **Mic Gain**, **TX EQ** and the leveler shape your voice before it is encoded, and the **MIC**, **EQ** and **Leveler** meters show your voice. The encoded signal goes out at one fixed level: mic gain does not change your power, and **RF Power** is the only control that does. **ALC** and the power meter show the encoded signal. See [Shape your voice in the digital voice modes](14-voice-profiles.md#shape-your-voice-in-the-digital-voice-modes).
+
+**NORA V2**, **PACE V1** and **MONDRIAN** treat your voice and your power the same way. A few more things to know about transmitting in them:
+
+- **Wait for the mode to start.** Choosing one of these modes loads its model, which takes a moment. If you key before it is ready, the Core refuses with "NORA V2 is still starting." (or the name of the mode you chose) and does not transmit. Key again. If the model file is missing or damaged, the Core says so instead.
+- **The radio stays keyed for a moment after you let go**, so that your last word, your callsign and the mark that ends the transmission all go out. It unkeys as soon as they have: always within two seconds in PACE V1 and within one second in the other modes. Stop still ends the transmission at once.
+- **Your callsign and grid square go out with your voice.** They are the ones in Spot Hub's **Settings**, and they are sent whether or not you report to any website. With no callsign saved, none is sent.
+- **Some callsigns do not fit.** None of the three modes can send a prefix such as W4/KG4VCF, and NORA V2 and MONDRIAN cannot send a suffix such as KG4VCF/P. Your voice is then sent without a callsign, so say it on the air.
+
 For a single-tone check, press **TUNE** instead of MOX. The button changes to **TUNING...** while the carrier is active; press it again to stop. TUNE is not a voice test and should be used only into an appropriate antenna/load system with station precautions. The TX applet's **2-Tone** control is a separate keyed measurement path, configured as described below. PureSignal uses that test path in [PureSignal and diversity](18-puresignal-diversity.md). **VOICE**, beside TUNE and MOX, sends a recorded voice message; see [the voice keyer](21-recordings.md#the-voice-keyer). Keying while a recording plays sends that recording instead of your mic; see [Send a recording on the air](21-recordings.md#send-a-recording-on-the-air).
 
 ## Configure the transmit protection readback

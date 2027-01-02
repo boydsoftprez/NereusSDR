@@ -4,6 +4,10 @@
 
 #include "models/SliceModel.h"   // for Mode enum (alias of DSPMode)
 
+#include <limits>
+#include <optional>
+#include <vector>
+
 namespace NereusSDR {
 
 /// Snapshot of all per-channel TX DSP state that survives a rebuild.
@@ -38,6 +42,16 @@ struct TxChannelState {
     bool   eqEnabled                    = false;
     int    eqPreampDb                   = 0;
     int    eqBandsDb[10]                = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+
+    // R-DV-08: what the transmitter and the voice ahead of a digital voice
+    // encoder really run with. NaN, or empty: never set, and not applied.
+    double micPreampLinear              = std::numeric_limits<double>::quiet_NaN();
+    bool   txEqRunning                  = false;
+    std::vector<double> txEqF;
+    std::vector<double> txEqG;
+    std::vector<double> txEqQ;
+    std::optional<int> txEqCtfmode;
+    std::optional<int> txEqWintype;
 
     // ── Leveler ───────────────────────────────────────────────────────────────
     // WDSP-wired via setTxLevelerOn / setTxLevelerTopDb / setTxLevelerDecayMs.

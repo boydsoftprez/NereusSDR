@@ -416,6 +416,7 @@ actually exercises RX2.
 | Rotor control | Core-owned rotor (Yaesu GS-232A/B and Hamlib `rotctld`), Rotor applet, Setup page, iPhone Rotor page, spot bearings and Turn beam. [Design](../architecture/2026-10-07-rotor-control-design.md) | Released in 2026.10.1. |
 | Native audio engines | Core Audio, Windows audio and ASIO, PipeWire, PulseAudio and ALSA direct with live device lists, a Core speaker card and PortAudio kept as Older drivers. [Design](../architecture/2026-10-08-native-audio-engines-design.md) | Released in 2026.10.1. |
 | Workspace look | Container headers, Arrange mode, docking on four edges, pop-outs and workspace profiles, now the default look. [Design](../architecture/2026-10-10-container-arrange-design.md) | Released in 2026.10.1. |
+| Digital voice modes | NORA V2, PACE V1 and MONDRIAN (by N4IP) on the desktop, Core, iPhone and iPad; exact modes and a switch button in Roundtable; reporting to the HamDV map; logbook. [Design](../architecture/2026-12-30-digital-voice-modes-design.md), [plan](../architecture/2026-12-31-digital-voice-modes-plan.md) | Built, not yet released; awaits on-air checks. |
 | 3L: HL2 ChannelMaster.dll port | HL2 IoBoardHl2 I2C-over-ep2 wire encoding, bandwidth monitor full port | Planned |
 | 3M: Recording | WAV record/playback, I/Q record, scheduled | Planned |
 | **3N: Packaging** | **Consolidated `release.yml` (prepare → build×3 → sign-and-publish), `/release` skill, GPG-signed alpha builds: Linux AppImage ×2 archs, macOS Apple Silicon DMG, Windows portable ZIP + NSIS installer** | **Complete** |

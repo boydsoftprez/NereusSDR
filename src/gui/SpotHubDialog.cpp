@@ -211,6 +211,10 @@
 //               from Longpath) frees each once, so a parent that dies
 //               while its menu is open no longer frees it twice. With
 //               AI-assisted transformation via Claude Code.
+//   2027-01-01  J.J. Boyd (KG4VCF): the HamDV tab's "Show me as receive
+//               only" (R-DV-20). AI-assisted via Anthropic Claude Code.
+//   2026-12-31  J.J. Boyd (KG4VCF): the HamDV tab after FreeDV (R-DV-14).
+//               NereusSDR-original. AI-assisted via Anthropic Claude Code.
 
 #include "gui/widgets/GuardedComboBox.h"
 #include "SpotHubDialog.h"
@@ -222,6 +226,7 @@
 #include "core/DxccColorProvider.h"
 #include "core/DxSpot.h"
 #include "core/FreeDVReporterClient.h"
+#include "core/HamDvReporterClient.h"
 #include "core/PotaClient.h"
 #include "core/PskReporterClient.h"
 #include "core/SpotCollectorClient.h"
@@ -251,9 +256,11 @@
 #include <QDateTime>
 #include <QFrame>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocale>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QShowEvent>
 #include <QTimeZone>
 #include <QGridLayout>
@@ -450,6 +457,7 @@ SpotHubDialog::SpotHubDialog(DxClusterClient* clusterClient,
     buildSpotCollectorTab(tabs);
     buildPotaTab(tabs);
     buildFreeDvTab(tabs);
+    buildHamdvTab(tabs);
     buildPskTab(tabs);
     // Roundtable plan Task 12: Roundtable after PSK Reporter (design 11.2),
     // where a RoundtableModel is given.
@@ -744,6 +752,10 @@ void SpotHubDialog::buildSettingsTab(QTabWidget* tabs)
             m_freedvIdentityLabel->setStyleSheet(
                 "QLabel { color: #4caf50; }");
         }
+        // The HamDV tab's too, and a refusal for want of an identity is
+        // answered.
+        m_hamdvRefusal.clear();
+        refreshHamdv();
     });
 
     // ── Current identity summary ──────────────────────────────────
@@ -3369,6 +3381,10 @@ void SpotHubDialog::setSourceHost(SpotSourceHost* host)
     });
     connect(host, &SpotSourceHost::sourceRefused, this,
             [this](const QString& source, const QString& reason) {
+        if (source == SpotSourceHost::kHamdv) {
+            onHamdvRefused(reason);
+            return;
+        }
         QLabel* label = source == SpotSourceHost::kDxCluster ? m_statusLabel
             : source == SpotSourceHost::kRbn                  ? m_rbnStatusLabel
             : source == SpotSourceHost::kPota                 ? m_potaStatusLabel
@@ -3389,6 +3405,7 @@ void SpotHubDialog::setSourceHost(SpotSourceHost* host)
         refreshStationSource(source);
     }
     syncFreedvHidden();
+    refreshHamdv();
 }
 
 void SpotHubDialog::setStationFreedvAvailable(bool available, const QString& reason)
@@ -3397,6 +3414,15 @@ void SpotHubDialog::setStationFreedvAvailable(bool available, const QString& rea
     m_stationFreedvReason = reason;
     applyStationAvailability();
     refreshStationSource(SpotSourceHost::kFreedvReporter);
+}
+
+void SpotHubDialog::setStationHamdvAvailable(bool available, const QString& reason,
+                                             bool receiveOnly)
+{
+    m_stationHamdvReceiveOnly = receiveOnly;
+    m_stationHamdvAvailable = available;
+    m_stationHamdvReason = reason;
+    refreshHamdv();
 }
 
 void SpotHubDialog::syncFreedvHidden()
@@ -3463,6 +3489,10 @@ void SpotHubDialog::refreshStationSource(const QString& source)
 {
     if (source == SpotSourceHost::kFreedvReporter) {
         syncFreedvHidden();
+    }
+    if (source == SpotSourceHost::kHamdv) {
+        refreshHamdv();
+        return;
     }
     if (source == SpotSourceHost::kRoundtable) {
         // The Roundtable tab reads the model; the host adds why it is off.
@@ -3599,6 +3629,7 @@ void SpotHubDialog::applyStationAvailability()
             w->setToolTip(w->property("nereusBaseToolTip").toString());
         }
     }
+    refreshHamdv();
 }
 
 void SpotHubDialog::setHoveredPanadapterSpot(int spotIdx)
@@ -4262,6 +4293,12 @@ void SpotHubDialog::showEvent(QShowEvent* event)
         && m_tabs->currentWidget()->isAncestorOf(m_rtPage)) {
         noteRoundtableOpened();
     }
+    // Words typed into HamDV's message and never saved are not kept from
+    // the last time the window was open.
+    if (!event->spontaneous() && m_hamdvMessageEdit != nullptr) {
+        m_hamdvMessageEdit->setModified(false);
+        refreshHamdv();
+    }
 }
 
 void SpotHubDialog::noteRoundtableOpened()
@@ -4609,5 +4646,332 @@ void SpotHubDialog::onRoundtableRefused(const QString& verb, const QString& reas
     notice->show();
 }
 
+// ---------------------------------------------------------------------------
+// HamDV tab (R-DV-14). NereusSDR-original, laid out like the FreeDV tab. The
+// Core reports to the map; this shows the Core's state and asks it to change,
+// so every device shows the same.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+constexpr const char* kHamdvPage = "https://hamdv.rfcake.com/";
+constexpr const char* kHamdvServerHost = "hamdv.rfcake.com";
+constexpr int kHamdvMessageMax = 100;
+constexpr int kHamdvSavedFlashMs = 2000;
+
+// The words with places to break inside anything too long for one line, as
+// a server's own text can be, and none inside "40 s.".
+QString hamdvBreakable(const QString& words)
+{
+    constexpr int kLongestRun = 24;
+    QString out;
+    int run = 0;
+    for (qsizetype i = 0; i < words.size(); ++i) {
+        const QChar ch = words.at(i);
+        run = ch.isSpace() ? 0 : run + 1;
+        if (ch == QLatin1Char(' ') && i > 0 && words.at(i - 1).isDigit()
+            && words.mid(i + 1) == QLatin1String("s.")) {
+            out.append(QChar(QChar::Nbsp));
+            continue;
+        }
+        if (run > kLongestRun && !ch.isLowSurrogate()) {
+            out.append(QChar(0x200B));
+            run = 1;
+        }
+        out.append(ch);
+    }
+    return out;
+}
+
+// One line for each thing sent, newest first.
+QString hamdvSentLines(const QString& json)
+{
+    QStringList lines;
+    const QJsonArray sent = QJsonDocument::fromJson(json.toUtf8()).array();
+    for (const QJsonValue& value : sent) {
+        const QJsonObject entry = value.toObject();
+        const QDateTime at =
+            QDateTime::fromString(entry.value(QStringLiteral("utc")).toString(), Qt::ISODate);
+        const QString text = entry.value(QStringLiteral("text")).toString();
+        lines.append(at.isValid()
+                         ? at.toUTC().toString(QStringLiteral("HH:mm:ss")) + QStringLiteral(" UTC  ") + text
+                         : text);
+    }
+    return lines.join(QLatin1Char('\n'));
+}
+
+} // namespace
+
+void SpotHubDialog::buildHamdvTab(QTabWidget* tabs)
+{
+    m_hamdvPage = new QWidget;
+    m_hamdvPage->setObjectName(QStringLiteral("hamdvTab"));
+    auto* layout = new QVBoxLayout(m_hamdvPage);
+    layout->setSpacing(8);
+
+    m_hamdvIdentityLabel = new QLabel;
+    m_hamdvIdentityLabel->setObjectName(QStringLiteral("hamdvIdentityLabel"));
+    m_hamdvIdentityLabel->setTextFormat(Qt::RichText);
+    m_hamdvIdentityLabel->setWordWrap(true);
+    layout->addWidget(m_hamdvIdentityLabel);
+
+    // ── The server, Auto-Start, the state, Start ──────────────────────
+    auto* mapGroup = new QGroupBox(QStringLiteral("HamDV live map"));
+    auto* mapLayout = new QVBoxLayout(mapGroup);
+    mapLayout->setSpacing(4);
+    auto* serverRow = new QHBoxLayout;
+    serverRow->addWidget(new QLabel(QStringLiteral("Server:")));
+    auto* serverLabel = new QLabel(QLatin1String(kHamdvServerHost));
+    serverLabel->setStyleSheet(QStringLiteral("QLabel { color: #808890; }"));
+    serverRow->addWidget(serverLabel, 1);
+    mapLayout->addLayout(serverRow);
+
+    // No button here is the window's default, so Return in the message
+    // field saves it and presses nothing else.
+    auto* btnRow = new QHBoxLayout;
+    m_hamdvAutoStartBtn = new QPushButton;
+    m_hamdvAutoStartBtn->setObjectName(QStringLiteral("hamdvAutoStartBtn"));
+    m_hamdvAutoStartBtn->setCheckable(true);
+    m_hamdvAutoStartBtn->setAutoDefault(false);
+    m_hamdvAutoStartBtn->setStyleSheet(kAutoToggleStyle);
+    m_hamdvAutoStartBtn->setToolTip(QStringLiteral(
+        "Starts HamDV each time the Core starts. Set your callsign and grid square in the "
+        "Settings tab first."));
+    connect(m_hamdvAutoStartBtn, &QPushButton::clicked, this, [this](bool on) {
+        m_hamdvRefusal.clear();
+        if (m_sourceHost) {
+            m_sourceHost->requestHamdvAutoStart(on);
+        }
+        refreshHamdv();  // what the Core holds, until it says otherwise
+    });
+    btnRow->addWidget(m_hamdvAutoStartBtn);
+    m_hamdvStatusLabel = new QLabel;
+    m_hamdvStatusLabel->setObjectName(QStringLiteral("hamdvStatusLabel"));
+    m_hamdvStatusLabel->setTextFormat(Qt::PlainText);
+    m_hamdvStatusLabel->setAlignment(Qt::AlignCenter);
+    m_hamdvStatusLabel->setWordWrap(true);
+    btnRow->addWidget(m_hamdvStatusLabel, 1);
+    m_hamdvStartBtn = new QPushButton;
+    m_hamdvStartBtn->setObjectName(QStringLiteral("hamdvStartBtn"));
+    m_hamdvStartBtn->setAutoDefault(false);
+    m_hamdvStartBtn->setFixedWidth(100);
+    m_hamdvStartBtn->setStyleSheet(kStartBtnStyle);
+    connect(m_hamdvStartBtn, &QPushButton::clicked, this, [this] {
+        m_hamdvRefusal.clear();
+        if (m_sourceHost) {
+            if (m_sourceHost->isRunning(SpotSourceHost::kHamdv)) {
+                m_sourceHost->requestHamdvStop();
+            } else {
+                m_sourceHost->requestHamdvStart();
+            }
+        }
+        refreshHamdv();
+    });
+    btnRow->addWidget(m_hamdvStartBtn);
+    mapLayout->addLayout(btnRow);
+    layout->addWidget(mapGroup);
+
+    // ── The message, and what the map shows ───────────────────────────
+    auto* stationGroup = new QGroupBox(QStringLiteral("Your station on the map"));
+    auto* stationLayout = new QVBoxLayout(stationGroup);
+    stationLayout->setSpacing(6);
+    auto* messageRow = new QHBoxLayout;
+    auto* messageLabel = new QLabel(QStringLiteral("Message"));
+    messageRow->addWidget(messageLabel);
+    m_hamdvMessageEdit = new QLineEdit;
+    m_hamdvMessageEdit->setObjectName(QStringLiteral("hamdvMessageEdit"));
+    m_hamdvMessageEdit->setAccessibleName(QStringLiteral("Status message"));
+    m_hamdvMessageEdit->setMaxLength(kHamdvMessageMax);
+    m_hamdvMessageEdit->setStyleSheet(kLineEditStyle);
+    messageLabel->setBuddy(m_hamdvMessageEdit);
+    connect(m_hamdvMessageEdit, &QLineEdit::textEdited, this,
+            [this] { m_hamdvSavePending = false; });
+    connect(m_hamdvMessageEdit, &QLineEdit::returnPressed, this, &SpotHubDialog::saveHamdvMessage);
+    messageRow->addWidget(m_hamdvMessageEdit, 1);
+    m_hamdvSavedLabel = new QLabel(QStringLiteral("Saved"));
+    m_hamdvSavedLabel->setObjectName(QStringLiteral("hamdvSavedLabel"));
+    m_hamdvSavedLabel->setStyleSheet(
+        QStringLiteral("QLabel { color: #4caf50; font-weight: bold; }"));
+    m_hamdvSavedLabel->hide();
+    messageRow->addWidget(m_hamdvSavedLabel);
+    m_hamdvSaveBtn = new QPushButton(QStringLiteral("Save"));
+    m_hamdvSaveBtn->setObjectName(QStringLiteral("hamdvSaveBtn"));
+    m_hamdvSaveBtn->setAutoDefault(false);
+    m_hamdvSaveBtn->setStyleSheet(kRtPlainBtnStyle);
+    connect(m_hamdvSaveBtn, &QPushButton::clicked, this, &SpotHubDialog::saveHamdvMessage);
+    messageRow->addWidget(m_hamdvSaveBtn);
+    stationLayout->addLayout(messageRow);
+    m_hamdvReceiveOnlyChk = new QCheckBox(QStringLiteral("Show me as receive only"));
+    m_hamdvReceiveOnlyChk->setObjectName(QStringLiteral("hamdvReceiveOnlyChk"));
+    m_hamdvReceiveOnlyChk->setToolTip(QStringLiteral(
+        "The map lists this station as receive only and never shows it transmitting. You can "
+        "still transmit."));
+    connect(m_hamdvReceiveOnlyChk, &QCheckBox::clicked, this, [this](bool on) {
+        m_hamdvRefusal.clear();
+        if (m_sourceHost) {
+            m_sourceHost->requestHamdvReceiveOnly(on);
+        }
+        refreshHamdv();  // what the Core holds, until it says otherwise
+    });
+    stationLayout->addWidget(m_hamdvReceiveOnlyChk);
+    auto* notice = new QLabel(QStringLiteral(
+        "The map is public. It shows your callsign, grid, frequency, message and who you hear, "
+        "while a slice is in NORA V2, PACE V1 or MONDRIAN."));
+    notice->setObjectName(QStringLiteral("hamdvNotice"));
+    notice->setWordWrap(true);
+    notice->setStyleSheet(rtQuietLabelStyle(QStringLiteral("font-size: 12px; ")));
+    stationLayout->addWidget(notice);
+    layout->addWidget(stationGroup);
+
+    // ── What was sent ─────────────────────────────────────────────────
+    auto* sentRow = new QHBoxLayout;
+    auto* sentTitle = new QLabel(QStringLiteral("Sent to the map"));
+    sentTitle->setStyleSheet(sectionTitleStyle());
+    sentRow->addWidget(sentTitle);
+    sentRow->addStretch();
+    // The page is open to anyone, so this works with no Core as well.
+    auto* mapBtn = new QPushButton(QStringLiteral("Open the map"));
+    mapBtn->setObjectName(QStringLiteral("hamdvOpenMapBtn"));
+    mapBtn->setAutoDefault(false);
+    mapBtn->setStyleSheet(kRtPlainBtnStyle);
+    connect(mapBtn, &QPushButton::clicked, this,
+            [] { QDesktopServices::openUrl(QUrl(QString::fromLatin1(kHamdvPage))); });
+    sentRow->addWidget(mapBtn);
+    layout->addLayout(sentRow);
+    m_hamdvSentLog = new QPlainTextEdit;
+    m_hamdvSentLog->setObjectName(QStringLiteral("hamdvSentLog"));
+    m_hamdvSentLog->setAccessibleName(QStringLiteral("Sent to the map"));
+    m_hamdvSentLog->setReadOnly(true);
+    m_hamdvSentLog->setStyleSheet(kConsoleStyle);
+    layout->addWidget(m_hamdvSentLog, 1);
+
+    tabs->addTab(m_hamdvPage, QStringLiteral("HamDV"));
+    // The identity can change on another device, which tells this window
+    // nothing: look again whenever the tab is opened.
+    connect(tabs, &QTabWidget::currentChanged, this, &SpotHubDialog::refreshHamdvIdentity);
+    refreshHamdv();
+}
+
+void SpotHubDialog::refreshHamdvIdentity()
+{
+    const QString call = SpotSourceHost::freedvCallsign();
+    const QString grid = SpotSourceHost::freedvGridSquare();
+    if (call.isEmpty() || grid.isEmpty()) {
+        m_hamdvIdentityLabel->setText(QStringLiteral(
+            "<b style='color:%1;'>No identity set.</b> Go to the <b>Settings</b> tab and fill "
+            "in your callsign and grid square before starting HamDV.")
+            .arg(WorkspacePreview::roleColourName("#e6c200", "warn")));
+        m_hamdvIdentityLabel->setStyleSheet(QString());
+    } else {
+        m_hamdvIdentityLabel->setText(
+            QStringLiteral("Identity: <b>%1</b> / <b>%2</b> (set in Settings tab)")
+                .arg(call.toHtmlEscaped(), grid.toHtmlEscaped()));
+        m_hamdvIdentityLabel->setStyleSheet(QStringLiteral("QLabel { color: #4caf50; }"));
+    }
+}
+
+void SpotHubDialog::refreshHamdv()
+{
+    if (m_hamdvPage == nullptr) {
+        return;
+    }
+    refreshHamdvIdentity();
+
+    const bool available =
+        m_stationSettingsAvailable && m_stationSourcesAvailable && m_stationHamdvAvailable;
+    const QString why = !m_stationSettingsAvailable ? m_stationSettingsReason
+        : !m_stationSourcesAvailable                ? m_stationSourcesReason
+                                                    : m_stationHamdvReason;
+    for (QWidget* w : std::initializer_list<QWidget*>{m_hamdvAutoStartBtn, m_hamdvStartBtn,
+                                                      m_hamdvMessageEdit, m_hamdvSaveBtn,
+                                                      m_hamdvReceiveOnlyChk}) {
+        if (!w->property("nereusBaseToolTip").isValid()) {
+            w->setProperty("nereusBaseToolTip", w->toolTip());
+        }
+        const bool on = available && (w != m_hamdvReceiveOnlyChk || m_stationHamdvReceiveOnly);
+        w->setEnabled(on);
+        w->setToolTip(on ? w->property("nereusBaseToolTip").toString() : why);
+    }
+    m_hamdvReceiveOnlyChk->setChecked(m_sourceHost && m_sourceHost->hamdvReceiveOnly());
+
+    const QString state = m_sourceHost ? m_sourceHost->hamdvState() : SpotSourceHost::kOff;
+    QString text = m_sourceHost ? m_sourceHost->hamdvText() : QString();
+    if (text.isEmpty()) {
+        text = QStringLiteral("Stopped");
+    }
+    if (text != m_hamdvRefusedAt) {
+        m_hamdvRefusal.clear();
+    }
+
+    const bool autoStart = m_sourceHost && m_sourceHost->hamdvAutoStart();
+    m_hamdvAutoStartBtn->setChecked(autoStart);
+    m_hamdvAutoStartBtn->setText(autoStart ? QStringLiteral("Auto-Start: ON")
+                                           : QStringLiteral("Auto-Start: OFF"));
+    m_hamdvStartBtn->setText(state == SpotSourceHost::kOff ? QStringLiteral("Start")
+                                                           : QStringLiteral("Stop"));
+
+    // The Core's words, unless they are not to be had or it just refused.
+    const char* colour = "#808080";
+    if (!available) {
+        text = why;
+        colour = "#e6c200";
+    } else if (!m_hamdvRefusal.isEmpty()) {
+        text = m_hamdvRefusal;
+        colour = "#ff4444";
+    } else if (state == SpotSourceHost::kConnected) {
+        colour = "#4caf50";
+    } else if (state == SpotSourceHost::kError
+               || (state == SpotSourceHost::kOff && text != QLatin1String("Stopped"))) {
+        colour = "#e6c200";
+    }
+    m_hamdvStatusLabel->setText(hamdvBreakable(text));
+    m_hamdvStatusLabel->setStyleSheet(
+        QStringLiteral("QLabel { color: %1; font-size: 12px; }").arg(QLatin1String(colour)));
+
+    // The message, unless the operator is changing it.
+    const QString message = m_sourceHost ? m_sourceHost->hamdvMessage() : QString();
+    if (m_hamdvSavePending && message == m_hamdvSaveText) {
+        m_hamdvSavePending = false;
+        m_hamdvMessageEdit->setModified(false);
+        m_hamdvSavedLabel->show();
+        QTimer::singleShot(kHamdvSavedFlashMs, m_hamdvSavedLabel, &QWidget::hide);
+    }
+    if (m_hamdvMessageEdit->text() == message) {
+        m_hamdvMessageEdit->setModified(false);
+    } else if (!m_hamdvMessageEdit->isModified()) {
+        m_hamdvMessageEdit->setText(message);
+    }
+
+    const QString sent = hamdvSentLines(m_sourceHost ? m_sourceHost->hamdvSentLog() : QString());
+    if (sent != m_hamdvSentLog->toPlainText()) {
+        QScrollBar* const bar = m_hamdvSentLog->verticalScrollBar();
+        const int place = bar->value();
+        m_hamdvSentLog->setPlainText(sent);
+        bar->setValue(place);
+    }
+}
+
+void SpotHubDialog::saveHamdvMessage()
+{
+    if (!m_sourceHost) {
+        return;
+    }
+    m_hamdvRefusal.clear();
+    // As the Core will keep it, so its answer can be recognized.
+    m_hamdvSaveText = HamDvReporterClient::cutMessage(m_hamdvMessageEdit->text());
+    m_hamdvSavePending = true;
+    m_hamdvMessageEdit->setModified(true);  // kept until the Core has it
+    m_sourceHost->requestHamdvMessage(m_hamdvSaveText);
+    refreshHamdv();
+}
+
+void SpotHubDialog::onHamdvRefused(const QString& reason)
+{
+    m_hamdvSavePending = false;
+    m_hamdvRefusal = reason;
+    const QString text = m_sourceHost ? m_sourceHost->hamdvText() : QString();
+    m_hamdvRefusedAt = text.isEmpty() ? QStringLiteral("Stopped") : text;
+    refreshHamdv();
+}
 
 } // namespace NereusSDR

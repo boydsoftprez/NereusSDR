@@ -249,7 +249,7 @@ private:
     Entry* entryFor(const SliceModel* slice);
     const Entry* entryFor(const SliceModel* slice) const;
     void updateStatus(SliceModel* slice);
-    static QString radeBypassText();
+    static QString digitalVoiceBypassText(DSPMode mode);
     void loadNow(SliceModel* slice, quint64 generation);
     void unload(Entry& entry, RxChannel* rx);
     void tick();

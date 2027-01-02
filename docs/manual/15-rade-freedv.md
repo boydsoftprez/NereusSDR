@@ -1,5 +1,7 @@
 # RADE and FreeDV Reporter
 
+NereusSDR has five digital voice modes: RADE V1 and V2, and three by N4IP, [NORA V2, PACE V1 and MONDRIAN](#use-nora-v2-pace-v1-and-mondrian). One panel, **Digital Voice**, serves them all on the desktop. It was called **RADE** before.
+
 RADE receive and transmit controls use a RADE-U or RADE-L slice. The experimental RADE2-U and RADE2-L modes use the same controls and appear by default on updated Cores (see [Use the experimental RADE2 modes](#use-the-experimental-rade2-modes)). FreeDV Reporter is a separate station-presence and messaging tool. It lists stations and can tune to a selected frequency, but it is not a FreeDV voice decoder. FreeDV voice operation is not exposed as a separate mode in the mode menu. For VAX or TCI routing to an external digital application, see [chapter 9](09-tools.md).
 
 RADE processing runs at the Core. Its availability depends on the Core build, installed codec/model assets, receiver resources and current modem readiness. A phone can show Core RADE status and offer Core controls; the phone does not run the codec locally. If RADE-U or RADE-L is missing or disabled, read the capability/readiness reason. Remote devices show RADE2-U and RADE2-L when the connected Core advertises them.
@@ -21,7 +23,7 @@ RADE2. The spot's dial frequency stays as reported.
 ### Listen with RADE Auto on desktop
 
 Choose **Mode > RADE Auto** at the station’s dial frequency. Open the
-**RADE** panel and set **Receive** and **Sideband** to **Auto** to listen
+**Digital Voice** panel and set **Receive** and **Sideband** to **Auto** to listen
 for V1 or V2 on either side of that dial. To narrow the search, fix one
 choice. For example, **V1** with **Auto** checks both sidebands for V1.
 You can also change the receive sideband from **Mode > RADE sideband**.
@@ -34,7 +36,7 @@ Changing the dial starts a fresh search. Auto is a listening choice for
 the current session and leaves saved modes intact.
 
 Check **Transmit** before replying. Entering Auto keeps your current
-RADE transmit mode. From a different mode it starts with **V2 USB**.
+RADE transmit mode. From a different mode it starts with **RADE V2 USB**.
 If the panel says **TX differs**, choose **Match TX** while the signal
 is locked or select **Transmit** yourself. Neither action keys the radio
 or changes the dial. Reporter keeps the station’s selected transmit
@@ -42,18 +44,21 @@ sideband and skips FreeDV reception reports for the opposite sideband.
 
 ### Matching the dial and sideband
 
-For a RADE2 contact announced on **7.177 MHz**, start on **7.177 MHz USB**.
-The signal center is about 7.1785 MHz. A station on 7.177 MHz LSB occupies
-a different part of the band, centered near 7.1755 MHz. Match both the
-station's dial and its sideband. A sync indication alone can be misleading.
+The FreeDV calling frequency on 40 meters is **7.174 MHz USB**. The signal
+center is about 7.1755 MHz. Older lists, and FreeDV versions before 3.0.0,
+give it as 7.177 MHz, which was an LSB dial reading. FreeDV 3.0.0 moved its
+preset frequencies below 10 MHz down by 3 kHz, except on 60 meters, so that
+USB covers the same part of the band. A station on 7.177 MHz USB is somewhere
+else, centered near 7.1785 MHz. Match both the station's dial and its
+sideband. A sync indication alone can be misleading.
 
 ### Listen in analog and return
 
-While receiving, choose **Analog** on the desktop RADE panel or **Mode > Monitor RADE in analog**. This switches the slice to SSB using its normal voice filter. The radio stays in receive until you choose to transmit. If this is your transmit slice, check its mode before pressing PTT.
+While receiving, choose **Analog** on the **Digital Voice** panel or **Mode > Monitor RADE in analog**. This switches the slice to SSB using its normal voice filter. The radio stays in receive until you choose to transmit. If this is your transmit slice, check its mode before pressing PTT.
 
 | Starting dial and mode | Analog check | Return |
 | --- | --- | --- |
-| 7.177 MHz RADE2-U | 7.180 MHz LSB | 7.177 MHz RADE2-U |
+| 7.174 MHz RADE2-U | 7.177 MHz LSB | 7.174 MHz RADE2-U |
 | 7.177 MHz RADE-L | 7.177 MHz LSB | 7.177 MHz RADE-L |
 | 14.236 MHz RADE-U | 14.236 MHz USB | 14.236 MHz RADE-U |
 
@@ -72,11 +77,43 @@ the saved NNR choice without leaving RADE. You can also use **DSP > NR > Off**.
 If you leave the choice saved, it resumes when you leave RADE. Other slices
 and the shared NB1 and NB2 blankers keep their settings.
 
-### Check for the other RADE version
+### See which digital voice mode is on the air
 
-In manual mode, if your decoder cannot lock, an updated Core checks short samples of the
-selected sideband for the other RADE version. The desktop **RADE** panel
-can offer **Try RADE V1** or **Try RADE V2** with an estimated SNR.
+On a slice in USB, LSB or a digital voice mode, the Core names the digital
+voice mode it hears: RADE V1, RADE V2, NORA V1, NORA V2, PACE V1 or MONDRIAN.
+Nothing switches by itself.
+
+- **On the flag,** the name lights up in purple on the top line, to the left of
+  **TX**, when it is not the mode the slice is in. Click it to switch the slice
+  to that mode on the same dial and sideband. Where the top line is full, it
+  shows a short name, for example **RADE1**, or nothing.
+- **On the Digital Voice panel,** the **Heard** row shows the name in every
+  mode, USB and LSB included, with a **Switch** button. It reads `--` when
+  nothing is heard.
+
+After the signal ends, the name stays in gray for 30 seconds, and the panel
+counts how long ago it was heard. Tuning, changing the mode or transmitting
+clears it at once. You can still switch while it is gray.
+
+A name you cannot choose is gray, and its tip says why. NereusSDR does not have
+NORA V1. NORA V2, PACE V1 and MONDRIAN are on USB only, so they cannot be
+chosen from LSB. In RADE Auto, neither RADE version is named.
+
+**Mode > Show Digital Voice Modes Heard** turns this on or off. It is the Core's
+setting, so it counts for every window on that Core. While it is off, **Heard**
+reads `Off`. On a Core without this, the menu entry and the row are grayed and
+say to update it.
+
+On iPhone and iPad, the name is on a line under the flag:
+[Switch to the digital voice mode you hear](07-iphone-operate.md#switch-to-the-digital-voice-mode-you-hear).
+
+### Check for the other RADE version on an older Core
+
+A Core that names the mode it hears shows the other RADE version in **Heard**
+instead. On an older one, if your decoder cannot lock in manual mode, the Core
+checks short samples of the
+selected sideband for the other RADE version. The **Digital Voice**
+panel can offer **Try RADE V1** or **Try RADE V2** with an estimated SNR.
 Choose **Dismiss** to keep listening as you are. Choosing **Try** changes
 the slice’s mode for reception and any later transmission. It keeps the dial
 and sideband and does not key the radio. A suggestion can miss a short
@@ -88,12 +125,12 @@ RADE receive, modem synchronization and FreeDV Reporter service status are separ
 For a receive session:
 
 1. Before entering RADE, select the intended slice in ordinary **USB** or **LSB** and verify its receive route with a known audible signal. Choose the station’s RADE version and sideband or use [RADE Auto](#listen-with-rade-auto-on-desktop) on desktop. Tune to the reported dial frequency. Silence while the RADE decoder warms up or has no decoded speech is expected; it is not by itself an audio-route fault.
-2. Show the desktop **RADE** applet from the applet/container controls, or inspect the RADE row for that slice on iPhone/iPad. Keep the selected slice active while reading its status.
+2. Show the desktop **Digital Voice** panel from the applet/container controls, or inspect the RADE row for that slice on iPhone/iPad. Keep the selected slice active while reading its status.
 3. Watch **Sync** and **SNR** together. Gray means not synchronized; yellow means synchronized below 5 dB SNR or a missing numeric estimate; green means synchronized at 5 dB SNR or higher. SNR by itself is not a lock indication. If Sync stays gray, recheck the sideband, tuning, passband and visible signal, then read any Core/build readiness reason. Do not require audible decoded speech before synchronization.
 4. When synchronization holds, listen for decoded RADE speech. Read **Offset** as the modem's signed frequency-offset estimate, not as a command to retune the VFO. If you need to tune the signal, use the receiver's frequency control and watch whether Sync improves.
-5. Read **Last RX** only as a successfully decoded RADE text item. In this build the RADE text path carries the callsign in the end-of-over (EOO) field; it does not provide a grid square or a general text-message channel. A new callsign in **Last RX** confirms that text decode, not that the FreeDV Reporter service connected or that the received voice was intelligible. Only V1 carries a callsign at the end of an over. In Auto, check the detected receive version even if your transmit mode is V2.
+5. Read **Last RX** only as a successfully decoded RADE text item. RADE carries the callsign only: no grid square and no text messages. In V2 it comes with the voice, about 6 seconds into the transmission, or up to 20 seconds for a callsign longer than eight characters or a weak signal. In V1 it comes once, at the end of the transmission. A new callsign in **Last RX** confirms that text decode, not that the FreeDV Reporter service connected or that the received voice was intelligible. RADE Auto shows the callsign in both versions.
 
-The **RADE** applet also has a **Profile** selector for transmit setup and **Reset vocoder**. The profile changes the shared active microphone profile and may be unavailable while transmit settings are refused. Reset affects the active slice's transmit vocoder; it does not retune, repair a missing codec/model, or reset the receive filter. Use either only for its named purpose.
+The **Digital Voice** panel also has a **Profile** selector for transmit setup and **Reset vocoder**. The profile changes the shared active microphone profile and may be unavailable while transmit settings are refused. Reset affects the active slice's transmit vocoder; it does not retune, repair a missing codec/model, or reset the receive filter. Use either only for its named purpose.
 
 ## Prepare and transmit RADE
 
@@ -101,33 +138,105 @@ Use the built-in RADE mode and its normal NereusSDR transmit path; an external F
 
 1. Select your transmit slice. Choose **RADE-U** or **RADE-L** for V1,
    **RADE2-U** or **RADE2-L** for V2. In Auto, verify **Transmit** in the
-   RADE panel. A receive lock alone leaves your transmit choice unchanged.
+   **Digital Voice** panel. A receive lock alone leaves your transmit choice unchanged.
    Check for a readiness warning before continuing.
 2. Before going on air, open **Setup > Audio > Microphone** and select the microphone source that will supply speech: **PC Mic**, **Radio Mic** when the radio supports it, or **VAX TX (virtual device)** on a supported host. Confirm that the selected source and its available input indication match the source you intend to speak into. See [chapter 5](05-transmit.md) for source-specific checks and [chapter 9](09-tools.md) for the VAX TX route.
-3. In the RADE applet's **Profile** selector, select the intended microphone profile while transmit settings are permitted. This uses the shared Mic Profile Manager, not a separate RADE profile store. If the station has a **RADE** profile, inspect that profile's leveler state: the RADE transmit path applies its own pre-codec mic gain/leveler and 80 Hz high-pass, then sends encoded modem audio through the WDSP TX modulator. The source specifically requires the RADE profile to disable the ordinary WDSP TXA Leveler so it does not act on the modem waveform. Do not use the ordinary SSB leveler/EQ recipe as a RADE tuning recipe; use [chapter 14](14-voice-profiles.md) to inspect and restore the shared profile.
+3. In the **Digital Voice** panel's **Profile** selector, select the intended microphone profile while transmit settings are permitted. This uses the shared Mic Profile Manager, not a separate RADE profile store. The profile's mic gain, TX EQ and leveler shape your voice before it is encoded; nothing in the profile changes the encoded signal, so any profile that makes your voice clear is safe to use. The built-in **RADE** profile has the EQ off and a gentle leveler. The encoded signal goes out at one fixed level: set your power with **RF Power**, not with mic gain. See [Shape your voice in the digital voice modes](14-voice-profiles.md#shape-your-voice-in-the-digital-voice-modes).
 4. Confirm transmit ownership, selected slice, band, interlocks and power in [chapter 5](05-transmit.md). For this manual-key route, use NereusSDR's **MOX** control to key; do not depend on a Reporter connection or an undocumented external keying command. Speak a short call into the selected source and monitor the normal transmit state.
 5. Turn **MOX** off when you finish speaking. The Core can briefly hold
    transmit while it sends the last speech samples and the end marker.
    Wait for the TX indication to clear before changing modes. Listen for
-   the reply. A V1 callsign in **Last RX** identifies the sender but
+   the reply. A callsign in **Last RX** identifies the sender but
    cannot confirm that the other station heard you.
 6. If you changed the shared profile or TX source for the session, restore the previous active profile and source after the transmission, then verify their readbacks. If the Core refuses the profile or key request, follow the displayed refusal and do not repeat the request blindly.
 
 The mode's receive **Sync**, signed **Offset**, decoded speech and **Last RX** answer different questions. Reporter **Connected** status only reports the separate station-presence service. For that service and its station list, continue with [Open FreeDV Reporter](#open-freedv-reporter).
 
+## Use NORA V2, PACE V1 and MONDRIAN
+
+These three modes by N4IP are experimental. They use USB on every band, and
+each hears only its own signal, so choose the mode the other station uses.
+
+| Mode | Made for | Flag shows |
+| --- | --- | --- |
+| **NORA V2** | Weak signals, in a narrow signal | **NORA2** |
+| **PACE V1** | The weakest signals; your voice arrives a little later | **PACE** |
+| **MONDRIAN** | The best sound, on good signals, in a wide signal | **MONDRIAN** |
+
+1. Choose the mode from the **Mode** menu, the flag's mode list or the RX
+   panel's list. Tune to the station's dial frequency. The slice is silent
+   until it locks to a station.
+2. Read the row under the flag's meter. It starts with the mode's name and
+   shows the station's callsign once it has been received, then the lock dot,
+   the signal in dB and the offset in Hz. The callsign stays after the station
+   stops, and goes when the next signal starts.
+3. Open the **Digital Voice** panel for the same readings with a name beside
+   each. **Last RX** shows the callsign, and the station's grid square when it
+   sends one. In PACE V1 the grid square can come after the callsign.
+
+[![Mode list with RADE, NORA V2, PACE V1 and MONDRIAN](images/desktop-digital-voice-modes-original.png)](images/desktop-digital-voice-modes-original.png)
+
+*The flag's mode list, with the digital voice modes together at the end.*
+
+[![Digital Voice panel receiving a station in PACE V1](images/desktop-digital-voice-panel-original.png)](images/desktop-digital-voice-panel-original.png)
+
+*The Digital Voice panel while a station is heard in PACE V1. The callsign is
+made up.*
+
+On the iPhone and iPad, choose the modes from the **Modes** page or the flag's
+mode button. The row under the flag's level shows the same readings; see
+[Read a digital voice slice's flag](07-iphone-operate.md#read-a-digital-voice-slices-flag).
+
+**Receive** and **Sideband** are grayed because each of these modes has one
+version and one sideband. **Transmit** lists every digital voice mode;
+choosing one there changes the slice to it. An older Core grays the new ones,
+and their tip says to update it.
+
+**Analog** switches the slice to USB on the same frequency, so you can hear
+what else is there. Choose **Mode > Return to …** to go back. There is no
+frequency shift in these modes.
+
+Noise reduction, SNB and ANF are held off in these modes as they are in RADE,
+and come back when you leave the mode.
+
+**When you transmit,** the callsign and grid square saved in **Spot Hub >
+Settings** go out with your voice. If the panel says "NORA V2 cannot send your
+callsign." (or the mode's name), the mode has no room for a callsign of that
+form. Your voice still goes out, so give your callsign by voice. PACE V1 can
+send longer ones, up to eight characters.
+
+When you let go, the radio stays keyed until your last word and the end of the
+transmission are out: at most two seconds in PACE V1 and one second in the
+others. RADE's advice on [profiles and power](#prepare-and-transmit-rade)
+holds here too.
+
+**When stations follow each other quickly,** the callsign can lag. NORA V2 can
+show the last station's callsign for a moment when another station comes up
+within 1.5 seconds. MONDRIAN may show no callsign when stations follow each
+other within a second.
+
+**After a restart,** every slice in one of these modes starts decoding again.
+In RADE, only the slice you chose last does.
+
+If the panel shows a reason in place of **RX follows TX**, the mode did not
+start, for example because its model file is missing or damaged. **MONDRIAN
+Lite** under **Receive** means that the Core is using the small MONDRIAN
+model. Either its computer is not fast enough for the full one, or the full
+model's file is missing. You can still talk to every MONDRIAN station.
+
 ## Watch the RADE audio in a container
 
-Two container meters draw the audio RADE works with, so you can see whether speech is arriving at the encoder and whether the decoder is producing speech. They only watch audio that is already running. They do not start the microphone, key the radio or change any setting.
+Two container meters draw the audio the digital voice modes work with, so you can see whether speech is arriving at the encoder and whether the decoder is producing speech. They only watch audio that is already running. They do not start the microphone, key the radio or change any setting.
 
-* **Microphone waveform** shows what is going into RADE transmit. Its **Microphone stage** choice picks **Conditioned encoder input** (the signal the RADE encoder is given, labeled "Conditioned encoder input · 16 kHz") or **Raw microphone** (before any processing, labeled "Raw microphone · 48 kHz").
-* **Decoded speech waveform** shows the speech the RADE decoder produces on receive, labeled "Decoded speech · 24 kHz".
+* **Microphone waveform** shows what is going into RADE transmit. Its **Microphone stage** choice picks **Conditioned encoder input** (the signal the encoder is given, labeled "Conditioned encoder input · 16 kHz") or **Raw microphone** (before any processing, labeled "Raw microphone · 48 kHz").
+* **Decoded speech waveform** shows the speech the decoder produces on receive, labeled "Decoded speech · 24 kHz".
 
 To show one:
 
-1. Choose **Containers > Edit Container**, or create a container with **Containers > New Container...**. Set the container's **Slice** to a slice that is in RADE-U, RADE-L, RADE2-U or RADE2-L. A meter on any other mode reads "Select a RADE slice for this waveform".
+1. Choose **Containers > Edit Container**, or create a container with **Containers > New Container...**. Set the container's **Slice** to a slice that is in RADE, NORA V2, PACE V1 or MONDRIAN. A meter on any other mode reads "Select a digital voice slice for this waveform".
 2. In **Available**, select **Microphone waveform** or **Decoded speech waveform** and press **Add →**. You can add both, and more than one of each.
 3. Select the meter under **Contents**. In **Appearance and waveform**, set **Title** and **Show Title**, **Time span** (**5 seconds**, **1 second** or **100 milliseconds**), **Face Height** (180 or more) and **Trace Color**. For the microphone meter, set **Microphone stage**. The vertical scale is fixed at -1.0 to +1.0, so a trace that touches the edges is at full scale.
-4. Press **Apply** and watch the trace while you speak or while a RADE signal is decoding.
+4. Press **Apply** and watch the trace while you speak or while a digital voice signal is decoding.
 
 What each meter needs to draw a trace, and what its message means:
 
@@ -153,10 +262,11 @@ The [upstream modem](https://github.com/freedv/rade_c/tree/aae32b90a8f24188bd64f
 
 If RADE2 is missing on a remote desktop, iPhone or iPad, check the Core version first. An older Core may need an update. A station administrator can turn RADE2 off by setting `NEREUS_ENABLE_RADE_V2=0` where the Core starts and restarting it. Remove the override or set it to `1` and restart to restore both modes. Other nonnumeric values leave them off.
 
-* **RADE2-U** and **RADE2-L** appear in the **Mode** menu, in the RX applet's mode list and in the VFO flag's mode list. Their tooltips identify both modes as experimental and explain which sideband to choose. On the iPhone and iPad app they appear in the **Modes** page with an asterisk, and a note says "* RADE2 modes are experimental."
+* **RADE2-U** and **RADE2-L** appear in the **Mode** menu, in the RX applet's mode list and in the VFO flag's mode list. Their tooltips identify both modes as experimental and explain which sideband to choose. On the iPhone and iPad app they appear in the **Modes** page with an asterisk, and a note says "* RADE2, NORA2, PACE and MONDRIAN are experimental."
 * They use a narrower passband than RADE-U and RADE-L, on receive and transmit: 1000 Hz wide instead of 1700 Hz (RADE2-U is 1000 to 2000 Hz, RADE2-L is -2000 to -1000 Hz). This keeps strong nearby signals out of the decoder. A saved RADE2 filter still at the old 1700 Hz changes to the new width once after the update; any other width you set stays. Sync, SNR and Offset read as they do in RADE-U and RADE-L.
 * With **RADE Auto** off and a slice on V2, the suggestion to try RADE V1 listens through the narrower filter and can miss a weak V1 station.
-* A V2 transmission carries no end-of-over callsign. When Auto receives V1, **Last RX** can show a decoded V1 callsign even with **Transmit** set to V2.
+* **Your callsign goes out in both versions while FreeDV Reporter is started,** as in FreeDV: in V2 over and over with your voice, in V1 once at the end. It is the one in Spot Hub's **Settings**. With FreeDV Reporter stopped, none is sent. The other station needs about 6 seconds of a V2 transmission to receive it, or up to 20 if it is longer than eight characters, such as VE3/KG4VCF.
+* **The station you hear is named while it talks in V2.** Its callsign shows on the flag, in **Last RX**, on iPhone and iPad and in Roundtable. As in V1, it stays for 20 seconds after the station stops, or until the next one starts after 2 seconds or more.
 
 If a slice comes back in RADE2-U or RADE2-L while the Core has them off, for example from a saved setting, the slice shows the reason "Experimental RADE V2 is disabled. Start the Core with NEREUS_ENABLE_RADE_V2=1 to enable it." and does not start.
 
@@ -189,7 +299,7 @@ only the dial changes. Following a station from RADE Auto switches the
 slice to manual reception on the chosen mode. Select **Mode > RADE Auto**
 to resume searching. Check your transmit slice before pressing PTT.
 
-The Core reports the sideband of the listed receiver with its dial, including after reconnecting. With multiple RADE receivers, the first one in creation order supplies the station listing. Outgoing QSY requests share that sideband. Check it before inviting someone. A lock can appear as RADEV1 or RADEV2 with SNR and an empty callsign. Automatic end-of-over callsigns remain a V1 feature.
+The Core reports the sideband of the listed receiver with its dial, including after reconnecting. With multiple RADE receivers, the first one in creation order supplies the station listing. Outgoing QSY requests share that sideband. Check it before inviting someone. A lock can appear as RADEV1 or RADEV2 with SNR and an empty callsign. In V2 the callsign follows while the station talks, and in V1 at the end of its transmission. A V2 station is also reported to PSK Reporter when that is started, once for each transmission.
 
 An incoming QSY request on desktop shows the caller, dial and sideband. The invitation carries no version, so it keeps the RADE version on the selected slice. Choose **Change frequency** to follow it or **Cancel** to keep listening. The request expires after a minute. There is no automatic retune. An updated Core is needed for remote invitations. Reconnecting does not replay them.
 

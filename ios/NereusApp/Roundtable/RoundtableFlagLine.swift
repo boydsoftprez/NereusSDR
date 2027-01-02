@@ -19,6 +19,8 @@
 // J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-11-04: Before any stream, what is on the air within 5 kHz (D3), for a slice
 // nobody views too. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2027-01-01: An unknown turn the Core's radio decoded says its callsign and mode.
+// J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 import SwiftUI
 
@@ -47,6 +49,21 @@ struct RoundtableFlagLine: Equatable {
     var mentions: Int = 0
     /// You are hidden: "Hidden · 9 · K4ABC", the glyph dimmed.
     var dimmed = false
+    /// The name in `text` is what the Core's radio decoded.
+    var decoded: RoundtableModel.Decoded? = nil
+
+    /// `text` before a decoded name's mode. `short` leaves out Roundtable or
+    /// Hidden, for a flag too narrow for the whole line: the glyph stands for it.
+    func decodedHead(short: Bool) -> String {
+        var head = text
+        if let decoded, head.hasSuffix(decoded.line) {
+            head = head.dropLast(decoded.line.count) + decoded.callsign
+        }
+        if short, let lead = [Self.prefix, Self.hiddenPrefix].first(where: head.hasPrefix) {
+            head = String(head.dropFirst(lead.count))
+        }
+        return head
+    }
 
     /// The line's height at the foot of the flag.
     static let height: CGFloat = 24
@@ -103,10 +120,14 @@ struct RoundtableFlagLine: Equatable {
             return RoundtableFlagLine(glyph: .you, text: lead + "\(hearing) hear you", mentions: mentions,
                                       dimmed: dimmed)
         }
-        let truth = live ?? pending.map { (state: $0.state, talkers: $0.names) } ?? (state: summary?.state ?? "quiet", talkers: summary.map {
+        let truth = live ?? pending.map { (state: $0.state, talkers: $0.names, decoded: RoundtableModel.Decoded?.none) } ?? (state: summary?.state ?? "quiet", talkers: summary.map {
             $0.keyedNames.isEmpty ? $0.talkers : $0.keyedNames
-        } ?? [])
+        } ?? [], decoded: summary?.decoded)
         let glyph = glyph(ofState: truth.state)
+        if glyph == .unknown, let decoded = truth.decoded {
+            return RoundtableFlagLine(glyph: glyph, text: lead + (compact ? "" : "\(members) \u{00B7} ") + decoded.line,
+                                      mentions: mentions, dimmed: dimmed, decoded: decoded)
+        }
         if compact {
             let names = truth.talkers.filter { !$0.isEmpty }
             let detail: String
@@ -128,15 +149,16 @@ struct RoundtableFlagLine: Equatable {
 
     /// The live turn a frequency view's card shows, in the band list's state words.
     /// Nil with no live turn: the band list then speaks for this exact frequency.
-    private static func liveOnAir(_ room: RoundtableModel.Room) -> (state: String, talkers: [String])? {
+    private static func liveOnAir(_ room: RoundtableModel.Room)
+        -> (state: String, talkers: [String], decoded: RoundtableModel.Decoded?)? {
         guard room.frequencyView, let chosen = RoundtableTagLayout.chosenTurn(in: room), !chosen.historical else {
             return nil
         }
         let turn = chosen.turn
         let names = turn.kind == "unknown" ? [] : RoundtableTagLayout.participants(of: turn, in: room)
             .filter { !$0.callsign.isEmpty }.map { RoundtableText.withNth($0.callsign, $0.nth) }
-        if turn.kind == "doubled" { return ("doubled", names) }
-        return names.isEmpty ? ("unknown", []) : ("talking", names)
+        if turn.kind == "doubled" { return ("doubled", names, nil) }
+        return names.isEmpty ? ("unknown", [], turn.decoded) : ("talking", names, nil)
     }
 
     /// The line for a slice, read from the model.
@@ -220,6 +242,8 @@ enum RoundtableColours {
     static let you = Color(red: 0x00 / 255, green: 0xD4 / 255, blue: 0xFF / 255)
     static let talking = Color(red: 0x4C / 255, green: 0xAF / 255, blue: 0x6A / 255)
     static let unknown = Color(red: 0xD8 / 255, green: 0xA5 / 255, blue: 0x5F / 255)
+    /// A digital voice mode's name: the band's own RADE purple.
+    static let voice = BandColours.radeMode
     static let doubled = Color(red: 0xE0 / 255, green: 0x6C / 255, blue: 0x6E / 255)
     static let quiet = Color(red: 0x84 / 255, green: 0x84 / 255, blue: 0x8B / 255)
     static let stale = Color(red: 0x84 / 255, green: 0x84 / 255, blue: 0x8B / 255)
@@ -230,6 +254,11 @@ enum RoundtableColours {
     /// How much of a state's marking shows while you are hidden (the
     /// desktop's kRoundtableDimmedAlpha).
     static let dimmedOpacity = 0.45
+
+    /// The colour of a talker's mode: grey once the talker is past or the link dropped.
+    static func voice(_ card: RoundtableCardData, dimmed: Bool = false) -> Color {
+        card.frozen || card.kind == .lastTalker ? dim : dimmed ? voice.opacity(dimmedOpacity) : voice
+    }
 
     /// A state's colour while you are hidden: the same colour, dimmed.
     static func dimmed(_ glyph: RoundtableFlagLine.Glyph) -> Color {
@@ -314,11 +343,17 @@ struct RoundtableFlagLineView: View {
         } label: {
             HStack(spacing: 5) {
                 RoundtableGlyphView(glyph: line.glyph, dimmed: line.dimmed)
-                Text(line.text)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(RoundtableColours.text)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                if let decoded = line.decoded {
+                    // Roundtable's name gives way first, then the mode, never the callsign.
+                    let mode = decoded.mode.isEmpty ? "" : " \u{00B7} " + decoded.mode
+                    ViewThatFits(in: .horizontal) {
+                        words(line.decodedHead(short: false), mode: mode)
+                        words(line.decodedHead(short: true), mode: mode)
+                        words(line.decodedHead(short: true), mode: "")
+                    }
+                } else {
+                    words(line.text, mode: "")
+                }
                 Spacer(minLength: 2)
                 if line.mentions > 0 {
                     Text("@\(line.mentions)")
@@ -342,8 +377,48 @@ struct RoundtableFlagLineView: View {
             Rectangle().fill(Color.white.opacity(0.12)).frame(height: 1)
         }
         .accessibilityLabel(line.text.replacingOccurrences(of: " \u{00B7} ", with: ", ")
+                            + decodedNote
                             + (line.mentions > 0 ? ", \(line.mentions) naming you" : ""))
         .accessibilityHint(hint)
         .accessibilityIdentifier("roundtableLine\(letter)")
+    }
+
+    private var decodedNote: String { line.decoded == nil ? "" : ", " + RoundtableModel.Decoded.spokenNote }
+
+    private func words(_ text: String, mode: String) -> some View {
+        (Text(verbatim: text) + Text(verbatim: mode)
+            .foregroundColor(line.dimmed ? RoundtableColours.voice.opacity(RoundtableColours.dimmedOpacity) : RoundtableColours.voice))
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(RoundtableColours.text)
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+    }
+}
+
+/// The callsign the Core's radio decoded with its mode beside it. Where both do
+/// not fit the mode is left out, and VoiceOver still says it.
+struct RoundtableDecodedName: View {
+    let decoded: RoundtableModel.Decoded
+    let font: Font
+    let modeFont: Font
+    var colour = RoundtableColours.bright
+    var modeColour = RoundtableColours.voice
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            if !decoded.mode.isEmpty {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    call.fixedSize()
+                    Text(decoded.mode).font(modeFont).foregroundStyle(modeColour).lineLimit(1).fixedSize()
+                }
+            }
+            call
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(decoded.spoken)
+    }
+
+    private var call: some View {
+        Text(decoded.callsign).font(font).foregroundStyle(colour).lineLimit(1).truncationMode(.tail)
     }
 }

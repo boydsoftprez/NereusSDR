@@ -38,6 +38,12 @@ printf '%s\n' "$contents" | grep -q 'usr/share/nereusd/nereusd.conf.sample$'
 printf '%s\n' "$contents" | grep -q 'usr/lib/sysctl.d/10-nereusd.conf$'
 printf '%s\n' "$contents" | grep -q 'usr/libexec/nereusd/raise-receive-buffer-limit$'
 printf '%s\n' "$contents" | grep -q 'usr/share/NereusSDR/models/dfnet3/DeepFilterNet3_onnx.tar.gz$'
+# The digital voice models and the MIT licenses of NORA, PACE and MONDRIAN.
+for model in nora/nora2.bin pace/pace.bin mondrian/mondrian.bin mondrian/mondrian_lite.bin; do
+    printf '%s\n' "$contents" | grep -q "usr/share/NereusSDR/models/$model\$"
+    printf '%s\n' "$contents" | grep -q "usr/share/doc/nereussdr/licenses/${model%/*}.txt\$"
+done
+printf '%s\n' "$contents" | grep -q 'usr/share/doc/nereussdr/licenses/dvdetect.txt$'
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 dpkg-deb --extract "$deb" "$tmp"
@@ -47,6 +53,9 @@ grep -q '^DynamicUser=yes$' "$tmp/usr/lib/systemd/system/nereusd.service" 2>/dev
 grep -q '^SupplementaryGroups=audio$' "$tmp/usr/lib/systemd/system/nereusd.service.d/audio.conf" 2>/dev/null || \
     grep -q '^SupplementaryGroups=audio$' "$tmp/lib/systemd/system/nereusd.service.d/audio.conf"
 test -s "$tmp/usr/share/NereusSDR/models/dfnet3/DeepFilterNet3_onnx.tar.gz"
+for model in nora/nora2.bin pace/pace.bin mondrian/mondrian.bin mondrian/mondrian_lite.bin; do
+    cmp "$script_root/third_party/${model%/*}/models/${model#*/}" "$tmp/usr/share/NereusSDR/models/$model"
+done
 grep -q '^net\.core\.rmem_max = [0-9][0-9]*$' "$tmp/usr/lib/sysctl.d/10-nereusd.conf"
 test -x "$tmp/usr/libexec/nereusd/raise-receive-buffer-limit"
 dpkg-deb --control "$deb" "$tmp/DEBIAN"

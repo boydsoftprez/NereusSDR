@@ -2,8 +2,11 @@
 
 // no-port-check: original NereusSDR desktop slice control.
 // Modification history (NereusSDR):
+//   2026-12-31 - NORA V2, PACE V1 and MONDRIAN: USB on the same frequency.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-17 - J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 
+#include "gui/RadeModeHints.h"
 #include "models/BandDefaults.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
@@ -21,7 +24,10 @@ public:
 
     QString label(SliceModel* slice) const
     {
-        if (!monitoring(slice)) { return tr("Monitor RADE in analog"); }
+        if (!monitoring(slice)) {
+            return tr("Monitor %1 in analog").arg(slice ? digitalVoiceModemName(slice->dspMode())
+                                                        : QStringLiteral("RADE"));
+        }
         const State saved = m_saved.value(slice);
         return tr("Return to %1 at %2 MHz").arg(SliceModel::modeName(saved.mode),
                                                QString::number(saved.hz / 1e6, 'f', 6));
@@ -39,9 +45,12 @@ public:
         const double dial = slice->frequency();
         const State digital = back ? m_saved.value(slice)
             : State{before, dial, slice->filterLow(), slice->filterHigh(), slice->radeReceivePolicy()};
-        if (!isRadeDspMode(digital.mode)) { return tr("Select RADE or RADE2 first."); }
+        if (!isDigitalVoiceDspMode(digital.mode)) { return tr("Select a digital voice mode first."); }
         if (isRade2DspMode(digital.mode) && !radio->radeV2Enabled()) {
             return tr("This Core does not offer RADE2.");
+        }
+        if (const QString missing = digitalVoiceUnavailableReason(radio, digital.mode); !missing.isEmpty()) {
+            return missing;
         }
 
         // freedv.org/operating-convention-for-radev2/ and freedv-gui
@@ -52,8 +61,9 @@ public:
         const Band band = BandDefaults::bandGridBandFromFrequency(digital.hz);
         const DSPMode detected = SliceModel::modeFromName(slice->radeDetectedMode());
         const DSPMode receive = digital.policy && isRadeDspMode(detected) ? detected : digital.mode;
+        // The other modes use USB on every band, so their analog calls do too.
         const bool lower = isRadeLowerDspMode(receive)
-            || (digital.hz < kAnalogBoundaryHz && band != Band::Band60m);
+            || (isRadeDspMode(receive) && digital.hz < kAnalogBoundaryHz && band != Band::Band60m);
         const DSPMode mode = back ? digital.mode : (lower ? DSPMode::LSB : DSPMode::USB);
         const double hz = digital.hz + (!back && lower && isRadeUpperDspMode(receive)
             ? kSidebandShiftHz : 0.0);

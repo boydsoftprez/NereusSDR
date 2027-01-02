@@ -14,6 +14,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31  J.J. Boyd / KG4VCF  The width of the band edge is a choice
+//                 (R-DV-09). AI-assisted via Anthropic Claude Code.
 //   2026-05-11  J.J. Boyd / KG4VCF  Phase 3R Task I2a. Full port of
 //                 AetherSDR src/core/Resampler.cpp [@0cd4559].
 //                 Namespace renamed AetherSDR -> NereusSDR; the
@@ -35,10 +37,12 @@
 namespace NereusSDR {
 
 // From AetherSDR src/core/Resampler.cpp:7-13 [@0cd4559]
-Resampler::Resampler(double srcRate, double dstRate, int maxBlockSamples)
+Resampler::Resampler(double srcRate, double dstRate, int maxBlockSamples,
+                     double transitionPercent)
     : m_srcRate(srcRate)
     , m_dstRate(dstRate)
-    , m_resampler(std::make_unique<r8b::CDSPResampler24>(srcRate, dstRate, maxBlockSamples))
+    , m_resampler(std::make_unique<r8b::CDSPResampler24>(srcRate, dstRate, maxBlockSamples,
+                                                        transitionPercent))
     , m_maxBlockSamples(maxBlockSamples)
 {
     m_inBuf.reserve(maxBlockSamples);

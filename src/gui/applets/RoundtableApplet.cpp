@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31: switchToVoice, for the inspector's Switch button. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-16 - Integrate Roundtable chat, zoom and unread alerts with Live Desk.
 //                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - Fit the Roundtable history to a dedicated dock.
@@ -45,6 +47,7 @@
 
 #include "AppletPanelWidget.h"
 #include "core/WdspTypes.h"
+#include "gui/RadeModeHints.h"
 #include "gui/StyleConstants.h"
 #include "gui/roundtable/RoundtableChatWindow.h"
 #include "gui/roundtable/RoundtablePanel.h"
@@ -94,6 +97,9 @@ QString familyOf(DSPMode mode)
         return QStringLiteral("cw");
     case DSPMode::RADE_U:
     case DSPMode::RADE2_U:
+    case DSPMode::NORA2:
+    case DSPMode::PACE:
+    case DSPMode::MONDRIAN:
         return QStringLiteral("fdvu");
     case DSPMode::RADE_L:
     case DSPMode::RADE2_L:
@@ -329,6 +335,23 @@ void RoundtableApplet::tuneHere(qint64 hz, const QString& family)
     }
     slice->setFrequency(static_cast<double>(hz));
     m_panel->backToSlice();
+}
+
+bool RoundtableApplet::switchToVoice(DSPMode mode, qint64 hz)
+{
+    const QPointer<SliceModel> slice = m_slice;
+    // Asked again here: the button may have been drawn before a key or a lock.
+    if (slice == nullptr || hz <= 0 || !isDigitalVoiceDspMode(mode) || slice->locked() || slice->isReadOnlyListener()
+        || (m_model != nullptr && (m_model->isTransmitting() || !m_model->coreOffersMode(mode)))) {
+        return false;
+    }
+    // Also ends a RADE Auto choice, which would keep listening for something else.
+    selectManualMode(slice, mode);
+    if (slice && slice->dspMode() == mode && std::llround(slice->frequency()) != hz) {
+        slice->setFrequency(static_cast<double>(hz));
+    }
+    m_panel->backToSlice();
+    return true;
 }
 
 void RoundtableApplet::tuneToRoom(const QString& roomId)

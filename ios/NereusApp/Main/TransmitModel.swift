@@ -27,6 +27,8 @@
 // 2026-12-28: The Core names typed CW's sender in hexadecimal; it is read in
 //   the form of this phone's own id. J.J. Boyd (KG4VCF), AI-assisted via
 //   Anthropic Claude Code.
+// 2026-12-31: onAirAnywhere, for Roundtable's Tune and its mode switch.
+//   J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 import Combine
 import Foundation
@@ -922,6 +924,11 @@ final class TransmitModel: ObservableObject {
 
     /// The radio is on the air for this phone: its key, or its VOX.
     var onAirHere: Bool { ptt.transmitting || (report.keyed && report.heldHere) }
+
+    /// The radio is on the air, whoever keyed it: this phone, its VOX, the
+    /// Core's own window or another device. Roundtable tunes no slice and
+    /// switches no mode until it stops, as on the desktop.
+    var onAirAnywhere: Bool { coreOnAir || ptt.transmitting }
 
     /// ``onAirHere``, or the Core is sending this phone's typed CW and the
     /// radio is not keyed for a moment, as between two characters.

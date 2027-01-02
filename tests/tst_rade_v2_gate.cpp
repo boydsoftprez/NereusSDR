@@ -176,9 +176,11 @@ private slots:
         const QJsonObject catalog = StationCatalog::build(StationCatalog::inputsFrom(radio));
         QCOMPARE(catalog.value(QStringLiteral("radeV2Enabled")).toBool(), expectV2());
         const QJsonArray modes = catalog.value(QStringLiteral("modes")).toArray();
-        QCOMPARE(modes.size(), expectV2() ? 16 : 14);
+        QCOMPARE(modes.size(), expectV2() ? 19 : 17);
         for (const QJsonValue& entry : modes) {
-            QVERIFY(expectV2() || entry.toObject().value(QStringLiteral("id")).toInt() < 14);
+            const auto mode = static_cast<DSPMode>(
+                entry.toObject().value(QStringLiteral("id")).toInt());
+            QVERIFY(expectV2() || !isRade2DspMode(mode));
         }
     }
     void vfoDisablesNoiseControlsUntilVoiceResumes()

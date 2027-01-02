@@ -3,6 +3,7 @@
 
 import NereusBand
 import NereusMirror
+import NereusModels
 import SwiftUI
 
 /// "Band" (R-IOS-65): one button for each band the Core offers, in its
@@ -76,12 +77,17 @@ private struct DrivingModePicks: View {
     var body: some View {
         let entry = station.inView
         let modes = slices.catalog?.offeredModes ?? []
+        // NORA V2, PACE V1 and MONDRIAN on a Core from before them, greyed.
+        let missing = modes.isEmpty ? [] : slices.catalog?.missingVoiceModes ?? []
         let reason = !linkUp ? DrivingPickerLayout.noLinkText
             : entry == nil ? DrivingTuning.noSliceText
             : entry?.ownerLine ?? (modes.isEmpty ? CatalogFeed.needsNewerCoreText : nil)
-        DrivingWordPicks(title: "Mode", model: model, reason: reason, picks: modes.map { mode in
+        DrivingWordPicks(title: "Mode", model: model, reason: reason,
+                         note: missing.isEmpty ? nil : "Update the Core to use the grayed modes.",
+                         picks: (modes + missing).map { mode in
             DrivingWordPicks.Pick(id: mode.id, words: ModePicker.displayLabel(mode.label),
                                   spoken: ModePicker.spokenLabel(mode.label), lit: entry?.mode == mode.id,
+                                  reason: missing.contains(mode) ? VoiceModeNames.needsCoreUpdate(modeId: mode.id) : nil,
                                   identifier: "drivingModePick.\(mode.label)") { model.pickMode(mode.id) }
         })
     }
@@ -134,6 +140,8 @@ private struct DrivingWordPicks: View {
         /// What VoiceOver says for them, where it is not the words themselves.
         var spoken: String?
         let lit: Bool
+        /// Why this one alone cannot act; nil when it can.
+        var reason: String?
         let identifier: String
         let act: @MainActor () -> Void
     }
@@ -142,10 +150,12 @@ private struct DrivingWordPicks: View {
     let model: DrivingModel
     /// Why none of them can act now; nil when they can.
     let reason: String?
+    /// Words under the buttons while the others can act: why some cannot.
+    var note: String?
     let picks: [Pick]
 
     var body: some View {
-        DrivingPickerPage(title: title, model: model, note: reason, count: picks.count,
+        DrivingPickerPage(title: title, model: model, note: reason ?? note, count: picks.count,
                           lit: picks.firstIndex(where: \.lit), sizes: DrivingPickerLayout.words) { index, size, measures in
             let pick = picks[index]
             let points = DrivingPickerLayout.points(min(measures.large ? 50 : 30, size.height * 0.6), weight: .bold,
@@ -160,10 +170,10 @@ private struct DrivingWordPicks: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(WorkspaceButtonStyle(pick.lit ? .glass : .raised, radius: WorkspacePalette.panelRadius))
-            .disabled(reason != nil)
+            .disabled(reason != nil || pick.reason != nil)
             .accessibilityLabel(pick.spoken ?? pick.words)
             .accessibilityAddTraits(pick.lit ? .isSelected : [])
-            .accessibilityHint(reason ?? "")
+            .accessibilityHint(reason ?? pick.reason ?? "")
             .accessibilityIdentifier(pick.identifier)
         }
     }
@@ -340,7 +350,7 @@ private struct DrivingPickerPage<Tile: View>: View {
     }
 
     private func grid(_ measures: DrivingRoadLayout.Measures, _ size: CGSize) -> some View {
-        let columns = sizes.columns(measures)
+        let columns = sizes.columns(count, measures)
         let gap = measures.buttonGap
         return ScrollViewReader { reader in
             ScrollView {
@@ -388,8 +398,12 @@ struct DrivingPickerLayout {
         columnsUpright: 1, columnsWide: 2, wideOnEveryIPad: true,
         least: { SliceTile($0).height }, most: { $0.large ? 330 : 210 })
 
-    func columns(_ measures: DrivingRoadLayout.Measures) -> Int {
-        measures.sideways || (wideOnEveryIPad && measures.large) ? columnsWide : columnsUpright
+    /// Past sixteen buttons a phone on its side takes one column more, so that all of them stay in reach without scrolling.
+    func columns(_ count: Int, _ measures: DrivingRoadLayout.Measures) -> Int {
+        if columnsWide == 4, count > 16, measures.sideways, !measures.large {
+            return columnsWide + 1
+        }
+        return measures.sideways || (wideOnEveryIPad && measures.large) ? columnsWide : columnsUpright
     }
 
     static func rows(_ count: Int, _ columns: Int) -> Int {
@@ -398,7 +412,7 @@ struct DrivingPickerLayout {
 
     /// One button's size: all of them fill `room`, between the lowest and the highest.
     func tile(count: Int, room: CGSize, measures: DrivingRoadLayout.Measures) -> CGSize {
-        let columns = columns(measures)
+        let columns = columns(count, measures)
         let rows = max(Self.rows(count, columns), 1)
         let gap = measures.buttonGap
         func each(_ whole: CGFloat, _ parts: Int) -> CGFloat {

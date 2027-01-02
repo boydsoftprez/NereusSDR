@@ -98,7 +98,8 @@ struct RadeRowWordsTests {
     // is disabled with the reason.
     @Test("a Core that does not send sync greys the row: the callsign, then the reason")
     func olderCore() {
-        #expect(RadeReception.olderCoreReason == "This Core does not send RADE sync. Updating the Core may help.")
+        #expect(Self.reception("", snr: nil, synced: nil, offset: nil).olderCoreReason
+            == "This Core does not send RADE sync. Updating the Core may help.")
         let row = Self.reception("K1ABC", snr: 12, synced: nil, offset: nil)
         #expect(row.row == .olderCore)
         #expect(row.text == "K1ABC This Core does not send RADE sync. Updating the Core may help.")
@@ -132,9 +133,37 @@ struct RadeRowWordsTests {
         #expect(Self.reception("K1ABC", snr: 12, synced: nil, offset: nil).wraps)
     }
 
+    @Test("NORA V2, PACE V1 and MONDRIAN lead with their name until a callsign is decoded", arguments: ["NORA V2", "PACE V1", "MONDRIAN"])
+    func voiceModeNames(name: String) {
+        var row = RadeReception(callsign: "", snrDb: 6, synced: true, offsetHz: 12, modeName: name)
+        #expect(row.text == "\(name) \u{25CF} 6dB +12Hz")
+        #expect(row.spokenText == "\(name) reception: no callsign decoded, locked on, signal to noise 6 dB, 12 hertz high")
+        row.callsign = "W4ABC"
+        #expect(row.text == "W4ABC \u{25CF} 6dB +12Hz")
+        // A Core that does not send sync: the reason names this mode, not RADE.
+        row.synced = nil
+        let reason = "This Core does not send \(name) sync. Updating the Core may help."
+        #expect(row.row == .olderCore && row.text == "W4ABC " + reason)
+        #expect(row.spokenText == "\(name) reception: W4ABC. " + reason)
+    }
+
+    @Test("the Core's notice goes under a reading that stays; a reason takes its place")
+    func notice() {
+        let words = "NORA V2 cannot send your callsign."
+        var row = RadeReception(callsign: "", snrDb: nil, synced: false, offsetHz: nil, notice: words, modeName: "NORA V2")
+        #expect(row.row == .reading(prefix: "NORA V2", dot: .hollow, value: "---", offset: nil))
+        #expect(row.wraps && row.text == "NORA V2 \u{25CB} --- " + words)
+        #expect(row.spokenText.hasSuffix("no signal to noise reading. " + words))
+        row.reason = "NORA V2 is still starting."
+        #expect(row.noticeShown == nil && row.text == "NORA V2 \u{25CB} off NORA V2 is still starting.")
+        row.reason = nil
+        row.notice = ""
+        #expect(!row.wraps)
+    }
+
     @Test("the row's words are plain")
     func plainWords() {
-        let all = [RadeReception.olderCoreReason,
+        let all = [Self.reception("", snr: nil, synced: nil, offset: nil).olderCoreReason,
                    Self.reception("", snr: nil, synced: false, offset: nil).spokenText,
                    Self.reception("K1ABC", snr: 3, synced: true, offset: -5).spokenText]
         for words in all {
@@ -207,7 +236,7 @@ struct RadeRowMirrorTests {
         store.apply(.capabilities(LinkMessage.Capabilities(properties: entries)))
     }
 
-    @Test("experimental sidebands show live reception without a text callsign", arguments: ["RADE2-U", "RADE2-L"])
+    @Test("experimental sidebands show live reception before a callsign is decoded", arguments: ["RADE2-U", "RADE2-L"])
     func experimentalReception(label: String) async throws {
         let json = try #require(ModesTabBindingTests.catalogueJSON(ModesTabBindingTests.anan))
         let catalog = try #require(StationCatalog.parse(json: json))
@@ -233,6 +262,31 @@ struct RadeRowMirrorTests {
         #expect(ModePicker.spokenLabel("RADE2-U") == "RADE2-U (Experimental)")
         #expect(ModePicker.spokenLabel("RADE2-L") == "RADE2-L (Experimental)")
         #expect(ModePicker.spokenLabel("RADE-U") == "RADE-U")
+        #expect(["NORA2", "PACE", "MONDRIAN"].map(ModePicker.displayLabel) == ["NORA2*", "PACE*", "MONDRIAN*"])
+        #expect(["NORA2", "PACE", "MONDRIAN"].map(ModePicker.spokenLabel)
+            == ["NORA V2, experimental", "PACE V1, experimental", "MONDRIAN, experimental"])
+        #expect(ModePicker.experimentalNote(["USB", "RADE2-U", "NORA2"])
+            == "* RADE2, NORA2, PACE and MONDRIAN are experimental.")
+        #expect(ModePicker.experimentalNote(["USB", "NORA2"]) == "* NORA2, PACE and MONDRIAN are experimental.")
+    }
+
+    @Test("NORA V2, PACE V1 and MONDRIAN read on the row, with the notice a Core at version 4 sends",
+          arguments: [(16, "NORA V2"), (17, "PACE V1"), (18, "MONDRIAN")])
+    func voiceModeReception(id: Int64, name: String) async throws {
+        let json = try #require(ModesTabBindingTests.catalogueJSON(ModesTabBindingTests.anan))
+        let catalog = try #require(StationCatalog.parse(json: json))
+        let store = MirrorStore(send: { _ in })
+        Self.core(store, radeStatus: 4, radeReason: 1)
+        store.apply(Self.slice(0, mode: id, snr: nil, callsign: "", synced: false, offsetHz: 0))
+        let model = BandSlicesModel(store: store, commands: nil, catalog: catalog)
+        #expect(await settle { model.entries.first?.rade?.text == "\(name) \u{25CB} ---" })
+        store.apply(Self.delta(0, [.init(ordinal: 142, name: "snrDb", value: .f64(6)),
+                                   .init(ordinal: 143, name: "lastRadeRxCallsign", value: .utf8("W4ABC")),
+                                   .init(ordinal: 151, name: "radeSynced", value: .bool(true))]))
+        #expect(await settle { model.entries.first?.rade?.text == "W4ABC \u{25CF} 6dB +0Hz" })
+        let words = "\(name) cannot send your callsign."
+        store.apply(Self.delta(0, [.init(ordinal: 177, name: "digitalVoiceNotice", value: .utf8(words))]))
+        #expect(await settle { model.entries.first?.rade?.noticeShown == words })
     }
 
     @Test("a Core that sends radeStatusVersion 1 at minor 11 lights the dot, SNR and offset")

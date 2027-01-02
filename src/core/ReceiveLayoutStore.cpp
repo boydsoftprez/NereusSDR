@@ -125,9 +125,12 @@ bool ownerFromStored(const QJsonValue& value, QByteArray* id)
     return true;
 }
 
+// The modes whose audio comes from a digital voice decoder. The saved owner
+// may be a slice in any of them; its key, its name here and the messages say
+// RADE, which was once the only one.
 bool isRadeMode(DSPMode mode)
 {
-    return isRadeDspMode(mode);
+    return isDigitalVoiceDspMode(mode);
 }
 
 bool validateAndResolveOwner(const QList<ReceiveSliceState>& slices,

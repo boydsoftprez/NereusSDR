@@ -204,6 +204,38 @@ private slots:
         QVERIFY(!entry.findChild<QLabel*>("nameOrigin")->isVisible());
     }
 
+    // The Comment field starts with the digital voice mode's name, and what is
+    // typed over it is what Enter saves.
+    void theCommentNamesTheDigitalVoiceMode()
+    {
+        Desk desk;
+        NewContactPanel entry(&desk.contact, &desk.rotor, nullptr);
+        entry.show();
+        auto* const comment = entry.findChild<QLineEdit*>("comment");
+        auto* const call = entry.findChild<QLineEdit*>("call");
+        QVERIFY(comment && call);
+        const std::pair<const char*, const char*> modes[] = {
+            {"NORA2", "NORA V2"}, {"PACE", "PACE V1"}, {"MONDRIAN", "MONDRIAN 1"}};
+        for (const auto& [mode, name] : modes) {
+            desk.contact.setRadio(RadioNow::from(WavelogRadio{{14236000, mode, 'A'}, std::nullopt}));
+            QCOMPARE(comment->text(), QString::fromLatin1(name));
+        }
+        comment->selectAll();
+        QTest::keyClicks(comment, "Good copy");
+        QTest::keyClicks(call, "k1abcd");
+        QTest::keyClick(call, Qt::Key_Return);
+        QTRY_VERIFY(call->text().isEmpty() && !desk.contact.isSaving());
+        QVector<LogContact> rows;
+        bool done = false;
+        desk.log.worker->ask<QVector<LogContact>>(this, [](LogbookStore& store) { return store.page({}, {}, 0, -1).rows; },
+                                                  [&](const QVector<LogContact>& all) { rows = all; done = true; });
+        QTRY_VERIFY(done);
+        QCOMPARE(rows.size(), 1);
+        QCOMPARE(rows.first().field("MODE"), "DIGITALVOICE");
+        QCOMPARE(rows.first().field("COMMENT"), "Good copy");
+        QCOMPARE(comment->text(), "MONDRIAN 1");
+    }
+
     // Nothing is cut off at the smallest size a panel gets.
     void fitsItsSmallestSize()
     {

@@ -63,6 +63,9 @@
 // =========================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-31 - The WebSocket, its framing and its reconnects moved to
+//                SocketIoReporter; what is sent is unchanged. J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-17 - J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //                Keep the dial and sideband together across QSY and reconnects.
 //   2026-05-10  J.J. Boyd / KG4VCF  Phase 3J-2 Task B5. Initial port.
@@ -104,24 +107,15 @@
 #pragma once
 
 #include "core/NereusCoreExport.h"
-#include <QObject>
 #include <QHash>
 #include <QString>
 #include <QFile>
 #include <QJsonObject>
 #include <QJsonArray>
-#include <atomic>
-
-#ifdef HAVE_WEBSOCKETS
-#include <QWebSocket>
-#else
-class QWebSocket;
-#endif
-#include <QTimer>
-#include <QAbstractSocket>
 
 #include "DxSpot.h"
 #include "FreeDVStation.h"
+#include "SocketIoReporter.h"
 
 namespace NereusSDR {
 
@@ -138,7 +132,7 @@ namespace NereusSDR {
 //     freedv-gui never produces spots; this is NereusSDR's
 //     architectural decision per the Phase 3J-2 design doc Section 4
 //     Flow 2.
-class NEREUS_CORE_EXPORT FreeDVReporterClient : public QObject {
+class NEREUS_CORE_EXPORT FreeDVReporterClient : public SocketIoReporter {
     Q_OBJECT
 
 public:
@@ -147,14 +141,12 @@ public:
 
     void startConnection();
     void stopConnection();
-    bool isConnected() const { return m_connected.load(); }
 
     // Identity (set from AppSettings before connecting). View-only
     // clients can leave callsign / gridSquare / message empty; only
     // `version` and `serverUrl` are used in view mode.
     void setIdentity(const QString& callsign, const QString& gridSquare,
                      const QString& message, const QString& version);
-    void setServerUrl(const QString& url);
 
     // Send-side (no-ops in view-only mode until 3M-x flips us to
     // reporter mode). Wire shapes from freedv-gui FreeDVReporter.cpp
@@ -204,16 +196,7 @@ public:
 
     QString logFilePath() const;
 
-    // Test seams: NEREUS_TESTING-gated wrappers around private wire-
-    // protocol methods. Production callers go through the QWebSocket
-    // signal pipeline (`onWsTextMessage` -> `handleEngineIO` ->
-    // `handleSocketIO`); tests bypass the socket and drive the parsers
-    // directly so a real WebSocket round-trip is not required.
-    int pingIntervalMsForTest() const { return m_pingIntervalMs; }
-    QString lastSentMessageForTest() const { return m_lastSentForTest; }
-    void clearLastSentForTest() { m_lastSentForTest.clear(); }
-    void handleEngineIOForTest(const QString& msg) { handleEngineIO(msg); }
-    void handleSocketIOForTest(const QString& msg) { handleSocketIO(msg); }
+    // The parsers' test seams are SocketIoReporter's.
 
     // Identity accessors for the auto-start identity-aware tests. The
     // SpotHub Settings tab plus RadioModel::restoreSpotClientAutoStartState
@@ -224,14 +207,6 @@ public:
     QString gridSquareForTest() const { return m_gridSquare; }
 
 signals:
-    // Connection lifecycle
-    void connected();
-    void disconnected();
-    void connectionError(const QString& error);
-    /// iPhone plan Task 22: the connection dropped without a stop; the
-    /// client tries again in `retryInMs`.
-    void connectionLost(int retryInMs);
-
     // A QSY request is an invitation. Only the operator may accept it.
     void qsyRequestReceived(const QString& callsign, quint64 freqHz,
                             const QString& message, const QString& sideband);
@@ -244,23 +219,13 @@ signals:
     // Spot signal (drives SpotModel via adapter; NereusSDR dual-feed)
     void spotReceived(const NereusSDR::DxSpot& spot);
 
-    // Debug stream
-    void rawLineReceived(const QString& line);
-
-private slots:
-    void onWsConnected();
-    void onWsDisconnected();
-    void onWsTextMessage(const QString& message);
-    void onWsError(QAbstractSocket::SocketError err);
-    void onReconnectTimer();
+protected:
+    void sendSignOn() override;
+    void onSocketIoAccepted() override;
+    void onSocketIoEvent(const QJsonArray& event) override;
+    void onConnectionGone() override;
 
 private:
-    // Engine.IO / Socket.IO framing. See FreeDVReporter.cpp parser
-    // body in freedv-gui [@77e793a] for the wire format authority;
-    // FreeDvClient.cpp [@0cd4559] for the Qt-side Socket.IO state
-    // machine these methods follow.
-    void handleEngineIO(const QString& raw);
-    void handleSocketIO(const QString& payload);
     void handleEvent(const QString& eventName, const QJsonObject& data);
 
     // Per-event handlers (one per Socket.IO event name freedv-gui
@@ -279,14 +244,6 @@ private:
     void emitSpotFromFreqChange(const QString& sid);
     void emitSpotFromRxReport(const QJsonObject& data);
 
-    // Send helper (records the last message for the test seam, then
-    // forwards to QWebSocket if a real socket is wired in HAVE_
-    // WEBSOCKETS builds).
-    void sendText(const QString& msg);
-
-    QWebSocket*  m_ws{nullptr};
-    QTimer*      m_pingTimer{nullptr};
-    QTimer*      m_reconnectTimer{nullptr};
     QFile        m_logFile;
 
     QHash<QString, FreeDVStation> m_stations;  // sid -> station
@@ -306,21 +263,11 @@ private:
     };
     QHash<QString, DedupEntry>    m_spotDedup;  // dxCall -> entry
 
-    std::atomic<bool> m_connected{false};
-    bool    m_intentionalDisconnect{false};
-    int     m_reconnectAttempts{0};
-    int     m_pingIntervalMs{25000};
-
-    // Last-sent text for the test seam. We mirror the message here on
-    // every sendText(); production callers ignore this field.
-    QString m_lastSentForTest;
-
     // Identity (view-only mode leaves these mostly empty).
     QString m_callsign;
     QString m_gridSquare;
     QString m_statusMessage;
     QString m_version;
-    QString m_serverUrl;
 
     // Cached last-emitted state. freedv-gui FreeDVReporter.cpp:667 / :684-685
     // / :701 [@77e793a] saves these in freqChangeImpl_ / transmitImpl_ /
@@ -333,12 +280,9 @@ private:
     bool    m_lastTxState{false};
     bool    m_hiddenFromView{false};
 
-    // Defaults from freedv-gui (FreeDVReporter.h:51 [@77e793a]) and
-    // AetherSDR (FreeDvClient.h:81-84 [@0cd4559]).
+    // Default from freedv-gui (FreeDVReporter.h:51 [@77e793a]).
     static constexpr const char* DefaultWsUrl =
         "wss://qso.freedv.org/socket.io/?EIO=4&transport=websocket";
-    static constexpr int MaxReconnectDelayMs     = 60000;
-    static constexpr int InitialReconnectDelayMs = 5000;
 };
 
 } // namespace NereusSDR

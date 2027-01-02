@@ -42,6 +42,10 @@ mw0lge@grange-lane.co.uk
 // Modification history (NereusSDR):
 //   2026-12-21 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
 //   Adapt Joe Torrey (WD5Y) [@ce659fe] cache validation and recovery.
+//   2026-12-31 - J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   get_impulse_cache_entry and add_impulse_to_cache keep the settings lock
+//   while they walk and edit the lists. Upstream lets it go first, and two
+//   threads that build filters at once could then free an entry in use.
 
 #define _CRT_SECURE_NO_WARNINGS
 #include "comm.h"
@@ -136,9 +140,12 @@ double* get_impulse_cache_entry(size_t bucket, HASH_T hash, int N)
 	int use;
 	EnterCriticalSection(&_cs_use_cache);
 	use = _use_cache;
-	LeaveCriticalSection(&_cs_use_cache);
 
-	if (!use || bucket >= CACHE_BUCKETS) return NULL;
+	if (!use || bucket >= CACHE_BUCKETS)
+	{
+		LeaveCriticalSection(&_cs_use_cache);
+		return NULL;
+	}
 
 	// lru, least recently used, moves cache hit to head
 	// old cache entries will move towards the tail and eventually be dumped
@@ -156,12 +163,14 @@ double* get_impulse_cache_entry(size_t bucket, HASH_T hash, int N)
 			}
 			double* imp = (double*) malloc0(e->N * sizeof(complex));
 			memcpy(imp, e->impulse, e->N * sizeof(complex));
+			LeaveCriticalSection(&_cs_use_cache);
 			return imp;
 		}
 		prev = e;
 		e = e->next;
 	}
 
+	LeaveCriticalSection(&_cs_use_cache);
 	return NULL;
 }
 
@@ -172,9 +181,12 @@ void add_impulse_to_cache(size_t bucket, HASH_T hash, int N, double* impulse)
 	int use;
 	EnterCriticalSection(&_cs_use_cache);
 	use = _use_cache;
-	LeaveCriticalSection(&_cs_use_cache);
 
-	if (!use || bucket >= CACHE_BUCKETS) return;
+	if (!use || bucket >= CACHE_BUCKETS)
+	{
+		LeaveCriticalSection(&_cs_use_cache);
+		return;
+	}
 
 	if (_cache_counts[bucket] >= MAX_CACHE_ENTRIES) remove_impulse_cache_tail(bucket);
 
@@ -186,6 +198,7 @@ void add_impulse_to_cache(size_t bucket, HASH_T hash, int N, double* impulse)
 	e->next = _cache_heads[bucket];
 	_cache_heads[bucket] = e;
 	_cache_counts[bucket]++;
+	LeaveCriticalSection(&_cs_use_cache);
 }
 
 PORT

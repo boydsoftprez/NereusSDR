@@ -14,6 +14,15 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01 - The digital voice mode heard, a button before the TX badge
+//                 (R-DV-19). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-31 - The Roundtable line draws its short form when the talker and
+//                 the digital voice mode do not fit. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-31 - NORA V2, PACE V1 and MONDRIAN: the mode list, the signal row,
+//                the tab's color, and the noise filters held off as in RADE.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-27 - The "NR off" note in RADE has a line of its own under the
 //                 DSP buttons; FX covered it. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
@@ -80,6 +89,9 @@
 //                AI-assisted via Anthropic Claude Code.
 //   2026-11-05 - J.J. Boyd (KG4VCF), hot keys plan Task 3: beginFrequencyEdit, shared with the double click.
 //                AI-assisted implementation via Anthropic Claude Code.
+//   2027-01-01 - The Roundtable line's spoken name says when this radio
+//                decoded the callsign. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-10-25 - The BIN tooltip says both ears hear the same audio while
 //                noise reduction, SNB or the auto-notch is on (issue #650).
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code
@@ -584,6 +596,7 @@ warren@wpratt.com
 #include "core/AppSettings.h"
 
 #include <QFontMetrics>
+#include <QHash>
 #include <QAccessible>
 #include <QAccessibleWidget>
 #include <QApplication>
@@ -673,6 +686,16 @@ QFont roundtableLineFontFor(const QString& text, int room)
     return font;
 }
 
+// The line's words, or a shorter form when they do not fit at either weight.
+QString roundtableLineShown(const RoundtableFlagLine& line, int room)
+{
+    const auto fits = [room](const QString& text) {
+        return QFontMetrics(roundtableLineFontFor(text, room)).horizontalAdvance(text) <= room;
+    };
+    if (line.shortText.isEmpty() || fits(line.text)) { return line.text; }
+    return line.shortestText.isEmpty() || fits(line.shortText) ? line.shortText : line.shortestText;
+}
+
 class RoundtableLineButton final : public QAbstractButton {
 public:
     explicit RoundtableLineButton(QWidget* parent) : QAbstractButton(parent)
@@ -689,6 +712,9 @@ public:
     {
         m_line = line;
         QString name = line.text;
+        if (line.decoded) {
+            name += QStringLiteral(", decoded by your radio");
+        }
         if (line.mentions > 0) {
             name += line.mentions == 1 ? QStringLiteral(", 1 message names you")
                                        : QStringLiteral(", %1 messages name you").arg(line.mentions);
@@ -764,10 +790,11 @@ protected:
         }
 
         const int room = roundtableLineTextRoomFor(m_line.mentions, width());
-        const QFont font = roundtableLineFontFor(m_line.text, room);
+        const QString shown = roundtableLineShown(m_line, room);
+        const QFont font = roundtableLineFontFor(shown, room);
         p.setFont(font);
         p.setPen(QColor(0xdc, 0xdc, 0xe1));
-        const QString text = QFontMetrics(font).elidedText(m_line.text, Qt::ElideRight, room);
+        const QString text = QFontMetrics(font).elidedText(shown, Qt::ElideRight, room);
         p.drawText(QRect(kRoundtableLineTextLeft, 0, room, height()), Qt::AlignVCenter | Qt::AlignLeft, text);
     }
 
@@ -1060,6 +1087,67 @@ QAccessibleInterface* vfoAccessibleFactory(const QString& key, QObject* obj)
 
 } // namespace
 
+namespace {
+
+// The empty space of the header row, as QBoxLayout::addStretch makes it, that
+// also says where it is.
+class HeaderSpace final : public QSpacerItem {
+public:
+    explicit HeaderSpace(std::function<void(const QRect&)> onPlaced)
+        : QSpacerItem(0, 0, QSizePolicy::Expanding, QSizePolicy::Minimum)
+        , m_onPlaced(std::move(onPlaced))
+    {
+    }
+    void setGeometry(const QRect& rect) override
+    {
+        QSpacerItem::setGeometry(rect);
+        m_onPlaced(rect);
+    }
+
+private:
+    std::function<void(const QRect&)> m_onPlaced;
+};
+
+// The digital voice mode heard, in that space (R-DV-19).
+constexpr int kHeardVoiceW = 80;
+constexpr int kHeardVoiceH = 17;
+constexpr int kHeardVoiceGapLeft = 4;
+constexpr int kHeardVoiceGapRight = 3;
+constexpr int kHeardVoiceGapTight = 1;  // each side, beside the row's own spacing, when it is full
+constexpr int kHeardVoiceTextPad = 3;   // each side, border included
+// The short names, beside BYPS: closer to the border, and narrower letters as
+// far as it takes. Their height stays, as the look allows none below 11 px.
+constexpr int kHeardVoiceShortPad = 2;
+constexpr int kHeardVoiceShortGapLeft = 0;
+constexpr int kHeardVoiceNarrowStep = 5;  // percent
+constexpr int kHeardVoiceNarrowest = 70;
+
+// The names when the row has no room for the whole one. No two are alike.
+const QHash<QString, QString>& heardVoiceShortNames()
+{
+    static const QHash<QString, QString> kShort{
+        {QStringLiteral("RADE V1"), QStringLiteral("RADE1")},
+        {QStringLiteral("RADE V2"), QStringLiteral("RADE2")},
+        {QStringLiteral("NORA V1"), QStringLiteral("NORA1")},
+        {QStringLiteral("NORA V2"), QStringLiteral("NORA2")},
+        {QStringLiteral("PACE V1"), QStringLiteral("PACE")},
+        {QStringLiteral("MONDRIAN"), QStringLiteral("MOND")},
+    };
+    return kShort;
+}
+
+QString heardVoiceStyle(bool dimmed)
+{
+    const QString sheet = QStringLiteral(
+        "QPushButton { background: %1; border: 1px solid %2; border-radius: 4px; color: %3;"
+        " font-size: 11px; font-weight: bold; padding: 0px; margin: 0px; min-width: 0px; }"
+        "QPushButton:focus { border-color: %3; }");
+    return dimmed ? sheet.arg(QStringLiteral("#111114"), QStringLiteral("#3d3d41"), QStringLiteral("#7e7e85"))
+                  : sheet.arg(QStringLiteral("#221b38"), QStringLiteral("#a78bfa"), QStringLiteral("#cbb9ff"));
+}
+
+} // namespace
+
 // ---- Construction ----
 
 VfoWidget::VfoWidget(QWidget* parent)
@@ -1295,7 +1383,22 @@ void VfoWidget::buildHeaderRow()
     m_filterWidthLbl->setFixedHeight(18);
     hdr->addWidget(m_filterWidthLbl);
 
-    hdr->addStretch();
+    hdr->addItem(new HeaderSpace([this](const QRect& room) {
+        m_heardVoiceRoom = room;
+        placeHeardVoice();
+    }));
+    m_heardVoiceBtn = new QPushButton(this);
+    m_heardVoiceBtn->setObjectName(QStringLiteral("VfoHeardVoice"));
+    // Its colors say what was heard, not whether the button is raised or grayed.
+    m_heardVoiceBtn->setProperty(WorkspacePreview::kSkipProperty, true);
+    m_heardVoiceBtn->setCursor(Qt::PointingHandCursor);
+    // A click leaves the keyboard where it was; Tab reaches it.
+    m_heardVoiceBtn->setFocusPolicy(Qt::TabFocus);
+    m_heardVoiceBtn->setEnabled(false);
+    m_heardVoiceBtn->hide();
+    connect(m_heardVoiceBtn, &QPushButton::clicked, this, [this] {
+        if (!isListening()) { chooseHeardVoice(m_radioModel, m_slice, m_heardVoiceName); }
+    });
 
     // TX badge
     m_txBadge = new QPushButton(QStringLiteral("TX"), this);
@@ -1640,6 +1743,11 @@ int VfoWidget::roundtableLineTextRoom(const RoundtableFlagLine& line, int lineWi
     return roundtableLineTextRoomFor(line.mentions, lineWidth);
 }
 
+QString VfoWidget::roundtableLineText(const RoundtableFlagLine& line, int room)
+{
+    return roundtableLineShown(line, room);
+}
+
 QFont VfoWidget::roundtableLineFont(const QString& text, int room)
 {
     return roundtableLineFontFor(text, room);
@@ -1692,7 +1800,7 @@ QString VfoWidget::radeStatusPrefix() const
     if (radeAutoActive(m_slice)) {
         return radeReceiveStatus(m_slice);
     }
-    return m_lastRadeCallsign.isEmpty() ? QStringLiteral("RADE") : m_lastRadeCallsign;
+    return m_lastRadeCallsign.isEmpty() ? digitalVoiceModemName(m_currentMode) : m_lastRadeCallsign;
 }
 
 void VfoWidget::setRadeActive(bool on)
@@ -1853,13 +1961,21 @@ void VfoWidget::setRadeReason(const QString& reason)
     if (!m_snrLabel) {
         return;
     }
-    // The existing reason pattern: the plain sentence is the tooltip.
-    m_snrLabel->setToolTip(reason);
-    m_snrLabel->setAccessibleDescription(reason);
+    refreshVoiceRowToolTip();
     if (m_radeActive) {
         // Repaints "off", or the sync and SNR text when the reason clears.
         setRadeSynced(m_lastRadeSynced);
     }
+}
+
+// The existing reason pattern: the plain sentence is the tooltip. With the
+// decoder working it is what the operator should know, such as a callsign
+// that cannot be sent.
+void VfoWidget::refreshVoiceRowToolTip()
+{
+    const QString tip = m_radeReason.isEmpty() && m_slice ? m_slice->digitalVoiceNotice() : m_radeReason;
+    m_snrLabel->setToolTip(tip);
+    m_snrLabel->setAccessibleDescription(tip);
 }
 
 QString VfoWidget::radeRowTextForTest() const
@@ -1876,13 +1992,19 @@ void VfoWidget::updateSnrVisibility()
 {
     // AetherSDR-style: active state follows slice mode.  Setting
     // m_radeActive=false hides the label and clears stale text.
-    const bool isRade = (isRadeDspMode(m_currentMode));
-    setRadeActive(isRade);
+    if (m_voiceRowMode != m_currentMode) {
+        // The readings of the mode before are not this one's.
+        m_voiceRowMode = m_currentMode;
+        m_lastRadeSnrDb = std::numeric_limits<float>::quiet_NaN();
+        m_lastRadeSynced = false;
+        m_lastRadeFreqOffsetHz = std::numeric_limits<float>::quiet_NaN();
+    }
+    setRadeActive(isDigitalVoiceDspMode(m_currentMode));
 }
 
 // Phase 3R L3 — paint the Mode tab button (m_tabButtons[2]) with the
-// RADE purple accent (#a78bfa) when the active mode is either RADE
-// sideband (RADE_U or RADE_L).  All other modes use the default
+// RADE purple accent (#a78bfa) when the active mode is a digital voice
+// mode.  All other modes use the default
 // vfoTabBtnStyle() (cyan accent kAccent).  The mode tab button is the
 // user-visible "chip" for the current mode: its label is set to
 // SliceModel::modeName(mode) in setMode().  When RADE is active the
@@ -1893,8 +2015,7 @@ void VfoWidget::updateModeTabAccent()
     if (m_tabButtons.size() <= 2 || !m_tabButtons[2]) {
         return;
     }
-    const bool isRade = (isRadeDspMode(m_currentMode));
-    if (isRade) {
+    if (isDigitalVoiceDspMode(m_currentMode)) {
         // RADE accent style — same structure as vfoTabBtnStyle() but
         // with the cyan kAccent replaced by the purple #a78bfa.  Both
         // the unchecked text colour and the checked underline pick up
@@ -2696,7 +2817,8 @@ void VfoWidget::buildDspTab()
                 return;
             }
             // During RADE the sole available action is to clear the saved choice.
-            const bool bypass = isRadeDspMode(m_currentMode) || isRadeDspMode(m_slice->dspMode());
+            const bool bypass = isDigitalVoiceDspMode(m_currentMode)
+                || isDigitalVoiceDspMode(m_slice->dspMode());
             if (bypass && (m_slice->activeNr() != slot || isListening() || m_slice->isReadOnlyListener())) {
                 onActiveNrChanged(m_slice->activeNr());
                 return;
@@ -3342,7 +3464,7 @@ void VfoWidget::refreshRadeV2Modes()
     if (!m_modeCmb) { return; }
     const QSignalBlocker block(m_modeCmb);
     const bool enabled = m_radioModel ? m_radioModel->radeV2Enabled() : RadeV2Feature::enabled();
-    refreshRadeChoices(m_modeCmb, enabled, m_radioModel && m_radioModel->radeAutoAvailable());
+    refreshDigitalVoiceChoices(m_modeCmb, m_radioModel, enabled);
     // A preserved disabled current V2 stays on the mode tab; the picker
     // has no selected fallback and refreshing never emits a mode request.
     refreshRadePolicy();
@@ -3728,7 +3850,7 @@ void VfoWidget::setNr2Enabled(bool v)
 void VfoWidget::onActiveNrChanged(NereusSDR::NrSlot slot)
 {
     if (!m_nr1Btn) { return; }  // not yet built
-    const bool bypass = isRadeDspMode(m_currentMode);
+    const bool bypass = isDigitalVoiceDspMode(m_currentMode);
     const auto paint = [this, bypass, slot](QPushButton* button, NrSlot choice) {
         const QSignalBlocker block(button);
         button->setChecked(!bypass && slot == choice);
@@ -3742,9 +3864,10 @@ void VfoWidget::onActiveNrChanged(NereusSDR::NrSlot slot)
             if (canClear) {
                 button->setProperty("savedNrLabel", button->text());
                 button->setText(tr("× %1").arg(button->text()));
-                button->setToolTip(tr("Bypassed during RADE. Click to clear this saved choice so it stays off after RADE."));
+                button->setToolTip(tr("Bypassed during %1. Click to clear this saved choice so it stays off after %1.")
+                                       .arg(digitalVoiceModemName(m_currentMode)));
             } else {
-                button->setToolTip(tr("Bypassed during RADE to protect the modem signal. Your settings are saved."));
+                button->setToolTip(digitalVoiceBypassTip(m_currentMode));
             }
         }
     };
@@ -3764,9 +3887,9 @@ void VfoWidget::onNnrLimitChanged(int limit)
     // the Core computer, a local one this computer.
     const QString reason = m_slice && limit != 0 ? m_slice->nnrLimitText()
         : m_slice && m_slice->activeNr() == NrSlot::NNR ? m_slice->nnrLoadWarning() : QString();
-    m_nnrLimitIndicator->setVisible(!isRadeDspMode(m_currentMode) && !reason.isEmpty());
+    m_nnrLimitIndicator->setVisible(!isDigitalVoiceDspMode(m_currentMode) && !reason.isEmpty());
     m_nnrLimitIndicator->setToolTip(reason);
-    if (!isRadeDspMode(m_currentMode)) {
+    if (!isDigitalVoiceDspMode(m_currentMode)) {
         m_nnrBtn->setToolTip(reason.isEmpty() ? m_nnrToolTip : reason);
     }
 }
@@ -3906,7 +4029,7 @@ void VfoWidget::updateRxlToolTip()
 
 void VfoWidget::setSnbEnabled(bool v)
 {
-    v = v && !isRadeDspMode(m_currentMode);
+    v = v && !isDigitalVoiceDspMode(m_currentMode);
     if (m_snbToggle && m_snbToggle->isChecked() != v) {
         m_updatingFromModel = true;
         m_snbToggle->setChecked(v);
@@ -4237,6 +4360,8 @@ void VfoWidget::setSlice(SliceModel* slice)
         disconnect(m_slice, &SliceModel::radeDetectedModeChanged, this, &VfoWidget::refreshRadePolicy);
         disconnect(m_slice, &SliceModel::radeReasonChanged,
                    this, &VfoWidget::setRadeReason);
+        disconnect(m_slice, &SliceModel::digitalVoiceNoticeChanged,
+                   this, &VfoWidget::refreshVoiceRowToolTip);
         disconnect(m_slice, &SliceModel::rxLevelerModeChanged,
                    this, &VfoWidget::setRxLevelerMode);
         disconnect(m_slice, &SliceModel::rxLevelerGainDbChanged,
@@ -4314,9 +4439,24 @@ void VfoWidget::setSlice(SliceModel* slice)
         connect(slice, &SliceModel::radeDetectedModeChanged, this, &VfoWidget::refreshRadePolicy);
         connect(slice, &SliceModel::radeReasonChanged,
                 this, &VfoWidget::setRadeReason, Qt::UniqueConnection);
+        connect(slice, &SliceModel::digitalVoiceNoticeChanged,
+                this, &VfoWidget::refreshVoiceRowToolTip, Qt::UniqueConnection);
     }
     setRadeReason(slice ? slice->radeReason() : QString());
     refreshRadePolicy();
+    for (const QMetaObject::Connection& connection : std::as_const(m_heardVoiceSliceConns)) {
+        disconnect(connection);
+    }
+    m_heardVoiceSliceConns.clear();
+    if (slice) {
+        m_heardVoiceSliceConns = {
+            connect(slice, &SliceModel::digitalVoiceHeardChanged, this, &VfoWidget::refreshHeardVoice),
+            connect(slice, &SliceModel::dspModeChanged, this, &VfoWidget::refreshHeardVoice),
+            connect(slice, &SliceModel::lockedChanged, this, &VfoWidget::refreshHeardVoice),
+            connect(slice, &SliceModel::readOnlyListenerChanged, this, &VfoWidget::refreshHeardVoice),
+            connect(slice, &SliceModel::radeReceivePolicyChanged, this, &VfoWidget::refreshHeardVoice)};
+    }
+    refreshHeardVoice();
 
     if (slice) {
         connect(slice, &SliceModel::rxLevelerModeChanged,
@@ -4811,6 +4951,10 @@ void VfoWidget::setCollapsed(bool collapsed)
         setMinimumHeight(0);
         setMaximumHeight(QWIDGETSIZE_MAX);
 
+        // The mode heard is shown by placeHeardVoice alone: it can come or go
+        // while folded, and the layout pass a show starts places it.
+        m_hiddenBeforeCollapse.insert(m_heardVoiceBtn);
+
         // Restore only widgets that were visible before collapse.
         // Block signals on interactive buttons during restore to prevent
         // spurious clicked/toggled signals from visibility changes.
@@ -4838,6 +4982,7 @@ void VfoWidget::setCollapsed(bool collapsed)
         adjustSize();
     }
     m_applyingCollapse = false;
+    placeHeardVoice();
 
     // The side buttons follow positionFloatingButtons()' own rule (hidden
     // while folded), so they come back exactly as that rule shows them;
@@ -5730,6 +5875,7 @@ void VfoWidget::setRxBypassActive(bool on)
 void VfoWidget::setRadioModel(RadioModel* model)
 {
     if (m_radeV2AvailabilityConn) { disconnect(m_radeV2AvailabilityConn); }
+    if (m_coreModesConn) { disconnect(m_coreModesConn); }
     for (QMetaObject::Connection& conn : m_nrAvailabilityConns) {
         if (conn) {
             disconnect(conn);
@@ -5740,8 +5886,22 @@ void VfoWidget::setRadioModel(RadioModel* model)
     if (model) {
         m_radeV2AvailabilityConn = connect(model, &RadioModel::radeV2AvailabilityChanged,
                                           this, &VfoWidget::refreshRadeV2Modes);
+        m_coreModesConn = connect(model, &RadioModel::coreModesChanged,
+                                  this, &VfoWidget::refreshRadeV2Modes);
     }
     refreshRadeV2Modes();
+    for (const QMetaObject::Connection& connection : std::as_const(m_heardVoiceModelConns)) {
+        disconnect(connection);
+    }
+    m_heardVoiceModelConns.clear();
+    if (model) {
+        m_heardVoiceModelConns = {
+            connect(model, &RadioModel::digitalVoiceHeardAvailabilityChanged, this, &VfoWidget::refreshHeardVoice),
+            connect(model, &RadioModel::showDigitalVoiceHeardChanged, this, &VfoWidget::refreshHeardVoice),
+            connect(model, &RadioModel::coreModesChanged, this, &VfoWidget::refreshHeardVoice),
+            connect(model, &RadioModel::radeV2AvailabilityChanged, this, &VfoWidget::refreshHeardVoice)};
+    }
+    refreshHeardVoice();
     if (m_apfShapeConn) { disconnect(m_apfShapeConn); }
     if (model) {
         m_apfShapeConn = connect(model, &RadioModel::apfShapeAvailabilityChanged,
@@ -5795,8 +5955,8 @@ QString VfoWidget::nrCannotRunReason(NereusSDR::NrSlot slot) const
 
 void VfoWidget::updateNrAvailability()
 {
-    const bool bypass = isRadeDspMode(m_currentMode);
-    const QString tip = tr("Bypassed during RADE to protect the modem signal. Your settings are saved.");
+    const bool bypass = isDigitalVoiceDspMode(m_currentMode);
+    const QString tip = digitalVoiceBypassTip(m_currentMode);
     if (m_radeBypassLabel) {
         m_radeBypassLabel->setVisible(bypass);
         m_radeBypassLabel->setToolTip(tip);
@@ -5811,8 +5971,10 @@ void VfoWidget::updateNrAvailability()
     for (auto* button : {m_nr1Btn, m_nr2Btn, m_nr3Btn, m_nr4Btn, m_nnrBtn,
                          m_anfToggle, m_snbToggle}) {
         if (!button) { continue; }
-        if (bypass && !button->property("preRadeTip").isValid()) {
-            button->setProperty("preRadeTip", button->toolTip());
+        if (bypass) {
+            if (!button->property("preRadeTip").isValid()) {
+                button->setProperty("preRadeTip", button->toolTip());
+            }
             button->setEnabled(false);
             button->setToolTip(tip);
         } else if (!bypass && button->property("preRadeTip").isValid()) {
@@ -5846,6 +6008,93 @@ void VfoWidget::updateNrAvailability()
         f.button->setAccessibleDescription(reason);
     }
     onActiveNrChanged(m_slice ? m_slice->activeNr() : NrSlot::Off);
+}
+
+// The digital voice mode heard (R-DV-19): purple, or gray once the signal ended
+// or while it cannot be chosen. A click is a choice from the mode list.
+void VfoWidget::refreshHeardVoice()
+{
+    HeardVoiceView view = HeardVoiceView::of(m_radioModel, m_slice);
+    if (view.ownMode) { view = {}; }
+    // Another operator's slice, as the mode list is held for it.
+    if (isListening() && view.canChoose()) { view.reason = m_sliceAccess.heldReason; }
+    const bool choosable = view.canChoose() && !isListening();
+    const QString style = heardVoiceStyle(view.ended || !choosable);
+    if (!view.name.isEmpty() && m_heardVoiceBtn->property("heardVoiceStyle").toString() != style) {
+        m_heardVoiceBtn->setProperty("heardVoiceStyle", style);
+        m_heardVoiceBtn->setStyleSheet(style);
+    }
+    m_heardVoiceBtn->setEnabled(choosable);
+    m_heardVoiceBtn->setAccessibleName(view.name);
+    m_heardVoiceBtn->setAccessibleDescription(view.name.isEmpty() ? QString() : view.toolTip());
+    m_heardVoiceName = view.name;
+    m_heardVoiceTip = m_heardVoiceBtn->accessibleDescription();
+    placeHeardVoice();
+}
+
+// Letters at `percent` of the width the flag's text has.
+QFont VfoWidget::narrowedHeardVoiceFont(QFont font, int percent) const
+{
+    const int own = this->font().stretch();
+    font.setStretch((own > 0 ? own : int(QFont::Unstretched)) * percent / 100);
+    return font;
+}
+
+// Before the TX badge, in the space the row leaves. With little room it is the
+// short name, all six equally narrow; with less the button gives way, and the
+// panel still has the name.
+void VfoWidget::placeHeardVoice()
+{
+    if (!m_heardVoiceBtn || m_collapsed) { return; }
+    QString shown;
+    if (!m_heardVoiceName.isEmpty()) {
+        m_heardVoiceBtn->ensurePolished();
+        const QFont ownFont = m_heardVoiceBtn->font();
+        // `text` in the button, when there is room for each of `names`.
+        const auto place = [&](const QString& text, const QStringList& names, int narrow, int pad,
+                               int gapLeft, int gapRight) {
+            const QFontMetrics metrics(narrowedHeardVoiceFont(ownFont, narrow), m_heardVoiceBtn);
+            int least = 0;
+            for (const QString& name : names) {
+                least = std::max(least, metrics.horizontalAdvance(name) + 2 * pad);
+            }
+            const int room = m_heardVoiceRoom.width() - gapLeft - gapRight;
+            if (room < least) { return false; }
+            if (m_heardVoiceNarrow != narrow) {
+                m_heardVoiceNarrow = narrow;
+                // Only the width of the letters; the rest is the sheet's.
+                m_heardVoiceBtn->setFont(narrow == 100 ? QFont() : narrowedHeardVoiceFont(QFont(), narrow));
+            }
+            const int width = std::min(room, std::max(kHeardVoiceW, least));
+            const int height = std::min(kHeardVoiceH, m_heardVoiceRoom.height());
+            m_heardVoiceBtn->setGeometry(
+                m_heardVoiceRoom.right() + 1 - gapRight - width,
+                m_heardVoiceRoom.top() + (m_heardVoiceRoom.height() - height) / 2, width, height);
+            shown = text;
+            return true;
+        };
+        const QStringList whole{m_heardVoiceName};
+        const QString brief = heardVoiceShortNames().value(m_heardVoiceName);
+        if (!place(m_heardVoiceName, whole, 100, kHeardVoiceTextPad, kHeardVoiceGapLeft, kHeardVoiceGapRight)
+            && !place(m_heardVoiceName, whole, 100, kHeardVoiceTextPad, kHeardVoiceGapTight, kHeardVoiceGapTight)
+            && !brief.isEmpty()) {
+            const QStringList all = heardVoiceShortNames().values();
+            for (int narrow = 100; narrow >= kHeardVoiceNarrowest; narrow -= kHeardVoiceNarrowStep) {
+                if (place(brief, all, narrow, kHeardVoiceShortPad, kHeardVoiceShortGapLeft, kHeardVoiceGapTight)) {
+                    break;
+                }
+            }
+        }
+    }
+    const bool whole = shown == m_heardVoiceName || m_heardVoiceTip.contains(m_heardVoiceName);
+    m_heardVoiceBtn->setText(shown);
+    m_heardVoiceBtn->setToolTip(whole ? m_heardVoiceTip
+                                      : m_heardVoiceName + QLatin1Char('\n') + m_heardVoiceTip);
+    if (shown.isEmpty() && m_heardVoiceBtn->hasFocus() && m_tabButtons.size() > 2) {
+        // Not to the next control, which is the TX badge.
+        m_tabButtons[2]->setFocus();
+    }
+    m_heardVoiceBtn->setVisible(!shown.isEmpty());
 }
 
 void VfoWidget::setRxBypassPermitted(bool permitted, const QString& reason)
@@ -6040,6 +6289,7 @@ void VfoWidget::applySliceAccess()
     }
     updateTransmitControlAvailability();
     updateNrAvailability();
+    refreshHeardVoice();
     applyAudioBinding();
 
     updateTopLine();

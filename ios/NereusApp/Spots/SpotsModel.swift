@@ -69,7 +69,11 @@ final class SpotsModel: ObservableObject {
         case spotCollector
         case pota
         case freeDv
+        case hamDv
         case pskReporter
+
+        /// The sources that send spots. HamDV only takes the station's own reports, so it has no pill.
+        static let withSpots = allCases.filter { $0 != .hamDv }
 
         var id: String { rawValue }
 
@@ -82,6 +86,7 @@ final class SpotsModel: ObservableObject {
             case .spotCollector: return "SpotCollector"
             case .pota: return "POTA"
             case .freeDv: return "FreeDV"
+            case .hamDv: return "HamDV"
             case .pskReporter: return "PSK Reporter"
             }
         }
@@ -95,6 +100,7 @@ final class SpotsModel: ObservableObject {
             case .spotCollector: return "COL"
             case .pota: return "POT"
             case .freeDv: return "FDR"
+            case .hamDv: return "HAM"
             case .pskReporter: return "PSK"
             }
         }
@@ -108,6 +114,7 @@ final class SpotsModel: ObservableObject {
             case .spotCollector: return "SpotCollector"
             case .pota: return "POTA"
             case .freeDv: return "FreeDV"
+            case .hamDv: return "HamDV"
             case .pskReporter: return "PSK"
             }
         }
@@ -116,7 +123,7 @@ final class SpotsModel: ObservableObject {
         var runsAtCore: Bool {
             switch self {
             case .dxCluster, .rbn, .pota, .pskReporter: return true
-            case .wsjtx, .spotCollector, .freeDv: return false
+            case .wsjtx, .spotCollector, .freeDv, .hamDv: return false
             }
         }
 
@@ -151,6 +158,7 @@ final class SpotsModel: ObservableObject {
     static let olderCoreReason = "This Core does not send its spots to this app. Updating the Core may help."
     static let listensOnEachComputerReason = "WSJT-X and SpotCollector listen on each computer, not on the Core."
     static let freeDvReason = "This Core does not run FreeDV Reporter for this app. Updating the Core may help."
+    static let hamDvReason = "Update the Core to use HamDV."
     /// The Core names no mode on its spots, so Auto mode cannot set one.
     static let noSpotModeReason = "This Core does not say which mode each spot uses. Updating the Core may help."
     static let freeDvHiddenWords = "hidden from the dashboard"
@@ -201,7 +209,7 @@ final class SpotsModel: ObservableObject {
         case .pskReporter:
             return Connection(callsignKey: "PskReporter/Callsign", gridKey: "PskReporter/GridSquare",
                               autoKey: "PskReporterAutoStart", autoTitle: "Auto-start")
-        case .wsjtx, .spotCollector, .freeDv:
+        case .wsjtx, .spotCollector, .freeDv, .hamDv:
             return nil
         }
     }
@@ -240,6 +248,8 @@ final class SpotsModel: ObservableObject {
     @Published private(set) var sourceStatus: [Source: SourceStatus] = [:]
     /// FreeDV Reporter's state at the Core, or nil when the Core does not send it.
     @Published private(set) var freeDvStatus: SourceStatus?
+    /// The Core's reports to the HamDV map, or nil when the Core does not make them.
+    @Published private(set) var hamDv: HamDVStation?
     /// Each source's console lines, oldest first.
     @Published private(set) var consoles: [Source: [String]] = [:]
     /// The Core sends its spots to this app.
@@ -257,7 +267,7 @@ final class SpotsModel: ObservableObject {
     /// The Core's settings Spot Hub shows.
     @Published private(set) var stationSettings: [String: String] = [:]
     /// The Spot List's source pills (all on) and its band filter (this band).
-    @Published var listSources: Set<Source> = Set(Source.allCases)
+    @Published var listSources: Set<Source> = Set(Source.withSpots)
     @Published var listThisBandOnly = true
     /// On the band: the spot whose details are open, and the spots a badge
     /// hides, when their list is open.
@@ -319,6 +329,9 @@ final class SpotsModel: ObservableObject {
         }.store(in: &watches)
         mirror.$isSnapshotComplete.combineLatest(mirror.$isStale).sink { [weak self] complete, stale in
             self?.connected = complete && !stale
+        }.store(in: &watches)
+        mirror.$capabilities.sink { [weak self] _ in
+            Task { @MainActor [weak self] in self?.readHamDv() }
         }.store(in: &watches)
         // The Spot List's band follows the active slice's.
         slices.$entries.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &watches)
@@ -392,6 +405,7 @@ final class SpotsModel: ObservableObject {
             if object == nil {
                 sourceStatus = [:]
                 freeDvStatus = nil
+                hamDv = nil
             }
         }
     }
@@ -414,6 +428,16 @@ final class SpotsModel: ObservableObject {
         let freeDv = Self.freeDvStatus(values)
         if freeDv != freeDvStatus {
             freeDvStatus = freeDv
+        }
+        readHamDv(values)
+    }
+
+    /// Read only from a Core that says it reports to the map.
+    private func readHamDv(_ values: [String: MirrorValue]? = nil) {
+        let runs = mirror.capabilityVersion(HamDVStation.capabilityName) >= 1
+        let next = runs ? (values ?? mirror.object(Self.sourcesKey)?.values).flatMap(HamDVStation.init(values:)) : nil
+        if next != hamDv {
+            hamDv = next
         }
     }
 
@@ -652,6 +676,11 @@ final class SpotsModel: ObservableObject {
             return Self.listensOnEachComputerReason
         case .freeDv:
             return freeDvStatus == nil ? Self.freeDvReason : nil
+        case .hamDv:
+            if !connected {
+                return Self.notConnectedReason
+            }
+            return hamDv == nil ? Self.hamDvReason : nil
         case .dxCluster, .rbn, .pota, .pskReporter:
             if !connected {
                 return Self.notConnectedReason
@@ -671,6 +700,10 @@ final class SpotsModel: ObservableObject {
     func sourceLine(_ source: Source) -> String {
         if source == .freeDv {
             return freeDvStatus.map(Self.freeDvLine) ?? Self.freeDvReason
+        }
+        if source == .hamDv {
+            // The Core's words say its state in full.
+            return sourceReason(.hamDv) ?? hamDv.map { $0.text.isEmpty ? "Stopped" : $0.text } ?? ""
         }
         if let reason = sourceReason(source), !source.runsAtCore || !available {
             return reason

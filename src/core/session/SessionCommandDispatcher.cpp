@@ -6,6 +6,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01: hamdv.setReceiveOnly (R-DV-20).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: startPaGainCalibration and paGainCalibration.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: setPowerLimit.
@@ -1412,6 +1414,16 @@ const QList<CommandVerbSpec>& SessionCommandDispatcher::verbSpecs()
          "stationFreedvVersion", 1, kRadioIdentitySessionProtocolMinor},
         {"freedv.setHidden", {arg("on", kBool)}, "stationFreedvVersion", 1,
          kRadioIdentitySessionProtocolMinor},
+        // The Core's reports to the HamDV map (R-DV-14), to a peer whose
+        // hello declared hamdv.
+        {"hamdv.start", {}, "stationHamdvVersion", 1, kRadioIdentitySessionProtocolMinor},
+        {"hamdv.stop", {}, "stationHamdvVersion", 1, kRadioIdentitySessionProtocolMinor},
+        {"hamdv.setAutoStart", {arg("on", kBool)}, "stationHamdvVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        {"hamdv.setMessage", {arg("text", kUtf8)}, "stationHamdvVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        {"hamdv.setReceiveOnly", {arg("on", kBool)}, "stationHamdvVersion", 2,
+         kRadioIdentitySessionProtocolMinor},
         // The Core's support bundle and logging categories (R-R3-49,
         // R-IOS-18, parity Task 22, iPhone plan Task 25).
         {"support.collect", {}, "supportBundleVersion", 1, kRadioIdentitySessionProtocolMinor},
@@ -2145,6 +2157,11 @@ void SessionCommandDispatcher::dispatch(const SessionMessage& invoke)
     } else if (invoke.commandVerb == "freedv.setMessage" || invoke.commandVerb == "freedv.sendQsy"
                || invoke.commandVerb == "freedv.setHidden") {
         handleFreedv(invoke);
+    } else if (invoke.commandVerb == "hamdv.start" || invoke.commandVerb == "hamdv.stop"
+               || invoke.commandVerb == "hamdv.setAutoStart"
+               || invoke.commandVerb == "hamdv.setMessage"
+               || invoke.commandVerb == "hamdv.setReceiveOnly") {
+        handleHamdv(invoke);
     } else if (invoke.commandVerb == "roundtable.post" || invoke.commandVerb == "roundtable.postAt"
                || invoke.commandVerb == "roundtable.readAt" || invoke.commandVerb == "roundtable.unreadAt"
                || invoke.commandVerb == "roundtable.history"
@@ -6574,6 +6591,42 @@ void SessionCommandDispatcher::handleFreedv(const SessionMessage& invoke)
         accepted = host->setFreedvHidden(on.toBool(), &reason);
     }
     emitResult(invoke.commandVerb, invoke.commandId, accepted, reason, {});
+}
+
+// R-DV-14 (stationHamdvVersion 1): the HamDV tab's Start, Stop, Auto-Start
+// and Save, and "Show me as receive only" (R-DV-20, version 2). None touches the radio, so none waits while it is on the air.
+void SessionCommandDispatcher::handleHamdv(const SessionMessage& invoke)
+{
+    const QByteArray& verb = invoke.commandVerb;
+    QVariant value;
+    bool readable = false;
+    if (verb == "hamdv.setAutoStart" || verb == "hamdv.setReceiveOnly") {
+        readable = hasExactlyArguments(invoke.arguments, {"on"})
+            && findArgument(invoke.arguments, "on", &value) && value.typeId() == QMetaType::Bool;
+    } else if (verb == "hamdv.setMessage") {
+        readable = hasExactlyArguments(invoke.arguments, {"text"})
+            && findArgument(invoke.arguments, "text", &value)
+            && value.typeId() == QMetaType::QString;
+    } else {
+        readable = invoke.arguments.isEmpty();
+    }
+    if (!readable) {
+        emitResult(verb, invoke.commandId, false,
+                   QStringLiteral("The Core could not read this request."), {});
+        return;
+    }
+    SpotSourceHost* host = m_radioModel->spotSourceHost();
+    QString reason = QStringLiteral("The Core does not run the HamDV map.");
+    bool accepted = false;
+    if (host != nullptr && host->runsHamdv()) {
+        reason.clear();
+        accepted = verb == "hamdv.start"      ? host->startHamdv(&reason)
+            : verb == "hamdv.stop"            ? host->stopHamdv(&reason)
+            : verb == "hamdv.setAutoStart"    ? host->setHamdvAutoStart(value.toBool(), &reason)
+            : verb == "hamdv.setReceiveOnly"  ? host->setHamdvReceiveOnly(value.toBool(), &reason)
+                                              : host->setHamdvMessage(value.toString(), &reason);
+    }
+    emitResult(verb, invoke.commandId, accepted, reason, {});
 }
 
 // Roundtable plan Task 11 (stationRoundtableVersion 1): each roundtable.*

@@ -31,6 +31,9 @@
 // no slice it reads "Choose a slice". J.J. Boyd (KG4VCF), with Anthropic
 // Claude Code assistance.
 //
+// 2026-12-31 update: the NR badge reads NR OFF in NORA V2, PACE V1 and
+// MONDRIAN too. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//
 // Signal mapping verified against SliceModel.h 2026-04-30:
 //   agcModeChanged(AGCMode)  nbModeChanged(NbMode)
 //   dspModeChanged(DSPMode)  activeNrChanged(NrSlot)  apfEnabledChanged(bool)
@@ -40,6 +43,7 @@
 
 #include "models/SliceModel.h"
 #include "StatusBadge.h"
+#include "gui/RadeModeHints.h"
 #include "gui/StyleConstants.h"
 
 #include <QHBoxLayout>
@@ -411,10 +415,11 @@ void RxDashboard::onNrChanged(int nrSlot)
     const QString name = (nrSlot > 0 && nrSlot < kNrCount)
         ? QString::fromLatin1(kNrLabels[nrSlot])
         : QStringLiteral("NR");
-    if (m_slice && isRadeDspMode(m_slice->dspMode())) {
+    if (m_slice && isDigitalVoiceDspMode(m_slice->dspMode())) {
         m_nrBadge->setLabel(tr("NR OFF"));
         m_nrBadge->setVariant(StatusBadge::Variant::Info);
-        m_nrBadge->setToolTip(tr("%1 is bypassed during RADE. Your selection is saved.").arg(name));
+        m_nrBadge->setToolTip(tr("%1 is bypassed during %2. Your selection is saved.")
+                                  .arg(name, digitalVoiceModemName(m_slice->dspMode())));
         emit badgeAvailabilityChanged(8, true);
         return;
     }

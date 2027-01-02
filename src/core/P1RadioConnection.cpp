@@ -6136,9 +6136,11 @@ void P1RadioConnection::ioBoardPollTick()
             // (Byte) _rx1_dsp_mode, a Thetis DSPMode value (enums.cs:252-270:
             // LSB 0 .. DRM 11, DIGU 7, DIGL 9). RADE is NereusSDR's own mode,
             // so it goes as the digital mode on its sideband (operator ruling
-            // 2026-09-29): RADE_U as DIGU, RADE_L as DIGL.
+            // 2026-09-29): RADE_U as DIGU, RADE_L as DIGL. So do NORA2,
+            // PACE and MONDRIAN, which are always on the upper sideband.
             int mode = m_ioTxMode;
-            if (isRadeUpperDspMode(static_cast<DSPMode>(mode))) {
+            if (isRadeUpperDspMode(static_cast<DSPMode>(mode))
+                || isNeuralVoiceDspMode(static_cast<DSPMode>(mode))) {
                 mode = static_cast<int>(DSPMode::DIGU);
             } else if (isRadeLowerDspMode(static_cast<DSPMode>(mode))) {
                 mode = static_cast<int>(DSPMode::DIGL);

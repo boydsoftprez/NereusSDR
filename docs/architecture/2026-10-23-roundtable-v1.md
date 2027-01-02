@@ -344,6 +344,9 @@ sensitive. For every message the server receives:
   (`report`'s) must be present exactly when its condition holds.
 - A key its kind does not list is ignored, at any depth (inside a slice
   object too).
+- `voice` (5.2) is the one listed key that may be left out and whose value
+  never refuses a message: a value that is not of its field kind (a string
+  with a lone surrogate included) counts as not sent.
 - These are protocol errors: a kind the server does not know, a kind of the
   other path (a live kind on `/v1/station`, a station kind on `/v1/live`), a
   server kind, a binary frame, JSON that does not parse, a top level that is
@@ -385,6 +388,7 @@ kinds later (section 12).
 | `hz` | a whole number from 1 to 99999999999: a frequency in Hz |
 | `filterHz` | a whole number from 1 to 1000000: a filter width in Hz |
 | `mode` | one of `LSB` `USB` `DIGL` `DIGU` `AM` `SAM` `FM` `CWL` `CWU` `FDVL` `FDVU`, upper case (6.1) |
+| `voice` | 1 to 12 characters of `A-Z` and `0-9`: the exact digital voice mode (6.1). Optional wherever it is listed. Any other value (an empty string, a small letter, 13 characters, a number, `null`) counts as not sent: the object is taken as if the key were not there |
 | `family` | one of `lsb` `usb` `digl` `digu` `am` `fm` `cw` `fdvl` `fdvu` (6.1) |
 | `band` | one of the band names of section 6.2, or `other` |
 | `roomId` | `<family>-<center Hz>`: a family, a hyphen, and a whole number from 1 to 99999999999 written in decimal with no leading zero |
@@ -413,17 +417,18 @@ Where a kind is written "or `null`" the key is present with `null`. Arrays
 hold only the kind named.
 
 **Objects.** The server's messages carry these objects. Each lists its keys;
-an object missing one is a message a receiver cannot decode.
+an object missing one is a message a receiver cannot decode, except
+`voice`, which is left out (never `null`) when it was not sent.
 
 | Object | Keys |
 | --- | --- |
-| slice (from a station) | `id` (`sliceId`), `hz` (`hz`), `mode` (`mode`), `filterHz` (`filterHz`), `keyed` (`bool`) |
+| slice (from a station) | `id` (`sliceId`), `hz` (`hz`), `mode` (`mode`), `filterHz` (`filterHz`), `keyed` (`bool`), optionally `voice` (`voice`) |
 | summary | `id` (`roomId`), `band` (`band`), `family` (`family`), `hz` (`hz`, the center), `state` (`state`), `talkers` (array of `callsign`), `members` (`count`), `messages` (`count`), `last` (`unixMs`), `folded` (`bool`), `start` (`unixMs` or `null`), `heard` (`count`), `readings` (array of `dbm`, at most 12), `lastMessage` (last message or `null`), `ended` (`unixMs` or `null`) |
 | last message | `callsign` (`callsign`), `nth` (`nth`), `t` (`unixMs`), `state` (`messageState`), `text` (the first 80 code points of the message's `text` when `state` is `shown`, otherwise `null`) |
-| member | `ref` (`rowRef`), `callsign` (`callsign`), `nth` (`nth`), `grid` (`grid` or `null`), `km` (`km`), `offsetHz` (`offsetHz`), `joining` (`bool`), `away` (`bool`), `keyed` (`bool`), `software` (`software`), `softwareVersion` (`softwareVersion`), `reading` (reading or `null`), `you` (`bool`) |
+| member | `ref` (`rowRef`), `callsign` (`callsign`), `nth` (`nth`), `grid` (`grid` or `null`), `km` (`km`), `offsetHz` (`offsetHz`), `joining` (`bool`), `away` (`bool`), `keyed` (`bool`), `software` (`software`), `softwareVersion` (`softwareVersion`), `reading` (reading or `null`), `you` (`bool`), optionally `voice` (`voice`) |
 | reading | `dbm` (`dbm`), `t` (`unixMs`), `present` (`bool`), `turn` (`id` or `null`) |
 | turn | `id` (`id`), `kind` (`turnKind`), `talkers` (array of talker), `start` (`unixMs`), `end` (`unixMs` or `null`), `ending` (`bool`), `names` (array of name count), `heard` (`count`), `mine` (`callsign` or `null`) |
-| talker | `ref` (`rowRef` or `null`), `callsign` (`callsign`), `nth` (`nth`) |
+| talker | `ref` (`rowRef` or `null`), `callsign` (`callsign`), `nth` (`nth`), optionally `voice` (`voice`) |
 | name count | `name` (`callsign`), `count` (`count`, at least 1) |
 | message | `id` (`id`), `ref` (`rowRef` or `null`), `callsign` (`callsign`), `nth` (`nth`), `t` (`unixMs`), `state` (`messageState`), `text` (`text` when `state` is `shown`, otherwise `null`), `dbm` (`dbm` or `null`) |
 | mention | `room` (`roomId`), `message` (message) |
@@ -495,6 +500,11 @@ After `hidden` (5.3.14) every station kind except `weblink` and
   slices in a mode with no family (6.1). `hz` is the frequency an operator
   would quote on the air for that mode (6.1). `keyed` is true while that
   slice is transmitting.
+- `voice` in a slice: the exact digital voice mode, sent with a `mode` of
+  `FDVU` or `FDVL` (6.1), as in
+  `{"id":0,"hz":14225000,"mode":"FDVU","voice":"NORAV2","filterHz":1200,"keyed":false}`.
+  A station that searches for a mode by itself sends the one it would
+  transmit in. A change of `voice` alone is a change.
 - `callsign`: a Core sends its callsign (4.5); `null` from a Core is refused
   with `error` `not-allowed` and the presence is not applied. A key station
   may send a callsign or `null`; either is ignored and the key page's
@@ -860,12 +870,18 @@ Unknown kinds and station kinds close the connection with 4002.
 | `AM`, `SAM` | `am` | 3000 Hz | the carrier |
 | `FM` | `fm` | 6000 Hz | the carrier |
 | `CWL`, `CWU` | `cw` | 300 Hz | the signal (NereusSDR's VFO on CW) |
-| `FDVL` (FreeDV or RADE, lower sideband) | `fdvl` | 1500 Hz | the suppressed carrier (the VFO) |
-| `FDVU` (FreeDV or RADE, upper sideband) | `fdvu` | 1500 Hz | the suppressed carrier (the VFO) |
+| `FDVL` (digital voice, lower sideband) | `fdvl` | 1500 Hz | the suppressed carrier (the VFO) |
+| `FDVU` (digital voice, upper sideband) | `fdvu` | 1500 Hz | the suppressed carrier (the VFO) |
 
 - These are design C1 and C25. Opposite sidebands never share a room: an LSB
   and a USB receiver on one dial frequency hear different signals.
 - `digl` and `digu` are the **digital families** (6.6).
+- Every digital voice mode on one sideband is one family, so its stations
+  share a room; `voice` says which one a station is in. NereusSDR sends
+  `RADEV1`, `RADEV2` (on either sideband), `NORAV2`, `PACEV1` and
+  `MONDRIAN1` (always `FDVU`). Other software may send a name of its own.
+  The server knows none of the names and places no slice by them. A screen
+  shows "FreeDV" when there is no `voice` and for a name it does not know.
 - A slice in any other mode (DSB, SPEC, DRM and the like) has no family and
   is left out of `presence`.
 - The frequency sent is the one an operator would quote on the air. Other
@@ -1101,6 +1117,10 @@ member before any message read at that moment is applied.
   joining order; ordering for display is the screen's.
 - `away`, `joining`, `keyed`, `software`, `softwareVersion` as sent.
   `you` is true on the station's own row in views sent to it.
+- `voice`: as the counted slice's latest `presence` sent it, left out when
+  it did not. A change of it alone sends the row in a `delta`. A talker's
+  `voice` is the mode it was last keyed in during the turn; it stays with
+  the turn when the station changes mode afterwards.
 - A turn's `heard` (it feeds the talker's "9 hear you" line) counts the stations
   whose latest reading stored with that turn (6.7) has `present` true,
   whether or not their rows are still in the room. A station counts once
@@ -1613,6 +1633,9 @@ is not an object) gives it as text in `wireText` instead of `wire`.
 - `decodes` false on a message from the server means the receiver logs and
   ignores it (5.1), and carries on.
 
+In the `voice-not-sent` fixtures the message decodes and each `voice` out of
+form is dropped, as a key no kind lists is.
+
 The fixtures cover every kind in each direction it travels, each with at
 least one accepted and one refused message: the 14 station kinds, the 11
 server kinds to a station, the 4 live kinds and the 5 server kinds to a live
@@ -1719,6 +1742,7 @@ A core runner's station key is its Core's: at the behaviour `hello`,
 | `hidden-ends-presence` | service | `hidden`: the row leaves a live reader's view at once; nothing more to the station; then `presence` gets `error` `hidden` |
 | `resync` | service | `resync` answers a full `rooms` with `gen` 1; a room not in view is `not-found` |
 | `resync-after-gap` | core | a skipped generation: the Core sends `resync` and takes the full list |
+| `voice` | service | a station changes only its `voice`: a `delta` each time; one out of form takes the name away and costs nothing; keyed, the talker carries it |
 | `read-room` | service | a second station reads a room it is not in, unreads it, and reads one that is not live (`not-found`) |
 | `weblink` | service, core | `weblinkOk` with a link expiring in 5 minutes |
 | `delete-archive` | service | other words: `not-allowed`; the exact words: `notice` `archive-deleted` |

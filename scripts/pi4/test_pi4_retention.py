@@ -158,6 +158,34 @@ state_snapshot_ready=$7
                                 text=True, capture_output=True, timeout=5)
         self.assertNotEqual(result.returncode, 0, 'both RNNoise models must be present before installation')
 
+    def test_stage_gates_need_every_digital_voice_model(self):
+        models = self.unpack / 'usr/local/share/NereusSDR/models'
+        voice = ('nora/nora2.bin', 'pace/pace.bin', 'mondrian/mondrian.bin', 'mondrian/mondrian_lite.bin')
+        for name in ('dfnet3/DeepFilterNet3_onnx.tar.gz', 'rnnoise/Default_large.bin',
+                     'rnnoise/Default_small.bin') + voice:
+            (models / name).parent.mkdir(parents=True, exist_ok=True)
+            (models / name).write_bytes(b'model')
+        licenses = self.unpack / 'usr/local/share/doc/nereussdr/deepfilter'
+        licenses.mkdir(parents=True)
+        for name in ('LICENSE', 'LICENSE-APACHE', 'LICENSE-MIT', 'COMMIT'):
+            (licenses / name).write_bytes(b'license')
+        begin = 'test -s "$unpack/usr/local/share/NereusSDR/models/dfnet3/'
+        for script, end in (('install-core-pi4.sh', "echo 'DFNR model and licences present"),
+                            ('upgrade-core-pi4.sh', 'export DEBIAN_FRONTEND')):
+            text = (HERE / script).read_text()
+            gate = text[text.index(begin):text.index(end, text.index(begin))]
+
+            def run():
+                return subprocess.run(['bash', '-s', '--', str(self.unpack)],
+                                      input='set -euo pipefail\nunpack=$1\n' + gate,
+                                      text=True, capture_output=True, timeout=5)
+            self.assertEqual(run().returncode, 0, script)
+            for name in voice:
+                with self.subTest(script=script, model=name):
+                    (models / name).unlink()
+                    self.assertNotEqual(run().returncode, 0)
+                    (models / name).write_bytes(b'model')
+
     def test_failed_health_gate_never_runs_retention(self):
         script = (HERE / 'upgrade-core-pi4.sh').read_text()
         tail = script[script.index('systemctl is-active --quiet nereusd'):].split('# END healthy retention hook', 1)[0]

@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2027-01-01 - digitalVoiceHeard (R-DV-18). J.J. Boyd (KG4VCF), AI-assisted
+//                via Anthropic Claude Code.
 //   2026-12-25 - RIT and XIT stop at 10000 Hz whoever sets them. J.J. Boyd
 //                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The automatic notch's tuning: saved, restored and copied
@@ -486,6 +488,7 @@ void SliceModel::setupRadeIdleClearTimer()
             m_lastRadeRxCallsign.clear();
             emit lastRadeRxCallsignChanged(m_lastRadeRxCallsign);
         }
+        setLastDigitalVoiceGrid({});
         // Clear SNR to NaN.  VfoWidget renders NaN as "---" (not
         // the literal string "NaN") in the SNR column.
         if (!qIsNaN(m_snrDb)) {
@@ -496,12 +499,12 @@ void SliceModel::setupRadeIdleClearTimer()
 }
 
 // Restart the idle timer when fresh activity arrives.  Only runs the
-// timer while in a RADE sideband -- SSB / WSJT-X paths don't care
+// timer while in a digital voice mode -- SSB / WSJT-X paths don't care
 // about RADE idle and would burn cycles on an irrelevant timer.
 void SliceModel::restartRadeIdleClearTimer()
 {
     if (!m_radeIdleClearTimer) { return; }
-    if (!isRadeDspMode(m_dspMode)) {
+    if (!isDigitalVoiceDspMode(m_dspMode)) {
         return;
     }
     m_radeIdleClearTimer->start();  // restarts even if already running
@@ -669,12 +672,22 @@ void SliceModel::applyRadeModeChange(DSPMode oldMode, DSPMode newMode)
     auto* radio = qobject_cast<RadioModel*>(parent());
     const bool retainedRade = radio != nullptr && radio->role() != RadioModel::Role::Remote
         && !m_radeStartDeferredToAdmission && radio->wdspEngine() != nullptr
-        && radio->wdspEngine()->radeChannel(m_sliceIndex) != nullptr;
-    const bool oldRadeState = isRade(oldMode) || retainedRade;
+        && radio->wdspEngine()->voiceChannel(m_sliceIndex) != nullptr;
+    // The last station, its sync and the timer belong to every digital voice
+    // mode, so leaving any of them clears those.
+    const bool oldRadeState = isDigitalVoiceDspMode(oldMode) || retainedRade;
     if (oldRadeState && !m_lastRadeRxCallsign.isEmpty()) {
         m_lastRadeRxCallsign.clear();
         const QString callsign = m_lastRadeRxCallsign;
         emit lastRadeRxCallsignChanged(callsign);
+        if (!currentMode()) { return; }
+    }
+    if (oldRadeState) {
+        setLastDigitalVoiceGrid({});
+        if (!currentMode()) { return; }
+        setDigitalVoiceNotice({});
+        if (!currentMode()) { return; }
+        setMondrianLite(false);
         if (!currentMode()) { return; }
     }
     // The same two cases end the old decoder (it is destroyed below),
@@ -712,7 +725,8 @@ void SliceModel::applyRadeModeChange(DSPMode oldMode, DSPMode newMode)
             const int channelId = m_sliceIndex;
             // Reconcile the owned decoder, rather than an intermediate logical
             // old mode left by a superseded early notification continuation.
-            const bool oldIsRade = engine->radeChannel(channelId) != nullptr;
+            // It may be of any digital voice mode.
+            const bool oldIsRade = engine->voiceChannel(channelId) != nullptr;
             const bool newIsRade = isRade(newMode)
                 && (!isRade2DspMode(newMode) || radio->radeV2Enabled());
 
@@ -750,7 +764,10 @@ void SliceModel::applyRadeModeChange(DSPMode oldMode, DSPMode newMode)
                 radio->endRadeStart(channelId, RadioModel::RadeStartFault::None);
             };
 
-            if (oldIsRade && !newIsRade) {
+            if (isNeuralVoiceDspMode(newMode)) {
+                // Replaces a decoder of another mode.
+                radio->startNeuralVoice(this);
+            } else if (oldIsRade && !newIsRade) {
                 // RADE -> any WDSP mode: tear down the RadeChannel
                 // only.  K-bench: WDSP RxChannel was running the
                 // whole time as the demod front-end; leave it
@@ -758,7 +775,7 @@ void SliceModel::applyRadeModeChange(DSPMode oldMode, DSPMode newMode)
                 // USB/LSB (the wdspModeFor mapping) to the new
                 // mode via the dspModeChanged -> rxCh->setMode
                 // path in RadioModel.cpp:5202-5206.
-                engine->destroyRadeChannel(channelId);
+                engine->destroyVoiceChannel(channelId);
             } else if (!oldIsRade && newIsRade) {
                 // Any WDSP mode -> RADE: create RadeChannel
                 // alongside the still-running RxChannel.  Wire
@@ -776,7 +793,7 @@ void SliceModel::applyRadeModeChange(DSPMode oldMode, DSPMode newMode)
                 // the dspModeChanged path retunes it USB <-> LSB
                 // through wdspModeFor.
                 radio->beginRadeStart(channelId);
-                engine->destroyRadeChannel(channelId);
+                engine->destroyVoiceChannel(channelId);
                 wireAndStartRade(engine->createRadeChannel(channelId),
                                  "setDspMode(RADE U<->L)");
             }
@@ -801,6 +818,13 @@ void SliceModel::setDspMode(DSPMode mode)
         const auto* radio = qobject_cast<RadioModel*>(parent());
         if (!(radio ? radio->radeV2Enabled() : RadeV2Feature::enabled())) {
             qCWarning(lcDsp) << "Experimental RADE V2 mode is unavailable on the Core";
+            return;
+        }
+    }
+    if (isNeuralVoiceDspMode(mode) && !(m_stationApplyProbe && m_stationApplyProbe())) {
+        const auto* radio = qobject_cast<RadioModel*>(parent());
+        if (radio && !radio->coreOffersMode(mode)) {
+            qCWarning(lcDsp) << digitalVoiceNeedsCoreUpdate(mode);
             return;
         }
     }
@@ -1172,6 +1196,9 @@ bool SliceModel::constrainFilter(int& low, int& high, DSPMode mode,
         break;
     case DSPMode::RADE_U:
     case DSPMode::RADE2_U:
+    case DSPMode::NORA2:
+    case DSPMode::PACE:
+    case DSPMode::MONDRIAN:
         if (low < 0 && limitToSidebands) {
             if (filterShift) { high += low * -1; }
             low = 0;
@@ -3555,6 +3582,10 @@ std::pair<int, int> SliceModel::defaultFilterForMode(DSPMode mode)
     case DSPMode::RADE_L:
         // Phase 3R Task J1.  RADE Lower sideband: mirror of RADE-U.
         return radeSlicePassband(mode);
+    case DSPMode::NORA2:
+    case DSPMode::PACE:
+    case DSPMode::MONDRIAN:
+        return digitalVoiceAudioPassband(mode);
     }
     // Fallback
     return {100, 3000};
@@ -3683,6 +3714,11 @@ QList<std::pair<int, int>> SliceModel::presetsForMode(DSPMode mode)
         // modem passband: 1700 Hz on V1, 1000 Hz on V2, mirrored on the
         // lower sideband.  No F1-F10 variants.
         return { radeSlicePassband(mode) };
+    case DSPMode::NORA2:
+    case DSPMode::PACE:
+    case DSPMode::MONDRIAN:
+        // One filter each, as RADE has.
+        return { digitalVoiceAudioPassband(mode) };
     }
     // Fallback
     return { {100, 3000} };
@@ -3765,6 +3801,9 @@ QString SliceModel::modeName(DSPMode mode)
     case DSPMode::RADE2_U: return QStringLiteral("RADE2-U");
     case DSPMode::RADE_L: return QStringLiteral("RADE-L");
     case DSPMode::RADE2_L: return QStringLiteral("RADE2-L");
+    case DSPMode::NORA2: return QStringLiteral("NORA2");
+    case DSPMode::PACE: return QStringLiteral("PACE");
+    case DSPMode::MONDRIAN: return QStringLiteral("MONDRIAN");
     }
     return QStringLiteral("USB");
 }
@@ -3789,6 +3828,9 @@ DSPMode SliceModel::modeFromName(const QString& name)
         return DSPMode::RADE2_U;
     }
     if (name == QLatin1String("RADE2-L")) { return DSPMode::RADE2_L; }
+    if (name == QLatin1String("NORA2")) { return DSPMode::NORA2; }
+    if (name == QLatin1String("PACE")) { return DSPMode::PACE; }
+    if (name == QLatin1String("MONDRIAN")) { return DSPMode::MONDRIAN; }
     if (name == QLatin1String("RADE-U")) return DSPMode::RADE_U;
     if (name == QLatin1String("RADE-L")) return DSPMode::RADE_L;
     // Legacy migration: pre-fix builds persisted the singular "RADE"
@@ -3890,7 +3932,7 @@ bool SliceModel::restoreReceiveState(double frequencyHz, DSPMode mode)
     for (int channelId = WdspEngine::kFirstSliceChannelId;
          channelId < WdspEngine::kMaxSliceChannels; ++channelId) {
         if (engine->rxChannel(channelId) != nullptr
-            || engine->radeChannel(channelId) != nullptr) {
+            || engine->voiceChannel(channelId) != nullptr) {
             return false;
         }
     }
@@ -3915,7 +3957,7 @@ bool SliceModel::restoreReceiveState(double frequencyHz, DSPMode mode)
     // applier may otherwise reach a live RxChannel.
     {
         // No radio and no DSP yet: the restored layout starts its RADE
-        // decoder at admission (RadioModel::activateRestoredRadeReceiveOwner).
+        // decoder at admission (RadioModel::activateRestoredVoiceReceivers).
         const QScopedValueRollback<bool> deferRade(m_radeStartDeferredToAdmission, true);
         restoreFromSettings(manifestBand);
     }
@@ -4334,7 +4376,7 @@ void SliceModel::copyFilterMemoryFrom(const SliceModel& source, Band band)
         return;
     }
     auto& s = AppSettings::instance();
-    for (int m = static_cast<int>(DSPMode::LSB); m <= static_cast<int>(DSPMode::RADE2_L); ++m) {
+    for (int m = 0; m < kDspModeCount; ++m) {
         const DSPMode mode = static_cast<DSPMode>(m);
         const QString from = bandModePrefix(source.m_sliceIndex, band, mode);
         const QString to = bandModePrefix(m_sliceIndex, band, mode);
@@ -5182,6 +5224,43 @@ void SliceModel::setLastRadeRxCallsign(const QString& callsign)
     if (!callsign.isEmpty()) {
         restartRadeIdleClearTimer();
     }
+}
+
+void SliceModel::setLastDigitalVoiceGrid(const QString& grid)
+{
+    if (m_lastDigitalVoiceGrid == grid) {
+        return;
+    }
+    m_lastDigitalVoiceGrid = grid;
+    emit lastDigitalVoiceGridChanged(grid);
+}
+
+void SliceModel::setDigitalVoiceNotice(const QString& notice)
+{
+    if (m_digitalVoiceNotice == notice) {
+        return;
+    }
+    m_digitalVoiceNotice = notice;
+    emit digitalVoiceNoticeChanged(notice);
+}
+
+void SliceModel::setMondrianLite(bool lite)
+{
+    if (m_mondrianLite == lite) {
+        return;
+    }
+    m_mondrianLite = lite;
+    emit mondrianLiteChanged(lite);
+}
+
+void SliceModel::setDigitalVoiceHeard(const QString& heard)
+{
+    if (m_digitalVoiceHeard == heard) {
+        return;
+    }
+    m_digitalVoiceHeard = heard;
+    m_digitalVoiceHeardSince.start();
+    emit digitalVoiceHeardChanged(heard);
 }
 
 void SliceModel::loadFromSettings()

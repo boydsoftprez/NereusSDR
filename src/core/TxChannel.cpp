@@ -127,6 +127,13 @@ warren@wpratt.com
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31 - Digital voice (R-DV-08): the setters give the operator's
+//                 gain, EQ and leveler to the voice ahead of the encoder,
+//                 and hold the transmitter's own processors off while it
+//                 carries an encoded signal; the microphone, EQ and leveler
+//                 meters then read the voice. The microphone gain and the
+//                 EQ survive a rebuild. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-25 - setTunePulse: pulsed TUNE (Thetis console.cs SetupTunePulse).
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - holdTunePulse: a pulsed TUNE goes steady. J.J. Boyd (KG4VCF),
@@ -486,6 +493,7 @@ warren@wpratt.com
 #include "LogCategories.h"
 #include "RadioConnection.h"
 #include "TxMicRouter.h"
+#include "dsp/VoiceTxChain.h"
 #include "WdspEngine.h"  // for rebuild() delegate to WdspEngine::rebuildTxChannel()
 #include "platform/ThreadPlacement.h"
 
@@ -871,10 +879,40 @@ void TxChannel::refreshDspSizeOnLane() const
 #endif
 }
 
+namespace {
+
+// The readings WDSP takes of the microphone, EQ and leveler stages. In a
+// digital voice mode those stages work on the voice, not in the transmitter.
+constexpr bool isVoiceMeter(int wdspMeterType)
+{
+    return wdspMeterType >= wdspTxaMeterIndex(TxMeterType::MicPeak)
+        && wdspMeterType <= wdspTxaMeterIndex(TxMeterType::LevelerGain);
+}
+
+}  // namespace
+
+double TxChannel::voiceMeter(int wdspMeterType) const noexcept
+{
+    const VoiceTxLevels levels = m_voiceChain->levels();
+    switch (wdspMeterType) {
+    case wdspTxaMeterIndex(TxMeterType::MicPeak): return levels.micPeakDb;
+    case wdspTxaMeterIndex(TxMeterType::MicAvg): return levels.micAvgDb;
+    case wdspTxaMeterIndex(TxMeterType::EqPeak): return levels.eqPeakDb;
+    case wdspTxaMeterIndex(TxMeterType::EqAvg): return levels.eqAvgDb;
+    case wdspTxaMeterIndex(TxMeterType::LevelerPeak): return levels.levelerPeakDb;
+    case wdspTxaMeterIndex(TxMeterType::LevelerAvg): return levels.levelerAvgDb;
+    case wdspTxaMeterIndex(TxMeterType::LevelerGain): return levels.levelerGainDb;
+    default: return -400.0;
+    }
+}
+
 double TxChannel::txMeter(int meterType) const
 {
     if (meterType < 0 || meterType >= kTxMeterTypes) {
         return -400.0;
+    }
+    if (carriesEncodedSignal() && isVoiceMeter(meterType)) {
+        return voiceMeter(meterType);
     }
     if (readsWdspDirectly()) {
 #ifdef HAVE_WDSP
@@ -975,6 +1013,10 @@ TxChannel::TxChannel(int channelId,
     , m_outputBufferSize(outputBufferSize > 0 ? outputBufferSize : 64)
     , m_channelId(channelId)
 {
+    // R-DV-08: made with the channel, so the worker always has one. Its EQ
+    // costs nothing until a digital voice mode is entered with the EQ on.
+    m_voiceChain = std::make_unique<VoiceTxChain>(m_inputBufferSize, 48000);
+
     // Allocate fexchange0 I/O buffers at correct sizes.
     //
     // Phase 3M-1c TX pump v3: switched from fexchange2 (separate float
@@ -2014,10 +2056,10 @@ void TxChannel::setStageRunning(Stage s, bool run)
     // phrot (stage 3): phase rotator for SSB carrier-phase correction.
     // From Thetis wdsp/iir.c:665-670 [v2.10.3.13].
     case Stage::PhRot:
-        m_phaseRotatorOn = run;  // carry — mirrors WDSP run flag for captureState
+        m_phaseRotatorOn = run;  // carry: the operator's, for captureState
 #ifdef HAVE_WDSP
         // R-R3-39: a run flag is a lane barrier.
-        runOrdered([this, r]() {
+        runOrdered([this, r = run && !carriesEncodedSignal() ? 1 : 0]() {
             if (txaOpenLive()) {
                 SetTXAPHROTRun(m_channelId, r);    // iir.c:665 [v2.10.3.13]
             }
@@ -2028,9 +2070,10 @@ void TxChannel::setStageRunning(Stage s, bool run)
     // amsq (stage 5): TX AM squelch / downward expander.
     // From Thetis wdsp/amsq.c:246-252 [v2.10.3.13] and amsq.h:83.
     case Stage::AmSq:
+        m_amSqOn = run;
 #ifdef HAVE_WDSP
         // R-R3-39: a run flag is a lane barrier.
-        runOrdered([this, r]() {
+        runOrdered([this, r = run && !carriesEncodedSignal() ? 1 : 0]() {
             if (txaOpenLive()) {
                 SetTXAAMSQRun(m_channelId, r);     // amsq.c:246 [v2.10.3.13]
             }
@@ -2041,14 +2084,7 @@ void TxChannel::setStageRunning(Stage s, bool run)
     // eqp (stage 6): TX parametric EQ. Activated by 3M-3a.
     // From Thetis wdsp/eq.c:742-747 [v2.10.3.13].
     case Stage::Eqp:
-#ifdef HAVE_WDSP
-        // R-R3-39: a run flag is a lane barrier.
-        runOrdered([this, r]() {
-            if (txaOpenLive()) {
-                SetTXAEQRun(m_channelId, r);       // eq.c:742 [v2.10.3.13]
-            }
-        });
-#endif
+        setTxEqRunning(run);
         return;
 
     // compressor (stage 14): TX speech compressor (CPDR). Side effect:
@@ -2059,14 +2095,7 @@ void TxChannel::setStageRunning(Stage s, bool run)
     // already speak the Stage::* idiom).
     // From Thetis wdsp/compress.c:99-109 [v2.10.3.13] and compress.h:60.
     case Stage::Compressor:
-#ifdef HAVE_WDSP
-        // R-R3-39: a run flag is a lane barrier.
-        runOrdered([this, r]() {
-            if (txaOpenLive()) {
-                SetTXACompressorRun(m_channelId, r);  // compress.c:100 [v2.10.3.13]
-            }
-        });
-#endif
+        setTxCpdrOn(run);
         return;
 
     // osctrl (stage 16): CESSB overshoot control.  Side effect:
@@ -2076,14 +2105,7 @@ void TxChannel::setStageRunning(Stage s, bool run)
     // Batch 1.  Mirrors setTxCessbOn.
     // From Thetis wdsp/osctrl.c:142-150 [v2.10.3.13].
     case Stage::OsCtrl:
-#ifdef HAVE_WDSP
-        // R-R3-39: a run flag is a lane barrier.
-        runOrdered([this, r]() {
-            if (txaOpenLive()) {
-                SetTXAosctrlRun(m_channelId, r);   // osctrl.c:142 [v2.10.3.13]
-            }
-        });
-#endif
+        setTxCessbOn(run);
         return;
 
     // cfir (stage 28): custom CIC FIR. Also driven by setRunning().
@@ -2103,27 +2125,13 @@ void TxChannel::setStageRunning(Stage s, bool run)
     // by 3M-3a-ii Batch 1.  Mirrors setTxCfcRunning.
     // From Thetis wdsp/cfcomp.c:632-641 [v2.10.3.13].
     case Stage::CfComp:
-#ifdef HAVE_WDSP
-        // R-R3-39: a run flag is a lane barrier.
-        runOrdered([this, r]() {
-            if (txaOpenLive()) {
-                SetTXACFCOMPRun(m_channelId, r);   // cfcomp.c:632 [v2.10.3.13]
-            }
-        });
-#endif
+        setTxCfcRunning(run);
         return;
 
     // leveler (stage 9): slow speech-leveling AGC. Activated by 3M-3a-i.
     // From Thetis wdsp/wcpAGC.c:613-618 [v2.10.3.13].
     case Stage::Leveler:
-#ifdef HAVE_WDSP
-        // R-R3-39: a run flag is a lane barrier.
-        runOrdered([this, r]() {
-            if (txaOpenLive()) {
-                SetTXALevelerSt(m_channelId, r);   // wcpAGC.c:613 [v2.10.3.13]
-            }
-        });
-#endif
+        setTxLevelerOn(run);
         return;
 
     // alc (stage 19): final clip protection (always-on per Thetis schema —
@@ -2134,9 +2142,10 @@ void TxChannel::setStageRunning(Stage s, bool run)
     // it.  Documented as "intentionally settable but Thetis never flips it".
     // From Thetis wdsp/wcpAGC.c:570-575 [v2.10.3.13].
     case Stage::Alc:
+        m_alcRun = run;
 #ifdef HAVE_WDSP
         // R-R3-39: a run flag is a lane barrier.
-        runOrdered([this, r]() {
+        runOrdered([this, r = run || carriesEncodedSignal() ? 1 : 0]() {
             if (txaOpenLive()) {
                 SetTXAALCSt(m_channelId, r);       // wcpAGC.c:570 [v2.10.3.13]
             }
@@ -2314,7 +2323,8 @@ void TxChannel::setTxMode(DSPMode mode)
     // decision regardless of whether WDSP is wired (unit-test path
     // skips the SetTXAMode call below but still pins the contract).
     DSPMode wdspMode = mode;
-    if (isRadeUpperDspMode(mode)) {
+    if (isRadeUpperDspMode(mode) || isNeuralVoiceDspMode(mode)) {
+        // NORA2, PACE and MONDRIAN (16 to 18) are on the upper sideband.
         wdspMode = DSPMode::USB;
     } else if (isRadeLowerDspMode(mode)) {
         wdspMode = DSPMode::LSB;
@@ -2325,6 +2335,13 @@ void TxChannel::setTxMode(DSPMode mode)
     // RADE_U/L -> USB/LSB mapping fires and no later code reverts it.
     qCInfo(lcDsp) << "TxChannel::setTxMode in=" << static_cast<int>(mode)
                   << "wdspMode=" << static_cast<int>(wdspMode);
+
+    // R-DV-08: compared with the flag, not with m_mode, which applyState has
+    // already written.
+    const bool encoded = isDigitalVoiceDspMode(mode);
+    if (m_carriesEncodedSignal.exchange(encoded, std::memory_order_acq_rel) != encoded) {
+        applyTransmitterSettings();
+    }
 
 #ifdef HAVE_WDSP
     // From Thetis radio.cs:2670-2696 [v2.10.3.13]
@@ -2340,6 +2357,31 @@ void TxChannel::setTxMode(DSPMode mode)
 #else
     Q_UNUSED(mode);
 #endif
+}
+
+// Each setter keeps the operator's value and gives WDSP either that or, while
+// the transmitter carries an encoded signal, the held one; calling them with
+// their own values applies the change of mode. The microphone gain, the
+// leveler and the EQ's curve are the voice's all along; only the EQ's run
+// follows the mode, so the other modes do not pay for building it.
+void TxChannel::applyTransmitterSettings()
+{
+    recomputeTxAPanelGain1();
+    setTxEqRunning(m_txEqRunningLast);
+    pushLevelerRun();
+    pushAlcMaxGain();
+    setTxCfcRunning(m_cfcOn);
+    setTxCfcPostEqRunning(m_cfcPostEqOn);
+    setTxCpdrOn(m_cpdrOn);
+    setTxCessbOn(m_cessbOn);
+#ifdef HAVE_WDSP
+    if (!txaOpenAtOnce()) {
+        return;
+    }
+#endif
+    setStageRunning(Stage::PhRot, m_phaseRotatorOn);
+    setStageRunning(Stage::AmSq, m_amSqOn);
+    setStageRunning(Stage::Alc, m_alcRun);
 }
 
 // ---------------------------------------------------------------------------
@@ -4202,6 +4244,10 @@ void TxChannel::setMicPreamp(double linearGain)
     // NaN-aware idempotent guard (matching D.3 pattern for double setters).
     if (!std::isnan(m_micPreampLast) && linearGain == m_micPreampLast) return;
     m_micPreampLast = linearGain;
+    m_micMuted.store(linearGain == 0.0, std::memory_order_release);
+    // R-DV-08: the operator's gain, without the clip guard's trim, which
+    // leaves the digital voice modes alone.
+    m_voiceChain->setMicGain(linearGain);
     recomputeTxAPanelGain1();
 }
 
@@ -4217,8 +4263,8 @@ void TxChannel::setMicPreamp(double linearGain)
 // This method ALWAYS issues the WDSP call when invoked (subject to
 // HAVE_WDSP + null-guard).  It does NOT apply the NaN-aware idempotent
 // guard — that is setMicPreamp's responsibility.  If m_micPreampLast is
-// still NaN (never set via setMicPreamp), the WDSP call is a no-op due to
-// the null-guard or the channel not being open.
+// still NaN (never set via setMicPreamp), WDSP gets its own default of 1.0.
+// It gets 1.0 too while the transmitter carries an encoded signal (R-DV-08).
 //
 // From Thetis console.cs:28805-28817 [v2.10.3.13] — setAudioMicGain.
 // From Thetis wdsp/patchpanel.c:209-216 [v2.10.3.13] — SetTXAPanelGain1.
@@ -4250,7 +4296,10 @@ void TxChannel::recomputeTxAPanelGain1()
         return;
     }
     // R-R3-39: the lane gets the value, not the member.
-    runKeyed(laneParameter("setMicPreamp"), [this, gain = m_micPreampLast * std::pow(10.0, m_guardTrim[0] / 20.0)]() {
+    const double gain = carriesEncodedSignal() || std::isnan(m_micPreampLast)
+        ? 1.0
+        : m_micPreampLast * std::pow(10.0, m_guardTrim[0] / 20.0);
+    runKeyed(laneParameter("setMicPreamp"), [this, gain]() {
         // From Thetis wdsp/patchpanel.c:209-216 [v2.10.3.13]
         if (!txaOpenLive()) return;
         SetTXAPanelGain1(m_channelId, gain);
@@ -4289,6 +4338,7 @@ float TxChannel::getTxMicMeter() const
     // txa[channel].pmtupdate[mt] (CRITICAL_SECTION*). Guard against uninitialised
     // channel using the same rsmpin.p sentinel used throughout this class.
     if (!txaOpenLive()) return kMeterUninitialisedSentinel;
+    if (carriesEncodedSignal()) return static_cast<float>(txMeter(TXA_MIC_PK));
     return static_cast<float>(GetTXAMeter(m_channelId, TXA_MIC_PK));  // TXA_MIC_PK = 0 [TXA.h:51]
 #else
     return kMeterUninitialisedSentinel;
@@ -4481,6 +4531,7 @@ double TxChannel::getTxMicMeterDb() const noexcept
     // never called, so GetTXAMeter would deref a null CRITICAL_SECTION
     // pointer (wdsp/meter.c:153 [v2.10.3.13]) and segfault.
     if (!txaOpenLive()) return -200.0;  // Thetis floor (console.cs:25346)
+    if (carriesEncodedSignal()) return txMeter(TXA_MIC_AV);
     return GetTXAMeter(m_channelId, TXA_MIC_AV);  // TXA_MIC_AV = 1 [TXA.h:52]
 #else
     return -200.0;
@@ -4865,7 +4916,9 @@ void TxChannel::setPostGenToneMag(double mag)
 
 void TxChannel::setTxEqRunning(bool on)
 {
-    m_txEqRunningLast = on;  // R-R3-49 (parity Task 2): test read-back only
+    m_txEqRunningLast = on;  // the operator's, whatever the mode
+    const bool encoded = carriesEncodedSignal();
+    m_voiceChain->setEqRunning(on && encoded);
 #ifdef HAVE_WDSP
     if (!txaOpenAtOnce()) {
         return;
@@ -4874,7 +4927,7 @@ void TxChannel::setTxEqRunning(bool on)
         if (!txaOpenLive()) return;
         // From Thetis wdsp/eq.c:742-747 [v2.10.3.13] — SetTXAEQRun(channel, run).
         // csDSP-protected; safe from main thread while audio thread runs.
-        SetTXAEQRun(m_channelId, on ? 1 : 0);
+        SetTXAEQRun(m_channelId, on && !encoded ? 1 : 0);
     });
 #else
     Q_UNUSED(on);
@@ -4883,6 +4936,12 @@ void TxChannel::setTxEqRunning(bool on)
 
 void TxChannel::setTxEqGraph10(const std::array<int, 11>& preampPlus10Bands)
 {
+    // R-DV-08: the same curve for the voice. The centers and cutoff mode 0
+    // are SetTXAGrphEQ10's (third_party/wdsp/src/eq.c).
+    m_voiceChain->setEqCtfmode(0);
+    m_voiceChain->setEqProfile({0.0, 32.0, 63.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0,
+                                8000.0, 16000.0},
+                               std::vector<double>(preampPlus10Bands.begin(), preampPlus10Bands.end()), {});
 #ifdef HAVE_WDSP
     if (!txaOpenAtOnce()) {
         return;
@@ -4943,7 +5002,8 @@ void TxChannel::setTxEqProfile(const std::vector<double>& F, const std::vector<d
                          << G.size() << Q.size() << "are not a profile; ignoring call";
         return;
     }
-    m_txEqProfileFLast = F;  // R-R3-49: test read-back only
+    m_voiceChain->setEqProfile(F, G, Q);
+    m_txEqProfileFLast = F;
     m_txEqProfileGLast = G;
     m_txEqProfileQLast = Q;
     ++m_txEqProfilePushCount;
@@ -4976,6 +5036,10 @@ void TxChannel::setTxEqProfile(const std::vector<double>& F, const std::vector<d
 
 void TxChannel::setTxEqNc(int nc)
 {
+    // R-DV-08: the voice's EQ does not get this one, nor setTxEqMp's. The
+    // transmitter's EQ takes neither (NereusSDR's WDSP returns at once from
+    // both calls) and always runs 16384 coefficients at minimum phase, which
+    // is what the voice's EQ starts with.
     m_txEqNcLast = nc;  // R-R3-49 (parity Task 4): test read-back only
 #ifdef HAVE_WDSP
     if (!txaOpenAtOnce()) {
@@ -5012,7 +5076,8 @@ void TxChannel::setTxEqMp(bool mp)
 
 void TxChannel::setTxEqCtfmode(int mode)
 {
-    m_txEqCtfmodeLast = mode;  // R-R3-49 (parity Task 4): test read-back only
+    m_txEqCtfmodeLast = mode;
+    m_voiceChain->setEqCtfmode(mode);
 #ifdef HAVE_WDSP
     if (!txaOpenAtOnce()) {
         return;
@@ -5030,7 +5095,8 @@ void TxChannel::setTxEqCtfmode(int mode)
 
 void TxChannel::setTxEqWintype(int wintype)
 {
-    m_txEqWintypeLast = wintype;  // R-R3-49 (parity Task 4): test read-back only
+    m_txEqWintypeLast = wintype;
+    m_voiceChain->setEqWintype(wintype);
 #ifdef HAVE_WDSP
     if (!txaOpenAtOnce()) {
         return;
@@ -5056,11 +5122,18 @@ void TxChannel::setTxEqWintype(int wintype)
 void TxChannel::setTxLevelerOn(bool on)
 {
     m_levelerOn = on;  // carry
+    m_levelerRun = on;
+    m_voiceChain->setLevelerOn(on);
+    pushLevelerRun();
+}
+
+void TxChannel::pushLevelerRun()
+{
 #ifdef HAVE_WDSP
     if (!txaOpenAtOnce()) {
         return;
     }
-    runOrdered([=, this]() {
+    runOrdered([this, on = m_levelerRun && !carriesEncodedSignal()]() {
         if (!txaOpenLive()) return;
         // From Thetis wdsp/wcpAGC.c:613-618 [v2.10.3.13] — SetTXALevelerSt(channel, state).
         // csDSP-protected.
@@ -5068,14 +5141,13 @@ void TxChannel::setTxLevelerOn(bool on)
         //   routes through radio.cs DSPTX::TXLevelerOn setter which calls SetTXALevelerSt.
         SetTXALevelerSt(m_channelId, on ? 1 : 0);
     });
-#else
-    Q_UNUSED(on);
 #endif
 }
 
 void TxChannel::setTxLevelerTopDb(double dB)
 {
     m_levelerMaxGainDb = dB;  // carry
+    m_voiceChain->setLevelerMaxGainDb(dB);
 #ifdef HAVE_WDSP
     if (!txaOpenAtOnce()) {
         return;
@@ -5096,6 +5168,7 @@ void TxChannel::setTxLevelerTopDb(double dB)
 void TxChannel::setTxLevelerDecayMs(int ms)
 {
     m_levelerDecayMs = ms;  // carry
+    m_voiceChain->setLevelerDecayMs(ms);
 #ifdef HAVE_WDSP
     if (!txaOpenAtOnce()) {
         return;
@@ -5115,11 +5188,19 @@ void TxChannel::setTxLevelerDecayMs(int ms)
 void TxChannel::setTxAlcMaxGainDb(double dB)
 {
     m_alcMaxGainDb = dB;  // carry
+    m_alcMaxGainRunDb = dB;
+    pushAlcMaxGain();
+}
+
+void TxChannel::pushAlcMaxGain()
+{
 #ifdef HAVE_WDSP
     if (!txaOpenAtOnce()) {
         return;
     }
-    runKeyed(laneParameter("setTxAlcMaxGainDb"), [=, this]() {
+    // R-DV-08: 0 dB leaves the ALC able to limit and never to turn an
+    // encoded signal up.
+    runKeyed(laneParameter("setTxAlcMaxGainDb"), [this, dB = carriesEncodedSignal() ? 0.0 : m_alcMaxGainRunDb]() {
         if (!txaOpenLive()) return;
         // From Thetis wdsp/wcpAGC.c:603-610 [v2.10.3.13] — SetTXAALCMaxGain(channel, maxgain).
         // Thetis converts dB → linear via pow(10, dB/20.0) inside wcpAGC.
@@ -5127,8 +5208,6 @@ void TxChannel::setTxAlcMaxGainDb(double dB)
         //   calls SetTXAALCMaxGain directly + updates WDSP.ALCGain readout cache.
         SetTXAALCMaxGain(m_channelId, dB);
     });
-#else
-    Q_UNUSED(dB);
 #endif
 }
 
@@ -5170,11 +5249,11 @@ void TxChannel::setTxCfcRunning(bool on)
     if (!txaOpenAtOnce()) {
         return;
     }
-    runOrdered([=, this]() {
+    runOrdered([this, run = on && !carriesEncodedSignal()]() {
         if (!txaOpenLive()) return;
         // From Thetis wdsp/cfcomp.c:632-641 [v2.10.3.13] — SetTXACFCOMPRun(channel, run).
         // csDSP-protected.
-        SetTXACFCOMPRun(m_channelId, on ? 1 : 0);
+        SetTXACFCOMPRun(m_channelId, run ? 1 : 0);
     });
 #else
     Q_UNUSED(on);
@@ -5308,11 +5387,11 @@ void TxChannel::setTxCfcPostEqRunning(bool on)
     if (!txaOpenAtOnce()) {
         return;
     }
-    runOrdered([=, this]() {
+    runOrdered([this, run = on && !carriesEncodedSignal()]() {
         if (!txaOpenLive()) return;
         // From Thetis wdsp/cfcomp.c:717-727 [v2.10.3.13] — SetTXACFCOMPPeqRun(channel, run).
         // csDSP-protected.
-        SetTXACFCOMPPeqRun(m_channelId, on ? 1 : 0);
+        SetTXACFCOMPPeqRun(m_channelId, run ? 1 : 0);
     });
 #else
     Q_UNUSED(on);
@@ -5347,13 +5426,13 @@ void TxChannel::setTxCpdrOn(bool on)
     if (!txaOpenAtOnce()) {
         return;
     }
-    runOrdered([=, this]() {
+    runOrdered([this, run = on && !carriesEncodedSignal()]() {
         if (!txaOpenLive()) return;
         // From Thetis wdsp/compress.c:99-109 [v2.10.3.13] — SetTXACompressorRun(channel, run).
         // csDSP-protected.  Side effect: calls TXASetupBPFilters(channel) at
         // compress.c:106, which rebuilds bp1 + the gated bp2 to track the
         // compression-and-clip routing.  See header doc for the rationale.
-        SetTXACompressorRun(m_channelId, on ? 1 : 0);
+        SetTXACompressorRun(m_channelId, run ? 1 : 0);
     });
 #else
     Q_UNUSED(on);
@@ -5413,7 +5492,7 @@ void TxChannel::setTxCessbOn(bool on)
     if (!txaOpenAtOnce()) {
         return;
     }
-    runOrdered([=, this]() {
+    runOrdered([this, run = on && !carriesEncodedSignal()]() {
         if (!txaOpenLive()) return;
         // From Thetis wdsp/osctrl.c:142-150 [v2.10.3.13] — SetTXAosctrlRun(channel, run).
         // csDSP-protected.  Side effect: calls TXASetupBPFilters(channel) at
@@ -5425,7 +5504,7 @@ void TxChannel::setTxCessbOn(bool on)
         // turning CPDR on is therefore effectively a no-op at the audio level.
         // This wrapper does NOT enforce that coupling — Thetis lets WDSP own it,
         // and we match.
-        SetTXAosctrlRun(m_channelId, on ? 1 : 0);
+        SetTXAosctrlRun(m_channelId, run ? 1 : 0);
     });
 #else
     Q_UNUSED(on);
@@ -5588,6 +5667,13 @@ TxChannelState TxChannel::captureState() const
     for (int i = 0; i < 10; ++i) {
         s.eqBandsDb[i] = m_eqBandsDb[i];
     }
+    s.micPreampLinear = m_micPreampLast;
+    s.txEqRunning = m_txEqRunningLast;
+    s.txEqF = m_txEqProfileFLast;
+    s.txEqG = m_txEqProfileGLast;
+    s.txEqQ = m_txEqProfileQLast;
+    s.txEqCtfmode = m_txEqCtfmodeLast;
+    s.txEqWintype = m_txEqWintypeLast;
 
     // Leveler carry
     s.levelerOn        = m_levelerOn;
@@ -5642,13 +5728,26 @@ void TxChannel::applyState(const TxChannelState& s)
     m_filterHighHz = s.filterHighHz;
     setTxBandpass(s.filterLowHz, s.filterHighHz);
 
-    // Mic / EQ carry only — no WDSP call yet
+    // Mic / EQ: the first five are carry only, the rest WDSP-wired
     m_micGainDb  = s.micGainDb;
     m_eqEnabled  = s.eqEnabled;
     m_eqPreampDb = s.eqPreampDb;
     for (int i = 0; i < 10; ++i) {
         m_eqBandsDb[i] = s.eqBandsDb[i];
     }
+    if (!std::isnan(s.micPreampLinear)) {
+        setMicPreamp(s.micPreampLinear);
+    }
+    if (s.txEqCtfmode.has_value()) {
+        setTxEqCtfmode(*s.txEqCtfmode);
+    }
+    if (s.txEqWintype.has_value()) {
+        setTxEqWintype(*s.txEqWintype);
+    }
+    if (!s.txEqF.empty()) {
+        setTxEqProfile(s.txEqF, s.txEqG, s.txEqQ);
+    }
+    setTxEqRunning(s.txEqRunning);
 
     // Leveler carry + WDSP-wired
     m_levelerOn        = s.levelerOn;

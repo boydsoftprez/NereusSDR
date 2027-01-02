@@ -592,9 +592,10 @@ void RxPluginController::loadNow(SliceModel* slice, quint64 generation)
     updateStatus(slice);
 }
 
-QString RxPluginController::radeBypassText()
+QString RxPluginController::digitalVoiceBypassText(DSPMode mode)
 {
-    return tr("Bypassed during RADE to protect the modem signal. Your settings are saved.");
+    return tr("Bypassed during %1 to protect the modem signal. Your settings are saved.")
+        .arg(isRadeDspMode(mode) ? QStringLiteral("RADE") : digitalVoiceDisplayName(mode));
 }
 
 void RxPluginController::updateStatus(SliceModel* slice)
@@ -626,8 +627,9 @@ void RxPluginController::updateStatus(SliceModel* slice)
         }
         if (entry != nullptr && entry->channel == nullptr) {
             // No channel yet (not connected): say only what is chosen.
-            if (slice->rxPluginOn() && isRadeDspMode(slice->dspMode())) {
-                slice->setRxPluginStatus(Status::Bypassed, radeBypassText(), knownName, knownVendor);
+            if (slice->rxPluginOn() && isDigitalVoiceDspMode(slice->dspMode())) {
+                slice->setRxPluginStatus(Status::Bypassed, digitalVoiceBypassText(slice->dspMode()),
+                                         knownName, knownVendor);
                 return;
             }
             slice->setRxPluginStatus(slice->rxPluginOn() ? Status::On : Status::Off, {},
@@ -653,8 +655,9 @@ void RxPluginController::updateStatus(SliceModel* slice)
     const RxPluginSlot& slot = entry->channel->pluginSlot();
     if (!slice->rxPluginOn()) {
         slice->setRxPluginStatus(Status::Off, {}, d.name, d.vendor);
-    } else if (isRadeDspMode(slice->dspMode())) {
-        slice->setRxPluginStatus(Status::Bypassed, radeBypassText(), d.name, d.vendor);
+    } else if (isDigitalVoiceDspMode(slice->dspMode())) {
+        slice->setRxPluginStatus(Status::Bypassed, digitalVoiceBypassText(slice->dspMode()),
+                                 d.name, d.vendor);
     } else if (slot.bypass() == RxPluginSlot::Bypass::Overrun) {
         slice->setRxPluginStatus(Status::Bypassed,
                                  tr("Bypassed: the plugin was too slow, so the other "

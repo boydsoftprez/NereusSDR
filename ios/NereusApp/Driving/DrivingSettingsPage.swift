@@ -37,7 +37,8 @@ struct DrivingSettingsPage: View {
             let layout = DrivingSettingsLayout(proxy.size)
             VStack(spacing: 0) {
                 DrivingTopRow(model: model, station: model.station, transmit: transmit,
-                              link: DrivingRoadPage.link(app, flow), core: main.coreName ?? app.coreHost, settings: true)
+                              link: DrivingRoadPage.link(app, flow), core: main.coreName ?? app.coreHost, settings: true,
+                              narrow: proxy.size.width < DrivingTopRow.narrowBelow)
                     .padding(.horizontal, DrivingSettingsLayout.margin)
                     .frame(height: layout.topHeight)
                     .background(ChromeColours.bar)

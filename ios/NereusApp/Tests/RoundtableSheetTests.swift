@@ -13,6 +13,8 @@
 // 2026-10-25: Roundtable fix wave re-review: the first-run PTT unkeys while
 // the key is still coming up, and a PTT takes a touch only in its circle.
 // J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2027-01-01: The callsign the Core's radio decoded.
+// J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-10-25: JJ's decision: a touch in either PTT's corners keys nothing
 // and never reaches the band under it; one just outside still does.
 // J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
@@ -115,6 +117,51 @@ struct RoundtableSheetTests {
                                                                            text: "Roundtable \u{00B7} Offline"))
         #expect(RoundtableFlagLine.line(available: true, link: .live, summary: nil, room: nil,
                                         mentions: 0)?.text == "Roundtable \u{00B7} Nobody here")
+    }
+
+    @Test("an unknown turn the Core's radio decoded: the flag line, the view's head and the room's words")
+    func decodedWords() {
+        let name = RoundtableModel.Decoded(callsign: "VA3WTB", mode: "PACE V1")
+        func summary(_ decoded: RoundtableModel.Decoded?) -> RoundtableModel.RoomSummary {
+            var summary = Self.summary(members: 5, state: "unknown", talkers: [])
+            summary.decoded = decoded
+            return summary
+        }
+        func room(_ decoded: RoundtableModel.Decoded?, ended: Bool = false) -> RoundtableModel.Room {
+            let turn = RoundtableModel.Turn(id: 7, kind: "unknown", talkers: [], start: 0, end: ended ? 5_000 : nil, ending: false,
+                                            names: [], heard: 0, mine: nil, hz: 7_236_400, sourceRoom: "lsb-7236000", decoded: decoded)
+            return RoundtableModel.Room(id: Self.room, band: "40m", family: "lsb", hz: 7_236_400, members: [Self.member("n", "N4XYZ")],
+                                        now: ended ? [] : [turn], earlier: ended ? [turn] : [], messages: [], frequencyView: true)
+        }
+        func line(_ decoded: RoundtableModel.Decoded?, room: RoundtableModel.Room? = nil, link: RoundtableModel.LinkState = .live,
+                  compact: Bool = false) -> RoundtableFlagLine? {
+            RoundtableFlagLine.line(available: true, link: link, summary: summary(decoded), room: room, mentions: 0, compact: compact)
+        }
+        // From the band list, and from the turn itself.
+        #expect(line(name, compact: true)?.text == "VA3WTB \u{00B7} PACE V1" && line(name, compact: true)?.glyph == .unknown)
+        #expect(line(nil, room: room(name), compact: true)?.text == "VA3WTB \u{00B7} PACE V1")
+        let full = line(name)
+        #expect(full?.text == "Roundtable \u{00B7} 5 \u{00B7} VA3WTB \u{00B7} PACE V1" && full?.glyph == .unknown)
+        // What a narrow flag leaves out, in order: Roundtable, then the mode.
+        #expect(full?.decodedHead(short: false) == "Roundtable \u{00B7} 5 \u{00B7} VA3WTB" && full?.decodedHead(short: true) == "5 \u{00B7} VA3WTB")
+        let hidden = line(name, link: .hidden, compact: true)
+        #expect(hidden?.text == "Hidden \u{00B7} VA3WTB \u{00B7} PACE V1" && hidden?.dimmed == true)
+        #expect(hidden?.decodedHead(short: true) == "VA3WTB")
+        // The turn without a name: as before.
+        #expect(line(nil, compact: true) == RoundtableFlagLine(glyph: .unknown, text: "Unknown signal"))
+        #expect(line(nil)?.text == "Roundtable \u{00B7} 5 \u{00B7} Unknown")
+
+        func words(_ decoded: RoundtableModel.Decoded?, ended: Bool = false) -> [String] {
+            let view = room(decoded, ended: ended)
+            let card = RoundtableTagLayout.cardData(summary: summary(decoded), view: view, now: 9_000, link: .live, linkSince: 0)
+            return [RoundtableFrequencyText.head(card), RoundtableReadings.talkerTitle(room: view, keyed: false)]
+        }
+        #expect(words(name) == ["VA3WTB", "Talking: VA3WTB \u{00B7} PACE V1"])
+        #expect(words(name, ended: true) == ["Nobody talking", "Last talker: VA3WTB \u{00B7} PACE V1"])
+        #expect(words(nil) == ["Unknown signal", "Talking: Unknown signal"])
+        #expect(words(nil, ended: true) == ["Nobody talking", "Last talker: Unknown signal"])
+        let past = room(name, ended: true)
+        #expect(RoundtableText.lastTurnText(room: past, turn: past.earlier[0], now: 9_000) == "Last turn by VA3WTB \u{00B7} PACE V1, 4 s ago")
     }
 
     @Test("D3: the flag line follows the card's turn, so a slice 40 Hz off a talker names them")

@@ -221,6 +221,31 @@ private slots:
         QCOMPARE(*result.radeRxOwnerId, 2);
     }
 
+    void everyDigitalVoiceModeIsKept()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        AppSettings settings(directory.filePath(QStringLiteral("NereusSDR.settings")));
+        for (const DSPMode mode : {DSPMode::NORA2, DSPMode::PACE, DSPMode::MONDRIAN}) {
+            const QList<ReceiveSliceState> one{
+                {0, QStringLiteral("pan-0"), 14293200.0, DSPMode::USB},
+                {2, QStringLiteral("pan-1"), 7200000.0, mode},
+            };
+            QVERIFY(ReceiveLayoutStore::stage(settings, kMacA, one));
+            const auto loaded = ReceiveLayoutStore::load(settings, kMacA);
+            QCOMPARE(loaded.slices.at(1).dspMode, mode);
+            QCOMPARE(loaded.radeRxOwnerId, std::optional<int>(2));
+            // Beside a RADE slice, which one plays has to be named.
+            const QList<ReceiveSliceState> two{
+                {0, QStringLiteral("pan-0"), 14293200.0, DSPMode::RADE_U},
+                {2, QStringLiteral("pan-1"), 7200000.0, mode},
+            };
+            QVERIFY(!ReceiveLayoutStore::stage(settings, kMacA, two));
+            QVERIFY(ReceiveLayoutStore::stage(settings, kMacA, two, nullptr, 2));
+            QCOMPARE(ReceiveLayoutStore::load(settings, kMacA).radeRxOwnerId, std::optional<int>(2));
+        }
+    }
+
     void multipleRadeSlicesPersistExplicitSecondOwnerAndOrder()
     {
         QTemporaryDir directory;

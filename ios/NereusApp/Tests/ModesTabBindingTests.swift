@@ -375,8 +375,9 @@ struct ModesTabBindingTests {
         // The modes, in the Core's order, the slice's USB lit.
         #expect(modes.modes.map(\.label) == catalog.offeredModes.map(\.label))
         #expect(catalog.radeV2Enabled)
-        #expect(modes.modes.count == 16)
-        #expect(modes.modes.suffix(2).map(\.label) == ["RADE2-U", "RADE2-L"])
+        #expect(modes.modes.count == 19)
+        #expect(modes.modes.suffix(5).map(\.label) == ["RADE2-U", "RADE2-L", "NORA2", "PACE", "MONDRIAN"])
+        #expect(modes.modes.allSatisfy { $0.reason == nil })
         #expect(modes.modes.filter(\.lit).map(\.label) == ["USB"])
         #expect(modes.modeLabel == "USB")
         // USB's presets, as the Core lists them.
@@ -1815,9 +1816,8 @@ struct ModesTabBindingTests {
     func noStringPromisesYet() throws {
         let ios = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent()
-        // None kept: the Core dropped the word from every reason it sends
-        // (trunk 40b089c9a), and the phone's own words follow it.
-        let kept: [String] = []
+        // The Core dropped the word from every reason it sends (trunk
+        // 40b089c9a), and the phone's own words follow it.
         let literal = try Regex(#""[^"\n]*\byet\b[^"\n]*""#).ignoresCase()
         var found: [String] = []
         for folder in ["NereusApp", "NereusKit/Sources", "NereusActivity", "Shared"] {
@@ -1836,10 +1836,7 @@ struct ModesTabBindingTests {
                         continue
                     }
                     for match in text.matches(of: literal) {
-                        let words = String(text[match.range].dropFirst().dropLast())
-                        if !kept.contains(words) {
-                            found.append("\(file.lastPathComponent): \(words)")
-                        }
+                        found.append("\(file.lastPathComponent): \(text[match.range].dropFirst().dropLast())")
                     }
                 }
             }
@@ -2559,6 +2556,77 @@ struct ModesTabBindingTests {
             return nil
         }
         return String(decoding: data, as: UTF8.self)
+    }
+
+    /// Every `dspMode` this app has sent the Core, in order.
+    static func modesWritten(_ station: FakeStation) -> [Int64] {
+        station.messages.flatMap { message -> [Int64] in
+            guard case .propertyWrite(let write) = message else {
+                return []
+            }
+            return write.properties.compactMap { entry in
+                guard entry.name == "dspMode", case .enumeration(let value) = entry.value else {
+                    return nil
+                }
+                return value
+            }
+        }
+    }
+
+    /// The same Core before NORA V2, PACE V1 and MONDRIAN: neither the modes nor their presets.
+    static func withoutVoiceModes(_ fixture: String) -> String? {
+        guard var object = catalogueObject(fixture), let modes = object["modes"] as? [[String: Any]],
+              var presets = object["filterPresets"] as? [String: Any] else {
+            return nil
+        }
+        object["modes"] = modes.filter { ($0["id"] as? Int ?? 0) < 16 }
+        for mode in VoiceModeNames.neural {
+            presets.removeValue(forKey: mode.label)
+        }
+        object["filterPresets"] = presets
+        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else {
+            return nil
+        }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    @Test("NORA V2, PACE V1 and MONDRIAN each set their mode, with the one filter the Core offers",
+          arguments: [(16, "NORA2", "1.2K"), (17, "PACE", "1.0K"), (18, "MONDRIAN", "2.7K")])
+    func voiceModes(id: Int, label: String, filter: String) async throws {
+        let (model, station) = try await connected(catalogue: Self.anan, frontEnd: false)
+        let modes = model.main.modes
+        modes.selectMode(id)
+        await TransmitScreenTests.barrier(model, station)
+        #expect(Self.modesWritten(station) == [Int64(id)])
+        await station.deliver(.delta(LinkMessage.Delta(key: "slice:0", properties: [
+            .init(ordinal: 2, name: "dspMode", value: .enumeration(Int64(id))),
+        ])))
+        #expect(await settle { modes.modeLabel == label && modes.modes.filter(\.lit).map(\.id) == [id] })
+        #expect(await settle { modes.rx.presets.map(\.text) == [filter] })
+        await model.disconnect()
+    }
+
+    @Test("a Core from before NORA V2, PACE V1 and MONDRIAN: they are there with the reason and send nothing")
+    func voiceModesOnAnOlderCore() async throws {
+        let (model, station) = try await connected(catalogue: Self.anan, frontEnd: false)
+        let modes = model.main.modes
+        await station.deliver(.delta(LinkMessage.Delta(key: "catalog", properties: [
+            .init(ordinal: 0, name: "json", value: .utf8(try #require(Self.withoutVoiceModes(Self.anan)))),
+            .init(ordinal: 1, name: "revision", value: .i64(3)),
+        ])))
+        #expect(await settle { modes.modes.contains { $0.reason != nil } })
+        #expect(modes.modes.count == 19)
+        #expect(modes.modes.suffix(3).map(\.label) == ["NORA2", "PACE", "MONDRIAN"])
+        #expect(modes.modes.compactMap(\.reason) == [
+            "Update the Core to use NORA V2.", "Update the Core to use PACE V1.", "Update the Core to use MONDRIAN.",
+        ])
+        for mode in VoiceModeNames.neural {
+            modes.selectMode(mode.id)
+            model.main.slices.setMode(mode.id, sliceId: 0)
+        }
+        await TransmitScreenTests.barrier(model, station)
+        #expect(Self.modesWritten(station).isEmpty)
+        await model.disconnect()
     }
 
     /// Mirror a Core with V2 disabled by removing both sidebands and their presets.

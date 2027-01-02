@@ -250,6 +250,19 @@ private slots:
         // Back to DIGL itself: the same value, so nothing is written.
         conn.setIoBoardTxState(static_cast<int>(DSPMode::DIGL), 7177000);
         compare(step(conn, io), {});
+        for (int i = 0; i < 11; ++i) {
+            step(conn, io);
+        }
+        // NORA2, PACE and MONDRIAN go out as DIGU: one write, then no change.
+        conn.setIoBoardTxState(static_cast<int>(DSPMode::NORA2), 7177000);
+        compare(step(conn, io), {write(32, 7)});
+        for (const DSPMode mode : {DSPMode::PACE, DSPMode::MONDRIAN}) {
+            for (int i = 0; i < 11; ++i) {
+                step(conn, io);
+            }
+            conn.setIoBoardTxState(static_cast<int>(mode), 7177000);
+            compare(step(conn, io), {});
+        }
     }
 
     void aWriteDroppedByAFullQueueIsRetried()

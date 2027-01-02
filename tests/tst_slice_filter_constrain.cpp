@@ -280,6 +280,13 @@ private slots:
         high = 300;
         QVERIFY(!SliceModel::constrainFilter(low, high, DSPMode::RADE2_L, false, false));
         QCOMPARE(high, 300);
+        // NORA2, PACE and MONDRIAN are on the upper sideband.
+        for (const DSPMode mode : {DSPMode::NORA2, DSPMode::PACE, DSPMode::MONDRIAN}) {
+            low = -300;
+            high = 2000;
+            QVERIFY(SliceModel::constrainFilter(low, high, mode, false, true));
+            QCOMPARE(low, 0);
+        }
     }
 
     void amKeepsZeroInsideThePassband()

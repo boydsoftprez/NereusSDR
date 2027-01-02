@@ -35,6 +35,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31 - Nothing from a slice in NORA V2, PACE V1 or MONDRIAN reaches
+//               the FreeDV Reporter or PSK Reporter, and a remote window
+//               follows such a slice. J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
 //   2026-12-17 - Live FreeDV QSY requests. J.J. Boyd (KG4VCF), with OpenAI Codex.
 //   2026-09-27: original implementation for NereusSDR by J.J. Boyd
 //               (KG4VCF), with AI-assisted implementation via Anthropic
@@ -61,6 +65,7 @@
 #include <QSignalSpy>
 #include <QTableView>
 #include <QTemporaryDir>
+#include <QUdpSocket>
 #include <QWebSocket>
 #include <QWebSocketServer>
 
@@ -68,13 +73,17 @@
 #include "core/FreeDVRadeReporterBridge.h"
 #include "core/FreeDVReporterClient.h"
 #include "core/FreeDVStation.h"
+#include "core/PskReporterClient.h"
+#include "core/RadeChannel.h"
 #include "core/SpotSourceHost.h"
+#include "core/WdspEngine.h"
 #include "core/security/StationLabel.h"
 #include "core/session/RecordStream.h"
 #include "core/session/SessionMessages.h"
 #include "core/session/StationClient.h"
 #include "core/session/StationServer.h"
 #include "core/settings/SettingsProxy.h"
+#include "core/voice/DigitalVoiceChannel.h"
 #include "fakes/LoopbackTransport.h"
 #include "fakes/RemoteWindowHarness.h"
 #include "fakes/UpgradedCoreToken.h"
@@ -717,6 +726,193 @@ private slots:
         QCOMPARE(core->freedvWantedFrequencyHzForTest(), quint64(14074000));
     }
 
+    // R-DV-10: slice A in one of the three modes, chosen before or after the
+    // reporter connects. FreeDV Reporter hears nothing of slice A, and
+    // neither it nor PSK Reporter hears of the station A decodes; slice B in
+    // RADE is reported to both as ever.
+    void nothingOfTheOtherVoiceModesIsReported_data()
+    {
+        QTest::addColumn<DSPMode>("mode");
+        QTest::addColumn<bool>("connectFirst");
+        QTest::newRow("NORA V2, chosen first") << DSPMode::NORA2 << false;
+        QTest::newRow("NORA V2, connected first") << DSPMode::NORA2 << true;
+        QTest::newRow("PACE V1, chosen first") << DSPMode::PACE << false;
+        QTest::newRow("MONDRIAN, connected first") << DSPMode::MONDRIAN << true;
+    }
+
+    void nothingOfTheOtherVoiceModesIsReported()
+    {
+        QFETCH(DSPMode, mode);
+        QFETCH(bool, connectFirst);
+        FakeReporterServer fake;
+        QVERIFY(fake.listen());
+        QUdpSocket pskServer;
+        QVERIFY(pskServer.bind(QHostAddress::LocalHost, 0));
+        setCoreIdentity(fake.url());
+        std::unique_ptr<RadioModel> core = makeCore();
+        PskReporterClient* const psk = core->pskReporter();
+        psk->setServerHost(QStringLiteral("127.0.0.1"), pskServer.localPort());
+        psk->setIdentity(QStringLiteral("KG4VCF"), QStringLiteral("EM73"), QStringLiteral("test"));
+        psk->setAutoSendIntervalSec(3600);  // send() below; PSK reporting is on
+        SliceModel* const a = core->sliceById(0);
+        a->setFrequency(14236000.0);
+        if (!connectFirst) {
+            a->setDspMode(mode);
+        }
+        core->restoreStationSpotSources();
+        QTRY_VERIFY_WITH_TIMEOUT(core->freeDvReporter()->isConnected(), 5000);
+        QTRY_VERIFY(!fake.eventsNamed(QStringLiteral("hide_self")).isEmpty());
+        if (connectFirst) {
+            a->setDspMode(mode);
+        }
+        // Everything sent before slice A was in the mode has arrived.
+        core->freeDvReporter()->updateMessage(QStringLiteral("mark"));
+        const auto marks = [&] {
+            int count = 0;
+            for (const QJsonArray& event : fake.eventsNamed(QStringLiteral("message_update"))) {
+                count += event.at(1).toObject().value(QStringLiteral("message")).toString()
+                    == QStringLiteral("mark") ? 1 : 0;
+            }
+            return count;
+        };
+        QTRY_VERIFY(marks() >= 1);
+        const auto reported = [&] {
+            return fake.eventsNamed(QStringLiteral("freq_change")).size()
+                + fake.eventsNamed(QStringLiteral("tx_report")).size()
+                + fake.eventsNamed(QStringLiteral("rx_report")).size();
+        };
+        const qsizetype before = reported();
+        if (!connectFirst) {
+            QCOMPARE(before, 0);
+        }
+
+        // A hears a station, tunes and changes mode.
+        const auto hears = [&](int id, const QString& callsign, const QString& grid) {
+            DigitalVoiceChannel* const channel = core->wdspEngine()->voiceChannel(id);
+            if (channel == nullptr) {
+                return false;
+            }
+            emit channel->syncChanged(true);
+            emit channel->snrChanged(12.0f);
+            emit channel->rxTextDecoded(callsign, grid);
+            return true;
+        };
+        QVERIFY(hears(0, QStringLiteral("W1AW"), QStringLiteral("FN31")));
+        QCOMPARE(a->lastRadeRxCallsign(), QStringLiteral("W1AW"));
+        QCOMPARE(a->lastDigitalVoiceGrid(), QStringLiteral("FN31"));
+        FreeDVRadeReporterBridge* const bridge = core->radeReporterBridgeForTest();
+        QVERIFY(!bridge->syncedForTest());
+        for (int tick = 0; tick < 100; ++tick) {
+            bridge->tickForTest();
+        }
+        a->setFrequency(7177000.0);
+        a->setDspMode(mode == DSPMode::NORA2 ? DSPMode::PACE : DSPMode::NORA2);
+        const int marked = marks();
+        core->freeDvReporter()->updateMessage(QStringLiteral("mark"));
+        QTRY_VERIFY(marks() > marked);
+        QCOMPARE(reported(), before);
+
+        // B in RADE is listed, and what it hears is reported to both.
+        core->addSlice(QStringLiteral("pan-0"));
+        SliceModel* const b = core->sliceById(1);
+        QVERIFY(b);
+        b->setFrequency(14240000.0);
+        b->setDspMode(DSPMode::RADE_U);
+        QVERIFY(hears(1, QStringLiteral("K1JT"), QString()));
+        QTRY_VERIFY(!fake.eventsNamed(QStringLiteral("rx_report")).isEmpty());
+        QCOMPARE(fake.eventsNamed(QStringLiteral("freq_change")).constLast().at(1).toObject()
+                     .value(QStringLiteral("freq")).toInteger(), qint64(14240000));
+        for (const QString& text : fake.received()) {
+            QVERIFY2(!text.contains(QStringLiteral("W1AW")), qPrintable(text));
+            QVERIFY2(!text.contains(QStringLiteral("7177000")), qPrintable(text));
+        }
+        QVERIFY(psk->send());
+        QTRY_VERIFY(pskServer.hasPendingDatagrams());
+        QByteArray toPsk;
+        while (pskServer.hasPendingDatagrams()) {
+            QByteArray datagram(qsizetype(pskServer.pendingDatagramSize()), '\0');
+            pskServer.readDatagram(datagram.data(), datagram.size());
+            toPsk += datagram;
+        }
+        QVERIFY(toPsk.contains("K1JT"));
+        QVERIFY(!toPsk.contains("W1AW"));
+    }
+
+    // RADE V2, as freedv-gui 3.0.0 reports it: the first decode of an over, a
+    // new callsign and a new frequency go to both services; the same callsign
+    // again goes to FreeDV Reporter only. And RADE sends our callsign only
+    // while FreeDV reporting is on.
+    void radeV2ReceptionsAreReportedAsFreeDvReportsThem()
+    {
+        FakeReporterServer fake;
+        QVERIFY(fake.listen());
+        setCoreIdentity(fake.url());
+        std::unique_ptr<RadioModel> core = makeCore();
+        PskReporterClient* const psk = core->pskReporter();
+        psk->setServerHost(QStringLiteral("127.0.0.1"), 9);
+        psk->setIdentity(QStringLiteral("KG4VCF"), QStringLiteral("EM73"), QStringLiteral("test"));
+        psk->setAutoSendIntervalSec(3600);  // on, and never sent here
+        // What the next datagram to PSK Reporter would hold; FREEDV is the
+        // mode FreeDV names there.
+        const auto toPsk = [psk] { return int(psk->buildDatagramForTest().count("FREEDV")); };
+        SliceModel* const slice = core->sliceById(0);
+        slice->setFrequency(14236000.0);
+        slice->setDspMode(DSPMode::RADE2_U);
+        auto* const channel = qobject_cast<RadeChannel*>(core->wdspEngine()->voiceChannel(0));
+        QVERIFY(channel);
+        QVERIFY(channel->txStreamCallsign().isEmpty());
+        core->restoreStationSpotSources();
+        QCOMPARE(channel->txStreamCallsign(), QStringLiteral("KG4VCF"));
+        QTRY_VERIFY_WITH_TIMEOUT(core->freeDvReporter()->isConnected(), 5000);
+        QTRY_VERIFY(!fake.eventsNamed(QStringLiteral("freq_change")).isEmpty());
+
+        const auto reports = [&fake] {
+            QStringList out;
+            for (const QJsonArray& event : fake.eventsNamed(QStringLiteral("rx_report"))) {
+                const QJsonObject r = event.at(1).toObject();
+                out += QStringLiteral("%1 %2 %3").arg(r.value(QStringLiteral("callsign")).toString(),
+                    r.value(QStringLiteral("mode")).toString()).arg(r.value(QStringLiteral("snr")).toInt());
+            }
+            return out;
+        };
+        const auto hears = [channel](const char* callsign) {
+            emit channel->rxTextDecoded(QString::fromLatin1(callsign), QString());
+        };
+        emit channel->syncChanged(true);
+        emit channel->snrChanged(7.6f);
+        hears("K6AQ");
+        hears("K6AQ");
+        QTRY_COMPARE(reports(), (QStringList{QStringLiteral("K6AQ RADEV2 8"), QStringLiteral("K6AQ RADEV2 8")}));
+        QCOMPARE(toPsk(), 1);
+        // Between decodes, once a second: still that station.
+        FreeDVRadeReporterBridge* const bridge = core->radeReporterBridgeForTest();
+        for (int i = 0; i < FreeDVRadeReporterBridge::kTicksPerReport; ++i) {
+            bridge->tickForTest();
+        }
+        QTRY_COMPARE(reports().size(), 3);
+        QCOMPARE(reports().constLast(), QStringLiteral("K6AQ RADEV2 8"));
+        hears("W1AW");
+        QCOMPARE(toPsk(), 2);
+        // The next over.
+        emit channel->syncChanged(false);
+        emit channel->syncChanged(true);
+        hears("W1AW");
+        QCOMPARE(toPsk(), 3);
+        // Another dial: a new report there, and none to FreeDV Reporter until
+        // it has been told of the new dial.
+        QTRY_COMPARE(reports().size(), 5);
+        slice->setFrequency(14240000.0);
+        hears("W1AW");
+        QCOMPARE(toPsk(), 4);
+        core->freeDvReporter()->updateMessage(QStringLiteral("mark"));
+        QTRY_VERIFY(!fake.eventsNamed(QStringLiteral("message_update")).isEmpty()
+                    && fake.eventsNamed(QStringLiteral("message_update")).constLast().at(1).toObject()
+                            .value(QStringLiteral("message")).toString() == QStringLiteral("mark"));
+        QCOMPARE(reports().size(), 5);
+        core->spotSourceHost()->stopFreedvReporter();
+        QVERIFY(channel->txStreamCallsign().isEmpty());
+    }
+
     void remoteAnalogAndQsyUseWindowSlice()
     {
         RemoteWindowHarness h;
@@ -890,6 +1086,39 @@ private slots:
         FreeDVRadeReporterBridge* windowReporter = h.remoteModel()->radeReporterBridgeForTest();
         QVERIFY(windowReporter != nullptr);
         QVERIFY(!windowReporter->syncedForTest());
+    }
+
+    // R-DV-04: the Core's slice in NORA V2 with a remote window connected.
+    // The window shows the lock, the SNR and the callsign, and makes no
+    // decoder of its own.
+    void aRemoteWindowFollowsASliceInNora()
+    {
+        RemoteWindowHarness h;
+        QVERIFY(h.start());
+        SliceModel* const coreSlice = h.station().sliceById(0);
+        QVERIFY(coreSlice != nullptr);
+        coreSlice->setDspMode(DSPMode::NORA2);
+        QAction* connect = h.menuAction(QStringLiteral("&Radio"), QStringLiteral("&Connect"));
+        QVERIFY(connect && connect->isEnabled());
+        connect->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(h.client()->isHandshakeComplete(), 10000);
+        QTRY_VERIFY(h.remoteModel()->sliceById(0) != nullptr);
+        SliceModel* const remote = h.remoteModel()->sliceById(0);
+        QTRY_COMPARE(remote->dspMode(), DSPMode::NORA2);
+
+        DigitalVoiceChannel* const channel = h.station().wdspEngine()->voiceChannel(0);
+        QVERIFY(channel != nullptr);
+        emit channel->syncChanged(true);
+        emit channel->snrChanged(12.0f);
+        emit channel->rxTextDecoded(QStringLiteral("W1AW"), QStringLiteral("FN31"));
+        QTRY_COMPARE(remote->lastRadeRxCallsign(), QStringLiteral("W1AW"));
+        QTRY_VERIFY(remote->radeSynced());
+        QTRY_COMPARE(remote->snrDb(), 12.0);
+        emit channel->syncChanged(false);
+        QTRY_VERIFY(remote->lastRadeRxCallsign().isEmpty());
+        QTRY_VERIFY(!remote->radeSynced());
+        QVERIFY(h.remoteModel()->wdspEngine()->voiceChannel(0) == nullptr);
+        QVERIFY(h.client()->isHandshakeComplete());
     }
 
 private:

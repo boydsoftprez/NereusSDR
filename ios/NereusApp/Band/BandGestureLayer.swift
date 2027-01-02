@@ -136,6 +136,8 @@ struct BandGestureLayer: View {
     var leadingInset: CGFloat = 0
     /// The button column over this band, and whether it is folded; nil when there is none.
     var buttonColumnFolded: Bool?
+    /// Where the button column puts PTT, before it moves for a flag; nil is its own corner.
+    var pttBesideColumn: CGRect?
     @Environment(\.logInColumn) private var logInColumn
     @Environment(\.logIsWide) private var logIsWide
     /// A phone held sideways: zoom sits left of the recorder's time strip
@@ -308,6 +310,9 @@ struct BandGestureLayer: View {
         let large = large
         let jumped = slices.jumped
         let lines = roundtableLines
+        // Under its flag, room for the line that names a digital voice mode heard.
+        let heardRoom = Dictionary(entries.map { ($0.id, HeardVoiceLine.extraHeight($0)) },
+                                   uniquingKeysWith: { first, _ in first })
         let expected = Dictionary(entries.map { ($0.id, VfoFlagView.expectedHeight(for: $0, large: large,
                                                                                   roundtable: lines[$0.id] != nil)) },
                                   uniquingKeysWith: { first, _ in first })
@@ -348,14 +353,15 @@ struct BandGestureLayer: View {
                                                               lowerSideband: slice.lowerSideband) ? grown : usual
                               },
                               flagHeight: { slice in
-                                  let fixed = expected[slice.id] ?? FlagLayout.flagSize.height
+                                  let room = heardRoom[slice.id] ?? 0
+                                  let fixed = (expected[slice.id] ?? FlagLayout.flagSize.height) + room
                                   // Every flag is its own fixed size but one with an
                                   // older Core's RADE reason or the Core's reason for
                                   // no RADE decoder, which is as measured.
                                   guard olderRade.contains(slice.id) else {
                                       return fixed
                                   }
-                                  return measured[slice.id] ?? fixed
+                                  return measured[slice.id].map { $0 + room } ?? fixed
                               },
                               sideColumn: column, top: top,
                               folded: { foldedFlags.contains($0.letter) },
@@ -393,14 +399,26 @@ struct BandGestureLayer: View {
                                    keyed: keyed)
         let flags = Array(zip(entries, placements))
         let columns = Self.sideColumns(flags, geometry: geometry, column: column)
-        let rects = Self.flagRects(flags, columns: columns)
-        let fullFlags = Dictionary(flags.compactMap { $0.1.isFolded ? nil : ($0.0.id, $0.1.rect) },
+        // The flags themselves, without the line under them: a flag's panel hangs from the flag.
+        let fullFlags = Dictionary(flags.compactMap { entry, placement -> (Int, CGRect)? in
+                                       var rect = placement.rect
+                                       rect.size.height -= HeardVoiceLine.extraHeight(entry)
+                                       return placement.isFolded ? nil : (entry.id, rect)
+                                   },
                                    uniquingKeysWith: { first, _ in first })
+        // Each with its round buttons. PTT and the split follow these, so a mode heard moves neither.
+        let flagBodies = flags.compactMap { entry, _ in
+            fullFlags[entry.id].map { flag in columns[entry.id].map(flag.union) ?? flag }
+        }
+        let heardLines = heardLineFrames(flags, fullFlags: fullFlags, flagBodies: flagBodies, columns: columns,
+                                         layout: layout, jumped: jumped)
+        let heardRects = heardLines.values.sorted { $0.minX < $1.minX }
+        let rects = Self.flagRects(flags, columns: columns) + heardRects
         // Upright under Back to your band, the split moves down just enough
         // for the flags to end above the frequency scale; never kept, and
         // cleared on Back. Sideways stays as the board has it.
         let splitFloor = underBar && !sideways
-            ? rects.map(\.maxY).max().flatMap { foot in
+            ? flagBodies.map(\.maxY).max().flatMap { foot in
                 JumpBar.spectrumFloor(flagFoot: foot, bandHeight: layout.size.height,
                                       savedShare: band.settings.spectrumShare)
             }
@@ -503,7 +521,8 @@ struct BandGestureLayer: View {
                                    hzPerPoint: geometry.spanHz / Double(max(1, geometry.size.width)),
                                    top: layout.strip.minY - RoundtableTagLayout.footGap - RoundtableTagLayout.height,
                                    tickFoot: layout.strip.minY,
-                                   flagRects: placements.map(\.rect) + columns.values.sorted { $0.minX < $1.minX }, keyed: keyed,
+                                   flagRects: placements.map(\.rect) + columns.values.sorted { $0.minX < $1.minX },
+                                   keyed: keyed || radioOnAir,
                                    sliceLetter: slices.active?.slice.letter ?? "A",
                                    // Other devices' slice labels share the tag row's height (PR 808: tags piled on them).
                                    panKeepOut: [arrows] + markerRects
@@ -535,7 +554,7 @@ struct BandGestureLayer: View {
                 FlagPopoverCatcher(controls: flagControls)
             }
             ForEach(ordered, id: \.0.id) { pair in
-                flag(pair.0, pair.1, column: columns[pair.0.id])
+                flag(pair.0, pair.1, column: columns[pair.0.id], heardLine: heardLines[pair.0.id])
             }
             if let recordings {
                 // Under each full flag: the playing bar and the Kept notice, over the other flags.
@@ -613,8 +632,11 @@ struct BandGestureLayer: View {
         .task(id: markers) {
             band.markers = markers
         }
-        .task(id: rects) {
-            slices.flagRects = rects
+        .task(id: flagBodies) {
+            slices.flagRects = flagBodies
+        }
+        .task(id: heardRects) {
+            slices.heardLineRects = heardRects
         }
         .onChange(of: flags.map { entry, placement in
             BandSlicesModel.FlagPlace(id: entry.id, rect: columns[entry.id].map { placement.rect.union($0) } ?? placement.rect)
@@ -702,6 +724,50 @@ struct BandGestureLayer: View {
         }
     }
 
+    /// Where each full flag's line for a digital voice mode heard sits, clear
+    /// of PTT, VOICE, the band's buttons, the other flags and each other.
+    private func heardLineFrames(_ flags: [(BandSlicesModel.Entry, FlagPlacement)], fullFlags: [Int: CGRect],
+                                 flagBodies: [CGRect], columns: [Int: CGRect], layout: BandLayout,
+                                 jumped: Bool) -> [Int: CGRect] {
+        guard flags.contains(where: { $0.0.heard != nil }) else {
+            return [:]
+        }
+        // PTT and VOICE where the main screen puts them: with the button
+        // column they keep off it and the flags.
+        let buttons = buttonColumnFolded.map {
+            [BandColumnLayout.frame(bandHeight: layout.size.height, leadingInset: leadingInset, folded: $0,
+                                    log: logInColumn, wide: logIsWide)]
+        } ?? []
+        let home = pttBesideColumn ?? PttButton.frame(bandSize: layout.size, leadingInset: leadingInset)
+        let ptt = buttonColumnFolded == nil ? home : BandColumnLayout.pttFrame(
+            home: home, avoid: [], flags: flagBodies,
+            maxX: layout.size.width - trailingInset - PttButton.inset)
+        // Held sideways a phone puts VOICE above PTT or beside it, by what else is there: both stay clear.
+        let above = VoiceButton.frame(abovePtt: ptt)
+        let beside = VoiceButton.frame(besidePtt: ptt)
+        let voice = sideways && UIDevice.current.userInterfaceIdiom == .phone ? [above, beside]
+            : settings.dialKind == .thumbwheel ? [above] : [beside]
+        let controls = DialLayer.controlFrames(kind: tuning == nil ? .off : settings.dialKind,
+                                               waterfall: layout.waterfall, sideways: sideways,
+                                               trailingInset: trailingInset, uprightWidth: uprightWidth,
+                                               besideStrip: zoomBesideStrip && dsr != nil)
+            + buttons + (settings.voiceButtonShown ? voice : [])
+            + [ptt, layout.dbmArrows.offsetBy(dx: -trailingInset, dy: 0)]
+            + (jumped ? [JumpBar.rect(sideways: sideways, large: large)] : [])
+            + flags.filter(\.1.isFolded).map(\.1.rect)
+        var lines: [Int: CGRect] = [:]
+        for (entry, _) in flags {
+            guard let heard = entry.heard, let flag = fullFlags[entry.id] else {
+                continue
+            }
+            let others = (Array(fullFlags) + Array(columns)).filter { $0.key != entry.id }.map(\.value)
+            lines[entry.id] = HeardVoiceLine.frame(flag: flag, column: columns[entry.id],
+                                                   height: HeardVoiceLine.height(heard), band: layout.size,
+                                                   avoid: controls + others + lines.values)
+        }
+        return lines
+    }
+
     /// Every full flag with its round buttons: what the band's notices keep clear of.
     static func flagRects(_ flags: [(BandSlicesModel.Entry, FlagPlacement)], columns: [Int: CGRect]) -> [CGRect] {
         flags.compactMap { entry, placement in
@@ -719,7 +785,8 @@ struct BandGestureLayer: View {
     }
 
     @ViewBuilder
-    private func flag(_ entry: BandSlicesModel.Entry, _ placement: FlagPlacement, column: CGRect?) -> some View {
+    private func flag(_ entry: BandSlicesModel.Entry, _ placement: FlagPlacement, column: CGRect?,
+                      heardLine: CGRect?) -> some View {
         let rect = placement.rect
         let controls = flagControls
         let id = entry.id
@@ -808,6 +875,17 @@ struct BandGestureLayer: View {
                                 },
                                 more: { controls?.toggle(.more(id)) })
                     .offset(x: column.minX, y: column.minY)
+            }
+            if let heard = entry.heard, let heardLine {
+                HeardVoiceLine(heard: heard, letter: entry.slice.letter, large: large) {
+                    controls?.close()
+                    slices.switchToHeard(heard.name, sliceId: id)
+                }
+                .onTapGesture {
+                    controls?.close()
+                    slices.activate(id)
+                }
+                .offset(x: heardLine.minX, y: heardLine.minY)
             }
         case .folded:
             let letterFolded = settings.flagFolded(entry.slice.letter)

@@ -71,11 +71,17 @@
 //                 upstream's object holds only the callback, the stats
 //                 switch and scratch buffers, none of which changes what is
 //                 sent or decoded. AI tooling: Anthropic Claude Code.
+//   2027-01-01  J.J. Boyd / KG4VCF  RADE V2 callsigns: namespace stream, the
+//                 text of rade_text.h [@0612054] (same header) that runs
+//                 beside the voice. AI tooling: Anthropic Claude Code.
 // =================================================================
 
 #pragma once
 
+#include <memory>
 #include <string>
+
+#include <QString>
 
 namespace NereusSDR::radetext {
 
@@ -101,5 +107,58 @@ void generateTxString(const char* str, int strlength, float* syms, int symSize);
 //   the CRC matched), with the decoded text in *text. The text can be
 //   empty: an empty callsign also carries a matching CRC.
 bool decodeRx(const float* syms, int symSize, std::string* text);
+
+// RADE V2: the text runs beside the voice for the whole over, one bit in each
+// modem frame (about 25 a second) as a +1 / -1 data symbol. One block of up to
+// 8 characters takes 112 symbols, 4.48 s; a longer callsign takes up to four
+// blocks. From freedv-backend src/pipeline/rade_text.h [@0612054].
+namespace stream {
+
+// What a station sends. One thread only.
+class StreamTransmitter {
+public:
+    // Encode str and start again at its first symbol. Characters outside
+    // FreeDV's set (letters, digits, '/') are dropped, and those past 32.
+    // (rade_text_generate_tx_string)
+    void setText(const char* str, int strlength);
+    // The next symbol, +1 or -1, for rade_tx_set_data_symbol(). Once per
+    // rade_tx(); the text repeats for as long as this is called.
+    // (rade_text_tx_next_symbol)
+    float nextSymbol();
+    // The next symbol is the text's first again.
+    void restart();
+
+private:
+    char m_txText[4][kLdpcTotalSizeBits] = {};
+    int m_txNumBlocks{1};
+    int m_txBlockIndex{0};
+    int m_txSymbolIndex{0};
+};
+
+// What a station receives. One thread only; allocates only when made.
+class StreamReceiver {
+public:
+    struct State;
+
+    StreamReceiver();
+    ~StreamReceiver();
+
+    // Feed one symbol from rade_rx_get_data_symbol(), once for each rade_rx()
+    // that returned speech. Returns the text when this symbol completed one,
+    // valid until the next call, and nullptr otherwise. The text may be empty.
+    // (rade_text_rx_symbol)
+    const char* rxSymbol(float sym);
+    // Forget everything heard: the modem lost sync, or the signal is another.
+    // (rade_text_rx_reset)
+    void reset();
+
+private:
+    std::unique_ptr<State> m_state;
+};
+
+// FreeDV shows and reports a received text only when all of it is a callsign.
+bool isValidCallsign(const QString& callsign);
+
+}  // namespace stream
 
 }  // namespace NereusSDR::radetext

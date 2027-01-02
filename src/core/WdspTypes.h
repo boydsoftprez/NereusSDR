@@ -9,6 +9,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-31 - NORA2, PACE and MONDRIAN, with their passbands and names.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-31 - isDigitalVoiceDspMode(), by J.J. Boyd (KG4VCF), with
+//                 AI-assisted implementation via Anthropic Claude Code.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -166,6 +170,8 @@ warren@wpratt.com
 
 #pragma once
 
+#include <QString>
+
 #include <utility>
 
 namespace NereusSDR {
@@ -204,8 +210,17 @@ enum class DSPMode : int {
     RADE_L = 13,
     // Experimental RADE v2; append to preserve persisted/wire mode IDs.
     RADE2_U = 14,
-    RADE2_L = 15
+    RADE2_L = 15,
+    // N4IP's digital voice modes, always on the upper sideband. Not WDSP
+    // modes either: NORA V2, PACE V1 and MONDRIAN.
+    NORA2 = 16,
+    PACE = 17,
+    MONDRIAN = 18
 };
+
+// Every declared mode has a value from 0 to this less one. The mode numbers
+// are saved and sent between devices, so new ones go at the end.
+inline constexpr int kDspModeCount = static_cast<int>(DSPMode::MONDRIAN) + 1;
 
 constexpr bool isRadeUpperDspMode(DSPMode mode)
 {
@@ -220,6 +235,20 @@ constexpr bool isRadeLowerDspMode(DSPMode mode)
 constexpr bool isRadeDspMode(DSPMode mode)
 {
     return isRadeUpperDspMode(mode) || isRadeLowerDspMode(mode);
+}
+
+// NORA V2, PACE V1 and MONDRIAN.
+constexpr bool isNeuralVoiceDspMode(DSPMode mode)
+{
+    return mode == DSPMode::NORA2 || mode == DSPMode::PACE || mode == DSPMode::MONDRIAN;
+}
+
+// The modes that send a digital voice encoder's signal: the operator's
+// settings act on the voice before the encoder, and the transmitter leaves
+// the signal alone.
+constexpr bool isDigitalVoiceDspMode(DSPMode mode)
+{
+    return isRadeDspMode(mode) || isNeuralVoiceDspMode(mode);
 }
 
 constexpr bool isRade2DspMode(DSPMode mode)
@@ -255,6 +284,59 @@ constexpr std::pair<int, int> radeSlicePassband(DSPMode mode)
 {
     const std::pair<int, int> audio = radeAudioPassband(mode);
     return isRadeLowerDspMode(mode) ? std::pair<int, int>{-audio.second, -audio.first} : audio;
+}
+
+// The passband of any digital voice mode in audio Hz, low then high. The
+// signals fill 1100 to 1900 Hz (NORA V2), 1200 to 1800 Hz (PACE V1) and 350
+// to 2650 Hz (MONDRIAN); the rest is room for a station off tune. The three
+// are on the upper sideband, so this is their slice filter too.
+constexpr std::pair<int, int> digitalVoiceAudioPassband(DSPMode mode)
+{
+    switch (mode) {
+    case DSPMode::NORA2:    return {900, 2100};
+    case DSPMode::PACE:     return {1000, 2000};
+    case DSPMode::MONDRIAN: return {150, 2850};
+    default:                return radeAudioPassband(mode);
+    }
+}
+
+// A digital voice mode's name in panels and messages; empty for the others.
+inline QString digitalVoiceDisplayName(DSPMode mode)
+{
+    switch (mode) {
+    case DSPMode::NORA2:    return QStringLiteral("NORA V2");
+    case DSPMode::PACE:     return QStringLiteral("PACE V1");
+    case DSPMode::MONDRIAN: return QStringLiteral("MONDRIAN");
+    case DSPMode::RADE_U:
+    case DSPMode::RADE_L:   return QStringLiteral("RADE V1");
+    case DSPMode::RADE2_U:
+    case DSPMode::RADE2_L:  return QStringLiteral("RADE V2");
+    default:                return {};
+    }
+}
+
+// Why a remote window cannot choose a digital voice mode its Core does not
+// have; empty for the others.
+inline QString digitalVoiceNeedsCoreUpdate(DSPMode mode)
+{
+    const QString name = digitalVoiceDisplayName(mode);
+    return name.isEmpty() ? QString() : QStringLiteral("Update the Core to use %1.").arg(name);
+}
+
+// Its name on the HamDV map, in FreeDV Reporter and in Roundtable; empty for
+// the others.
+inline QString digitalVoiceWireName(DSPMode mode)
+{
+    switch (mode) {
+    case DSPMode::NORA2:    return QStringLiteral("NORAV2");
+    case DSPMode::PACE:     return QStringLiteral("PACEV1");
+    case DSPMode::MONDRIAN: return QStringLiteral("MONDRIAN1");
+    case DSPMode::RADE_U:
+    case DSPMode::RADE_L:   return QStringLiteral("RADEV1");
+    case DSPMode::RADE2_U:
+    case DSPMode::RADE2_L:  return QStringLiteral("RADEV2");
+    default:                return {};
+    }
 }
 
 // AGC operating mode. Values match WDSP wcpAGC enum.

@@ -119,9 +119,6 @@ namespace {
 
 Q_LOGGING_CATEGORY(lcCatalog, "nereus.station.catalog")
 
-// All declared modes, including experimental RADE v2.
-constexpr int kModeCount = static_cast<int>(DSPMode::RADE2_L) + 1;
-
 QString colourText(std::uint32_t rgb)
 {
     return QColor(static_cast<QRgb>(rgb)).name(QColor::HexRgb).toUpper();
@@ -151,6 +148,9 @@ QString sidebandOf(DSPMode mode)
     case DSPMode::DIGU:
     case DSPMode::RADE2_U:
     case DSPMode::RADE_U:
+    case DSPMode::NORA2:
+    case DSPMode::PACE:
+    case DSPMode::MONDRIAN:
         return QStringLiteral("upper");
     case DSPMode::DSB:
     case DSPMode::FM:
@@ -185,7 +185,7 @@ QJsonObject rangeObject(double min, double max, double step)
 QJsonArray modesArray(bool radeV2Enabled)
 {
     QJsonArray modes;
-    for (int id = 0; id < kModeCount; ++id) {
+    for (int id = 0; id < kDspModeCount; ++id) {
         const auto mode = static_cast<DSPMode>(id);
         if (isRade2DspMode(mode) && !radeV2Enabled) { continue; }
         modes.append(QJsonObject{{QStringLiteral("id"), id},
@@ -1117,7 +1117,7 @@ StationCatalog::Inputs StationCatalog::inputsFrom(const RadioModel& model)
     inputs.protocol = radio.macAddress.isEmpty() ? inputs.board.protocol : radio.protocol;
 
     const FilterPresetStore* store = model.filterPresetStore();
-    for (int id = 0; id < kModeCount; ++id) {
+    for (int id = 0; id < kDspModeCount; ++id) {
         const auto mode = static_cast<DSPMode>(id);
         QList<FilterPreset> presets;
         if (store != nullptr) {

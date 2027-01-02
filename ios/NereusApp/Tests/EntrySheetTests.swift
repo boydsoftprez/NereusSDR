@@ -58,6 +58,30 @@ struct EntrySheetTests {
         #expect(throws: EntryModel.Problem(text: "Enter a callsign.")) { try entry.fields() }
     }
 
+    @Test("NORA V2, PACE V1 and MONDRIAN are digital voice, and the note names the mode until one is typed",
+          arguments: [("NORA2", "NORA V2"), ("PACE", "PACE V1"), ("MONDRIAN", "MONDRIAN 1")])
+    func voiceModes(label: String, note: String) async throws {
+        let shack = try await LogbookShack(), dial = Dial(), entry = entry(shack, dial)
+        entry.call = "W1QRA"
+        dial.radio = EntryModel.Radio(hertz: 14_225_000, mode: label)
+        #expect(!entry.asksDataMode && entry.note == note)
+        var fields = try entry.fields()
+        #expect(fields["MODE"] == "DIGITALVOICE" && fields["SUBMODE"] == nil && fields["COMMENT"] == note)
+        #expect(fields["RST_SENT"] == "59")
+        // The field writes back what it shows: that is not typing.
+        entry.note = note
+        dial.radio = EntryModel.Radio(hertz: 14_250_000, mode: "USB")
+        #expect(entry.note.isEmpty)
+        #expect(try entry.fields()["COMMENT"] == nil)
+        // What is typed stays, and so does an emptied note.
+        dial.radio = EntryModel.Radio(hertz: 14_225_000, mode: label)
+        entry.note = "First one"
+        fields = try entry.fields()
+        #expect(fields["COMMENT"] == "First one")
+        entry.note = ""
+        #expect(try entry.fields()["COMMENT"] == nil)
+    }
+
     @Test("the frequency saved is the one transmitted on, XIT included, and the receive frequency is saved for a split on one band")
     func split() async throws {
         let shack = try await LogbookShack(), dial = Dial(), entry = entry(shack, dial)
@@ -320,6 +344,32 @@ struct EntrySheetTests {
         #expect(try entry.fields().keys.allSatisfy { !["LAT", "LON", "MY_LAT", "MY_LON"].contains($0) })
         entry.chosenFromPhone = false
         #expect(try entry.fields()["MY_GRIDSQUARE"] == "EM85aa")
+    }
+
+    @Test("the Note field on the sheet shows the mode's name, and keeps what is typed there")
+    func voiceModeNoteOnTheSheet() async throws {
+        let shack = try await LogbookShack(), dial = Dial(), entry = entry(shack, dial)
+        entry.call = "W1QRA"
+        dial.radio = EntryModel.Radio(hertz: 14_225_000, mode: "NORA2")
+        func fields(in view: UIView) -> [UITextField] {
+            [view as? UITextField].compactMap { $0 } + view.subviews.flatMap(fields(in:))
+        }
+        let phone = try #require(LogPhone.all.first)
+        try await window(phone, sideways: false, type: .large, shack, entry) { window in
+            var note: UITextField?
+            #expect(await ShotWait.until {
+                note = fields(in: window).first { $0.text == "NORA V2" }
+                return note != nil
+            }, "no field reads NORA V2")
+            let field = try #require(note)
+            #expect(field.becomeFirstResponder())
+            field.insertText(", 599")
+            #expect(await ShotWait.until { entry.note == "NORA V2, 599" })
+            field.resignFirstResponder()
+        }
+        dial.radio = EntryModel.Radio(hertz: 14_250_000, mode: "PACE")
+        #expect(entry.note == "NORA V2, 599")
+        #expect(try entry.fields()["COMMENT"] == "NORA V2, 599")
     }
 
     @Test("a sheet opened with no Core goes to the Core's radio when the Core is there again, unless another radio was described")
