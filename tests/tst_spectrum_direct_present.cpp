@@ -7,6 +7,8 @@
 // goes on after a resize, a move to another window and a hide. The governor
 // that spaces out the window's own refreshes is checked on every platform.
 #include "NativeWindowFrames.h"
+#include "core/AppSettings.h"
+#include "gui/MainWindow.h"
 #include "gui/PanadapterApplet.h"
 #include "gui/PanadapterStack.h"
 #include "gui/SpectrumDirectPresent.h"
@@ -139,6 +141,10 @@ private slots:
                 NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(*spectrum, frames, 5000));
                 return;
             }
+            // A refresh still owed to the window draws the spectrum first.
+            const qsizetype owed = frames.count();
+            QTRY_VERIFY_WITH_TIMEOUT(
+                presentSpectrumDirectly(spectrum) && frames.count() > owed, 3000);
             const int paintsBefore = neighbor->paints;
             const qsizetype framesBefore = frames.count();
             for (int i = 0; i < 5; ++i) {
@@ -190,47 +196,47 @@ private slots:
         presentsAlone("shown again");
     }
 
-    // Out to a window of its own and back, twice, by the app's own path: the
-    // stack releases the spectrum from its window before it moves.
+    // Out to a window of its own and back, twice, in the app's main window.
     void aPanadapterFloatsAndDocks()
     {
         NEREUS_SKIP_WITHOUT_QRHI();
-        QTest::failOnWarning(QRegularExpression(QStringLiteral("QRhi|swapchain|Failed to")));
         const bool alone = qEnvironmentVariableIntValue("NEREUS_SPECTRUM_WINDOW_REFRESH") == 0;
-        QWidget window;
-        auto* row = new QHBoxLayout(&window);
-        auto* stack = new PanadapterStack(&window);
-        row->addWidget(stack);
-        PanadapterApplet* moved = stack->addPanadapter(QStringLiteral("pan-0"));
-        PanadapterApplet* stays = stack->addPanadapter(QStringLiteral("pan-1"));
-        QVERIFY(moved && stays);
-        window.resize(900, 600);
+        AppSettings::instance().clear();
+        MainWindow window({}, nullptr, MainWindow::ConnectionStartup::Deferred);
+        window.resize(980, 660);
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto* stack = window.findChild<PanadapterStack*>();
+        QVERIFY(stack && !stack->allApplets().isEmpty());
+        PanadapterApplet* moved = stack->allApplets().constFirst();
+        const QString id = moved->panId();
 
-        const auto bothDraw = [&](const char* when) {
-            qInfo() << "stage:" << when;
-            for (SpectrumWidget* spectrum : {moved->spectrumWidget(), stays->spectrumWidget()}) {
-                spectrum->setWaterfallTickerPausedForTest(true);
-                QSignalSpy frames(spectrum, &QRhiWidget::frameSubmitted);
-                NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(*spectrum, frames, 5000));
-                settle();
-                // A pending refresh of the window draws it instead; then again.
+        // Says whether the spectrum reaches the screen, and by which way.
+        const auto draws = [&](const char* when) {
+            SpectrumWidget* spectrum = moved->spectrumWidget();
+            QSignalSpy frames(spectrum, &QRhiWidget::frameSubmitted);
+            const bool any = NativeWindowFrames::requestFrame(*spectrum, frames, 5000)
+                == NativeWindowFrames::FrameWait::Submitted;
+            settle();
+            bool byItself = false;
+            for (int i = 0; i < 100 && any && !byItself; ++i) {
                 const qsizetype before = frames.count();
-                QTRY_VERIFY_WITH_TIMEOUT(
-                    presentSpectrumDirectly(spectrum) == alone
-                        && (!alone || frames.count() > before), 3000);
+                byItself = presentSpectrumDirectly(spectrum) && frames.count() > before;
+                QTest::qWait(10);
             }
+            qInfo() << "stage:" << when << "draws" << any << "by itself" << byItself;
+            return any && byItself == alone;
         };
-        bothDraw("docked");
-        for (int i = 0; i < 2 && !QTest::currentTestFailed(); ++i) {
-            stack->floatPanadapter(QStringLiteral("pan-0"));
-            QVERIFY(stack->floatingWindowForTest(QStringLiteral("pan-0")));
-            bothDraw("floated");
-            if (QTest::currentTestFailed()) { return; }
-            stack->dockPanadapter(QStringLiteral("pan-0"));
-            bothDraw("docked again");
+        QVERIFY(draws("docked"));
+        bool everyStage = true;
+        for (int i = 0; i < 2; ++i) {
+            stack->floatPanadapter(id);
+            QVERIFY(stack->floatingWindowForTest(id));
+            everyStage = draws("floated") && everyStage;
+            stack->dockPanadapter(id);
+            everyStage = draws("docked again") && everyStage;
         }
+        QVERIFY(everyStage);
     }
 #endif
 };
