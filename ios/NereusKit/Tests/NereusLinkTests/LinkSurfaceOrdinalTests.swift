@@ -1,6 +1,9 @@
 // NereusSDR for iOS: the positions of the Core's newest capabilities and radio properties in the link surface
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 // Modification history (NereusSDR):
+// 2027-01-01: The digital voice mode heard, 179 on the slice, and the Core's
+//   choice to listen for them, 53 on the radio.
+//   J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-10-24: Roundtable capability and mirrored properties pinned. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-10-25: merge of main: stationRoundtableVersion at 116, after displayCodecVersion; coreBuildInfo 117.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
@@ -251,8 +254,8 @@ import Testing
         let classes = try #require(try Self.surface()["mirrorClasses"] as? [String: Any])
         let radio = try #require(classes["RadioModel"] as? [String: Any])
         let properties = try #require(radio["properties"] as? [[String: Any]])
-        #expect(properties.count == 53)
-        #expect(properties.compactMap { ($0["ordinal"] as? NSNumber)?.intValue }.sorted() == Array(0..<53))
+        #expect(properties.count == 54)
+        #expect(properties.compactMap { ($0["ordinal"] as? NSNumber)?.intValue }.sorted() == Array(0..<54))
         // The AMP button's two, which the phone reads, after the DX output byte, which it does not.
         for (ordinal, name) in [(51, "outputAmpInUse"), (52, "outputAmpOn")] {
             let property = try #require(properties.first { $0["name"] as? String == name })
@@ -260,6 +263,11 @@ import Testing
             #expect(property["kind"] as? String == "bool", "\(name)")
             #expect(property["direction"] as? String == "outbound", "\(name)")
         }
+        // `radeStatus` 5: whether the Core listens for digital voice modes.
+        let listens = try #require(properties.first { $0["name"] as? String == "showDigitalVoiceHeard" })
+        #expect((listens["ordinal"] as? NSNumber)?.intValue == 53)
+        #expect(listens["kind"] as? String == "bool")
+        #expect(listens["direction"] as? String == "bidirectional")
         // The PA gain calibration's state, which the phone does not read.
         let calibration = try #require(properties.first { $0["name"] as? String == "paGainCalibration" })
         #expect(calibration["kind"] as? String == "utf8")
