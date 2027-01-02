@@ -74,6 +74,9 @@
 //                 (takeReplayBlock) instead of the stream's I/Q, and never
 //                 spends the stream's blanker pass. NereusSDR-original.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2027-01-01 — setVoiceDetector (R-DV-18): a slice's I/Q also goes to its
+//                 digital voice mode detector. NereusSDR-original.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -193,6 +196,7 @@ warren@wpratt.com
 #include "core/audio/RealtimeAudioPriority.h"
 #include "core/platform/ThreadPlacement.h"
 #include "core/recordings/dsr/DsrReplay.h"
+#include "core/voice/VoiceModeDetector.h"
 
 #include <algorithm>
 #include <chrono>
@@ -651,6 +655,8 @@ void RxDspWorker::feedExternalDiversityTarget(int samples)
         target->setNoiseBlankerBypassed(false);
         const bool measureInput = m_audioEngine && m_audioEngine->rxDiagnosticsEnabled();
         float wdspInputPeak = -1.0f;
+        feedVoiceDetector(targetId, *target, m_externalDiversityOutputI.constData(),
+                          m_externalDiversityOutputQ.constData(), samples);
         target->processIq(
             m_externalDiversityOutputI.data(),
             m_externalDiversityOutputQ.data(),
@@ -851,6 +857,46 @@ void RxDspWorker::clearRadeRxRoutes()
 {
     m_radeRxRoutes.clear();
     m_radeRxRouteCount.store(0, std::memory_order_release);
+}
+
+// Digital voice mode detector (R-DV-18), NereusSDR-original.
+void RxDspWorker::setVoiceDetector(int sliceId, std::shared_ptr<VoiceDetectorBridge> bridge,
+                                   bool upper)
+{
+    if (sliceId < 0 || sliceId >= int(m_voiceDetectors.size())) {
+        return;
+    }
+    VoiceDetectorRoute& route = m_voiceDetectors[size_t(sliceId)];
+    if (route.bridge && route.bridge != bridge) {
+        route.bridge->interrupt();
+    }
+    route.bridge = std::move(bridge);
+    route.upper = upper;
+}
+
+void RxDspWorker::clearVoiceDetectors()
+{
+    for (int slice = 0; slice < int(m_voiceDetectors.size()); ++slice) {
+        setVoiceDetector(slice, nullptr, true);
+    }
+}
+
+void RxDspWorker::feedVoiceDetector(int sliceIdx, const RxChannel& channel,
+                                    const float* i, const float* q, int samples)
+{
+    if (sliceIdx < 0 || sliceIdx >= int(m_voiceDetectors.size())) {
+        return;
+    }
+    const VoiceDetectorRoute& route = m_voiceDetectors[size_t(sliceIdx)];
+    if (!route.bridge) {
+        return;
+    }
+    if (!channel.isActive() || channel.wdspInputSize() != samples) {
+        route.bridge->interrupt();
+        return;
+    }
+    // The applied shift, RIT included, and this DDC's rate, as for RADE below.
+    route.bridge->feed(i, q, samples, channel.sampleRate(), channel.notchShiftHz(), route.upper);
 }
 
 int RxDspWorker::prepareRadeRxBlock(int sliceIdx, const RxChannel& channel,
@@ -1588,6 +1634,7 @@ bool RxDspWorker::processSliceChunk(int sliceIdx, float* inI, float* inQ,
     QVector<float>& outQ = m_sliceOutQ;
     const bool measureInput = m_audioEngine && m_audioEngine->rxDiagnosticsEnabled();
     float wdspInputPeak = -1.0f;
+    feedVoiceDetector(sliceIdx, *rxCh, inI, inQ, inSize);
     // Both real audio sidebands must be recovered before the single-side
     // WDSP filter. The existing post-WDSP path below remains the manual one.
     const int pairedFrames = prepareRadeRxBlock(sliceIdx, *rxCh, inI, inQ, inSize);

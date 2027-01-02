@@ -33,5 +33,6 @@ is compatible with Thetis's GPLv2-or-later terms.
 - [NORA-PROVENANCE.md](NORA-PROVENANCE.md): NORA by Pieter Ibelings (N4IP), nora-vocoder at 7b4b3d1b, vendored at `third_party/nora/`
 - [PACE-PROVENANCE.md](PACE-PROVENANCE.md): PACE by Pieter Ibelings (N4IP), pace-vocoder at 1564ab75, vendored at `third_party/pace/`
 - [MONDRIAN-PROVENANCE.md](MONDRIAN-PROVENANCE.md): MONDRIAN by Pieter Ibelings (N4IP), mondrian-vocoder at c3c62eeb, vendored at `third_party/mondrian/`
+- [DVDETECT-PROVENANCE.md](DVDETECT-PROVENANCE.md): Ham Digital Voice Detector by Pieter Ibelings (N4IP), ham-digitalvoice-detector at ecf61c1e, vendored at `third_party/dvdetect/`
 - [LIBSODIUM-PROVENANCE.md](LIBSODIUM-PROVENANCE.md): libsodium 1.0.22, fetched by `cmake/NereusPairing.cmake` for the pairing code
 - [SPAKE2EE-PROVENANCE.md](SPAKE2EE-PROVENANCE.md): SPAKE2+EE (spake2-ee fd3ea61f), fetched by `cmake/NereusPairing.cmake` for the pairing code

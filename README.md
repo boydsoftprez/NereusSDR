@@ -774,6 +774,7 @@ are preserved in source files and the [provenance record](docs/attribution/THETI
 - **[NORA](https://github.com/ibelinp/nora-vocoder)** by Pieter Ibelings (N4IP) - Digital voice library.
 - **[PACE](https://github.com/ibelinp/pace-vocoder)** by Pieter Ibelings (N4IP) - Digital voice library.
 - **[MONDRIAN](https://github.com/ibelinp/mondrian-vocoder)** by Pieter Ibelings (N4IP) - Digital voice library.
+- **[Ham Digital Voice Detector](https://github.com/ibelinp/ham-digitalvoice-detector)** by Pieter Ibelings (N4IP) - Names the digital voice mode on a frequency.
 
 ---
 

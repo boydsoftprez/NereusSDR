@@ -43,6 +43,7 @@ for model in nora/nora2.bin pace/pace.bin mondrian/mondrian.bin mondrian/mondria
     printf '%s\n' "$contents" | grep -q "usr/share/NereusSDR/models/$model\$"
     printf '%s\n' "$contents" | grep -q "usr/share/doc/nereussdr/licenses/${model%/*}.txt\$"
 done
+printf '%s\n' "$contents" | grep -q 'usr/share/doc/nereussdr/licenses/dvdetect.txt$'
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 dpkg-deb --extract "$deb" "$tmp"

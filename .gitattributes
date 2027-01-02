@@ -28,4 +28,5 @@ resources/setup/legacy/*.json text eol=lf
 third_party/nora/** -text
 third_party/pace/** -text
 third_party/mondrian/** -text
+third_party/dvdetect/** -text
 tests/data/voice/** -text

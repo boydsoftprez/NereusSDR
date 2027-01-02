@@ -62,6 +62,9 @@
 //                 slice and the stream itself are unchanged.
 //                 NereusSDR-original. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
+//   2027-01-01 — setVoiceDetector (R-DV-18): a slice's I/Q also goes to its
+//                 digital voice mode detector. NereusSDR-original.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -136,6 +139,7 @@ class Resampler;
 class DsrReplay;
 class RadeRxBridge;
 class RadeSidebands;
+class VoiceDetectorBridge;
 class RxChannel;
 struct AudioPriorityToken;   // src/core/audio/RealtimeAudioPriority.h
 
@@ -456,6 +460,13 @@ public:
     void setRadeRxRoute(int sliceId, std::shared_ptr<RadeRxBridge> bridge);
     // DSP thread: drop every RADE route (the worker is being detached).
     void clearRadeRxRoutes();
+    // Digital voice mode detector (R-DV-18). Give one slice's I/Q, as the
+    // radio sends it, to its detector as well, or (bridge null) no longer.
+    // The slice's audio is the same either way. `upper`: the sideband the
+    // slice listens to. DSP thread only: queue it there.
+    void setVoiceDetector(int sliceId, std::shared_ptr<VoiceDetectorBridge> bridge, bool upper);
+    // DSP thread: take every detector off (the worker is being detached).
+    void clearVoiceDetectors();
     // Any thread: how many slices are routed to RADE.
     int radeRxRouteCount() const { return m_radeRxRouteCount.load(std::memory_order_acquire); }
     // RADE gaps (2026-09-30). Any thread: the slices in RADE mode, bit n for
@@ -832,6 +843,16 @@ private:
     // speech a route holds: at most four blocks kept plus one arriving.
     static constexpr int kRadeRxMaxBlockFrames = 4096;
     static constexpr size_t kRadeRxPlayReserveFloats = size_t(6) * kRadeRxMaxBlockFrames * 2;
+
+    // R-DV-18: before the slice's filter and noise reduction. Never waits,
+    // allocates or changes the samples.
+    void feedVoiceDetector(int sliceIdx, const RxChannel& channel,
+                           const float* i, const float* q, int samples);
+    struct VoiceDetectorRoute {
+        std::shared_ptr<VoiceDetectorBridge> bridge;
+        bool upper{true};
+    };
+    std::array<VoiceDetectorRoute, kRadeModeMaskSlices> m_voiceDetectors;
 
     std::unordered_map<int, RadeRxRoute> m_radeRxRoutes;
     std::atomic<int>            m_radeRxRouteCount{0};

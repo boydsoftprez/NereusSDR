@@ -12855,6 +12855,15 @@ if(TEST tst_neural_voice_transmit)
     set_tests_properties(tst_neural_voice_transmit PROPERTIES TIMEOUT 600)
 endif()
 
+# R-DV-18: names the digital voice mode heard on a slice, I/Q to name.
+nereus_add_test(tst_voice_mode_detector)
+target_compile_definitions(tst_voice_mode_detector PRIVATE NEREUS_BUILD_TESTS
+    NEREUS_VOICE_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data/voice")
+# It receives about ten minutes of audio.
+if(TEST tst_voice_mode_detector)
+    set_tests_properties(tst_voice_mode_detector PROPERTIES TIMEOUT 300)
+endif()
+
 # R-DV-17: the full or the small MONDRIAN model, by what this computer can run.
 nereus_add_test(tst_mondrian_model_choice CORE_ONLY)
 

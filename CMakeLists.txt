@@ -1196,6 +1196,8 @@ set(CORE_SOURCES
     src/core/voice/NeuralVoiceChannel.cpp
     src/core/voice/VoiceEncodeWorker.cpp
     src/core/voice/VoiceCodec.cpp
+    # Names the digital voice mode heard on a slice.
+    src/core/voice/VoiceModeDetector.cpp
     src/core/RadeText.cpp
     # RADE end-of-over callsigns: FreeDV's callsign format (freedv-backend
     # rade_text + LDPC(112,56) port).
@@ -3388,6 +3390,8 @@ function(nereus_apply_core_deps target)
 
     # NORA V2, PACE V1 and MONDRIAN. PRIVATE: only Core sources call them.
     target_link_libraries(${target} PRIVATE nora_static pace_static mondrian_static)
+    # The digital voice mode detector, likewise.
+    target_link_libraries(${target} PRIVATE dvdetect_static)
 
     if(ENABLE_DFNR)
         target_sources(${target} PRIVATE src/core/DeepFilterFilter.cpp)
@@ -3610,6 +3614,9 @@ add_subdirectory(third_party/r8brain)
 add_subdirectory(third_party/nora)
 add_subdirectory(third_party/pace)
 add_subdirectory(third_party/mondrian)
+# The detector that names the digital voice mode heard, by the same author and
+# built the same way (docs/attribution/DVDETECT-PROVENANCE.md).
+add_subdirectory(third_party/dvdetect)
 
 # --------------------------------------------------------------------------
 # DeepFilterNet3 DFNR — pre-built neural noise reduction library (MIT/Apache-2.0)

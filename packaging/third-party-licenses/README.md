@@ -18,6 +18,7 @@ directory alongside NereusSDR's own `LICENSE`.
 | NORA V2 7b4b3d1b | digital voice library by Pieter Ibelings (N4IP) and its bundled model | MIT | `nora.txt` | `nora.txt` |
 | PACE V1 1564ab75 | digital voice library by Pieter Ibelings (N4IP) and its bundled model | MIT | `pace.txt` | `pace.txt` |
 | MONDRIAN c3c62eeb | digital voice library by Pieter Ibelings (N4IP) and its bundled models; one change, listed in `third_party/mondrian/PROVENANCE.md` | MIT | `mondrian.txt` | `mondrian.txt` |
+| Ham Digital Voice Detector ecf61c1e | names the digital voice mode heard on a slice; library by Pieter Ibelings (N4IP) | MIT | `dvdetect.txt` | `dvdetect.txt` |
 | r8brain-free-src 5c44bebe | sample rate conversion for RADE transmit audio | MIT | `r8brain.txt`, `r8brain-notices.txt` | `r8brain.txt` |
 | libspecbleach 0.2.0 (41d3f583) | NR4 noise reduction | LGPL-2.1-or-later | `libspecbleach.txt` | `LGPLv2.1.txt` |
 | rnnoise 70f1d256 | NR3 noise reduction and its two bundled models | BSD-3-Clause | `rnnoise.txt`, `rnnoise-notices.txt` | `rnnoise.txt` |
@@ -91,6 +92,7 @@ directory, or when a text file here is named by no row.
 | NORA V2 | `third_party/nora` (hashes in `third_party/nora/PROVENANCE.md`) | 7b4b3d1b586c09af5b8a7cbb3471dc47038e32d9 | desktop packages and the Core (model too) | `nora.txt` |
 | PACE V1 | `third_party/pace` (hashes in `third_party/pace/PROVENANCE.md`) | 1564ab75ab60cd45240ddf4b029721491f4a265a | desktop packages and the Core (model too) | `pace.txt` |
 | MONDRIAN | `third_party/mondrian` (hashes in `third_party/mondrian/PROVENANCE.md`) | c3c62eeb885149a9dfc23cc3eafc27180d6a678c | desktop packages and the Core (models too) | `mondrian.txt` |
+| Ham Digital Voice Detector | `third_party/dvdetect` (hashes in `third_party/dvdetect/PROVENANCE.md`) | ecf61c1e4333150a6ce3c7e1721e87e3b1879392 | desktop packages and the Core | `dvdetect.txt` |
 | r8brain-free-src | `third_party/r8brain` | 5c44bebe9c477d47b1dc7037fcaae2794ff2b4e1 | desktop packages and the Core | `r8brain.txt`, `r8brain-notices.txt` |
 | libspecbleach | `third_party/libspecbleach`, FetchContent `libspecbleach_upstream` | 41d3f58310391e05ecfb8b7c9efb62ea2ba8ef05 (v0.2.0) | desktop packages and the Core | `libspecbleach.txt` |
 | rnnoise | `third_party/rnnoise`, FetchContent `rnnoise_upstream` | 70f1d256acd4b34a572f999a05c87bf00b67730d | desktop packages and the Core (models too) | `rnnoise.txt`, `rnnoise-notices.txt` |
@@ -321,6 +323,7 @@ the §6(b) fallback.
 - `nora.txt`            NORA V2 full MIT notice
 - `pace.txt`            PACE V1 full MIT notice
 - `mondrian.txt`        MONDRIAN full MIT notice
+- `dvdetect.txt`        Ham Digital Voice Detector full MIT notice
 - `libspecbleach.txt`   libspecbleach dependency notice
 - `rnnoise.txt`         rnnoise full BSD-3-Clause notice
 - `deepfilternet.txt`   DeepFilterNet licence choice (Apache-2.0 or MIT)

@@ -39,7 +39,7 @@ inventory and per-component provenance docs.
 
 # Compliance Inventory
 
-Total tracked files: **7463**
+Total tracked files: **7476**
 
 ## aethersdr-port (86)
 
@@ -130,7 +130,7 @@ Total tracked files: **7463**
 - `src/models/SpotTableModel.cpp`
 - `src/models/SpotTableModel.h`
 
-## attribution-doc (49)
+## attribution-doc (50)
 
 - `docs/attribution/AETHER-TELEMETRY-PROVENANCE.md`
 - `docs/attribution/AETHERSDR-PROVENANCE.md`
@@ -138,6 +138,7 @@ Total tracked files: **7463**
 - `docs/attribution/ASSETS.md`
 - `docs/attribution/COMPLIANCE-INVENTORY.md`
 - `docs/attribution/DESKHPSDR-PROVENANCE.md`
+- `docs/attribution/DVDETECT-PROVENANCE.md`
 - `docs/attribution/FFTW3-PROVENANCE.md`
 - `docs/attribution/FREEDV-GUI-PROVENANCE.md`
 - `docs/attribution/GATEWARE-PROVENANCE.md`
@@ -794,7 +795,7 @@ Total tracked files: **7463**
 - `third_party/fftw3/lib/libfftw3f-3.a`
 - `third_party/fftw3/lib/libfftw3f-3.def`
 
-## nereussdr-original (4144)
+## nereussdr-original (4151)
 
 - `.claude/commands/triage.md`
 - `.gitattributes`
@@ -4054,6 +4055,8 @@ Total tracked files: **7463**
 - `src/core/station/StationRadios.h`
 - `src/core/station/StationSliceOwnershipPolicy.cpp`
 - `src/core/station/StationSliceOwnershipPolicy.h`
+- `src/core/voice/VoiceModeDetector.cpp`
+- `src/core/voice/VoiceModeDetector.h`
 - `src/gui/AmpViewChart.cpp`
 - `src/gui/AmpViewChart.h`
 - `src/gui/AntennaPopupBuilder.cpp`
@@ -4660,6 +4663,11 @@ Total tracked files: **7463**
 - `third_party/deepfilter/README.md`
 - `third_party/deepfilter/include/deep_filter.h`
 - `third_party/deepfilter/models/.gitkeep`
+- `third_party/dvdetect/CMakeLists.txt`
+- `third_party/dvdetect/LICENSE`
+- `third_party/dvdetect/PROVENANCE.md`
+- `third_party/dvdetect/dvdetect.c`
+- `third_party/dvdetect/dvdetect.h`
 - `third_party/libspecbleach/CMakeLists.txt`
 - `third_party/libspecbleach/LICENSE`
 - `third_party/libspecbleach/README.md`
@@ -4941,7 +4949,7 @@ Total tracked files: **7463**
 - `website/screenshot-sources.md`
 - `website/test-release-links.cjs`
 
-## packaging (101)
+## packaging (102)
 
 - `.github/ISSUE_TEMPLATE/bug_report.yml`
 - `.github/ISSUE_TEMPLATE/config.yml`
@@ -5005,6 +5013,7 @@ Total tracked files: **7463**
 - `packaging/third-party-licenses/deepfilternet-crates.txt`
 - `packaging/third-party-licenses/deepfilternet-mit.txt`
 - `packaging/third-party-licenses/deepfilternet.txt`
+- `packaging/third-party-licenses/dvdetect.txt`
 - `packaging/third-party-licenses/fftw3-notices.txt`
 - `packaging/third-party-licenses/fftw3.txt`
 - `packaging/third-party-licenses/libaspl.txt`
@@ -5138,7 +5147,7 @@ Total tracked files: **7463**
 - `resources/shaders/waterfall.frag`
 - `resources/shaders/waterfall.vert`
 
-## test (1793)
+## test (1797)
 
 - `tests/CMakeLists.txt`
 - `tests/CatFixtureHarness.h`
@@ -5489,6 +5498,9 @@ Total tracked files: **7463**
 - `tests/data/rotor/route-vectors.json`
 - `tests/data/tci/init_burst_anan_g2_rx1.txt`
 - `tests/data/tci/matrix.csv`
+- `tests/data/voice/dvdetect/README.md`
+- `tests/data/voice/dvdetect/expected.txt`
+- `tests/data/voice/dvdetect/signals.wav`
 - `tests/data/voice/mondrian/test_mondrian.c`
 - `tests/data/voice/mondrian/testdata/dec_csi.f32`
 - `tests/data/voice/mondrian/testdata/dec_out.f32`
@@ -6841,6 +6853,7 @@ Total tracked files: **7463**
 - `tests/tst_vfo_widget_workspace_look.cpp`
 - `tests/tst_virtual_cable_detector.cpp`
 - `tests/tst_visual_preview_quiet_layout.cpp`
+- `tests/tst_voice_mode_detector.cpp`
 - `tests/tst_voice_models.cpp`
 - `tests/tst_voice_two_receivers.cpp`
 - `tests/tst_voice_vocoder_selftests.cpp`

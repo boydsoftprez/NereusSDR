@@ -3,6 +3,9 @@
 // Modification history (NereusSDR):
 //   2026-12-17 - Automatic RADE receive sideband pair by J.J. Boyd
 //                (KG4VCF), AI-assisted via OpenAI Codex.
+//   2027-01-01 - A passband choice, for the digital voice mode detector.
+//                RADE's is the default and unchanged. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 #pragma once
 
 #include <algorithm>
@@ -20,10 +23,6 @@ class RadeSidebands {
     static constexpr int kOutputRate = 24000;  // RadeChannel::decodeRxBlock
     static constexpr int kStages = 6;  // SampleRateCatalog.h:98-101, 48..1536 kHz
     static constexpr double kTau = 2.0 * std::numbers::pi;
-    // The wider RADE passband, V1's, is 650..2350 Hz (WdspTypes.h).
-    // Leave transition room outside those edges. 193 taps give 4 ms delay.
-    static constexpr double kCenter = 1500.0;
-    static constexpr double kCutoff = 1100.0;
     static constexpr int kHalf = 96;
     static constexpr int kLength = 2 * kHalf + 1;
 
@@ -51,16 +50,28 @@ class RadeSidebands {
     };
 
 public:
-    RadeSidebands()
+    // Audio passband: its middle, and how far from it the response is half.
+    struct Passband {
+        double center;
+        double cutoff;
+    };
+    // The wider RADE passband, V1's, is 650..2350 Hz (WdspTypes.h).
+    // Leave transition room outside those edges. 193 taps give 4 ms delay.
+    static constexpr Passband kRadePassband{1500.0, 1100.0};
+    // Within half a dB over the 350..2650 Hz that MONDRIAN needs, and 75 dB
+    // down from 3.3 kHz up. So every third sample of it, 8 kHz, has no aliases.
+    static constexpr Passband kDetectorPassband{1500.0, 1450.0};
+
+    explicit RadeSidebands(Passband passband = kRadePassband)
     {
         // Real and imaginary parts of one Blackman-windowed bandpass.
         // Even/odd symmetry lets both sidebands share one dot product.
         for (int d = 0; d <= kHalf; ++d) {
             const double angle = std::numbers::pi * d / kHalf;
             const double window = 0.42 + 0.5 * std::cos(angle) + 0.08 * std::cos(2 * angle);
-            const double lowpass = d == 0 ? 2.0 * kCutoff / kOutputRate
-                : std::sin(kTau * kCutoff * d / kOutputRate) / (std::numbers::pi * d);
-            m_kernel[d] = lowpass * window * std::polar(1.0, kTau * kCenter * d / kOutputRate);
+            const double lowpass = d == 0 ? 2.0 * passband.cutoff / kOutputRate
+                : std::sin(kTau * passband.cutoff * d / kOutputRate) / (std::numbers::pi * d);
+            m_kernel[d] = lowpass * window * std::polar(1.0, kTau * passband.center * d / kOutputRate);
         }
     }
 

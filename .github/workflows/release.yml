@@ -310,8 +310,8 @@ jobs:
           cp third_party/deepfilter/COMMIT        AppDir/usr/share/doc/NereusSDR/deepfilter/
           mkdir -p AppDir/usr/share/doc/NereusSDR/rnnoise
           cp third_party/rnnoise/LICENSE          AppDir/usr/share/doc/NereusSDR/rnnoise/
-          # NORA, PACE and MONDRIAN (MIT)
-          for lib in nora pace mondrian; do
+          # NORA, PACE, MONDRIAN and the digital voice mode detector (MIT)
+          for lib in nora pace mondrian dvdetect; do
             install -Dm644 "third_party/$lib/LICENSE" "AppDir/usr/share/doc/NereusSDR/$lib/LICENSE"
           done
 
@@ -1271,8 +1271,8 @@ jobs:
           cp third_party/deepfilter/COMMIT        build/NereusSDR.app/Contents/Resources/licenses/deepfilter/
           mkdir -p build/NereusSDR.app/Contents/Resources/licenses/rnnoise
           cp third_party/rnnoise/LICENSE          build/NereusSDR.app/Contents/Resources/licenses/rnnoise/
-          # NORA, PACE and MONDRIAN (MIT)
-          for lib in nora pace mondrian; do
+          # NORA, PACE, MONDRIAN and the digital voice mode detector (MIT)
+          for lib in nora pace mondrian dvdetect; do
             mkdir -p "build/NereusSDR.app/Contents/Resources/licenses/$lib"
             cp "third_party/$lib/LICENSE" "build/NereusSDR.app/Contents/Resources/licenses/$lib/"
           done
@@ -2003,6 +2003,9 @@ jobs:
             Copy-Item "third_party\$lib\LICENSE" "deploy\licenses\$lib\" -ErrorAction Stop
             Copy-Item "third_party\$lib\models\$file" "deploy\models\$lib\" -ErrorAction Stop
           }
+          # The digital voice mode detector (MIT): license file, no model
+          New-Item -ItemType Directory -Force -Path deploy\licenses\dvdetect | Out-Null
+          Copy-Item third_party\dvdetect\LICENSE deploy\licenses\dvdetect\ -ErrorAction Stop
           # rnnoise models
           New-Item -ItemType Directory -Force -Path deploy\models\rnnoise | Out-Null
           Copy-Item third_party\rnnoise\models\Default_large.bin deploy\models\rnnoise\
@@ -2024,7 +2027,8 @@ jobs:
             $names = $archive.Entries | ForEach-Object { $_.FullName -replace '\\', '/' }
             foreach ($needed in 'models/nora/nora2.bin', 'models/pace/pace.bin',
                                 'models/mondrian/mondrian.bin', 'models/mondrian/mondrian_lite.bin',
-                                'licenses/nora.txt', 'licenses/pace.txt', 'licenses/mondrian.txt') {
+                                'licenses/nora.txt', 'licenses/pace.txt', 'licenses/mondrian.txt',
+                                'licenses/dvdetect.txt') {
               if ($names -notcontains $needed) { throw "$needed missing from portable ZIP" }
             }
           } finally { $archive.Dispose() }
